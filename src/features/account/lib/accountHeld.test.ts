@@ -14,7 +14,7 @@ describe('what stops the account being deleted', () => {
   it('says a held person has a payment waiting, not that they owe', async () => {
     rpc.mockImplementation(answer(true))
     const [b] = (await checkAccountDeletion()).blockers
-    expect(blockerText(b!)).toBe('A payment to you on Sicily is waiting to be confirmed. It has to be settled before you can delete your account.')
+    expect(blockerText(b!)).toBe("A payment to you on Sicily isn't confirmed yet. It has to be settled before you can delete your account.")
   })
 
   it('keeps its words for somebody who really owes, also where it cannot be told', async () => {

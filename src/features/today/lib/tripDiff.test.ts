@@ -48,7 +48,7 @@ describe('what changed since last time', () => {
       'Your part of Lift passes went up by £12.00',
       'Taxi was deleted. Your part was £5.00',
       'Your £150.00 to Jun is marked received',
-      'Jun says they paid you £150.00',
+      'Jun says they sent you £150.00',
       'Tom is going',
       'Sam is no longer going',
       'New note from Olivia',

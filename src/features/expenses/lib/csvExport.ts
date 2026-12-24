@@ -103,7 +103,7 @@ export interface CsvPayment {
 }
 
 /** The stored status, in the words the app uses. */
-const STATUS_WORDS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
+const STATUS_WORDS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Not confirmed yet', confirmed: 'Received' }
 
 /** Builds the settlement summary CSV: one row per settlement payment, then "Who pays whom": what is still to be paid. */
 export function buildSettlementSummaryCsv(

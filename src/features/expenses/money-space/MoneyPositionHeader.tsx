@@ -267,6 +267,7 @@ function PositionCard({
           )}
           {view?.why && <Note>{view.why}</Note>}
           {view?.next && <Note>{view.next}</Note>}
+          {view?.check && <Note>{view.check}</Note>}
           {view?.stale && <Note tone="warn">{view.stale}</Note>}
           {view?.held?.note && <Note>{view.held.note}</Note>}
         </div>

@@ -112,12 +112,12 @@ export const recordPaymentModule: ActionModule = {
     const params = p(action)
     const name = personName(live, params.other_user_id)
     const amount = money(params.amount_minor, params.currency)
-    const line = params.direction === 'i_paid' ? `Record that you paid ${name} ${amount}` : `Record that ${name} paid you ${amount}`
+    const line = params.direction === 'i_paid' ? `Record that you sent ${name} ${amount}` : `Record that ${name} paid you ${amount}`
     return {
       icon: 'swap',
       title: 'Record a payment',
       rows: [
-        { label: 'Payment', value: params.direction === 'i_paid' ? `You paid ${name}` : `${name} paid you` },
+        { label: 'Payment', value: params.direction === 'i_paid' ? `You sent ${name}` : `${name} paid you` },
         { label: 'Amount', value: amount },
         { label: 'Paid on', value: formatDay(params.paid_on, live.now) },
         ...(params.method ? [{ label: 'How', value: params.method }] : []),
@@ -160,7 +160,7 @@ export const recordPaymentModule: ActionModule = {
     const waiting = live.money.settlements.some(
       (s) => s.status === 'marked_paid' && s.from_user_id === from && s.to_user_id === to && (params.direction === 'they_paid' || toMinorUnits(s.amount, params.currency) === params.amount_minor)
     )
-    if (waiting) return 'That payment is already recorded and waiting to be confirmed.'
+    if (waiting) return 'That payment is already recorded and not confirmed yet.'
     // somebody who owes only because of money not yet confirmed has nothing to pay back, however the card came to be made
     if (params.direction === 'i_paid' && heldPayers({ expenses: live.money.expenses, settlements: live.money.settlements, carryovers: live.money.carryovers, participantIds: live.roster.map((r) => r.user_id), baseCurrency: live.baseCurrency }).has(from)) {
       return heldAsk(live.money.settlements, from)

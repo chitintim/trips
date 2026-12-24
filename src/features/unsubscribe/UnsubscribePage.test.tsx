@@ -66,7 +66,7 @@ describe('UnsubscribePage', () => {
     open()
     expect(await screen.findByText('Stop all reminder emails?')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Stop reminder emails' })).toBeTruthy()
-    expect(screen.getByText('Still sent: somebody paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeTruthy()
+    expect(screen.getByText('Still sent: somebody says they sent you money, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeTruthy()
     cleanup()
     window.history.replaceState(null, '', '/unsubscribe#t=tok-2')
     replies = [split('personal'), split('personal')]

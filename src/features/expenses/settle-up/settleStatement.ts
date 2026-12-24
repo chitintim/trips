@@ -40,6 +40,6 @@ export function settleStatement(input: {
     }
   }
   if (view.square) return { headline: 'All square', lines: view.why ? [view.why] : [], showSettled }
-  const lines = [...positionParagraphs(equation), view.why, view.next, view.stale, view.held?.note].filter((l): l is string => !!l)
+  const lines = [...positionParagraphs(equation), view.why, view.next, view.check, view.stale, view.held?.note].filter((l): l is string => !!l)
   return { headline: view.headline, lines, showSettled }
 }

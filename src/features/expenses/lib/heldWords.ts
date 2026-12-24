@@ -7,7 +7,8 @@ import { HELD_CONFIRM, HELD_DISPUTED } from '../../../lib/money/positionWords'
 
 export { HELD_CONFIRM, HELD_DISPUTED } from '../../../lib/money/positionWords'
 /** About somebody else, to a person who cannot confirm it for them. */
-export const paymentWaitingFor = (name: string) => `A payment to ${name} is waiting to be confirmed`
+export const paymentWaitingFor = (name: string, disputed = false) =>
+  !disputed ? `A payment to ${name} isn't confirmed yet` : `${name === 'you' ? "You've said" : `${name} says`} a payment hasn't arrived. It needs sorting out first`
 
 /** True when every payment waiting for `userId` has been answered "it hasn't arrived". */
 export function heldIsDisputed(settlements: ReadonlyArray<{ to_user_id: string; status: string | null; receipt_disputed_at?: string | null }>, userId: string): boolean {

@@ -3,6 +3,7 @@
  * anything is logged the figure is the logged one (Money's own "Your share of everything"), and what is still only planned is said beside it, on its own,
  * and only when it cannot already be in the logged figure.
  */
+import { withCounting } from '../../../lib/money/positionWords'
 import { formatMoney, formatMoneyRange } from '../../../lib/money/format'
 import { fromMinorUnits, toMinorUnits } from '../../../lib/money/minorUnits'
 import { matchOptionExpenses, type YourCostLine, type YourCostModel } from '../../../lib/cost/yourCost'
@@ -103,7 +104,7 @@ export const loggedFigure = (logged: number, currency: string): string => `${for
 
 export interface PayLineInput {
   /** From useMoneyPosition: the same words and figure as Money. */
-  position: { kind: string; view: { headline: string; square: boolean; held?: { said: string; ask: string } | null }; hasExpenses: boolean }
+  position: { kind: string; view: { headline: string; square: boolean; held?: { said: string; ask: string } | null; check?: string | null }; hasExpenses: boolean }
   frozen: boolean
   /** No longer said on the line; lib/cost/onePosition.test.ts still passes them. */
   organisers?: string[]
@@ -124,6 +125,8 @@ export function payLine({ position, frozen }: PayLineInput): PayLine {
   if (!hasExpenses && (view.square || kind === 'settled')) return { text: 'Nothing to pay yet', owes: false }
   if (view.square) return { text: 'All square. Nothing to pay.', owes: false }
   if (kind === 'owe') {
+    // part of the figure is money they have not confirmed: that is checked first, and the row leads to Money
+    if (view.check) return { text: withCounting(view.headline, view.check), owes: false }
     if (frozen) return { text: `${view.headline}. The amounts are final, so pay when you’re ready.`, owes: true }
     return { text: `${view.headline}. You can pay now, and if expenses change later, only the difference is left.`, owes: true }
   }

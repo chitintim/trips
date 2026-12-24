@@ -1,7 +1,7 @@
 import { getCurrencyExponent } from '../../../../lib/money/currencyExponent'
 import type { Statement, StatementExpenseLine } from './buildStatement'
 import { formatMoney, formatMoneyMinor } from '../../../../lib/money/format'
-import { HELD_RESULT, saysTheySent, sumRows, type SumLine, type SumRow } from '../../../../lib/money/positionWords'
+import { countingSentence, HELD_RESULT, owedBackOnce, positionWords, saysTheySent, sentTooMuch, sumRows, type SumLine, type SumRow } from '../../../../lib/money/positionWords'
 
 /** One CSV cell. Text starting with = + - @ tab or CR is read as a formula by spreadsheets, so it gets a leading apostrophe. */
 function cell(value: string | number | null | undefined): string {
@@ -33,17 +33,40 @@ function totals(statement: Statement, other: string | null): SumLine[] {
   ]
 }
 
-/** Where a held person stands: "Ben says they sent you £40.00", naming them (`other`) on somebody else's statement. Null for everybody else. */
-export function heldStands(statement: Statement, other: string | null): string | null {
-  if (!statement.held) return null
-  const received = statement.waitingForConfirmation.filter((p) => p.counted && p.direction === 'received')
-  return saysTheySent(received.map((p) => ({ personId: p.otherId, name: p.otherName, minor: p.amountMinor })), statement.currency, other ?? 'you')
+/**
+ * "Where you stand", in the words of Money and Settle up (positionWords), and the line under it. On somebody else's statement (`other`) they are
+ * named. A held person's line is left to the caller, which says why nothing is asked.
+ */
+export function statementStands(statement: Statement, other: string | null): { headline: string; line: string | null } {
+  const c = statement.currency
+  const waiting = statement.waitingForConfirmation
+    .filter((p) => p.counted && p.currency === c)
+    .map((p) => ({ direction: p.direction, personId: p.otherId, name: p.otherName, minor: p.amountMinor, disputed: p.disputed }))
+  const sent = waiting.filter((p) => p.direction === 'sent')
+  const received = waiting.filter((p) => p.direction === 'received')
+  const net = statement.headlineNetMinor
+  if (statement.held) return { headline: saysTheySent(received, c, other ?? 'you'), line: null }
+  const sum = (list: typeof waiting) => list.reduce((s, p) => s + p.minor, 0)
+  const ledger = net - sum(sent) + sum(received)
+  const tooMuch = net > 0 && sent.length > 0 && ledger <= 0
+  if (!other) {
+    const words = positionWords({ currency: c, ledgerMinor: ledger, positionMinor: net, waiting, lookAlikes: [] })
+    return { headline: words.headline, line: tooMuch ? owedBackOnce(sent) : (words.check ?? null) }
+  }
+  if (tooMuch) return { headline: sentTooMuch(other, net, c), line: null }
+  const amount = formatMoneyMinor(Math.abs(net), c)
+  return {
+    headline: net === 0 ? 'All square' : net > 0 ? `${other} is owed ${amount}` : `${other} owes ${amount}`,
+    line: net < 0 && received.length > 0 ? countingSentence(received, c, other) : null,
+  }
 }
 
 /** "Adding it up": the printed rows, the last of them where the person stands (the same figure as Money's). */
 export function statementRows(statement: Statement, other: string | null): SumRow[] {
   const net = statement.headlineNetMinor
-  const label = net < 0 ? (statement.held ? HELD_RESULT : other ? `${other} owes` : 'You owe') : net > 0 ? (other ? `${other} is owed` : "You're owed") : 'All square'
+  const tooMuch = net > 0 && statement.sentWaitingMinor > 0 && net - statement.sentWaitingMinor + statement.receivedWaitingMinor <= 0
+  const owed = tooMuch ? (other ? 'More than they owed' : 'More than you owed') : other ? `${other} is owed` : "You're owed"
+  const label = net < 0 ? (statement.held ? HELD_RESULT : other ? `${other} owes` : 'You owe') : net > 0 ? owed : 'All square'
   return sumRows(totals(statement, other), { label, minor: net }, statement.currency)
 }
 
@@ -68,17 +91,19 @@ export function conversionLine(e: Pick<StatementExpenseLine, 'converted'>, baseC
 const CSV_SIGN: Record<string, 1 | -1> = { paid: 1, share: -1, sent: 1, received: -1, from: 1, moved: 1, sentWaiting: 1, receivedWaiting: -1 }
 const ALWAYS = new Set(['paid', 'share', 'sent', 'received'])
 
-export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string; /** Their first name, on somebody else's. */ other?: string | null; /** For a held person: why nothing is asked, or that a payment is waiting. */ heldLine?: string | null }): string {
+export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string; /** Their first name, on somebody else's. */ other?: string | null; /** For a held person: why nothing is asked, or that a payment is not confirmed. */ heldLine?: string | null }): string {
   const c = statement.currency
   const m = (n: number) => minorToDecimal(n, c)
-  const held = heldStands(statement, meta.other ?? null)
+  const stands = statementStands(statement, meta.other ?? null)
+  const line = meta.heldLine ?? stands.line
+  const held = statement.held
   const minus = held ? 'minus means it would go back' : 'minus means you owe'
   const out: string[] = [
     row(['Statement']),
     row(['Trip', meta.tripName]),
     row(['Person', meta.personName]),
     row(['Currency', c]),
-    ...(held ? [row(['Where you stand', meta.heldLine ? `${held}. ${meta.heldLine}` : held])] : []),
+    row(['Where you stand', line ? `${stands.headline}. ${line}` : stands.headline]),
     '',
     row(['Expenses']),
     row(['Date', 'Description', 'Paid by', 'You paid', 'Your share', 'Converted']),

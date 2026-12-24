@@ -58,6 +58,8 @@ export interface StatementPendingPayment {
   otherName: string
   amountMinor: number
   currency: string
+  /** The receiver has said it hasn't arrived. */
+  disputed: boolean
   /** In the headline: false for another currency, and for the second of a look-alike pair. */
   counted: boolean
 }
@@ -163,6 +165,7 @@ export function buildStatement(input: BuildStatementInput): Statement {
         amountMinor: toMinor(s.amount, s.currency || baseCurrency),
         currency: s.currency || baseCurrency,
         counted: countedIds.has(s.id),
+        disputed: !!s.receipt_disputed_at,
       }
     })
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))

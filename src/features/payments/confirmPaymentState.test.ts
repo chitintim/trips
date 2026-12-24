@@ -49,7 +49,7 @@ describe('failures and double taps', () => {
 
 describe('copy', () => {
   it('reads plainly', () => {
-    expect(COPY.headline(pay)).toBe('Salim says they paid you £105.11 for Japow')
+    expect(COPY.headline(pay)).toBe('Salim says they sent you £105.11 for Japow')
     expect(COPY.confirmedLine('Salim')).toContain("Salim will see it's received")
     expect(COPY.disputedLine('Salim')).toBe("Thanks. We've told Salim.")
     expect(COPY.forLine('Tim')).toBe('For Tim')
@@ -102,7 +102,7 @@ describe('no token and returning links', () => {
     expect(COPY.noButton(pay)).toBe("Tell Salim it hasn't arrived")
     expect(COPY.askedAgain('Salim')).toBe("Salim says they've sent it — check again.")
     expect(COPY.askedAgainHelp).toBe("We've emailed you a new link, or open the payment in the app.")
-    expect(COPY.retracted('Salim')).toBe("Salim's payment is no longer marked as paid.")
+    expect(COPY.retracted('Salim')).toBe("Salim's payment is no longer recorded as sent.")
     expect(COPY.told('Salim')).toBe("You told Salim it hasn't arrived.")
     expect(COPY.changeAnswer('yes')).toBe("No, I haven't received it")
     expect(COPY.changeAnswer('no')).toBe('Yes, I received it')

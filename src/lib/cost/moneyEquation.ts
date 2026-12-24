@@ -116,6 +116,8 @@ export interface PositionHeadline {
   why: string | null
   /** What happens next, for somebody with no card to act on, else null. */
   next: string | null
+  /** For somebody who owes with unconfirmed money coming in: that the figure counts it, to be checked before paying. */
+  check?: string
   /** The "amounts have changed since they were frozen" line, when the headline is not that line itself. */
   stale?: string | null
 }
@@ -355,7 +357,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     lookAlikes: alike,
   }
   const words = positionWords(wordsInput)
-  const said = { text: words.headline, why: words.why, next: words.next }
+  const said = { text: words.headline, why: words.why, next: words.next, ...(words.check ? { check: words.check } : {}) }
 
   let headline: PositionHeadline
   if (overpaid > 0) headline = { kind: 'overpaid', amount: overpaid, ...said }

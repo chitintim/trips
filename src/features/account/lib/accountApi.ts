@@ -67,7 +67,7 @@ export function blockerText(b: Blocker, subject: 'you' | 'they' = 'you'): string
   const trip = b.trip_name ?? 'a trip'
   switch (b.kind) {
     case 'balance': {
-      if (b.held && you) return `A payment to you on ${trip} is waiting to be confirmed. It has to be settled before you can delete your account.`
+      if (b.held && you) return `A payment to you on ${trip} isn't confirmed yet. It has to be settled before you can delete your account.`
       const minor = b.amount_minor ?? 0
       const currency = b.currency ?? 'GBP'
       const money = formatMoneyExact(fromMinorUnits(Math.abs(minor), currency), currency)
@@ -81,7 +81,7 @@ export function blockerText(b: Blocker, subject: 'you' | 'they' = 'you'): string
     case 'open_receipt':
       return `A shared receipt on ${trip} is waiting for ${you ? 'your' : 'their'} items. Answer it first.`
     case 'open_payment':
-      return `A payment on ${trip} is marked as paid and still has to be confirmed. Get it confirmed first.`
+      return `A payment on ${trip} isn't confirmed yet. Get it sorted out first.`
     case 'only_admin':
       return `${you ? 'You are' : 'They are'} the only site admin, so this account cannot be deleted.`
     case 'admin_role':

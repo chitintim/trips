@@ -25,7 +25,10 @@ export function removalReason({
   if (guard.loading) return 'Checking the balance…'
   const money = (minor: number) => formatMoneyMinor(minor, currency)
   if (guard.hasBalance) {
-    if (guard.held) return firstName ? `${paymentWaitingFor(firstName)}. Once that's settled you can remove them.` : `${paymentWaitingFor('you')}.`
+    if (guard.held) {
+      const waiting = `${paymentWaitingFor(firstName || 'you', guard.heldDisputed)}.`
+      return !firstName || guard.heldDisputed ? waiting : `${waiting} Once that's settled you can remove them.`
+    }
     if (!firstName) return 'Settle up first.'
     const net = guard.netBalanceMinor ?? 0
     const owes = net < 0

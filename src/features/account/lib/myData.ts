@@ -170,7 +170,7 @@ async function tripMoney(tripId: string, me: string, base: string, names: (ids: 
       you_paid: major(mine?.totalPaidMinor ?? 0),
       your_share: major(mine?.totalOwedMinor ?? 0),
       balance: major(position),
-      balance_means: held ? 'a payment to you is waiting to be confirmed' : position > 0 ? 'you are owed this' : position < 0 ? 'you owe this' : 'settled',
+      balance_means: held ? 'a payment to you is not confirmed yet' : position > 0 ? 'you are owed this' : position < 0 ? 'you owe this' : 'settled',
       balance_received_payments_only: major(mine?.netBalanceMinor ?? 0),
     },
     expenses: myExpenses,

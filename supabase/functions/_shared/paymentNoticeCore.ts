@@ -381,7 +381,7 @@ export function reAskNoticeSubject(i: Pick<PaidNoticeInput, 'payerName' | 'amoun
 export function renderReAskNotice(i: PaidNoticeInput): RenderedNotice {
   const money = formatMoneyExact(i.amount, i.currency)
   const lead = `${i.payerName} says they did send ${money}. Could you check again?`
-  const footerLine = `You're getting this because ${i.payerName} paid you on ${i.tripName}. ${OFF_LINE}`
+  const footerLine = `You're getting this because ${i.payerName} says they sent you money on ${i.tripName}. ${OFF_LINE}`
   return renderReceiptRequest({ ...i, recordedByName: null }, lead, footerLine, reAskNoticeSubject(i), `${i.payerName}'s note`)
 }
 
@@ -396,16 +396,16 @@ export interface RetractedNoticeInput {
 }
 
 export function retractedNoticeSubject(i: Pick<RetractedNoticeInput, 'payerName' | 'amount' | 'currency' | 'tripName'>): string {
-  return oneLine(`${i.payerName} hasn't paid the ${formatMoneyExact(i.amount, i.currency)} yet — ${i.tripName}`)
+  return oneLine(`${i.payerName} hasn't sent the ${formatMoneyExact(i.amount, i.currency)} yet — ${i.tripName}`)
 }
 
 export function renderRetractedNotice(i: RetractedNoticeInput): RenderedNotice {
   const money = formatMoneyExact(i.amount, i.currency)
-  const lead = `${i.payerName} hasn't paid the ${money} yet — they'll mark it paid when they have.`
+  const lead = `${i.payerName} hasn't sent the ${money} yet — they'll mark it paid when they have.`
   const body = `
     <p style="margin:0 0 12px;font-size:15px;color:${INK};">Hi ${escapeHtml(i.receiverFirstName)},</p>
     <p style="margin:0;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>`
-  const footerLine = `You're getting this because ${i.payerName} had told you they paid you on ${i.tripName}. ${OFF_LINE}`
+  const footerLine = `You're getting this because ${i.payerName} had told you they sent you money on ${i.tripName}. ${OFF_LINE}`
   const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: `Open ${i.tripName}`, ctaUrl: i.tripUrl, footerLine, footer: i.footer })
   const text = [`Hi ${i.receiverFirstName},`, '', lead, '', `Open ${i.tripName}: ${i.tripUrl}`, '', footerText(footerLine, i.footer)].join('\n')
   return { subject: retractedNoticeSubject(i), html, text }
@@ -462,7 +462,7 @@ export function renderDisputedNotice(i: DisputedNoticeInput): RenderedNotice {
     <p style="margin:0 0 12px;font-size:15px;color:${INK};">Hi ${escapeHtml(i.payerFirstName)},</p>
     <p style="margin:0 0 8px;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>
     <p style="margin:0;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(hint)}</p>`
-  const footerLine = `You're getting this because you paid ${i.receiverName} on ${i.tripName}. ${OFF_LINE}`
+  const footerLine = `You're getting this because you sent ${i.receiverName} money on ${i.tripName}. ${OFF_LINE}`
   const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: `Open ${i.tripName}`, ctaUrl: i.tripUrl, footerLine, footer: i.footer })
   const text = [`Hi ${i.payerFirstName},`, '', lead, hint, '', `Open ${i.tripName}: ${i.tripUrl}`, '', footerText(footerLine, i.footer)].join('\n')
   return { subject: disputedNoticeSubject(i), html, text }

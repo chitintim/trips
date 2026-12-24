@@ -10,11 +10,11 @@ import { formatMoneyMinor } from '../../lib/formatMoney'
 import { downloadCsv } from '../../lib/csvExport'
 import type { Trip } from '../../../../types'
 import { buildStatement } from './buildStatement'
-import { buildStatementCsv, conversionLine, heldStands, notCounted, statementFilename, statementRows } from './statementCsv'
+import { buildStatementCsv, conversionLine, statementStands, notCounted, statementFilename, statementRows } from './statementCsv'
 import { SumRows } from '../../components/SumRows'
 import { displayNames } from '../../claims/claimNames'
 import { useHeldAsk } from '../useHeldAsk'
-import { paymentWaitingFor } from '../../lib/heldWords'
+import { heldIsDisputed, paymentWaitingFor } from '../../lib/heldWords'
 
 export interface StatementSheetProps {
   isOpen: boolean
@@ -22,14 +22,6 @@ export interface StatementSheetProps {
   trip: Trip
   forUserId: string
   forName: string
-}
-
-/** "You're owed £X" / "You owe £X" / "All square"; somebody else's statement names them instead of saying "you". */
-function netWords(netMinor: number, currency: string, other: string | null): string {
-  if (netMinor === 0) return 'All square'
-  const amount = formatMoneyMinor(Math.abs(netMinor), currency)
-  if (netMinor > 0) return `${other ? `${other} is` : "You're"} owed ${amount}`
-  return `${other ? `${other} owes` : 'You owe'} ${amount}`
 }
 
 const dayOf = (iso: string) => iso.slice(0, 10)
@@ -65,8 +57,9 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
   const other = user?.id === forUserId ? null : (names.get(forUserId)?.label ?? forName)
   // somebody who owes only because of money not yet confirmed: the figure stands, and nothing is to be paid yet
   const ask = useHeldAsk(trip.id, forUserId)
-  const heldLine = ask && (other ? `${paymentWaitingFor(other)}.` : ask)
-  const held = statement && heldStands(statement, other)
+  const heldLine = ask && (other ? `${paymentWaitingFor(other, heldIsDisputed(settlements, forUserId))}.` : ask)
+  const stands = statement && statementStands(statement, other)
+  const under = heldLine || stands?.line
   /** "You paid Olivia" / "Priya paid Olivia"; received the other way round. */
   const paidLine = (direction: 'sent' | 'received', name: string) =>
     direction === 'sent' ? `${other ?? 'You'} paid ${name}` : `${name} paid ${other ?? 'you'}`
@@ -81,8 +74,8 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
         <div className="space-y-6">
           <div className="space-y-1">
             <p className="text-meta text-[var(--text-muted)]">Where {other ? `${other} stands` : 'you stand'}</p>
-            <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{held ?? netWords(statement.headlineNetMinor, c, other)}</p>
-            {heldLine && <p className="text-meta text-[var(--text-muted)]">{heldLine}</p>}
+            <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{stands!.headline}</p>
+            {under && <p className="text-meta text-[var(--text-muted)]">{under}</p>}
           </div>
 
           <section aria-labelledby="stmt-expenses">
@@ -118,7 +111,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
           <section aria-labelledby="stmt-payments">
             <h3 id="stmt-payments" className="text-heading text-[var(--text-primary)]">Payments</h3>
             {statement.payments.length === 0 ? (
-              <p className="text-body text-[var(--text-muted)]">No payments yet.</p>
+              <p className="text-body text-[var(--text-muted)]">{statement.waitingForConfirmation.length > 0 ? 'No confirmed payments yet.' : 'No payments yet.'}</p>
             ) : (
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {statement.payments.map((p) => (
@@ -145,6 +138,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
                       <span className="min-w-0 break-words">
                         {sentLine(p.direction, p.otherName)}
                         {!p.counted && ` (${notCounted(p, c)})`}
+                        {p.date && <span className="block text-meta">{formatDate(dayOf(p.date))}</span>}
                       </span>
                       <span className="shrink-0 tabular-nums">{formatMoneyMinor(p.amountMinor, p.currency)}</span>
                     </li>

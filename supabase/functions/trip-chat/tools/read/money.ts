@@ -120,6 +120,8 @@ export interface MyMoneyHeadline {
   sentWaiting: number
   receivedWaiting: number
   waitingFor: string[]
+  /** `countingSentence`, where the figure counts money they have not confirmed. */
+  check: string | null
   /** Marked-paid money in another currency: not in any figure above (no exchange rate in the ledger). */
   excludedForeign: number
   /** What the words were made from: the rows of the sum use the same figures. */
@@ -203,7 +205,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     kind,
     amount,
     text: said.headline,
-    note: [said.why, said.next, card].filter(Boolean).join(' ') || null,
+    note: [said.check, said.why, said.next, card].filter(Boolean).join(' ') || null,
     ledgerKind,
     ledgerAmount,
     paid: major(mine?.totalPaidMinor ?? 0),
@@ -212,6 +214,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     receivedConfirmed: major((mine?.settlementsReceivedMinor ?? 0) - carryDebt),
     sentWaiting: major(sum(sentRows)),
     receivedWaiting: major(sum(receivedRows)),
+    check: said.check ?? null,
     waitingFor: sentRows.map((s) => nameFor(s.to_user_id)),
     excludedForeign: data.settlements.filter((s) => s.status === 'marked_paid' && !inBase(s) && (s.from_user_id === ctx.userId || s.to_user_id === ctx.userId)).length,
     words,
@@ -280,7 +283,8 @@ export async function computeMyMoneyLine(ctx: ToolCtx): Promise<string | null> {
     const h = myMoneyHeadline(m, ctx)
     const line = h.kind === 'owe' || h.kind === 'owed' ? `${h.text} overall` : h.text
     const held = heldSentence(m, ctx.userId)
-    return held ? `${line}. ${held}` : line
+    const also = held ?? h.check
+    return also ? `${line}. ${also}` : line
   } catch {
     return null
   }
@@ -313,7 +317,7 @@ function unclaimedNotes(m: MoneyComputation, onlyPaidBy?: string): Array<Record<
 export const getMyMoneyTool: ToolModule = readTool({
   name: 'get_my_money',
   description:
-    'What the signed-in person owes or is owed on this trip: the same headline as the Money page ("You owe £12.50", "£5.00 sent, waiting for Sam to confirm", "All square"), how it adds up (paid, share, payments sent and received), who they owe or are owed by, payments waiting to be confirmed, and receipts they paid for that nobody has claimed. Payments marked as sent count in the figure at once, in both directions, even before the receiver confirms (or when they say it has not arrived). Suggested payments are not paid and are not counted.',
+    'What the signed-in person owes or is owed on this trip: the same headline as the Money page ("You owe £12.50", "£5.00 sent to Sam, not confirmed yet", "All square"), how it adds up (paid, share, payments sent and received), who they owe or are owed by, payments not confirmed yet, and receipts they paid for that nobody has claimed. Payments marked as sent count in the figure at once, in both directions, even before the receiver confirms (or when they say it has not arrived). Suggested payments are not paid and are not counted.',
   statusLabel: 'Checking your money…',
   access: 'money',
   inputSchema: S.object({}),
@@ -379,7 +383,7 @@ export function mergeSettlements(data: SnapshotData, m: MoneyComputation): Settl
 export const getBalancesTool: ToolModule = readTool({
   name: 'get_balances',
   description:
-    'Everyone\'s balance on this trip: the same numbers as the Settle up page. For each person what they paid, their share, payments sent and received, and whether they owe money or are owed. Payments marked as sent and waiting to be confirmed are counted in a balance, in both directions; payments that are only suggested are not. Also lists receipts nobody has claimed yet (counted as the payer\'s own share until shared).',
+    'Everyone\'s balance on this trip: the same numbers as the Settle up page. For each person what they paid, their share, payments sent and received, and whether they owe money or are owed. Payments sent and not confirmed yet are counted in a balance, in both directions; payments that are only suggested are not. Also lists receipts nobody has claimed yet (counted as the payer\'s own share until shared).',
   statusLabel: 'Checking the balances…',
   access: 'money',
   inputSchema: S.object({}),
@@ -397,6 +401,7 @@ export const getBalancesTool: ToolModule = readTool({
     const held = snapshotHeld(data)
     // a held person is worded as their own screen words it, never as owing
     const nameFor = firstNames(ctx.roster)
+    const myCheck = myMoneyHeadline(m, ctx).check
     const heldBalance = (id: string) => {
       const received = counted.filter((s) => s.to_user_id === id).map((s) => ({ personId: s.from_user_id, name: s.from_user_id === ctx.userId ? 'you' : nameFor(s.from_user_id), minor: toMinorExact(s.amount, base) }))
       return saysTheySent(received, base, id === ctx.userId ? 'you' : nameFor(id))
@@ -419,6 +424,7 @@ export const getBalancesTool: ToolModule = readTool({
           ...(sentWaiting > 0 ? { sent_waiting: money(fromMinorUnits(sentWaiting, base)) } : {}),
           ...(toThemWaiting > 0 ? { sent_to_them_waiting: money(fromMinorUnits(toThemWaiting, base)) } : {}),
           ...(held.has(b.userId) ? { nothing_to_pay_yet: true } : {}),
+          ...(b.userId === ctx.userId && myCheck ? { note: myCheck } : {}),
           balance: held.has(b.userId) ? heldBalance(b.userId) : at === 0 ? 'All square' : at > 0 ? `Is owed ${money(net)}` : `Owes ${money(net)}`,
         }
       })

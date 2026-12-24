@@ -29,7 +29,7 @@ function title({ view, kind, amount, currency }: MoneyPosition, payees: string[]
 
 /** Under the title: the why line, what there is to check, and that the figures are final. */
 const underTitle = (trip: Trip, position: MoneyPosition): string[] =>
-  [position.why, position.view.held?.ask, position.toConfirm && 'Check it in Money.', frozen(trip) && 'Balances are frozen.'].filter(Boolean) as string[]
+  [position.why, position.view.check, position.view.held?.ask, position.toConfirm && 'Check it in Money.', frozen(trip) && 'Balances are frozen.'].filter(Boolean) as string[]
 
 const usePaidTo = (trip: Trip, position: MoneyPosition | null) => usePayees(trip, position?.kind === 'owe' && !position.view.square ? position.amount : null)
 
@@ -58,7 +58,7 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
   const notes = [
     position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`,
     ...underTitle(trip, position),
-    owe && waiting && 'You can pay now. If expenses change later, only the difference is left.',
+    owe && waiting && !position.view.check && 'You can pay now. If expenses change later, only the difference is left.',
   ].filter(Boolean) as string[]
   return (
     <Card data-testid="settle-status-card">

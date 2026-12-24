@@ -178,7 +178,7 @@ describe('held people on the lifecycle sheets', () => {
     answer({ trip_leave_check: { can_leave: false, blockers: [{ code: 'open_payment', direction: 'receive', status: 'marked_paid', other_name: 'Ben', amount: 40, currency: 'GBP' }, { code: 'balance', net_minor: -4000, currency: 'GBP' }] } })
     renderWithProviders(<LeaveTripSheet tripId="t1" tripName="Ski" userId="anna" baseCurrency="GBP" participants={money.people as never} onClose={vi.fn()} onLeft={vi.fn()} />)
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
-    expect(screen.getByRole('alert').textContent).toBe('You can’t leave Ski yet.Ben says they paid you £40.00. Confirm it first.')
+    expect(screen.getByRole('alert').textContent).toBe('You can’t leave Ski yet.Ben says they sent you £40.00. Confirm it first.')
     expect(screen.getByRole('button', { name: 'Open Money' })).toBeTruthy()
   })
 
@@ -186,7 +186,7 @@ describe('held people on the lifecycle sheets', () => {
     set()
     renderWithProviders(<ArchiveTripSheet tripId="t1" tripName="Ski" archived={false} onClose={vi.fn()} />)
     const said = screen.getByRole('dialog').textContent!
-    expect(said).toContain('A payment to Anna is waiting to be confirmed')
+    expect(said).toContain("A payment to Anna isn't confirmed yet")
     expect(said).not.toContain('Anna pays Ben')
   })
 })

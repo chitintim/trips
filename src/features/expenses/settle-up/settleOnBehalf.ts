@@ -108,7 +108,7 @@ export function settleAllConfirmLabel(count: number): string {
 export const SETTLE_ALL_WARNING =
   "Only do this if these have really been paid. It records each as paid and received on their behalf, and it's logged under your name."
 
-export const STATUS_PHRASE: Record<SettleAllRow['status'], string> = { suggested: 'not yet paid', marked_paid: 'marked paid, not confirmed' }
+export const STATUS_PHRASE: Record<SettleAllRow['status'], string> = { suggested: 'not yet paid', marked_paid: 'sent, not confirmed yet' }
 
 /** True when there is at least one payment and every one is confirmed. */
 export function isEverythingSettled(settlements: Pick<Settlement, 'status'>[]): boolean {

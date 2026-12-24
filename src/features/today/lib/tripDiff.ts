@@ -312,9 +312,9 @@ export function diffPictures(was: TripPicture, is: TripPicture, ctx: { userId: s
     const toMe = p.to === ctx.userId
     let text: string | null = null
     if (p.status === 'marked_paid' && p.disputed) text = toMe ? null : `${p.name} says your ${amount} hasn't arrived`
-    else if (p.status === 'marked_paid') text = toMe ? `${p.name} says they paid you ${amount}` : `Your ${amount} to ${p.name} is marked paid`
+    else if (p.status === 'marked_paid') text = toMe ? `${p.name} says they sent you ${amount}` : `Your ${amount} to ${p.name} is recorded, not confirmed yet`
     else if (p.status === 'confirmed') text = toMe ? `${amount} from ${p.name} is marked received` : `Your ${amount} to ${p.name} is marked received`
-    else if (old && old.status !== 'suggested') text = toMe ? `${amount} from ${p.name} is no longer marked paid` : `Your ${amount} to ${p.name} is no longer marked paid`
+    else if (old && old.status !== 'suggested') text = toMe ? `${amount} from ${p.name} is no longer recorded as sent` : `Your ${amount} to ${p.name} is no longer recorded as sent`
     if (text) add(`payment:${id}`, text, { kind: 'payment', id }, { money: true })
   }
   for (const [id, old] of Object.entries(a.payments)) {

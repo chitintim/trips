@@ -363,8 +363,8 @@ Deno.test('re-ask email: two links, wording, escaping', () => {
 
 Deno.test('retracted email: one line, no token, links to the trip', () => {
   const m = renderRetractedNotice({ receiverFirstName: 'Tim', payerName: 'Salim', amount: 105.11, currency: 'GBP', tripName: 'Japow', tripUrl: 'https://trips.fontem.ai/t1' })
-  assertEquals(m.subject, "Salim hasn't paid the £105.11 yet — Japow")
-  assertStringIncludes(m.text, "Salim hasn't paid the £105.11 yet — they'll mark it paid when they have.")
+  assertEquals(m.subject, "Salim hasn't sent the £105.11 yet — Japow")
+  assertStringIncludes(m.text, "Salim hasn't sent the £105.11 yet — they'll mark it paid when they have.")
   assertFalse(m.text.includes('confirm-payment'))
   assertStringIncludes(m.html, 'href="https://trips.fontem.ai/t1"')
   const evil = renderRetractedNotice({ receiverFirstName: '<b>', payerName: '<i>', amount: 1, currency: 'GBP', tripName: '<u>', tripUrl: 'https://x.y' })

@@ -25,7 +25,7 @@ Deno.test('snapshotBalances: a waiting payment is counted, whichever way it went
 Deno.test('the to-do engine takes the figure as given and says one can pay already', () => {
   const settlements = [row('olivia', 'sam', 40)]
   const s = { trip, participants: people, allParticipants: people, sections: [], votes: [], passes: [], actions: [], checklists: [], expenses: [], settlements, balances: snapshotBalances(data(settlements), NOW), travelEvents: [], bookings: [] } as unknown as TripSnapshot
-  assertEquals(computeInfo(s, 'sam', NOW).map((i) => i.text), ['You owe £140.00. You can pay now, and if expenses change later, only the difference is left.'])
+  assertEquals(computeInfo(s, 'sam', NOW).map((i) => i.text), ['You owe £140.00, counting the £40.00 olivia says they sent you. Check that in Money before you pay.'])
   const freeze = computeTodos(s, 'olivia', NOW).find((t) => t.id === 'org_setup:freeze')
   assertEquals([freeze?.title, freeze?.unblocks], ['Freeze balances', 1])
   assertEquals([freezeBalancesTitle, unblocksLabel(1), unblocksLabel(3)], ['Freeze balances', '1 person has something to pay', '3 people have something to pay'])

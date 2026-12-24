@@ -51,7 +51,7 @@ for (const c of held.cases as Any[]) {
   // the organiser's "Freeze balances" line, which the assistant reads out (get_waiting_on)
   Deno.test(`the line under "Freeze balances": ${c.name}`, () => {
     const line = computeWaitingOn(assembleTripSnapshot(snapshotData(c, false), NOW), NOW).byItem.find((i) => i.id.endsWith(':freeze'))?.detail ?? ''
-    if (isHeld) assertEquals(line, '1 person has a payment waiting to be confirmed')
+    if (isHeld) assertEquals(line, '1 person has a payment not confirmed yet')
     else assert(!line.includes('waiting to be confirmed'), line)
   })
 
@@ -63,3 +63,16 @@ for (const c of held.cases as Any[]) {
     }
   })
 }
+
+// wording review 164, M6: somebody who really owes and has unconfirmed money coming in is reminded, and told to check it first
+Deno.test('the reminder email of a real debtor with money coming in says the figure counts it', async () => {
+  const c = (held.cases as Any[]).find((x) => x.name === 'a debt that stood before the waiting money')
+  const r = rows(c)
+  const w = world({
+    trips: [r.trip], trip_actions: [], users: held.people.map((u) => user(u, u)), trip_participants: held.people.map((u) => person(r.trip.id, u, u === 'olivia' ? { role: 'organizer' } : {})),
+    expenses: r.expenses, expense_splits: r.expense_splits, settlements: r.settlements,
+  })
+  await w.run()
+  const sent = JSON.stringify(w.sender)
+  assert(sent.includes('Counting the £40.00 olivia says they sent you. Check that in Money before you pay.'), sent.slice(0, 2000))
+})

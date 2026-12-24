@@ -107,13 +107,13 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   const paidVia = (s.payment_method || s.notes) && s.status !== 'suggested' && !(variant === 'confirm' && !showNote)
   const menu = <OnBehalfMenu paymentLabel={`${fromName} to ${toName}`} actions={behalfActions} disabled={c.behalfBusy} onSelect={(a) => c.onBehalf(s, a)} />
   const person = fromMe ? { id: s.to_user_id, name: toName } : { id: s.from_user_id, name: fromName }
-  const words = paymentSentence(fromName, toName, fromMe, toMe, s.status !== 'suggested')
+  const words = paymentSentence(fromName, toName, fromMe, toMe, s.status !== 'suggested', s.status === 'confirmed')
 
   const details = (
     <>
       {paidVia && (
         <p className="text-meta text-[var(--text-muted)]">
-          Paid via {s.payment_method ?? 'an unspecified method'} on {paidDate}
+          {s.status === 'confirmed' ? 'Paid via' : 'Sent by'} {s.payment_method ?? 'an unspecified method'} on {paidDate}
           {showNote ? ` — "${s.notes}"` : ''}
         </p>
       )}

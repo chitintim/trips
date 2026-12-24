@@ -21,26 +21,26 @@ const TWO_FROM_PRIYA: LookAlike = { direction: 'received', name: 'Priya', minor:
 
 describe('the headline, the why line and the what-next line (141 section 1.3)', () => {
   it.each([
-    ['M1', words(-10000, [got(O, 4000)]), w('You owe £140.00', "That's the £100.00 you owed, plus £40.00 Olivia says they sent you, which you'd be paying back.", null)],
+    ['M1', words(-10000, [got(O, 4000)]), { ...w('You owe £140.00', "That's the £100.00 you owed, plus £40.00 Olivia says they sent you, which you'd be paying back.", null), check: "Counting the £40.00 Olivia says they sent you. Check that in Money before you pay." }],
     ['M2', words(10000, [sent(P, 4000)]), w("You're owed £140.00", "That's the £100.00 you were owed, plus £40.00 you sent Priya, which they'd be paying back.", "Priya hasn't confirmed the £40.00 yet. If you didn't send it, take it back in Settle up and you're owed £100.00.")],
     ['M3', words(-10000, [sent(O, 4000)]), w('You owe £60.00', "That's the £100.00 you owed, less £40.00 you sent Olivia.", "Olivia hasn't confirmed the £40.00 yet. £60.00 is what's left once they do.")],
     ['M4', words(10000, [got(P, 4000)]), w("You're owed £60.00", "That's the £100.00 you were owed, less £40.00 Priya says they sent you.", null)],
-    ['M5', words(-10000, [sent(O, 10000)]), w('£100.00 sent, waiting for Olivia to confirm', "That's everything you owed.", null)],
+    ['M5', words(-10000, [sent(O, 10000)]), w('£100.00 sent to Olivia, not confirmed yet', "That's everything you owed.", null)],
     ['M6', words(10000, [got(P, 10000)]), w('Priya says they sent you £100.00', "That's everything you were owed.", null)],
     ['M7', words(-10000, [sent(O, 15000)]), w("You've sent £50.00 more than you owe", 'You owed £100.00 and sent Olivia £150.00.', 'The £50.00 is owed back to you once Olivia confirms the payment arrived.')],
-    ['M8', words(10000, [got(P, 15000)]), w('You owe £50.00', 'You were owed £100.00 and Priya says they sent you £150.00, so £50.00 would go back.', null)],
+    ['M8', words(10000, [got(P, 15000)]), { ...w('You owe £50.00', 'You were owed £100.00 and Priya says they sent you £150.00, so £50.00 would go back.', null), check: "Counting the £150.00 Priya says they sent you. Check that in Money before you pay." }],
     ['M9', words(0, [sent(O, 4000)]), w("You've sent £40.00 more than you owe", "You didn't owe anything and sent Olivia £40.00.", "It's owed back to you once Olivia confirms it arrived.")],
-    ['M10', words(0, [got(P, 4000)]), w('You owe £40.00', 'You were all square and Priya says they sent you £40.00, so that would go back.', null)],
+    ['M10', words(0, [got(P, 4000)]), { ...w('You owe £40.00', 'You were all square and Priya says they sent you £40.00, so that would go back.', null), check: "Counting the £40.00 Priya says they sent you. Check that in Money before you pay." }],
     ['M11', words(-10000, [sent(O, 3000)], [TWO_TO_OLIVIA]), w('You owe £70.00', "That's the £100.00 you owed, less £30.00 you sent Olivia. Two payments of £30.00 look the same, so it's counted once until that's sorted out.", 'If you sent both, £40.00 is left once Olivia confirms them. If you sent one, take the other back in Settle up.')],
     ['M12', words(10000, [got(P, 3000)], [TWO_FROM_PRIYA]), w("You're owed £70.00", "That's the £100.00 you were owed, less £30.00 Priya says they sent you. Two payments of £30.00 look the same, so it's counted once until that's sorted out.", null)],
     ['M13', words(-10000, [sent(O, 4000, true)]), w('You owe £60.00', "That's the £100.00 you owed, less £40.00 you sent Olivia. Olivia says it hasn't arrived.", "It still counts for now, so nobody asks you for it twice. If you didn't send it, take it back in Settle up and you owe £100.00.")],
     ['M14', words(10000, [got(P, 4000, true)]), w("You're owed £60.00", "That's the £100.00 you were owed, less £40.00 you said hasn't arrived.", "It still counts until Priya answers. If they take it back, you're owed £100.00.")],
-    ['M15', words(-10000, [got(O, 4000, true)]), w('You owe £140.00', "That's the £100.00 you owed, plus £40.00 you said hasn't arrived.", 'Leave the £40.00 until Olivia answers. If they take it back, you owe £100.00.')],
+    ['M15', words(-10000, [got(O, 4000, true)]), { ...w('You owe £140.00', "That's the £100.00 you owed, plus £40.00 you said hasn't arrived.", 'Leave the £40.00 until Olivia answers. If they take it back, you owe £100.00.'), check: "Counting the £40.00 Olivia says they sent you. Check that in Money before you pay." }],
     ['M16', words(10000, [sent(P, 4000, true)]), w("You're owed £140.00", "That's the £100.00 you were owed, plus £40.00 you sent Priya. Priya says it hasn't arrived.", "It still counts for now. If you didn't send it, take it back in Settle up and you're owed £100.00.")],
     ['M17', words(-10000, [sent(O, 10000, true)]), w("£100.00 sent, and Olivia says it hasn't arrived", "That's everything you owed.", "It still counts for now. If you didn't send it, take it back in Settle up and you owe £100.00.")],
-    ['M18, you owed', words(-10000, [got(O, 4000), sent({ personId: 't', name: 'Tom' }, 2000)]), w('You owe £120.00', 'Before these, you owed £100.00. You sent Tom £20.00, not confirmed yet. Olivia says they sent you £40.00, not confirmed yet.', 'How this adds up shows the sum.')],
+    ['M18, you owed', words(-10000, [got(O, 4000), sent({ personId: 't', name: 'Tom' }, 2000)]), { ...w('You owe £120.00', 'Before these, you owed £100.00. You sent Tom £20.00, not confirmed yet. Olivia says they sent you £40.00, not confirmed yet.', 'How this adds up shows the sum.'), check: "Counting the £40.00 Olivia says they sent you. Check that in Money before you pay." }],
     ['M18, you were owed', words(10000, [got(O, 4000), got(P, 2000)]), w("You're owed £40.00", 'Before these, you were owed £100.00. Olivia says they sent you £40.00, not confirmed yet. Priya says they sent you £20.00, not confirmed yet.', 'How this adds up shows the sum.')],
-    ['M18, all square', words(0, [sent(O, 3000), got(P, 3000)]), w('£30.00 sent, waiting for Olivia to confirm', 'Before these, you were all square. You sent Olivia £30.00, not confirmed yet. Priya says they sent you £30.00, not confirmed yet.', 'How this adds up shows the sum.')],
+    ['M18, all square', words(0, [sent(O, 3000), got(P, 3000)]), w('£30.00 sent to Olivia, not confirmed yet', 'Before these, you were all square. You sent Olivia £30.00, not confirmed yet. Priya says they sent you £30.00, not confirmed yet.', 'How this adds up shows the sum.')],
   ])('%s', (_id, actual, expected) => expect(actual).toEqual(expected))
 
   it('M7 with several people sent to says "they"', () => {
@@ -48,7 +48,7 @@ describe('the headline, the why line and the what-next line (141 section 1.3)', 
       w("You've sent £50.00 more than you owe", 'You owed £100.00 and sent Olivia and Tom £150.00.', 'The £50.00 is owed back to you once they confirm the payments arrived.'),
     )
     expect(words(10000, [got(P, 8000), got({ personId: 't', name: 'Tom' }, 7000)])).toEqual(
-      w('You owe £50.00', 'You were owed £100.00 and Priya and Tom say they sent you £150.00, so £50.00 would go back.', null),
+      { ...w('You owe £50.00', 'You were owed £100.00 and Priya and Tom say they sent you £150.00, so £50.00 would go back.', null), check: 'Counting the £150.00 Priya and Tom say they sent you. Check that in Money before you pay.' },
     )
   })
   it('says nothing under a figure with nothing waiting', () => {

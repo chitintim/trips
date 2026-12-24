@@ -97,7 +97,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     const what = formatMinor(toMinorExact(same.amount, base), base)
     return refuse(
       v.direction === 'i_paid'
-        ? `A payment of ${what} to ${other.name} is already recorded and waiting for them to confirm it. ${openSettle}`
+        ? `A payment of ${what} to ${other.name} is already recorded and not confirmed yet. ${openSettle}`
         : `${other.name} has already recorded paying you ${what}; confirm that payment instead of adding another. Offer open_screen with target "payment" and id "${same.id}".`,
     )
   }

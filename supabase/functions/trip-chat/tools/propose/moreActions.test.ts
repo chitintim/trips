@@ -176,7 +176,7 @@ Deno.test('payment: refusals follow record_payment', async () => {
     [owing, pay({ currency: 'JPY' }), /trip currency/],
     [owing, pay({ date: '2026-11-18' }), /hasn't happened/],
     [owing, pay({ amount: '40.00' }), /more than the person owes \(£10.00/],
-    [{ ...owing, settlements: waiting(ME, SAM) }, pay(), /already recorded and waiting/],
+    [{ ...owing, settlements: waiting(ME, SAM) }, pay(), /already recorded and not confirmed/],
     // a payment they already marked: confirm that one, never a second
     [{ settlements: waiting(SAM, ME) }, pay({ direction: 'they_paid_me', amount: '5' }), /confirm that payment/],
   ]

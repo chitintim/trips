@@ -24,7 +24,7 @@ describe('what stands in the way of leaving', () => {
       'me',
     )
     expect(a).toMatch(/only organiser/)
-    expect(b).toBe('Alex says they paid you £12.50. Confirm it first.')
+    expect(b).toBe('Alex says they sent you £12.50. Confirm it first.')
   })
 })
 

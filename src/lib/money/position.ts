@@ -128,3 +128,10 @@ export function carryableDebts(input: PositionInput): Map<string, number> {
 export function heldPayers(input: PositionInput): Set<string> {
   return new Set([...carryableDebts(input)].filter(([, most]) => most === 0).map(([id]) => id))
 }
+
+/** The payments somebody says they sent `userId` that are not confirmed and that the figure counts (a look-alike pair once), in the trip's currency. */
+export function receivedWaiting<S extends { to_user_id: string; status: string | null }>(settlements: ReadonlyArray<S>, userId: string, baseCurrency: string): S[] {
+  // (the to-do engine's rows carry fewer columns than a full one; the count reads none of the missing ones)
+  const counted = countWaiting([...settlements] as unknown as Settlement[], baseCurrency)
+  return settlements.filter((s, i) => s.to_user_id === userId && counted[i]!.status !== s.status)
+}

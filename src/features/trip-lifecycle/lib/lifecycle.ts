@@ -56,7 +56,7 @@ export function blockerSentences(
   /** Settle up's own rows (`people/lib/settleRows`), for "to whom". */
   rows: ReadonlyArray<{ from: string; to: string; fromName: string; toName: string; minor: number }> = [],
   /** Who owes only because of money not yet confirmed (`heldPayers`), and, for the reader, whether they have said it hasn't arrived. */
-  held: { ids: ReadonlySet<string>; disputed: boolean } = { ids: new Set(), disputed: false },
+  held: { ids: ReadonlySet<string>; disputed: boolean; /** Which held people have answered that it hasn't arrived. */ disputedIds?: ReadonlySet<string> } = { ids: new Set(), disputed: false },
 ): string[] {
   const meHeld = held.ids.has(userId)
   const sentences = blockers.flatMap((b) => {
@@ -71,8 +71,8 @@ export function blockerSentences(
         const money = formatMoneyMinor(toMinorUnits(Number(b.amount), b.currency as string), b.currency as string)
         const who = b.other_name ?? 'someone'
         if (b.direction === 'receive') {
-          if (meHeld && held.disputed && b.status === 'marked_paid') return [`${who} says they paid you ${money}. ${HELD_DISPUTED}`]
-          return [b.status === 'marked_paid' ? `${who} says they paid you ${money}. Confirm it first.` : `${who} is due to pay you ${money}. Settle up first.`]
+          if (meHeld && held.disputed && b.status === 'marked_paid') return [`${who} says they sent you ${money}. ${HELD_DISPUTED}`]
+          return [b.status === 'marked_paid' ? `${who} says they sent you ${money}. Confirm it first.` : `${who} is due to pay you ${money}. Settle up first.`]
         }
         // a listed payment of a held person is not asked for
         if (meHeld && b.status !== 'marked_paid') return []
@@ -91,7 +91,7 @@ export function blockerSentences(
         }
         return named.map((t) => {
           // somebody held is listed as paying, and pays nothing until they have answered
-          if (net > 0 && held.ids.has(t.from)) return `${paymentWaitingFor(t.fromName)}.`
+          if (net > 0 && held.ids.has(t.from)) return `${paymentWaitingFor(t.fromName, held.disputedIds?.has(t.from))}.`
           const money = formatMoneyMinor(t.minor, currency)
           return net < 0 ? `You still owe ${t.toName} ${money}. Settle up first.` : `${t.fromName} still owes you ${money}. Settle up first.`
         })

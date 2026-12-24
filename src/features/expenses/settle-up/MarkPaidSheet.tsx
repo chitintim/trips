@@ -119,7 +119,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
             verb: 'settlement_marked_paid',
             entity: { type: 'settlement', id: settlement.id, label: `You → ${toName}` }, // design-ok: the activity log's wording
           })
-          showToast({ type: 'success', message: `Marked as paid — waiting for ${toName} to confirm.` })
+          showToast({ type: 'success', message: `Recorded, not confirmed yet. ${toName} is asked to confirm it.` })
           onClose()
         },
         onError: (err) => {
@@ -136,7 +136,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         onSubmit={handleSave}
         submitLabel="Mark as paid"
         pending={updateStatus.isPending}
-        blocked={alreadyMarked ? { text: 'This payment is already marked as paid.' } : null}
+        blocked={alreadyMarked ? { text: 'This payment is already recorded.' } : null}
         missing={
           method === 'Other' && !customMethod.trim()
             ? { text: 'Name the method.', field: 'mark-paid-method' }

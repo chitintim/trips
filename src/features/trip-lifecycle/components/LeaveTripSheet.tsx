@@ -52,7 +52,7 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   const heldIds = money
     ? heldPayers({ expenses: money.expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen: trip?.settlement_snapshot != null })
     : new Set<string>()
-  const held = { ids: heldIds, disputed: heldIsDisputed(settlements, userId) }
+  const held = { ids: heldIds, disputed: heldIsDisputed(settlements, userId), disputedIds: new Set([...heldIds].filter((id) => heldIsDisputed(settlements, id))) }
 
   // Everyone's balance, only to name who to pay; whether the person may leave is the database's answer.
   let balances: PersonBalance[] | null = null

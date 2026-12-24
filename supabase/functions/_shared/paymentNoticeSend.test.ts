@@ -416,7 +416,7 @@ Deno.test('retracted notice: needs suggested + an earlier paid notice, one per r
   assertEquals(r, { sent: true, reason: null })
   const mail = s.sent.at(-1)!
   assertEquals(mail.toEmail, 'r@x.co')
-  assertEquals(mail.subject, "Salim hasn't paid the £105.11 yet — Japow")
+  assertEquals(mail.subject, "Salim hasn't sent the £105.11 yet — Japow")
   assert(a.tables.notifications.some((n) => n.dedupe_key === 'notice:retracted:s1:recv:1' && n.kind === 'payment_retracted_notice'))
   assertEquals(a.tables.activity_feed.filter((x) => x.verb === 'settlement_retracted').length, 1)
   // a repeated call (double tap) sends nothing and writes nothing more

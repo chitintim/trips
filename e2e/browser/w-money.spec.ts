@@ -40,7 +40,7 @@ test("what I'm owed adds up as printed, and the list starts at least 200px highe
   await expect(page.locator('main')).toContainText("That's the £5,919.79 you were owed, less £150.00 Jun says they sent you.")
   expect(591979 - 15000).toBe(576979)
   expect(765522 - 133543 - 40000).toBe(591979)
-  await expect(page.getByText('Waiting for you to confirm', { exact: true })).toBeVisible()
+  await expect(page.getByText('Not confirmed yet', { exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText('not in the balances')
   await expect(page.locator('main')).toContainText('your part ¥5,500 (£28.60)')
   await expect(page.getByText(/Before the trip/)).toHaveCount(1)

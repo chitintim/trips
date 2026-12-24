@@ -144,8 +144,7 @@ describe('(a) one person, one set of words', () => {
     else expect(said.row).toContain('All square')
     expect(said.statement.headline).toBe(headline)
     expect(said.assistant.text).toBe(headline)
-    // (the statement sheet words money sent past a debt as the sum's result, as its last row does: not part of the held ruling)
-    if (name !== 'overpaid') expect(said.sheet).toContain(headline)
+    expect(said.sheet).toContain(headline)
     const held = name.startsWith('held')
     if (held) {
       // nothing they can read says they owe, or that they are square
@@ -199,7 +198,7 @@ describe('(b) after "Only one arrived"', () => {
     }
     expect(said.money).toContain("Anna says it hasn't arrived")
     expect(said.statement.headline).toBe(said.headline)
-    expect(said.statementLast).toBe("You're owed £30.00")
+    expect(said.statementLast).toBe('More than you owed £30.00')
     expect(said.assistant).toEqual({ text: said.headline, held: null })
     expect(said.cost).not.toContain('You can pay now')
     expect(said.payees).toEqual([])

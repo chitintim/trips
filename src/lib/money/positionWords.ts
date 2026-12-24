@@ -70,6 +70,28 @@ export function saysTheySent(received: ReadonlyArray<Pick<Waiting, 'personId' | 
   return `${names} ${several ? 'say' : 'says'} they sent ${to} ${print(sumOf(received), currency)}`
 }
 
+/**
+ * For somebody who owes, not held, with money coming in that they have not confirmed: the figure counts it, and they are told before they pay
+ * (wording review 164, M6). `to` names them on somebody else's screen.
+ */
+export function countingSentence(received: ReadonlyArray<Pick<Waiting, 'personId' | 'name' | 'minor'>>, currency: string, to = 'you'): string {
+  const { names, several } = peopleOf(received)
+  const clause = `Counting the ${print(sumOf(received), currency)} ${names} ${several ? 'say' : 'says'} they sent ${to}.`
+  return to === 'you' ? `${clause} Check that in Money before you pay.` : clause
+}
+
+/** `countingSentence` run on after a headline: "You owe £140.00, counting …". */
+export const withCounting = (headline: string, sentence: string) => `${headline}, c${sentence.slice(1)}`
+
+/** Money sent past a debt, about somebody else. */
+export const sentTooMuch = (who: string, minor: number, currency: string) => `${who} has sent ${print(minor, currency)} more than they owe`
+
+/** When money sent past a debt comes back. */
+export function owedBackOnce(sent: ReadonlyArray<Pick<Waiting, 'personId' | 'name'>>): string {
+  const { names, several } = peopleOf(sent)
+  return `It's owed back to you once ${names} ${several ? 'confirm they' : 'confirms it'} arrived.`
+}
+
 /** One person's line between the reader and somebody else. A held reader is not told they owe it. */
 export const pairAmount = (theyOweMe: boolean, amount: string, held: boolean) => (theyOweMe ? `owes you ${amount}` : held ? `${amount} would go back` : `you owe ${amount}`)
 
@@ -83,7 +105,7 @@ function headlineOf(i: PositionWordsInput, sent: Waiting[], received: Waiting[])
   if (sent.length > 0) {
     const { names, several } = peopleOf(sent)
     if (received.length === 0 && sent.every((p) => p.disputed)) return `${money(sumOf(sent))} sent, and ${names} ${several ? 'say' : 'says'} it hasn't arrived`
-    return `${money(sumOf(sent))} sent, waiting for ${names} to confirm`
+    return `${money(sumOf(sent))} sent to ${names}, not confirmed yet`
   }
   if (received.length > 0) return saysTheySent(received, i.currency)
   return 'All square'
@@ -168,7 +190,7 @@ function several(i: PositionWordsInput, sent: Waiting[], received: Waiting[]): W
   return { why: lines.join(' '), next: 'How this adds up shows the sum.' }
 }
 
-export function positionWords(i: PositionWordsInput): { headline: string; why: string | null; next: string | null } {
+export function positionWords(i: PositionWordsInput): { headline: string; why: string | null; next: string | null; /** `countingSentence`, where it applies. */ check?: string } {
   const sent = i.waiting.filter((p) => p.direction === 'sent')
   const received = i.waiting.filter((p) => p.direction === 'received')
   const headline = headlineOf(i, sent, received)
@@ -187,7 +209,8 @@ export function positionWords(i: PositionWordsInput): { headline: string; why: s
     const left = -i.ledgerMinor - own.count * own.minor
     next = own.direction === 'sent' && own.count === 2 && left > 0 ? `If you sent both, ${print(left, i.currency)} is left once ${own.name} confirms them. If you sent one, take the other back in Settle up.` : null
   }
-  return { headline, why: [why, ...i.lookAlikes.filter((l) => l !== own).map(twice)].join(' '), next }
+  const check = i.positionMinor < 0 && !i.held && received.length > 0 ? { check: countingSentence(received, i.currency) } : {}
+  return { headline, why: [why, ...i.lookAlikes.filter((l) => l !== own).map(twice)].join(' '), next, ...check }
 }
 
 /** The receiver's card (M20 to M24, M26). before/now = the RECEIVER's position without and with this payment. */

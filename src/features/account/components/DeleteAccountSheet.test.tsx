@@ -59,7 +59,7 @@ describe('DeleteAccountSheet', () => {
     expect(await screen.findByText(/Comments and notes you wrote on trips stay/)).toBeTruthy()
     expect(screen.getByText(/make someone else an organiser first, or archive or delete the trip/)).toBeTruthy()
     expect(blockerText({ kind: 'balance', trip_name: 'Sicily', amount_minor: -100, currency: 'GBP', archived: true })).toMatch(/unarchive/)
-    expect(blockerText({ kind: 'open_payment', trip_name: 'Sicily' })).toMatch(/marked as paid/)
+    expect(blockerText({ kind: 'open_payment', trip_name: 'Sicily' })).toMatch(/isn't confirmed yet/)
   })
 
   it('shows the server answer when it is unfinished and lets the person press again', async () => {

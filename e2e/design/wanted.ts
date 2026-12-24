@@ -106,7 +106,7 @@ export const WANTED: Wanted[] = [
   w('archive-money-owed', 'organiser', J, 'money still owed', ['Some money isn', 'pays'], '120 P3, 124 W1'),
   w('archive-somebody-else-did', 'organiser', J, 'another organiser archived while the sheet was open', ['Already archived', 'Somebody did it just before you'], '120 P3'),
   // ------------------------------------------------------------- P4: money, explained
-  w('money-owed-sentence', 'organiser', `${J}/money`, 'Olivia is owed, a payment waits', ["You're owed £5,769.79", 'Waiting for you to confirm'], '120 P4, 124 W1'),
+  w('money-owed-sentence', 'organiser', `${J}/money`, 'Olivia is owed, a payment waits', ["You're owed £5,769.79", 'Not confirmed yet'], '120 P4, 124 W1'),
   w('money-owing-sentence', 'participant', `${J}/money`, 'Priya owes', ['You owe £1,205.45'], '120 P4'),
   w('money-sum-organiser', 'organiser', `${J}/money`, 'How this adds up, for the person owed', ['The biggest parts', 'By category and day'], '120 P4'),
   w('money-sum-participant', 'participant', `${J}/money`, 'How this adds up, for the person who owes', ['To settle up', 'You pay'], '120 P4'),

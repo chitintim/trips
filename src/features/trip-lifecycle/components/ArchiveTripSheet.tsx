@@ -84,14 +84,14 @@ export function ArchiveTripSheet(props: Props) {
                   </p>
                 ))}
               {/* still not settled, and nothing for them to pay: said once for each person */}
-              {[...new Set(open.filter((r) => r.held).map((r) => r.fromName))].map((name) => (
-                <p key={name}>{paymentWaitingFor(name)}</p>
+              {[...new Map(open.filter((r) => r.held).map((r) => [r.fromName, !!r.heldDisputed]))].map(([name, disputed]) => (
+                <p key={name}>{paymentWaitingFor(name, disputed)}</p>
               ))}
               <p>Who owes what stays visible, but nobody can record a payment until the trip is unarchived.</p>
             </Banner>
           )}
           <ul className="list-disc space-y-1 pl-6 text-body text-[var(--text-secondary)]">
-            <li>A payment already marked as paid can still be confirmed.</li>
+            <li>A payment already sent can still be confirmed.</li>
             <li>No reminder emails are sent.</li>
             <li>An organiser can find it under “Archived” and unarchive it at any time.</li>
           </ul>

@@ -425,7 +425,7 @@ test.describe('receipts, settling up and the list', () => {
     await money(page, mock)
     await expect(page.getByText('Note from Pat: "Sent from the airport"')).toBeVisible()
     await expect(page.getByText(/so £[\d.,]+ of this is extra\./)).toBeVisible()
-    await expect(page.getByText('Waiting for you to confirm', { exact: true })).toBeVisible()
+    await expect(page.getByText('Not confirmed yet', { exact: true })).toBeVisible()
   })
 
   test('twenty expenses and an older payment: "Show earlier" reaches it', async ({ page, mock }) => {
@@ -439,9 +439,9 @@ test.describe('receipts, settling up and the list', () => {
     }
     mock.db.settlements.push({ ...mock.db.settlements[0], id: '00000000-0000-4000-9000-000000000002', trip_id: ID.tripPlan, amount: 3, settled_at: '2026-04-01T10:00:00.000Z' })
     await money(page, mock)
-    await expect(page.getByText('Pat Participant paid you')).toHaveCount(0)
+    await expect(page.getByText('Pat Participant sent you')).toHaveCount(0)
     await page.getByRole('button', { name: 'Show earlier' }).click()
-    await expect(page.getByText('Pat Participant paid you')).toBeVisible()
+    await expect(page.getByText('Pat Participant sent you')).toBeVisible()
   })
 
   test('the itemised editor: its panel belongs to its tab, and printed prices say so', async ({ page, mock }) => {

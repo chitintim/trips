@@ -1063,7 +1063,7 @@
             "headline": {
               "kind": "sent_waiting",
               "amount": 30,
-              "text": "£30.00 sent, waiting for Alice to confirm",
+              "text": "£30.00 sent to Alice, not confirmed yet",
               "note": "That's everything you owed."
             },
             "paid": 0,
@@ -1335,7 +1335,7 @@
             "headline": {
               "kind": "sent_waiting",
               "amount": 30,
-              "text": "£30.00 sent, waiting for Alice to confirm",
+              "text": "£30.00 sent to Alice, not confirmed yet",
               "note": "That's everything you owed."
             },
             "paid": 0,
@@ -1473,7 +1473,7 @@
             "headline": {
               "kind": "sent_waiting",
               "amount": 30,
-              "text": "£30.00 sent, waiting for Alice to confirm",
+              "text": "£30.00 sent to Alice, not confirmed yet",
               "note": "That's everything you owed. Two payments of £30.00 look the same, so it's counted once until that's sorted out."
             },
             "paid": 0,

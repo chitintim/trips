@@ -212,17 +212,17 @@ describe('S4: the Leave trip sheet', () => {
   const anna = [{ userId: 'anna', name: 'Anna', netBalanceMinor: -5000 }]
 
   it('tells a held person once to confirm the payment', () => {
-    expect(blockerSentences(blockers, anna, 'anna', rows, { ids: new Set(['anna']), disputed: false })).toEqual(['Ben says they paid you £150.00. Confirm it first.'])
+    expect(blockerSentences(blockers, anna, 'anna', rows, { ids: new Set(['anna']), disputed: false })).toEqual(['Ben says they sent you £150.00. Confirm it first.'])
   })
 
   it('tells a held person who has said it has not arrived that nothing is to be paid', () => {
-    expect(blockerSentences(blockers, anna, 'anna', rows, { ids: new Set(['anna']), disputed: true })).toEqual([`Ben says they paid you £150.00. ${DISPUTED}`])
+    expect(blockerSentences(blockers, anna, 'anna', rows, { ids: new Set(['anna']), disputed: true })).toEqual([`Ben says they sent you £150.00. ${DISPUTED}`])
   })
 
   it('tells the person a held one is listed as paying that a payment is waiting, not that they still owe', () => {
     const ben = [{ userId: 'ben', name: 'Ben', netBalanceMinor: 5000 }]
     const own: LeaveBlocker[] = [{ code: 'balance', net_minor: 5000, currency: 'GBP' }]
-    expect(blockerSentences(own, ben, 'ben', rows, { ids: new Set(['anna']), disputed: false })).toEqual(['A payment to Anna is waiting to be confirmed.'])
+    expect(blockerSentences(own, ben, 'ben', rows, { ids: new Set(['anna']), disputed: false })).toEqual(["A payment to Anna isn't confirmed yet."])
   })
 
   it('says a debt once, not twice, to a person who really owes', () => {
@@ -240,8 +240,8 @@ describe('S5: sentences to organisers', () => {
   const reason = ({ held, firstName = 'Anna' }: { held: boolean; firstName?: string }) => removalReason({ isSoleOrganizer: false, guard: { ...guard, held }, firstName, currency: 'GBP', rows: [{ name: 'Ben', minor: 5000 }] })
 
   it('removal: a held person has a payment waiting, and nothing to pay', () => {
-    expect(reason({ held: true })).toBe("A payment to Anna is waiting to be confirmed. Once that's settled you can remove them.")
-    expect(reason({ held: true, firstName: '' })).toBe('A payment to you is waiting to be confirmed.')
+    expect(reason({ held: true })).toBe("A payment to Anna isn't confirmed yet. Once that's settled you can remove them.")
+    expect(reason({ held: true, firstName: '' })).toBe("A payment to you isn't confirmed yet.")
     expect(reason({ held: false })).toBe("Anna still has £50.00 to pay: £50.00 to Ben. Once that's settled you can remove them.")
   })
 
@@ -253,10 +253,10 @@ describe('S5: sentences to organisers', () => {
 
   it('the freeze to-do counts both kinds truthfully', () => {
     expect(unblocksLabel(1, 0)).toBe('1 person has something to pay')
-    expect(unblocksLabel(1, 1)).toBe('1 person has a payment waiting to be confirmed')
-    expect(unblocksLabel(2, 2)).toBe('2 people have a payment waiting to be confirmed')
-    expect(unblocksLabel(3, 1)).toBe('2 people have something to pay, 1 has a payment waiting to be confirmed')
-    expect(unblocksLabel(3, 2)).toBe('1 person has something to pay, 2 have a payment waiting to be confirmed')
+    expect(unblocksLabel(1, 1)).toBe('1 person has a payment not confirmed yet')
+    expect(unblocksLabel(2, 2)).toBe('2 people have a payment not confirmed yet')
+    expect(unblocksLabel(3, 1)).toBe('2 people have something to pay, 1 has a payment not confirmed yet')
+    expect(unblocksLabel(3, 2)).toBe('1 person has something to pay, 2 have a payment not confirmed yet')
   })
 })
 

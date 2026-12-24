@@ -43,7 +43,7 @@ export type UnsubscribeReply =
   | { ok: false; state: 'invalid' | 'unavailable' | 'error' }
 
 const SIGN_IN = 'Sign-in emails always come.'
-const PERSONAL_STILL = 'Emails still come when somebody says they paid you, when there is a receipt to fill in and when a place is offered to you.'
+const PERSONAL_STILL = 'Emails still come when somebody says they sent you money, when there is a receipt to fill in and when a place is offered to you.'
 
 /** What keeps arriving after this link's switch is off, in the page's words. */
 export function stillComes(scope: 'all' | 'trip' | 'personal', now: { reminders: boolean; personal: boolean | null } | null, everything = false): string {

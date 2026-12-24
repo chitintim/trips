@@ -172,11 +172,15 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
   const receivedConfirmed = major((mine?.settlementsReceivedMinor ?? 0) - carryDebt)
 
   const sentSentence = (list: Settlement[]) => `${money(major(sum(list)))} sent, waiting for ${to(list)} to confirm`
-  const notArrived = disputed(sentRows).map((s) => `${nameFor(s.to_user_id)} says ${money(s.amount)} hasn't arrived`)
+  // One sentence for every payment of mine that has not arrived, as the app says it (moneyEquation).
+  const lost = disputed(sentRows)
+  const notArrived = lost.length > 0 && `${to(lost)} ${new Set(lost.map((s) => s.to_user_id)).size > 1 ? 'say' : 'says'} ${money(major(sum(lost)))} hasn't arrived`
   const lookAlike = findDuplicatePayments(data.settlements, base)
     .filter((g) => (g.from === ctx.userId || g.to === ctx.userId) && g.currency === base && g.rows.some((r) => r.status === 'marked_paid'))
     .map((g) => `${g.rows.length === 2 ? 'Two' : g.rows.length} payments of ${money(g.amount)} ${g.from === ctx.userId ? `to ${nameFor(g.to)}` : `from ${nameFor(g.from)}`} look like the same one, so one is counted.`)
-  const join = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' ') || null
+  // A part that does not end a sentence is set apart from the next with " · ".
+  const join = (...parts: Array<string | false | null | undefined>) =>
+    parts.filter((p): p is string => !!p).reduce<string | null>((out, p) => (out === null ? p : `${out}${out.endsWith('.') ? ' ' : ' · '}${p}`), null)
 
   let kind: HeadlineKind
   let amount: number
@@ -186,7 +190,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     kind = 'overpaid'
     amount = major(position)
     text = `You've sent ${money(amount)} more than you owe`
-    note = join(plain(sentRows).length > 0 && sentSentence(plain(sentRows)), ...notArrived, ...lookAlike)
+    note = join(plain(sentRows).length > 0 && sentSentence(plain(sentRows)), notArrived, ...lookAlike)
   } else if (position < 0) {
     kind = 'owe'
     amount = major(-position)
@@ -195,7 +199,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     const flagged = disputed(receivedRows)
     note = join(
       plain(sentRows).length > 0 && sentSentence(plain(sentRows)),
-      ...notArrived,
+      notArrived,
       theirs.length > 0 && `${paidYou(theirs)}, ${net >= 0 ? 'more than they owed' : 'and that is in this figure'}. Confirm it first.`,
       flagged.length > 0 && `This includes ${money(major(sum(flagged)))} you said hasn't arrived. Wait for ${from(flagged)} before you pay that part.`,
       ...lookAlike,
@@ -208,7 +212,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     const flagged = disputed(receivedRows)
     note = join(
       plain(sentRows).length > 0 && `${money(major(sum(plain(sentRows))))} of this is money you sent ${to(plain(sentRows))}, waiting for them to confirm`,
-      ...notArrived,
+      notArrived,
       theirs.length > 0 && `${money(major(sum(theirs)))} more is waiting for you to confirm.`,
       flagged.length > 0 && `You said ${money(major(sum(flagged)))} from ${from(flagged)} hasn't arrived. It is still counted as sent.`,
       ...lookAlike,
@@ -217,7 +221,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     kind = 'sent_waiting'
     amount = sentWaiting
     text = sentSentence(sentRows)
-    note = join(...notArrived, receivedRows.length > 0 && `${paidYou(receivedRows)} — confirm receipt`, ...lookAlike)
+    note = join(notArrived, receivedRows.length > 0 && `${paidYou(receivedRows)} — confirm receipt`, ...lookAlike)
   } else if (receivedRows.length > 0) {
     kind = 'confirm_receipt'
     amount = receivedWaiting

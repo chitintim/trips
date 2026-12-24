@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
 
-const db = vi.hoisted(() => ({ settlements: [] as Record<string, unknown>[] }))
+const db = vi.hoisted(() => ({ settlements: [] as Record<string, unknown>[], carryovers: [] as Record<string, unknown>[] }))
 
 vi.mock('../../../lib/supabase', () => {
   const rows = (table: string, filters: Record<string, unknown>) => {
@@ -16,6 +16,7 @@ vi.mock('../../../lib/supabase', () => {
     if (table === 'expenses')
       return [{ id: 'e1', trip_id: 'old', paid_by: 'sam', amount: 100, currency: 'GBP', base_currency_amount: 100, fx_rate: 1, participant_ids: ['me', 'sam'], ai_parsed: false, status: null, splits: [{ user_id: 'me', amount: 50, base_currency_amount: 50 }, { user_id: 'sam', amount: 50, base_currency_amount: 50 }] }]
     if (table === 'settlements') return db.settlements
+    if (table === 'settlement_carryovers') return db.carryovers
     return []
   }
   const from = (table: string) => {
@@ -43,6 +44,20 @@ describe('money from other trips with a payment waiting to be confirmed', () => 
     ['one in the other direction adds to it', [waiting('sam', 'me', 10)], [-60]],
   ])('%s', async (_name, settlements, expected) => {
     db.settlements = settlements as Record<string, unknown>[]
+    db.carryovers = []
+    const { result } = renderHookWithProviders(() => useCarryoverCandidates('now', 'me'))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect((result.current.data ?? []).map((c) => c.netAmount)).toEqual(expected)
+  })
+
+  // What was folded before and what has been sent since come off the debt once each, never one of them twice.
+  it.each([
+    ['part folded, the rest sent: nothing left', 20, [waiting('me', 'sam', 30)], []],
+    ['part folded, part sent: only what neither covers', 20, [waiting('me', 'sam', 10)], [-20]],
+    ['all folded and nothing sent: nothing left', 50, [], []],
+  ])('%s', async (_name, folded, settlements, expected) => {
+    db.settlements = settlements as Record<string, unknown>[]
+    db.carryovers = [{ id: 'c1', source_trip_id: 'old', from_user_id: 'me', to_user_id: 'sam', amount: folded, currency: 'GBP' }]
     const { result } = renderHookWithProviders(() => useCarryoverCandidates('now', 'me'))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect((result.current.data ?? []).map((c) => c.netAmount)).toEqual(expected)

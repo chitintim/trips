@@ -120,3 +120,9 @@ Deno.test('get_balances, the per-person figures and the to-dos agree with the he
   assertStringIncludes(getBalancesTool.description, 'waiting to be confirmed are counted')
   assert(!/NOT in the balance|not yet confirmed, are not counted/.test(getBalancesTool.description + getMyMoneyTool.description))
 })
+
+Deno.test('the words beside the figure read as the app says them: parts apart, one sentence for what has not arrived', () => {
+  const no = { receipt_disputed_at: '2026-08-03T00:00:00Z' }
+  assertEquals(headline('sam', [sent('sam', 'olivia', 20), sent('sam', 'olivia', 40, no)])[3], "£20.00 sent, waiting for Olivia to confirm · Olivia says £40.00 hasn't arrived")
+  assertEquals(headline('sam', [sent('sam', 'olivia', 10, no), sent('sam', 'olivia', 30, no)])[3], "Olivia says £40.00 hasn't arrived")
+})

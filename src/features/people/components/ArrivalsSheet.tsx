@@ -4,6 +4,7 @@ import { MetaText } from '../../../components/ui/MetaText'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { tripLink } from '../../../lib/share/tripLinks'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { formatDay, formatTime } from '../../../lib/time/format'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { notSaidLine, travelByDay, travelMessage, travelRowMeta } from '../lib/arrivals'
@@ -21,6 +22,7 @@ interface ArrivalsSheetProps {
 export function ArrivalsSheet({ onClose, tripId, tripName, participants, trackingOn }: ArrivalsSheetProps) {
   const { data: events = [] } = useTimeline(tripId)
   const [sharing, setSharing] = useState(false)
+  const secrets = useTripSecrets(tripId)
   const list = travelByDay(events, travelPeople(participants, trackingOn))
 
   return (
@@ -48,7 +50,7 @@ export function ArrivalsSheet({ onClose, tripId, tripName, participants, trackin
           </Button>
         )}
       </div>
-      {sharing && <ShareMessageSheet title="Share arrivals" message={travelMessage(tripName, list, tripLink(tripId))} onClose={() => setSharing(false)} />}
+      {sharing && <ShareMessageSheet secrets={secrets} title="Share arrivals" message={travelMessage(tripName, list, tripLink(tripId))} onClose={() => setSharing(false)} />}
     </Modal>
   )
 }

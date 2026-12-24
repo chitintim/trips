@@ -80,7 +80,8 @@ describe('PersonSheet', () => {
     expect(give).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Give them a place' }))
     await waitFor(() => expect(give).toHaveBeenCalledWith('u2'))
-    await waitFor(() => expect(screen.getByText('Gina has their place')).toBeTruthy())
+    // said once, where the button was: no pop-up repeating it
+    expect(screen.queryByText('Gina has their place')).toBeNull()
     contacts.unplaced = []
     rerender(view())
     expect(screen.getByText('Gina has their place.')).toBeTruthy()

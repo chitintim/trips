@@ -16,6 +16,7 @@ import { useActions } from '../../../lib/queries/useActions'
 import { todayOfTrip, zoneOfTrip } from '../lib/tripClock'
 import { useNotifications } from '../../../lib/queries/useNotifications'
 import { useWaitingOn } from '../../../lib/queries/useTodos'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { isTripFinished } from '../../../lib/answers/answers'
 import { WAITING_ON_EMPTY, anyOrganizerLabel, formatDayMonth } from '../../../lib/todos/copy'
 import type { Todo, WaitingOnItem, WaitingOnPerson } from '../../../lib/todos/types'
@@ -129,6 +130,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
   const { data: activity } = useActivityFeed(tripId)
   const logActivity = useTripActivityLog(tripId)
   const emails = useTripEmails(canManageTrip ? tripId : undefined)
+  const secrets = useTripSecrets(tripId)
   const addresses = useMemo(
     () => (emails.available ? addressesBeside(participants ?? [], emails.emailOf) : NO_ADDRESSES),
     [emails, participants]
@@ -446,6 +448,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
       {everybody && (
         <ShareMessageSheet
           title="Message everybody"
+          secrets={secrets}
           intro={doneSince.length > 0 ? `${nameList(doneSince.map(nameOf))} ${doneSince.length === 1 ? 'has' : 'have'} done it since you opened this.` : undefined}
           message={everybody.message}
           onClose={() => setEverybody(null)}

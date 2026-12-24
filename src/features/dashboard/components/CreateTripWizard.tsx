@@ -4,6 +4,7 @@ import { Modal, Button, Icon, IconButton, Input, SegmentedControl, Select, Sheet
 import { useCreateTrip, useParticipants, useTrip, useUpdateTrip } from '../../../lib/queries/useTrip'
 import { useAddParticipant, useResetConfirmations } from '../../../lib/queries/useConfirmations'
 import { useGroupUpdate } from '../../../lib/queries/useGroupUpdate'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { useAuth } from '../../../hooks/useAuth'
 import { offerable } from '../../../lib/deletedMember'
 import { tripLink } from '../../../lib/share/tripLinks'
@@ -139,6 +140,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const editPeople = useParticipants(editTrip?.id)
   const reset_ = useResetConfirmations(editTrip?.id ?? '')
   const { emailGroup } = useGroupUpdate(editTrip?.id, 'dates')
+  const secrets = useTripSecrets(editTrip?.id)
   const { user } = useAuth()
   const fromPeople = useParticipants(fromTrip?.id)
   // Only says whether the server holds emails back until somebody joins (an organiser of the old trip makes the new one).
@@ -442,7 +444,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
 
   // Outside the form: the form closes on save, the message to the group stays.
   const tellGroup = told && (
-    <ShareMessageSheet title="Tell the group" message={told} emailGroup={emailGroup} onClose={() => setTold(null)} />
+    <ShareMessageSheet secrets={secrets} title="Tell the group" message={told} emailGroup={emailGroup} onClose={() => setTold(null)} />
   )
 
   if (editTrip) {

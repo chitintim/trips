@@ -54,7 +54,7 @@ function HealthCard({ check }: { check: HealthCheck }) {
   return (
     <Card data-testid={`health-${check.key}`} data-status={check.status}>
       <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">{check.title}</h3>
+        <h2 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">{check.title}</h2>
         <Badge variant={BADGE[check.status]} size="sm">
           {STATUS_WORDS[check.status]}
         </Badge>

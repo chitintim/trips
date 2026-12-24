@@ -27,7 +27,8 @@ export function WhatOthersSee({ onClose }: { onClose: () => void }) {
         <div>
           <p className="font-semibold">They are not shown</p>
           <ul className="list-disc space-y-1 pl-6">
-            <li>Your email settings</li>
+            {/* Until the column lockdown, people on your trips can read these from the table: not said before it is true. */}
+            {CONTACTS_LOCKED && <li>Your email settings</li>}
             <li>Your chats with the assistant</li>
           </ul>
         </div>

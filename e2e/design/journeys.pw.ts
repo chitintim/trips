@@ -14,7 +14,7 @@ import { test, expect } from '../support/test'
 import { MockBackend } from '../support/mock'
 import { Walker, answerCreateTrip, answerJoin, start, quiet, type Counts, type Start } from '../support/journeys'
 import { BUILDS, OUT, type Build, type Row, type Side } from '../support/journeysTable'
-import { D, P, addOpenTrip } from '../support/fixtures/design/db'
+import { D, P, addOpenTrip, at } from '../support/fixtures/design/db'
 
 // The browser suite's config also matches this folder; it has one build only.
 test.skip(!process.env.JOURNEYS, 'needs playwright.journeys.config.ts, which serves the two builds')
@@ -145,12 +145,19 @@ const JOBS: Job[] = [
     job: 'Accept an offered place',
     target: '3',
     // The fixture has 8 going in 8 places and an offer as well; an offer is made when a place is free, so one more place.
-    start: { who: 'tom', url: J, tweak: (mock) => void (mock.db.trips.find((t) => t.id === D.japow)!.capacity_limit = 9) },
+    start: {
+      who: 'tom',
+      url: J,
+      tweak: (mock) => {
+        mock.db.trips.find((t) => t.id === D.japow)!.capacity_limit = 9
+        mock.db.trip_participants.find((p) => p.trip_id === D.japow && p.user_id === P.tom)!.waitlist_offer_expires_at = at(1.5)
+      },
+    },
     async run(w, build) {
       const { page, mock } = w
       if (build === 'now') await w.tap('Take the place', button(page, 'Take the place'))
       else {
-        await w.tap("There's a place for you", button(page, /^There's a place for you on/))
+        await w.tap('A spot opened up', button(page, /^A spot opened up/))
         await w.tap('I’m in', button(dialog(page), /^I'm in/))
       }
       await w.tap('I understand', dialog(page).getByRole('checkbox', { name: /^I understand/ }))

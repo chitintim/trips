@@ -23,6 +23,12 @@ export interface Wanted {
   desktop?: boolean
   /** The data gives Japow another number of places than 8, so the sweep's count of places does not apply. */
   otherPlaces?: boolean
+  shows?: ReadonlyArray<string | RegExp>
+  sameAs?: readonly number[]
+  keepScroll?: boolean
+  viewport?: { width: number; height: number }
+  textSize?: number
+  zone?: string
   /** Why no picture can be taken. Such an entry is reported, never dropped. */
   impossible?: string
 }
@@ -183,7 +189,7 @@ export const WANTED: Wanted[] = [
   // ------------------------------------------------------------- P8: on the trip
   w('essentials-twelve-bookings', 'organiser', J, 'under way, twelve more bookings', ['All bookings (', 'Villa Shirakaba'], '120 P8, 124 integration', during),
   w('essentials-stay-no-address', 'participant', J, 'the stay has no address', ['Villa Shirakaba'], '120 P8', during),
-  w('essentials-nothing', 'participant', J, 'no stay and no bookings', ['Day 2 of 8'], '120 P8', { db: 'during', absent: ['Show this at the door'] }),
+  w('essentials-nothing', 'participant', J, 'no stay and no bookings', ['Day 2 of 8'], '120 P8', { db: 'during', absent: ['Show this at the door'], keepScroll: true, shows: ['Add expense'] }),
   w('essentials-show-at-the-door', 'participant', J, 'the big view of the stay', ['Show this at the door', 'Echoland', 'REF-1001'], '120 P8', during),
   w('essentials-bookings-and-references', 'participant', J, 'every booking', ['Bookings and references', 'REF-1001'], '120 P8', during),
   w('plan-days-references', 'participant', `${J}/plan`, 'under way, references on their days', ['REF-1003', 'REF-1001'], '120 P8', during),
@@ -320,7 +326,83 @@ export const WANTED: Wanted[] = [
   w('off-tell-the-group', 'organiser', J, 'the group message, batch off', ['Tell the group'], 'W8 item 2', { absent: ['daily email'] }),
   // ------------------------------------------------------------- wave 2: one position, three hard states, both people, five places
   ...hardStates(),
+  // Added at the end: a number, once given, stays.
+  ...fixRoundTwo(),
 ]
+
+/** Fix round 2: the states asked for by the package reports and the capture's own list. */
+function fixRoundTwo(): Wanted[] {
+  const src = 'C3, fix round 2'
+  const at = (width: number, height: number): Extra => ({ viewport: { width, height } })
+  const tokyo = 'Asia/Tokyo'
+  return [
+    // Money: the three-alike case, no debt at all, and a part payment that waits.
+    w('three-money-olivia', 'organiser', `${J}/money`, "Priya's £30.00 is written down three times", ['The three look the same. Did you get one payment or three?', 'Only one arrived'], src),
+    w('three-settle-up-olivia', 'organiser', `${J}/money`, "Priya's £30.00 is written down three times", ['The three look the same', 'Only one arrived'], src),
+    w('three-today-olivia', 'organiser', J, "Priya's £30.00 is written down three times", [/or three\?/], src),
+    w('three-settle-up-marcus', 'marcus', `${J}/money`, 'the same, seen by another organiser', ['Is this one payment or three?'], src),
+    w('nodebt-money-priya', 'participant', `${J}/money`, 'nobody owes anything and Priya sent Olivia £40.00', ["You didn't owe anything and sent Olivia £40.00."], src),
+    w('nodebt-money-olivia', 'organiser', `${J}/money`, 'nobody owes anything and Priya sent Olivia £40.00', ['Priya says they sent you £40.00'], src),
+    w('nodebt-sum-priya', 'participant', `${J}/money`, 'the same, the sum', ['More than you owed'], src),
+    w('nodebt-sum-olivia', 'organiser', `${J}/money`, 'the same, the sum', ['You owe £40.00'], src),
+    w('waiting-settle-up-olivia', 'organiser', `${J}/money`, '£40.00 of a £100.00 debt waits', ["Check Priya's £40.00 first."], src),
+    w('statement-csv-olivia', 'organiser', `${J}/money`, 'Priya has sent £150.00 that waits: the statement', ['Sent to you, not confirmed yet'], src),
+    w('settle-methods-scrolled-priya', 'participant', `${J}/money`, 'saved ways to pay, the sheet scrolled', ['Olivia'], src, { keepScroll: true }),
+    // An offered place, seen from another zone.
+    w('offer-today-tokyo', 'tom', J, 'a place held for Tom, the phone in Tokyo', ["There's a place for you until"], src, { otherPlaces: true, zone: tokyo }),
+    w('offer-sheet-tokyo', 'tom', `${J}/people`, 'a place held for Tom, the phone in Tokyo', ['Say by'], src, { otherPlaces: true, zone: tokyo }),
+    w('offer-today-take', 'tom', J, 'taking the place from Today', ['The place is yours if you say by'], src, { otherPlaces: true }),
+    w('offer-takeback-step', 'organiser', `${J}/people`, 'before an offer is taken back', ['Take the offer back from'], src, { otherPlaces: true }),
+    w('offer-takeback-taken', 'organiser', `${J}/people`, 'the place was taken while the step was open', ["They've just taken the place, so there's nothing to take back."], src, { otherPlaces: true }),
+    w('receipt-link-deadline', 'anonymous', '/receipt#t=design-token-receipt', 'the emailed link, a trip in Japan seen from London', ['your time (', 'in Tokyo'], src),
+    // Dates not decided.
+    w('undecided-plan', 'participant', `${J}/plan`, 'the dates are being asked', ['Dates not decided'], src, { absent: ['Day 1'] }),
+    w('undecided-money', 'participant', `${J}/money`, 'the dates are being asked', ['Dates not decided'], src),
+    w('undecided-people', 'participant', `${J}/people`, 'the dates are being asked', ['Dates not decided'], src),
+    w('undecided-join', 'anonymous', '/join/LINKCODE1', 'the dates are being asked', ['Dates not decided yet'], src),
+    w('undecided-reply', 'newcomer', `${J}?open=rsvp`, 'the dates are being asked, a reply to change', ["The dates aren't decided yet"], src),
+    // A saved copy, five tabs, reopened after more than a minute.
+    w('offline-saved-people', 'participant', `${J}/people`, 'opened once, then no signal', ['No signal. This is your saved copy from 09:12.'], src, { db: 'during', now: '2027-01-25T09:12:00.000Z' }),
+    // The join page with a long message.
+    w('join-long-folded-664', 'anonymous', '/join/LINKCODE1', 'a long message, a short phone', ['Read more', 'Join this trip'], src, at(390, 664)),
+    w('join-long-folded-568', 'anonymous', '/join/LINKCODE1', 'a long message, a small phone', ['Read more', 'Join this trip'], src, at(320, 568)),
+    w('join-long-open-844', 'anonymous', '/join/LINKCODE1', 'a long message, opened', ['say so and we will work out a fair share', 'Join this trip'], src),
+    w('join-long-open-664', 'anonymous', '/join/LINKCODE1', 'a long message, opened, a short phone', ['say so and we will work out a fair share', 'Join this trip'], src, at(390, 664)),
+    w('join-long-open-568', 'anonymous', '/join/LINKCODE1', 'a long message, opened, a small phone', ['say so and we will work out a fair share', 'Join this trip'], src, at(320, 568)),
+    // Travel.
+    w('travel-you-arrive', 'participant', J, 'two weeks before, Priya arrives a day early', ['You arrive on'], src, { now: '2027-01-12T09:30:00.000Z' }),
+    w('travel-before-moved-start', 'participant', J, 'travel 15 days before the start', ['Your travel is down for'], src),
+    // Messages with a private to-do.
+    w('message-remind-private', 'organiser', `${J}?tab=console`, 'a reminder to somebody with a passport to-do', [/best done in the app/], src),
+    w('message-group-private', 'organiser', `${J}?tab=console`, 'one message to the group about the passport to-do', ["The message doesn't name anybody."], src),
+    // People and organiser.
+    w('people-sheet-owes', 'organiser', `${J}/people`, 'somebody who owes money', [/still has £/, 'Open Settle up'], src),
+    w('organise-finished-to-pay', 'organiser', `${J}?tab=console`, 'the trip is over and money is owed', [/(person has|people have) something to pay/], src, { now: '2027-02-03T09:30:00.000Z' }),
+    // Getting in.
+    w('profile-emails-no-trips', 'emptyuser', '/?profile=emails', 'the settings cannot be read, no trips', ['Try again later.'], src),
+    w('admin-one-to-check', 'organiser', '/admin', 'one health check to look at', ['1 to check'], src),
+    w('sign-up-had-account', 'anonymous', '/signup?code=LINKCODE1', 'the address already had a confirmed account', ['You already had an account'], src),
+    w('unsubscribe-one-trip', 'anonymous', '/unsubscribe#t=design-token-unsubscribe', 'the link for one trip', ['Stop reminders about'], src),
+    // The assistant.
+    w('ask-what-you-had', 'participant', J, 'the assistant proposes what Priya had', ['What you had', 'Put you down for'], src),
+    w('ask-reply-so-far', 'newcomer', J, 'the assistant proposes "not sure yet", a limit on places', ['Your reply so far', 'If the places fill up'], src, { otherPlaces: true }),
+    // Receipts.
+    w('claim-closed-early', 'participant', '/claim/JAPOWDINE', 'the payer closed it before the reply-by time', ['closed this on'], src),
+    w('money-part-picked', 'participant', `${J}/money`, 'a receipt with service, picked in part', [/of ¥[\d,]+ picked/], src),
+    w('money-read-part-picked', 'participant', `${J}/money?expense=00000000-0000-4000-8000-000000000402`, 'that receipt opened', ['Service or rounding, on no item'], src),
+    // The form.
+    w('form-trip-date', 'participant', `${J}/money`, 'the phone is in Los Angeles, a day behind the trip', ['Add expense'], src, { now: '2027-01-07T20:00:00.000Z', zone: 'America/Los_Angeles' }),
+    w('form-save-failed', 'organiser', `${J}/money`, 'the server refuses the save', ["Couldn't save the expense"], src),
+    w('form-scrolled-40', 'organiser', `${J}/money`, 'the form, its sheet scrolled by 40px', ['Amount'], src, { keepScroll: true, viewport: { width: 390, height: 664 } }),
+    w('form-tapped-incomplete', 'organiser', `${J}/money`, 'the filled button tapped with nothing typed', ['Enter an amount'], src, { keepScroll: true }),
+    w('note-server-failure', 'organiser', J, 'the server fails while a note is posted', ["Couldn't post note"], src),
+    // Short and large.
+    w('good-to-have-320', 'participant', J, 'under way, two codes, a small phone', ['Good to have'], src, { db: 'during', viewport: { width: 320, height: 568 } }),
+    w('todos-was-due', 'participant', `${J}?open=todos-all`, 'every to-do, some past their date', ['Was due'], src, { now: '2027-01-15T09:30:00.000Z' }),
+    w('confirm-server-failure', 'organiser', `${J}/money`, 'the server fails while a payment is confirmed', ["it's our side, not you"], src),
+    w('decided-lost', 'participant', `${J}?open=question:${'00000000-0000-4000-8000-000000000302'}`, 'the group chose what Priya had not picked', ['The group chose'], src),
+  ]
+}
 
 /** Priya owes Olivia £100.00, and then something awkward. One entry for each state, person and place. */
 function hardStates(): Wanted[] {

@@ -13,6 +13,10 @@ const NO_MOTION = `*, *::before, *::after { animation: none !important; transiti
 
 export async function prepare(page: Page, mock: MockBackend, screen: Screen, tripSet: 'cool' | 'wide' | undefined = TRIP_SET) {
   mock.db = makeDesignDb(screen.db === 'during' ? { stage: 'during' } : {})
+  // With all eight places taken the database would offer none: the pictures have no offer, and the offer screens free a place and set one
+  // (states.ts, `offered`). The fixture itself keeps it, for the browser tests of the offer.
+  const tom = mock.db.trip_participants.find((p) => p.trip_id === D.japow && p.user_id === P.tom)!
+  tom.waitlist_offer_expires_at = null
   const now = screen.now ?? (screen.db === 'during' ? NOW_DURING : NOW)
   const me = screen.viewer === 'anonymous' ? null : VIEWER_ID[screen.viewer]
   mock.currentUserId = me ?? P.priya
@@ -155,7 +159,7 @@ function receiptPeek() {
   return {
     state: 'ok',
     receipt: {
-      expense: { id: D.expPendingClaim, trip_id: D.japow, trip_name: 'Japow 2027', title: 'Lunch at the summit hut', currency: 'JPY', payer_first_name: 'Marcus' },
+      expense: { id: D.expPendingClaim, trip_id: D.japow, trip_name: 'Japow 2027', trip_time_zone: 'Asia/Tokyo', title: 'Lunch at the summit hut', currency: 'JPY', payer_first_name: 'Marcus' },
       me: { first_name: 'Priya', is_payer: false },
       on_receipt: true,
       response: null,
@@ -180,6 +184,7 @@ export async function openScreen(page: Page, mock: MockBackend, screen: Screen, 
   const steps = [screen.viewer === 'anonymous' ? 'signed out' : `signed in as ${screen.viewer}`]
   const ctx = { page, mock, steps }
   await prepare(page, mock, screen, tripSet)
+  if (screen.viewport) await page.setViewportSize(screen.viewport)
   await screen.before?.(ctx)
   steps.push(`open ${screen.url}`)
   await page.goto(screen.url, { waitUntil: screen.busy ? 'commit' : 'load' })
@@ -193,6 +198,11 @@ export async function openScreen(page: Page, mock: MockBackend, screen: Screen, 
   await page.waitForTimeout(500)
   // Some cards arrive after the network first goes quiet: wait for the loading rows to go and the mock to have answered.
   if (!screen.busy) await settled(page, mock, `${screen.nn} ${screen.screen} ${screen.state} (${screen.viewer})`)
+  if (screen.textSize) {
+    steps.push(`text at ${screen.textSize}%`)
+    await page.addStyleTag({ content: `html{font-size:${screen.textSize}% !important}` })
+    await page.waitForTimeout(400)
+  }
   await wordsAreThere(page, screen)
   return steps
 }

@@ -13,7 +13,9 @@ import { SCREENS, type Screen } from './screens'
 import { openScreen, readable } from './prepare'
 import { forget } from './folder'
 import { filledSweep, judged, measure, measureEnds } from './measure'
-import { emptyPictures, LIVE_HOST, scrollSheet, sheetBehind, sheetOverflow, showLiveHost } from './pictures'
+import { atRest, emptyPictures, hidePinned, LIVE_HOST, scrollSheet, sheetBehind, sheetOverflow, showLiveHost } from './pictures'
+import { largeText } from './large'
+import { picturesProve } from './prove'
 import { BOTH_SETS_SCREENS, MEASUREMENTS, TEXT, SHOTS, TRIP_SET, TRIP_SET_SCREENS } from './out'
 
 /** What the page shows at the moment of a picture: loading rows or words still there, and the sheets open (top one last), by name. */
@@ -44,11 +46,22 @@ const JOBS: Job[] = TRIP_SET
   : [...SCREENS.map((screen) => ({ screen })), ...SCREENS.filter((s) => BOTH_SETS_SCREENS.includes(s.nn)).flatMap((screen) => (['cool', 'wide'] as const).map((set) => ({ screen, set })))]
 
 for (const { screen, set } of JOBS) {
+  // A phone in another zone needs a context of its own.
+  if (screen.zone) {
+    test.describe(screen.zone, () => {
+      test.use({ timezoneId: screen.zone })
+      job(screen, set)
+    })
+  } else job(screen, set)
+}
+
+function job(screen: Screen, set?: 'cool' | 'wide') {
   const id = `${String(screen.nn).padStart(2, '0')}-${screen.screen}-${screen.state}`
   test(`${id} ${screen.viewer}${set ? ` ${set} colours` : ''}`, async ({ page, mock }, info) => {
     const project = info.project.name
     test.skip(project === 'desktop-light' && !screen.desktop && !TRIP_SET, 'desktop shots only for the main screens')
     test.skip(!!set && project === 'iphone-320', 'tile colours are compared in pictures, and the 320 wide project takes none')
+    if (project === 'iphone-large') return void (await largeText(page, mock, screen, id))
     const [profile, scheme] = project.split('-')
     // The 320 wide project only measures: no pictures, numbers in measurements/320/.
     const narrow = project === 'iphone-320'
@@ -62,8 +75,8 @@ for (const { screen, set } of JOBS) {
     const entries: any[] = []
     if (!narrow) forget(SHOTS, base)
     const viewport = page.viewportSize()!
-    const shoot = async (kind: 'viewport' | 'full' | 'end') => {
-      const file = `${base}${kind === 'viewport' ? '' : `--${kind}`}.png`
+    const shoot = async (kind: 'viewport' | 'at' | 'full' | 'end') => {
+      const file = `${base}${kind === 'viewport' ? '' : kind === 'at' ? `--at-${screen.state}` : `--${kind}`}.png`
       const target = path.join(SHOTS, file)
       const sheet = (await sheetOverflow(page)) !== null
       // A desktop page has a sidebar as tall as the window: make the window as tall as the page, so it reaches the end. A sheet is never stretched.
@@ -111,8 +124,17 @@ for (const { screen, set } of JOBS) {
     }
     if (!narrow) {
       await page.evaluate(showLiveHost, LIVE_HOST)
+      // First the screen as it opens; then, when what proves the state is further down, the same screen with that in view.
+      if (!screen.keepScroll) {
+        await page.evaluate(atRest)
+        await page.waitForTimeout(250)
+      }
       await shoot('viewport')
+      await picturesProve(page, screen, id, () => shoot('at'))
+      await page.evaluate(atRest)
+      await page.evaluate(hidePinned, true)
       await shoot('full')
+      await page.evaluate(hidePinned, false)
       if (((await sheetOverflow(page)) ?? 0) > 8) {
         await page.evaluate(scrollSheet, true)
         await shoot('end')

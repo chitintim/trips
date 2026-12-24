@@ -616,9 +616,9 @@ function makeBeforeDb(): Db {
     ...extra,
   })
   const bookings = [
-    booking(1, 'Villa Shirakaba, 7 nights', 'Hakuba Stays K.K.', 'paid', 4960, 'GBP', { booking_date: '2027-01-24', end_date: '2027-01-31', option_id: uid(601), expense_id: D.expVilla, timeline_event_id: uid(805), place_id: uid(901), cancellation_deadline: at(2).slice(0, 10) }),
+    booking(1, 'Villa Shirakaba, 7 nights', 'Hakuba Stays K.K.', 'paid', 4960, 'GBP', { booking_date: '2027-01-24', end_date: '2027-01-31', option_id: uid(601), expense_id: D.expVilla, timeline_event_id: uid(805), place_id: uid(901), cancellation_deadline: at(2) }),
     booking(2, 'Private coach, both ways', 'Alpico Transport', 'paid', 148000, 'JPY', { booking_date: '2027-01-24', option_id: uid(603), expense_id: uid(410), timeline_event_id: uid(804) }),
-    booking(3, 'Ski and boot hire for eight', 'Spicy Rentals', 'reserved', 96000, 'JPY', { booking_date: '2027-01-25', cancellation_deadline: '2027-01-17' }),
+    booking(3, 'Ski and boot hire for eight', 'Spicy Rentals', 'reserved', 96000, 'JPY', { booking_date: '2027-01-25', cancellation_deadline: '2027-01-17T23:59:00+09:00' }),
     booking(4, 'Snowcat tour', 'Hakuba Cat Co', 'cancelled', 88000, 'JPY', { booking_date: '2027-01-28', notes: 'Cancelled by the operator, full refund.' }),
   ]
 

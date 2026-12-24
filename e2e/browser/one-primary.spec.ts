@@ -72,7 +72,7 @@ test.describe('one filled button at most', () => {
   for (const screen of SCREENS) {
     test(`${screen.nn} ${screen.screen} ${screen.state} (${screen.viewer})`, async ({ page, mock }) => {
       await openScreen(page, mock, screen)
-      if (screen.url.includes(D.japow)) expect.soft(await otherPlaceCounts(page), 'places on the Japow trip').toEqual([])
+      if (screen.url.includes(D.japow) && !screen.otherPlaces) expect.soft(await otherPlaceCounts(page), 'places on the Japow trip').toEqual([])
       const states = await sweep(page)
       expect(tooMany(states)).toEqual([])
     })

@@ -1,6 +1,6 @@
 // one-primary: no filled button on the card; each sheet has its own one
 import { useMemo, useState } from 'react'
-import { Card, Icon, Row, Section } from '../../components/ui'
+import { Button, Card, Icon, Row, Section } from '../../components/ui'
 import { CopyText } from '../../components/ui/CopyText'
 import { MetaText } from '../../components/ui/MetaText'
 import { useAuth } from '../../hooks/useAuth'
@@ -78,7 +78,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
   const canAddCode = essentials.available && canManageTrip && !readOnly
   const onEdit = canAddCode ? (item: Essential) => setEditing({ item }) : undefined
   const inlineCodes = codes.length <= 2 ? codes : []
-  const allBookings = `All bookings and references (${views.length})`
+  const allBookings = `All bookings (${views.length})`
   // The card stays under half a phone's screen: with many codes and something said about tomorrow, or arrivals, the rest is behind "All bookings".
   const crowded = codes.length > 2 && !!(arrivals || tomorrow)
   const soon = bookingsSoon(views, today)
@@ -88,7 +88,17 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
   if (!stay && views.length === 0 && codes.length === 0 && !canAddCode && !tomorrow && !arrivals && !unplaced) return null
 
   return (
-    <Section title="Good to have">
+    <Section
+      title="Good to have"
+      // In the heading, not a row of the card: with a booked stay and two codes a row took the card past 45% of a phone.
+      action={
+        views.length > 0 && (
+          <Button variant="quiet" size="sm" aria-haspopup="dialog" onClick={() => setAllOpen(true)}>
+            {allBookings}
+          </Button>
+        )
+      }
+    >
       <Card noPadding>
         {stay && (
           // 8px below the address, and between it and "Directions" and "Copy address", so a thumb hits one of them.
@@ -137,14 +147,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
             action={<CopyText text={v.reference!} what={`reference for ${v.title}`} />}
           />
         ))}
-        {views.length > 0 && codes.length <= 2 && <Row title={allBookings} aria-haspopup="dialog" onClick={() => setAllOpen(true)} />}
-        {codes.length > 2 && (
-          // Side by side, so a trip with many of both still fits.
-          <div className="row-line flex">
-            {views.length > 0 && <Row className="min-w-0 flex-1 !border-t-0" title={allBookings} chevron={false} aria-haspopup="dialog" onClick={() => setAllOpen(true)} />}
-            <Row className="min-w-0 flex-1 !border-t-0" title={`Codes and numbers (${codes.length})`} chevron={false} aria-haspopup="dialog" onClick={() => setCodesOpen(true)} />
-          </div>
-        )}
+        {codes.length > 2 && <Row title={`Codes and numbers (${codes.length})`} chevron={false} aria-haspopup="dialog" onClick={() => setCodesOpen(true)} />}
         {inlineCodes.map((item) => (
           <CodeRow key={item.id} item={item} onEdit={onEdit} />
         ))}

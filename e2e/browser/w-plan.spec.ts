@@ -82,7 +82,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await small(essentials(page))).toBe(0)
       // At most 45% of the screen with twelve bookings.
       if (width === 390) expect((await essentials(page).boundingBox())!.height).toBeLessThanOrEqual(844 * 0.45)
-      await essentials(page).getByRole('button', { name: 'All bookings and references (12)' }).click()
+      await essentials(page).getByRole('button', { name: 'All bookings (12)' }).click()
       const all = page.getByRole('dialog', { name: 'Bookings and references' })
       await expect(all.getByText('Ref REF-1003')).toBeVisible()
       expect(await small(all)).toBe(0)

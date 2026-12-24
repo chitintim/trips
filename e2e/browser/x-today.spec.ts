@@ -176,3 +176,21 @@ test('the card stays under 45% of the screen with a stay, two codes and an arriv
   const height = (await essentials(p).boundingBox())!.height
   expect(height).toBeLessThanOrEqual(844 * 0.45)
 })
+
+test('with a booked stay as well, the card is still under 45% of the screen', async ({ page, mock }) => {
+  const p = await sessionPage(page, mock, P.priya, 'during', (db) => {
+    const event = db.trip_timeline_events.find((e) => e.trip_id === D.japow)!
+    // The stay, with its booking, and the arrival only.
+    const stays = new Set(db.trip_timeline_events.filter((e) => e.trip_id === D.japow && e.category === 'accommodation').map((e) => e.id))
+    db.bookings = db.bookings.filter((b) => b.trip_id !== D.japow || stays.has(b.timeline_event_id))
+    db.trip_timeline_events = db.trip_timeline_events.filter((e) => e.trip_id !== D.japow || e.category === 'accommodation')
+    db.trip_timeline_events.push({ ...event, id: '00000000-0000-4000-8000-000000009002', title: 'Jun lands', event_date: '2027-01-25', start_time: '14:20:00', category: 'flight', participant_ids: [P.jun], metadata: { travel_details: true, direction: 'arrival' }, source_option_id: null })
+  })
+  give(mock, [CODE, { id: '00000000-0000-4000-8000-000000009003', kind: 'wifi', label: 'Wi-Fi', value: 'sakura2027' }])
+  await p.goto(J)
+  await loaded(p)
+  await expect(essentials(p)).toContainText('sakura2027')
+  await expect(essentials(p)).toContainText('Arriving today: Jun, 14:20')
+  await expect(essentials(p).getByRole('button', { name: 'All bookings (1)' })).toBeVisible()
+  expect((await essentials(p).boundingBox())!.height).toBeLessThanOrEqual(844 * 0.45)
+})

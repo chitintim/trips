@@ -99,7 +99,6 @@ export function isBadEmailError(err: { code?: string } | null | undefined): bool
 export const RATE = {
   ipCheck: { limit: 30, windowSeconds: 600 },
   ipSignup: { limit: 8, windowSeconds: 600 },
-  code: { limit: 60, windowSeconds: 600 },
   // Each sign-up sends an email to a stranger-supplied address: keep one inbox from being flooded.
   email: { limit: 3, windowSeconds: 3600 },
 } as const

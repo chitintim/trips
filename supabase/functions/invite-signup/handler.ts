@@ -106,17 +106,17 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (!parsed.ok) return fail(parsed.code)
     const r = parsed.value
 
-    // Rate limits (fixed windows, hashed keys, fail closed). Per IP and per code; per email address once the code is known good.
+    // Rate limits (fixed windows, hashed keys, fail closed). Per IP; per email address once the code is known good. NEVER per code: anybody who knows a real
+    // code could fill its allowance and lock the invitee out (the codes' 80 random bits are what stops guessing).
     const hits: Array<[string, { limit: number; windowSeconds: number }]> = [
       [`signup:ip:${clientIp(req.headers)}:${r.action}`, r.action === 'check' ? RATE.ipCheck : RATE.ipSignup],
-      [`signup:code:${r.code}`, RATE.code],
     ]
     for (const [key, cfg] of hits) {
       const hit = await rateHit(admin, key, cfg)
       if (hit !== 'ok') return fail(hit)
     }
 
-    // Lock-out after many wrong guesses at one code (same rule as validate_invitation_code).
+    // The database's caller lock (validate_invitation_code's). For the service role it is never set since 20261223148000: the limits above are this door's.
     const { data: locked } = await admin.rpc('invitation_code_locked_out', { p_code: r.code })
     if (locked === true) return fail('invalid_code')
 

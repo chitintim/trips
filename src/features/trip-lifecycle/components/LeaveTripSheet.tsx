@@ -3,7 +3,9 @@ import { Banner, Button, Icon, Modal, Row, Skeleton, useToast } from '../../../c
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
-import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import { useAllParticipants, useTrip, type ParticipantWithUser } from '../../../lib/queries/useTrip'
+import { loadView } from '../../../lib/queries/loadView'
+import { useSettleRows } from '../../people/lib/useSettleRows'
 import { positions } from '../../../lib/money/position'
 import { SETTLE_UP_LINK } from '../../expenses/money-space/moneyPositionView'
 import { personName } from '../../people/lib/personName'
@@ -37,15 +39,19 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   const leave = useLeaveTrip(tripId)
   const { data: money } = useExpenses(tripId)
   const { data: carryovers = [] } = useSettlementCarryovers(tripId)
+  const { data: trip } = useTrip(tripId)
+  // Somebody who has left is still on the old expenses, and is named.
+  const { data: everyone } = useAllParticipants(tripId)
+  const rows = useSettleRows(tripId)
 
   // Everyone's balance, only to name who to pay; whether the person may leave is the database's answer.
   let balances: PersonBalance[] | null = null
   if (money) {
-    const stands = positions({ expenses: money.expenses, settlements: money.settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers })
+    const stands = positions({ expenses: money.expenses, settlements: money.settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen: trip?.settlement_snapshot != null })
     balances = [...stands].map(([id, netBalanceMinor]) => ({
       userId: id,
       netBalanceMinor,
-      name: personName(participants.find((p) => p.user_id === id)?.user, { fallback: 'someone' }),
+      name: personName([...(everyone ?? []), ...participants].find((p) => p.user_id === id)?.user, { fallback: 'someone' }),
     }))
   }
 
@@ -60,7 +66,7 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
     }
   }
 
-  const blockers = check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId) : []
+  const blockers = check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId, rows ?? []) : []
   const next = blockers.length > 0 ? nextStep(tripId, check.data!.blockers) : null
   const go = (to: string) => {
     onClose()
@@ -75,11 +81,11 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
       title="Leave this trip?"
       footer={
         check.data?.can_leave ? (
-          <div className="flex gap-3">
-            <Button type="button" variant="secondary" fullWidth onClick={onClose} disabled={leave.isPending}>
+          <div className="flex flex-wrap gap-3">
+            <Button type="button" variant="secondary" className="flex-1" onClick={onClose} disabled={leave.isPending}>
               Cancel
             </Button>
-            <Button type="button" variant="danger" fullWidth onClick={run} isLoading={leave.isPending}>
+            <Button type="button" variant="danger" className="flex-1" onClick={run} isLoading={leave.isPending}>
               Leave trip
             </Button>
           </div>
@@ -91,8 +97,8 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
       }
     >
       <div className="space-y-4">
-        {check.isLoading && <Skeleton variant="text" lines={3} />}
-        {check.isError && (
+        {loadView(check) === 'loading' && <Skeleton variant="text" lines={3} />}
+        {loadView(check) === 'failed' && (
           <Banner tone="danger" role="alert" action={<Button type="button" variant="secondary" size="sm" onClick={() => check.refetch()}>Try again</Button>}>
             {friendlyMessage(check.error)}
           </Banner>

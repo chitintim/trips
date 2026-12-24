@@ -1,5 +1,6 @@
 // one-primary: Share is filled where the phone can share, Copy where it cannot
 import { useState } from 'react'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { canShare, shareText } from '../../../lib/share/share'
 import { copyText } from '../../../lib/share/copyText'
 import { holdsSecret, looksLikeCode } from '../../../lib/share/secrets'
@@ -68,7 +69,9 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
       onSent?.('emailed')
       onClose()
     } catch (err) {
-      setEmailError(err instanceof Error ? err.message : 'Try again.')
+      // E1 (a saved code in the message) says by itself why the email did not take it.
+      const code = (err as { hint?: unknown }).hint === 'holds_code'
+      setEmailError(code ? friendlyMessage(err) : `Couldn't add it to the email. ${err instanceof Error ? err.message : 'Try again.'}`)
     }
   }
 
@@ -103,8 +106,8 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
           )}
           {/* A long explanation is read at 16px (review 142, 3.4). */}
           {emailError && (
-            <p role="alert" className={`${`Couldn't add it to the email. ${emailError}`.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-danger)]`}>
-              Couldn't add it to the email. {emailError}
+            <p role="alert" className={`${emailError.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-danger)]`}>
+              {emailError}
             </p>
           )}
         </ButtonStack>

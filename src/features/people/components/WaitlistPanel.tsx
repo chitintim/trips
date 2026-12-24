@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react'
-import { Button, Card, Section, useToast } from '../../../components/ui'
+import { useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '../../../lib/queries/queryKeys'
+import { displayNames } from '../../expenses/claims/claimNames'
+import { Button, ButtonStack, Card, Modal, Section, SheetFooter, useToast } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { getWaitlistQueue, getNextWaitlistOffer, type QueueParticipant } from '../lib/waitlist'
 import { placeIsFreeToOffer, toRulePeople } from '../lib/capacityRule'
@@ -36,11 +39,32 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
   const offerSpot = useOfferWaitlistSpot(tripId)
   const clearOffer = useClearWaitlistOffer(tripId)
 
-  const withdraw = (p: ParticipantWithUser) =>
-    clearOffer.mutate(p.user_id, {
-      onSuccess: () => showToast({ type: 'success', message: `Offer to ${displayName(p)} withdrawn` }),
-      onError: (err) => showToast({ type: 'error', message: "Couldn't withdraw the offer", description: err instanceof Error ? err.message : undefined }),
-    })
+  // Taking an offer back has its own step, about whoever's offer is still live: taken up (or run out) meanwhile, the step goes and nothing is written.
+  const [askingAbout, setAskingAbout] = useState<string | null>(null)
+  const asking = queue.find((e) => e.participant.user_id === askingAbout && e.hasActiveOffer)?.participant ?? null
+  const firsts = displayNames(participants.map((p) => ({ id: p.user_id, fullName: displayName(p) })))
+  const shortName = (p: ParticipantWithUser) => firsts.get(p.user_id)?.label ?? displayName(p)
+
+  const queryClient = useQueryClient()
+  const takeBack = async (p: ParticipantWithUser) => {
+    // Read again first: they may have answered since this list was read.
+    if (navigator.onLine) {
+      await queryClient.refetchQueries({ queryKey: queryKeys.participants(tripId) })
+      const fresh = queryClient.getQueryData<ParticipantWithUser[]>(queryKeys.participants(tripId))?.find((x) => x.user_id === p.user_id)
+      const ends = fresh?.waitlist_offer_expires_at
+      if (fresh && !(fresh.confirmation_status === 'waitlist' && ends && new Date(ends).getTime() > Date.now())) {
+        setAskingAbout(null)
+        return
+      }
+    }
+    try {
+      await clearOffer.mutateAsync(p.user_id)
+      setAskingAbout(null)
+      showToast({ type: 'success', message: `Offer to ${shortName(p)} taken back` })
+    } catch (err) {
+      showToast({ type: 'error', message: "Couldn't withdraw the offer", description: err instanceof Error ? err.message : undefined })
+    }
+  }
   const offer = (p: ParticipantWithUser) =>
     offerSpot.mutate(
       { userId: p.user_id },
@@ -77,7 +101,7 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
                 // Under the name, not beside it: a long name keeps the whole width at 320px.
                 <div className="pb-3 pl-[68px] pr-4 pt-2">
                   {entry.hasActiveOffer ? (
-                    <Button variant="secondary" size="sm" onClick={() => withdraw(p)} isLoading={clearOffer.isPending && clearOffer.variables === p.user_id}>
+                    <Button write variant="secondary" size="sm" onClick={() => setAskingAbout(p.user_id)}>
                       Withdraw offer
                     </Button>
                   ) : (
@@ -91,6 +115,21 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
           )
         })}
       </Card>
+      {asking && (
+        <Modal isOpen onClose={() => setAskingAbout(null)} title={`Take the offer back from ${shortName(asking)}?`} size="sm">
+          <p className="text-body text-[var(--text-primary)]">They may have had an email about it, so it's kind to tell them yourself. They stay on the waitlist.</p>
+          <SheetFooter>
+            <ButtonStack>
+              <Button write fullWidth onClick={() => takeBack(asking)}>
+                Take it back
+              </Button>
+              <Button fullWidth variant="secondary" onClick={() => setAskingAbout(null)}>
+                Leave it
+              </Button>
+            </ButtonStack>
+          </SheetFooter>
+        </Modal>
+      )}
     </Section>
   )
 }

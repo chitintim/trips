@@ -7,7 +7,7 @@ import { tripLink } from '../../../lib/share/tripLinks'
 import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { formatDay, formatTime } from '../../../lib/time/format'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
-import { notSaidLine, travelByDay, travelMessage, travelRowMeta } from '../lib/arrivals'
+import { noTravelLine, travelByDay, travelMessage, travelRowMeta } from '../lib/arrivals'
 import { travelPeople } from '../lib/travelPeople'
 
 interface ArrivalsSheetProps {
@@ -43,7 +43,7 @@ export function ArrivalsSheet({ onClose, tripId, tripName, participants, trackin
             </Card>
           </Section>
         ))}
-        {list.notSaid.length > 0 && <p className="text-body text-[var(--text-secondary)]">{notSaidLine(list.notSaid)}</p>}
+        {list.notSaid.length > 0 && <p className="text-body text-[var(--text-secondary)]">{noTravelLine(list.notSaid)}</p>}
         {list.days.length > 0 && (
           <Button fullWidth variant="secondary" onClick={() => setSharing(true)}>
             Share

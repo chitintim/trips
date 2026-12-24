@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { useScrollDirection } from '../hooks/useScrollDirection'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { UserAvatar } from '../components/ui'
+import { Icon, UserAvatar } from '../components/ui'
 import { MemberDashboard } from '../features/dashboard/components/MemberDashboard'
 import { useAdminHealth } from '../features/admin/lib/useAdminHealth'
 import { useCurrentUserRow } from '../lib/queries/useTrip'
@@ -19,7 +19,7 @@ const ProfileModal = lazyWithRetry(() => import('../components/ProfileModal').th
 
 /**
  * "Your trips", for everybody, the site admin included. The admin also gets a quiet way to the console (`/admin`), with a
- * dot when the Health checks say something needs a look. `?profile=…` opens Profile (emails link to their settings so).
+ * warning shape when the Health checks say something needs a look. `?profile=…` opens Profile (emails link to their settings so).
  */
 export function Dashboard() {
   useDocumentTitle()
@@ -80,7 +80,7 @@ export function Dashboard() {
                 >
                   Admin
                   {unwell && (
-                    <span aria-hidden="true" className={`h-2 w-2 rounded-full ${health.overall === 'red' ? 'bg-[var(--danger)]' : 'bg-[var(--text-warn)]'}`} />
+                    <Icon name={health.overall === 'red' ? 'error' : 'warning'} size={20} className={health.overall === 'red' ? 'text-[var(--text-danger)]' : 'text-[var(--text-warn)]'} />
                   )}
                 </Link>
               )}

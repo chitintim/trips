@@ -96,4 +96,12 @@ describe('a code in a message', () => {
     type('See Today for the gate')
     expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it('the app’s own words for a saved code stand alone, with nothing printed before them', async () => {
+    const send = vi.fn().mockRejectedValue(Object.assign(new Error('refused'), { hint: 'holds_code' }))
+    show({ emailGroup: { send } })
+    fireEvent.click(screen.getByRole('button', { name: 'Put it in the next daily email' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe("This has a door code or booking number in it, so it can't go in an email. Take it out and try again. People who are going can see it in the app.")
+  })
 })

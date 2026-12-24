@@ -1,6 +1,6 @@
 // one-primary: Share is filled where the phone can share, Copy where it cannot; "Send another" is a step of its own
 import { useEffect, useState } from 'react'
-import { Button, ConfirmDiscardSheet, Modal, SheetFooter, Skeleton, TextArea, useToast } from '../../../components/ui'
+import { Button, ButtonStack, ConfirmDiscardSheet, Modal, SheetFooter, Skeleton, TextArea, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
 import { useAllParticipants, useTrip } from '../../../lib/queries/useTrip'
@@ -11,6 +11,9 @@ import { todayLocal, useTripToday } from '../../../lib/time'
 import { requestNudgeDraft, NudgeQuotaError } from '../lib/nudgeClient'
 import { useTripActivityLog } from '../lib/activity'
 import { reminderMessage } from '../lib/reminderText'
+import { useReceiptNames } from '../lib/useReceiptNames'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
+import { tripLink } from '../../../lib/share/tripLinks'
 import { remindedToday } from '../lib/reminded'
 import { zoneOfTrip } from '../lib/tripClock'
 import type { Blocker } from '../lib/blockers'
@@ -50,11 +53,13 @@ function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers
   const { data: everyone } = useAllParticipants(tripId)
   const feed = useActivityFeed(tripId)
   const today = useTripToday(trip)
+  const secrets = useTripSecrets(tripId)
+  const receiptNames = useReceiptNames(tripId)
   const firstName = targetName.split(' ')[0]
   const items = blockers ?? [blocker]
   const nothingLeft = items.length === 0
   const template =
-    trip && !nothingLeft ? reminderMessage(items, { firstName, tripName: trip.name, tripId, today, zone: zoneOfTrip(trip) }) : null
+    trip && !nothingLeft ? reminderMessage(items, { firstName, tripName: trip.name, tripId, today, zone: zoneOfTrip(trip), secrets, receiptNames }) : null
 
   // null: still following the template. What was first written is kept, to say so when their list changes under it.
   const [edited, setEdited] = useState<string | null>(null)
@@ -86,7 +91,9 @@ function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers
     setNote(null)
     try {
       const draft = await requestNudgeDraft({ trip_id: tripId, target_user_id: targetUserId, blocker_type: kind, blocker_entity_id: items[0].entityId })
-      setEdited(!draft.deep_link || draft.message.includes(draft.deep_link) ? draft.message : `${draft.message.trimEnd()} ${draft.deep_link}`)
+      // Whatever the suggestion did with the address, the message ends with the trip's plain link, alone.
+      const words = draft.message.replace(/\s*https?:\/\/\S+/g, '').trim()
+      setEdited(`${words}\n${tripLink(tripId)}`)
     } catch (err) {
       setNote(err instanceof NudgeQuotaError ? 'Today’s limit for suggested words is reached. The message here still works.' : `${draftFailureReason(err)} The message here still works.`)
     } finally {
@@ -122,14 +129,14 @@ function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers
           {who === 'You' ? `You reminded ${firstName} today.` : `${who ?? 'Somebody'} reminded ${firstName} today.`} Send another?
         </p>
         <SheetFooter>
-          <div className="space-y-2">
+          <ButtonStack>
             <Button fullWidth onClick={() => setGate('go')}>
               Send another
             </Button>
             <Button fullWidth variant="quiet" onClick={onClose}>
               Not now
             </Button>
-          </div>
+          </ButtonStack>
         </SheetFooter>
       </Modal>
     )
@@ -163,7 +170,7 @@ function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers
       )}
       {trip && !nothingLeft && (
         <SheetFooter>
-          <div className="space-y-2">
+          <ButtonStack>
             <Button fullWidth missing={missing} onClick={sharing ? share : copy}>
               {sharing ? 'Share' : 'Copy message'}
             </Button>
@@ -172,7 +179,7 @@ function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers
                 Copy message
               </Button>
             )}
-          </div>
+          </ButtonStack>
         </SheetFooter>
       )}
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />

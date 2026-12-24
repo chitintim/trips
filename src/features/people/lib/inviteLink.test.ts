@@ -14,11 +14,9 @@ describe('invite link addresses', () => {
 })
 
 describe('inviteShareText', () => {
-  it('names the organiser when known', () => {
-    expect(inviteShareText({ tripName: 'Sicily', inviterName: ' Sam ', url: 'https://x/join/A' })).toBe("Sam has invited you to Sicily on Trips. Tap to join and say if you're coming: https://x/join/A")
-  })
-  it('still reads well without a name', () => {
-    expect(inviteShareText({ tripName: 'Sicily', url: 'https://x/join/A' })).toBe("You're invited to Sicily on Trips. Tap to join and say if you're coming: https://x/join/A")
+  it('speaks as the sender, names nobody and ends with the link alone', () => {
+    expect(inviteShareText({ tripName: 'Japow 2027', url: 'https://x/join/A' })).toBe("Fancy coming to Japow 2027? Have a look and say if you're in:\nhttps://x/join/A")
+    expect(inviteShareText({ tripName: 'Japow 2027', url: 'https://x/join/A', asking: false })).toBe("Here's the page for Japow 2027, with the plan and everything in one place:\nhttps://x/join/A")
   })
 })
 

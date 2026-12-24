@@ -20,11 +20,13 @@ export function inviteUrl(code: string, origin: string = typeof window !== 'unde
   return origin + joinPath(code)
 }
 
-/** The message that goes with the link when it is shared (WhatsApp, Messages, email). Plain words, no markup. */
-export function inviteShareText(args: { tripName: string; inviterName?: string | null; url: string; asking?: boolean }): string {
-  const who = args.inviterName?.trim()
-  const lead = who ? `${who} has invited you to ${args.tripName} on Trips.` : `You're invited to ${args.tripName} on Trips.`
-  return `${lead} Tap to join${args.asking === false ? '' : " and say if you're coming"}: ${args.url}`
+/** The message that goes with the link when it is shared (WhatsApp, Messages, email), sent in the person's own name; the link alone ends it. */
+export function inviteShareText(args: { tripName: string; url: string; asking?: boolean }): string {
+  const lead =
+    args.asking === false
+      ? `Here's the page for ${args.tripName}, with the plan and everything in one place:`
+      : `Fancy coming to ${args.tripName}? Have a look and say if you're in:`
+  return `${lead}\n${args.url}`
 }
 
 export type InviteLinkState = 'live' | 'revoked' | 'expired' | 'used_up' | 'used'

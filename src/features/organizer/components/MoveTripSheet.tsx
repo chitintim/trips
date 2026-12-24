@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Button, Modal, SheetFooter, Skeleton } from '../../../components/ui'
+import { Button, ButtonStack, CheckRow, Modal, SheetFooter, Skeleton } from '../../../components/ui'
+import { loadView } from '../../../lib/queries/loadView'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useBookings } from '../../../lib/queries/useBookings'
 import { useTimeline } from '../../../lib/queries/useTimeline'
@@ -28,7 +29,7 @@ function useImpact(trip: Trip, next: Dates) {
   const bookings = useBookings(trip.id)
   const events = useTimeline(trip.id)
   const impact: MoveImpact | null = people.data && bookings.data && events.data ? moveImpact(next, people.data, bookings.data, events.data) : null
-  const failed = [people, bookings, events].some((q) => q.isError && !q.data)
+  const failed = loadView(people, bookings, events) === 'failed'
   const reread = async (): Promise<MoveImpact | null> => {
     // with no signal a read would wait for ever: the save itself then says it failed
     if (!navigator.onLine) return null
@@ -94,36 +95,33 @@ export function MoveTripSheet({ trip, was, next, zone, pending, onMove, onKeep }
             impact.going
           )}
           {impact.bookings.length > 0 &&
-            line(`${plural(impact.bookings.length, 'booking is', 'bookings are')} outside the new dates:`, impact.bookings)}
+            line(`${plural(impact.bookings.length, 'booking is', 'bookings are')} still on the old days:`, impact.bookings)}
           {impact.travellers.length > 0 && line(plural(impact.travellers.length, 'person has entered travel', 'people have entered travel'), impact.travellers)}
           {impact.planItems.length > 0 &&
             line(
-              `${plural(impact.planItems.length, 'thing on the plan is', 'things on the plan are')} outside the new dates`,
+              `${plural(impact.planItems.length, 'thing on the plan is', 'things on the plan are')} still on the old days`,
               impact.planItems,
               impact.planItems.length > SHOWN_ITEMS
                 ? `${impact.planItems.slice(0, SHOWN_ITEMS).join(', ')} and ${impact.planItems.length - SHOWN_ITEMS} more`
                 : undefined
             )}
           <p className="text-body text-[var(--text-secondary)]">
-            Bookings and the plan stay on their days.{datesMove ? '' : ` Plan times stay as typed, on the ${zoneName(zone)} clock.`}
+            They won't move by themselves. You can change each one afterwards.{datesMove ? '' : ` Plan times stay as typed, on the ${zoneName(zone)} clock.`}
           </p>
           {trip.confirmation_enabled && (
-            <label className="flex min-h-11 cursor-pointer items-center gap-3">
-              <input type="checkbox" checked={askAgain} onChange={(e) => setAskAgain(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-              <span className="text-body text-[var(--text-primary)]">Ask everyone to reply again</span>
-            </label>
+            <CheckRow type="checkbox" checked={askAgain} onChange={setAskAgain} title="Ask everyone to reply again" />
           )}
         </div>
       )}
       <SheetFooter>
-        <div className="space-y-2">
+        <ButtonStack>
           <Button write fullWidth disabled={!impact} isLoading={pending || checking} onClick={() => void move()}>
             {datesMove ? 'Move the trip' : 'Change the time zone'}
           </Button>
           <Button fullWidth variant="secondary" disabled={pending} onClick={onKeep}>
             {datesMove ? 'Keep the old dates' : 'Keep the old time zone'}
           </Button>
-        </div>
+        </ButtonStack>
       </SheetFooter>
     </Modal>
   )

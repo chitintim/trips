@@ -31,7 +31,7 @@ describe('InviteLinkPanel', () => {
       }
       return { data: null, error: null }
     })
-    renderWithProviders(<InviteLinkPanel tripId="trip-1" tripName="Sicily" inviterName="Sam" />)
+    renderWithProviders(<InviteLinkPanel tripId="trip-1" tripName="Sicily" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Make an invite link' }))
     await waitFor(() => expect(supabaseMock.rpc).toHaveBeenCalledWith('create_trip_invitation', { p_trip_id: 'trip-1', p_max_uses: 30, p_days: 14 }))
     expect((await screen.findByTestId('invite-link-url')).textContent).toBe(`${window.location.origin}/join/ABCDEF123456`)

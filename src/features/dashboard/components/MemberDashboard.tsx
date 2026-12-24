@@ -3,6 +3,7 @@ import { aheadOfNeed } from '../../../lib/aheadOfNeed'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { Banner, Button, Card, EmptyState, Section, Skeleton, useToast } from '../../../components/ui'
+import { loadView } from '../../../lib/queries/loadView'
 import { useTrips } from '../../../lib/queries/useTrip'
 import { TripCard } from './TripCard'
 import { TripRow } from './TripRow'
@@ -24,7 +25,10 @@ const CreateTripWizard = lazyWithRetry(() => importWizard().then((m) => ({ defau
  */
 export function MemberDashboard() {
   const { user } = useAuth()
-  const { data: trips, isLoading, isError, refetch } = useTrips()
+  const tripsQuery = useTrips()
+  const { data: trips, refetch } = tripsQuery
+  const load = loadView(tripsQuery)
+  const isLoading = load === 'loading'
   const [createOpen, setCreateOpen] = useState(false)
   // The wizard is mounted from the first time it is asked for, and stays, so that closing it works as before.
   const [wizardUsed, setWizardUsed] = useState(false)
@@ -65,7 +69,7 @@ export function MemberDashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ordered = useMemo(() => orderDashboardTrips(myTrips), [myTrips, dayKey])
 
-  const loadFailed = isError && !trips
+  const loadFailed = load === 'failed'
   const noTrips = !isLoading && !loadFailed && myTrips.length === 0
   const putAway = archivedTrips.length > 0 || hiddenTrips.length > 0
   // From 1024px the trips that are over or out of the way get a column of their own, when there is something for both columns.

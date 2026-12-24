@@ -9,8 +9,10 @@ const me = { userId: 'me', name: 'Me', netBalanceMinor: -1200 }
 
 describe('what stands in the way of leaving', () => {
   it('names who is owed and how much', () => {
-    expect(blockerSentences([{ code: 'balance', net_minor: -1200, currency: 'GBP' }], [sam, me], 'me')).toEqual(['You still owe Sam £12.00. Settle up first.'])
-    expect(blockerSentences([{ code: 'balance', net_minor: 1200, currency: 'GBP' }], [sam, me], 'sam')).toEqual(['Me still owes you £12.00. Settle up first.'])
+    // the rows are Settle up's own (the frozen list once frozen), so the sheet and that page say the same people
+    const rows = [{ from: 'me', to: 'sam', fromName: 'Me', toName: 'Sam', minor: 1200 }]
+    expect(blockerSentences([{ code: 'balance', net_minor: -1200, currency: 'GBP' }], [sam, me], 'me', rows)).toEqual(['You still owe Sam £12.00. Settle up first.'])
+    expect(blockerSentences([{ code: 'balance', net_minor: 1200, currency: 'GBP' }], [sam, me], 'sam', rows)).toEqual(['Me still owes you £12.00. Settle up first.'])
   })
   it('falls back to the amount alone while balances are not loaded', () => {
     expect(blockerSentences([{ code: 'balance', net_minor: -5, currency: 'JPY' }], null, 'me')[0]).toMatch(/^You still owe .*5\. Settle up first\.$/)

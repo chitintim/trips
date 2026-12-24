@@ -4,12 +4,12 @@ import type { AttentionItem, AttentionKind } from '../../../lib/queries/useTrip'
 const WORDS: Array<[AttentionKind, (n: number) => string]> = [
   ['offer', () => 'A place is offered to you'],
   ['reply', () => "Say if you're coming"],
-  ['confirm_payment', (n) => (n === 1 ? 'Confirm a payment' : `Confirm ${n} payments`)],
-  ['respond_payment', (n) => (n === 1 ? 'Answer about a payment' : `Answer about ${n} payments`)],
+  ['confirm_payment', (n) => (n === 1 ? 'Did a payment arrive?' : `Did ${n} payments arrive?`)],
+  ['respond_payment', (n) => (n === 1 ? "A payment you sent hasn't arrived" : `${n} payments you sent haven't arrived`)],
   ['pay', (n) => `${n} payment${n === 1 ? '' : 's'} to make`],
   ['questions', (n) => `Answer ${n} question${n === 1 ? '' : 's'}`],
-  ['receipts', () => 'Say what you had'],
-  ['todos', (n) => `${n} overdue to-do${n === 1 ? '' : 's'}`],
+  ['receipts', () => 'Pick what you had'],
+  ['todos', (n) => (n === 1 ? '1 to-do past its date' : `${n} to-dos past their date`)],
   ['offer_place', () => 'Offer a free place'],
 ]
 

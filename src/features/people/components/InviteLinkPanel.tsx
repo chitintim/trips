@@ -3,17 +3,20 @@ import { keepFocus, rememberFocus } from '../lib/keepFocus'
 import { Button, Disclosure, Skeleton, useToast } from '../../../components/ui'
 import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { describeInviteLink, inviteShareText, inviteUrl } from '../lib/inviteLink'
+import { loadView } from '../../../lib/queries/loadView'
+import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
+import { tripPlaces } from '../lib/rsvpStanding'
 import { useCreateTripInvitation, useRevokeInvitation, useTripInvitations, type TripInvitation } from '../lib/useTripInvitations'
 
 interface InviteLinkPanelProps {
   tripId: string
   tripName: string
-  /** First name of the signed-in organiser, for the message that goes with the link. */
-  inviterName?: string | null
   /** The trip asks "Are you coming?". Off, the words say so and offer to switch it on. */
   asking?: boolean
   onAskThem?: () => void
 }
+
+const FULL_WORDS = 'The trip is full, so new people go on the waitlist.'
 
 /**
  * "Share an invite link": the organiser's way to bring in a friend who has no account yet (PROD-01).
@@ -21,9 +24,16 @@ interface InviteLinkPanelProps {
  * Older links are listed underneath with a switch-off button; the site admin sees every link in the admin list as well.
  */
 // one-primary: "Make an invite link" shows only when there is no link; Share or Copy only when there is one.
-export function InviteLinkPanel({ tripId, tripName, inviterName, asking = true, onAskThem }: InviteLinkPanelProps) {
+export function InviteLinkPanel({ tripId, tripName, asking = true, onAskThem }: InviteLinkPanelProps) {
   const { showToast } = useToast()
-  const { data: links, isLoading, isError, refetch } = useTripInvitations(tripId, true)
+  const linksQuery = useTripInvitations(tripId, true)
+  const { data: links, refetch } = linksQuery
+  const view = loadView(linksQuery)
+  const { data: trip } = useTrip(tripId)
+  const { data: participants } = useParticipants(tripId)
+  // Said beside the link: whoever uses it waits for a place.
+  const free = !!trip && !!participants && trip.confirmation_enabled === true ? tripPlaces(trip, participants).free : null
+  const full = free !== null && free <= 0
   const create = useCreateTripInvitation(tripId)
   const revoke = useRevokeInvitation(tripId)
   const [shownUrl, setShownUrl] = useState<string | null>(null)
@@ -49,7 +59,8 @@ export function InviteLinkPanel({ tripId, tripName, inviterName, asking = true, 
   const share = async (l: TripInvitation) => {
     const url = urlFor(l)
     try {
-      await navigator.share({ title: tripName, text: inviteShareText({ tripName, inviterName, url, asking }), url })
+      // The link is in the words: with a `url` as well some apps print it twice.
+      await navigator.share({ title: tripName, text: inviteShareText({ tripName, url, asking }) })
     } catch (err) {
       // Closing the share sheet is not an error.
       if (err instanceof DOMException && err.name === 'AbortError') return
@@ -94,9 +105,9 @@ export function InviteLinkPanel({ tripId, tripName, inviterName, asking = true, 
 
   const expires = (l: TripInvitation) => formatInstantDay(l.expires_at, deviceZone())
 
-  if (isLoading) return <Skeleton variant="list" lines={2} />
+  if (view === 'loading') return <Skeleton variant="list" lines={2} />
 
-  if (isError) {
+  if (view === 'failed') {
     return (
       <div className="space-y-2">
         <p className="text-body text-[var(--text-secondary)]">We couldn&apos;t load the invite links.</p>
@@ -135,11 +146,13 @@ export function InviteLinkPanel({ tripId, tripName, inviterName, asking = true, 
             </Button>
           </div>
           <p className="text-meta text-[var(--text-muted)]">{describeInviteLink(main, expires(main))}</p>
+          {full && <p className="text-meta text-[var(--text-secondary)]">{FULL_WORDS}</p>}
           {shownUrl && <p className="select-all break-all text-meta text-[var(--text-secondary)]">{shownUrl}</p>}
         </div>
       ) : (
         <div className="space-y-3">
           {asking && <p className="text-body text-[var(--text-secondary)]">Make a link and send it to your friends. Anyone with the link can join this trip and say if they&apos;re coming.</p>}
+          {full && <p className="text-body text-[var(--text-secondary)]">{FULL_WORDS}</p>}
           <Button fullWidth onClick={make} isLoading={create.isPending}>
             Make an invite link
           </Button>

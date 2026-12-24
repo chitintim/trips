@@ -2,10 +2,9 @@
 import { useState } from 'react'
 import { Button, Modal, SheetDone } from '../../../components/ui'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
-import { useAuth } from '../../../hooks/useAuth'
-import { useCurrentUserRow, useTrip } from '../../../lib/queries/useTrip'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
+import { useTrip } from '../../../lib/queries/useTrip'
 import { inviteShareText, inviteUrl } from '../lib/inviteLink'
-import { firstNameOf } from '../lib/personName'
 import { useTripInvitations } from '../lib/useTripInvitations'
 import { InviteLinkPanel } from './InviteLinkPanel'
 
@@ -23,13 +22,11 @@ interface SendTripLinkProps {
  * where one is made. The app sends nothing. Draw it only for organisers.
  */
 export function SendTripLink({ tripId, name, variant = 'secondary', size, fullWidth = true }: SendTripLinkProps) {
-  const { user } = useAuth()
   const { data: trip } = useTrip(tripId)
-  const { data: me } = useCurrentUserRow(user?.id)
+  const secrets = useTripSecrets(tripId)
   const links = useTripInvitations(tripId, true)
   const live = links.data?.find((l) => l.state === 'live')
   const [open, setOpen] = useState<'message' | 'panel' | null>(null)
-  const inviterName = firstNameOf(me) || null
   const asking = !trip || trip.confirmation_enabled === true
 
   const start = async () => {
@@ -46,13 +43,14 @@ export function SendTripLink({ tripId, name, variant = 'secondary', size, fullWi
       {open === 'message' && live && (
         <ShareMessageSheet
           title={`Send ${name} the trip link`}
-          message={inviteShareText({ tripName: trip?.name ?? 'the trip', inviterName, url: inviteUrl(live.code), asking })}
+          message={inviteShareText({ tripName: trip?.name ?? 'the trip', url: inviteUrl(live.code), asking })}
+          secrets={secrets}
           onClose={() => setOpen(null)}
         />
       )}
       {open === 'panel' && (
         <Modal isOpen onClose={() => setOpen(null)} title="Share an invite link" size="md">
-          <InviteLinkPanel tripId={tripId} tripName={trip?.name ?? 'the trip'} inviterName={inviterName} asking={asking} />
+          <InviteLinkPanel tripId={tripId} tripName={trip?.name ?? 'the trip'} asking={asking} />
           <SheetDone onDone={() => setOpen(null)} />
         </Modal>
       )}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Button, useToast } from '../../../components/ui'
+import { Modal, Button, ButtonStack, CheckRow, useToast } from '../../../components/ui'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useResetConfirmations } from '../../../lib/queries/useConfirmations'
 import { confirmationDeadlineDate } from '../lib/rsvpStanding'
@@ -57,27 +57,22 @@ export function ResetConfirmationsSheet({ isOpen, onClose, tripId }: ResetConfir
         )}
 
         {declined > 0 && (
-          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body text-[var(--text-primary)]">
-            <input
-              type="checkbox"
-              className="h-6 w-6 shrink-0 accent-[var(--action)]"
-              checked={includeDeclined}
-              onChange={(e) => setIncludeDeclined(e.target.checked)}
-            />
-            <span>
-              Also reset the {declined} {declined === 1 ? 'person' : 'people'} who said they're not going
-            </span>
-          </label>
+          <CheckRow
+            type="checkbox"
+            checked={includeDeclined}
+            onChange={setIncludeDeclined}
+            title={`Also reset the ${declined} ${declined === 1 ? 'person' : 'people'} who said they're not going`}
+          />
         )}
 
-        <div className="space-y-2">
-          <Button variant="danger" fullWidth onClick={handleReset} isLoading={reset.isPending} missing={count === 0 ? { text: 'There are no replies to reset.' } : null}>
+        <ButtonStack>
+          <Button variant="danger" fullWidth onClick={handleReset} isLoading={reset.isPending} blocked={count === 0 ? { text: 'There are no replies to reset.' } : null}>
             Reset {describeResetCount(count)}
           </Button>
           <Button variant="secondary" fullWidth onClick={onClose} disabled={reset.isPending}>
             Not now
           </Button>
-        </div>
+        </ButtonStack>
       </div>
     </Modal>
   )

@@ -8,6 +8,8 @@ import {
   OptionCard,
   Chip,
   TextArea,
+  CheckRow,
+  Note,
   ConfirmationStatusBadge,
   useToast,
   ConfirmDiscardSheet,
@@ -21,6 +23,7 @@ import { useUpdateConfirmationStatus, ConfirmationStatus, ConditionalType } from
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
 import { deviceZone, formatDateRange, formatDeadline, formatInstantDay, todayLocal, tripToday, tripZone, useNow } from '../../../lib/time'
+import { datesUndecided } from '../../../lib/tripDates'
 import { useBookings } from '../../../lib/queries/useBookings'
 import { BookedForYou } from './BookedForYou'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
@@ -426,13 +429,18 @@ function StatusModalBody({
   const hasExistingReply = (!!participant?.confirmation_status && participant.confirmation_status !== 'pending') || !!participant?.confirmation_note
   const offerReply = !!offer && !!opened.offer
   const stepTitles: Record<Step, string> = {
-    offer: 'A place is yours',
+    offer: "There's a place for you",
     answer: hasExistingReply ? 'Change my reply' : RSVP_PROMPT,
     'not-sure': RSVP_BUTTON_LABELS['cant-say-yet'],
     review: status === 'cancelled' ? 'Cancel my place' : offerReply && answer === 'in' ? 'Take the place' : offerReply && answer === 'out' ? 'No thanks' : 'Check your reply',
   }
 
-  const tripLine = trip ? [`${trip.name}, ${formatDateRange(trip.start_date, trip.end_date)}.`, replyByText].filter(Boolean).join(' ') : null
+  const when = !trip
+    ? ''
+    : datesUndecided(trip)
+      ? `${trip.name}. The dates aren't decided yet, so you can change your reply once they are.`
+      : `${trip.name}, ${formatDateRange(trip.start_date, trip.end_date)}.`
+  const tripLine = trip ? [when, replyByText].filter(Boolean).join(' ') : null
   const nameOf = (p: ParticipantWithUser) => personName(p.user)
   const peopleShown = selectableParticipants.filter((p) => p.confirmation_status !== 'confirmed' || conditionalUserIds.includes(p.user_id))
 
@@ -499,7 +507,7 @@ function StatusModalBody({
 
         {shownStep === 'offer' && offer && (
           <div className="space-y-4">
-            <p className="text-body text-[var(--text-primary)]">Take it by {formatDeadline(offer, zone, { now, viewerTz: deviceZone() })}, or it goes to the next person.</p>
+            <p className="text-body text-[var(--text-primary)]">Say by {formatDeadline(offer, zone, { now, viewerTz: deviceZone() })}. After that it goes to the next person.</p>
             <Button fullWidth onClick={() => chooseAnswer('in')}>
               Take the place
             </Button>
@@ -570,7 +578,7 @@ function StatusModalBody({
                   I'll say I'm in once these people are in (optional)
                 </p>
                 {confirmedParticipants.length > 0 && (
-                  <p className="text-meta text-[var(--text-secondary)]">Already going: {confirmedParticipants.map(nameOf).join(', ')}</p>
+                  <Note>{`Already going: ${confirmedParticipants.map(nameOf).join(', ')}`}</Note>
                 )}
                 {peopleShown.map((p) => {
                   const isSelected = conditionalUserIds.includes(p.user_id)
@@ -603,6 +611,9 @@ function StatusModalBody({
         {/* Step: review */}
         {shownStep === 'review' && (
           <div className="space-y-4">
+            {offerReply && answer === 'in' && offer && (
+              <p className="text-body text-[var(--text-primary)]">The place is yours if you say by {formatDeadline(offer, zone, { now, viewerTz: deviceZone() })}.</p>
+            )}
             {status === 'confirmed' && (
               <div className="rounded-card bg-[var(--surface-warn-soft)] p-4 text-[var(--text-primary)]">
                 <h3 className="mb-2 text-heading">What "I'm in" means</h3>
@@ -621,16 +632,9 @@ function StatusModalBody({
                   {replyByText && <li>{replyByText}</li>}
                   {lateNote && <li>{LATE_REPLY_NOTE}</li>}
                 </ul>
-                <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 border-t border-[var(--border-default)] pt-3">
-                  <input
-                    id="rsvp-agree"
-                    type="checkbox"
-                    checked={agreedToTerms}
-                    onChange={(e) => setAgreedToTerms(e.target.checked)}
-                    className="h-6 w-6 shrink-0 accent-[var(--action)]"
-                  />
-                  <span className="text-body font-medium">I understand this and I'm in.</span>
-                </label>
+                <div className="mt-3 border-t border-[var(--border-default)] pt-3">
+                  <CheckRow id="rsvp-agree" type="checkbox" checked={agreedToTerms} onChange={setAgreedToTerms} title={<span className="font-medium">I understand this and I'm in.</span>} />
+                </div>
               </div>
             )}
 

@@ -55,7 +55,10 @@ export function rangePair(next: Dates, was: Dates): { next: string; was: string 
   return { next: words(next), was: words(was) }
 }
 
-export function movedMessage(tripName: string, next: Dates, was: Dates, link: string): string {
+export function movedMessage(tripName: string, next: Dates, was: Dates, link: string, askedAgain = false): string {
   const r = rangePair(next, was)
-  return `${tripName} has moved to ${r.next} (it was ${r.was}). Please check your flights. ${link}`
+  const look = `${tripName} is now ${r.next} instead of ${r.was}. If you've booked anything, have a look that it still works`
+  return askedAgain
+    ? `${look}. I've asked everybody again, so could you say if you can still come?\n${link}`
+    : `${look}, and tell me if the new dates don't suit you.\n${link}`
 }

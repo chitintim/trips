@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Modal, Button, Row, Select, SheetDone, Skeleton, useToast } from './ui'
-import { useAuth } from '../hooks/useAuth'
-import { useTrip, useCurrentUserRow } from '../lib/queries/useTrip'
+import { useTrip } from '../lib/queries/useTrip'
+import { loadView } from '../lib/queries/loadView'
 import { useAddParticipant } from '../lib/queries/useConfirmations'
 import { InviteLinkPanel } from '../features/people/components/InviteLinkPanel'
 import { ConfirmationSettingsSheet } from '../features/people/components/ConfirmationSettingsSheet'
-import { firstNameOf, personNames } from '../features/people/lib/personName'
+import { personNames } from '../features/people/lib/personName'
 import { useAddablePeople } from '../features/people/lib/useTripInvitations'
 import { useTripEmails } from '../lib/queries/useTripContacts'
 import { SEND_THE_LINK } from '../features/people/lib/contacts'
@@ -26,16 +26,16 @@ interface AddParticipantModalProps {
  */
 export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddParticipantModalProps) {
   const { showToast } = useToast()
-  const { user } = useAuth()
   const { data: trip } = useTrip(tripId)
-  const { data: me } = useCurrentUserRow(user?.id)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [selectedUserId, setSelectedUserId] = useState('')
   const [askOpen, setAskOpen] = useState(false)
   const addParticipant = useAddParticipant(tripId)
   // Where the server holds emails back until somebody joins, say so. Mounted only for organisers.
   const emails = useTripEmails(isOpen ? tripId : undefined)
-  const { data: people, isLoading: peopleLoading, isError: peopleError } = useAddablePeople(tripId, isOpen && pickerOpen)
+  const addable = useAddablePeople(tripId, isOpen && pickerOpen)
+  const { data: people } = addable
+  const listView = loadView(addable)
 
   const names = personNames((people ?? []).map((p) => ({ ...p, email: null })))
   const options = (people ?? []).map((p) => ({ value: p.id, label: (names.get(p.id) ?? 'Someone') + (p.was_removed ? ' (was on this trip)' : '') }))
@@ -60,7 +60,7 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
           <h3 id="invite-link-heading" className="text-heading text-[var(--text-primary)]">
             Share an invite link
           </h3>
-          {isOpen && <InviteLinkPanel tripId={tripId} tripName={trip?.name ?? 'the trip'} inviterName={firstNameOf(me) || null} asking={!trip || trip.confirmation_enabled === true} onAskThem={() => setAskOpen(true)} />}
+          {isOpen && <InviteLinkPanel tripId={tripId} tripName={trip?.name ?? 'the trip'} asking={!trip || trip.confirmation_enabled === true} onAskThem={() => setAskOpen(true)} />}
         </section>
 
         <section className={`border-t border-[var(--border-subtle)] ${pickerOpen ? 'space-y-3 pt-4' : ''}`}>
@@ -71,9 +71,9 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
           ) : (
             <div className="space-y-3">
               <h3 className="text-heading text-[var(--text-primary)]">Add someone who already has an account</h3>
-              {peopleLoading ? (
+              {listView === 'loading' ? (
                 <Skeleton variant="list" lines={2} />
-              ) : peopleError ? (
+              ) : listView === 'failed' ? (
                 <p className="text-body text-[var(--text-secondary)]">We couldn&apos;t load the list. Close this and try again.</p>
               ) : options.length === 0 ? (
                 <p className="text-body text-[var(--text-secondary)]">Nobody else you&apos;ve been on a trip with is free to add. Send them an invite link instead.</p>

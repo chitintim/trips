@@ -33,11 +33,15 @@ describe('grouped sheet wording', () => {
     expect(claimedByLabel(null, true, false)).toBe("You're on it")
   })
 
+  it('tells anybody but an organiser only how many are left (P29)', () => {
+    expect(leftLabel(['Sam', 'Priya', 'Jun', 'Tom'], false)).toBe('4 still to do')
+  })
+
   it('lists who is left', () => {
     expect(leftLabel([])).toBe('')
-    expect(leftLabel(['Sam'])).toBe('Left: Sam')
-    expect(leftLabel(['Sam', 'Priya'])).toBe('Left: Sam and Priya')
-    expect(leftLabel(['A', 'B', 'C', 'D', 'E'])).toBe('Left: A, B and 3 more')
+    expect(leftLabel(['Sam'])).toBe('Still to do: Sam')
+    expect(leftLabel(['Sam', 'Priya'])).toBe('Still to do: Sam and Priya')
+    expect(leftLabel(['A', 'B', 'C', 'D', 'E'])).toBe('Still to do: A, B and 3 more')
   })
 
   it('keeps the 5.8 empty state', () => {

@@ -241,17 +241,12 @@ export function groupTodos(views: ReadonlyArray<TodoView>, opts: { userId: strin
 export const NAME_WHO_IS_LEFT_UP_TO = 3
 
 /**
- * The people an Everyone row may name as still to do it, or none. Organisers and whoever made the to-do see them as long as it is open;
- * anybody else only once three or fewer are left. Nobody does while their own to-dos wait for their reply.
+ * Who still has to do an Everyone to-do, as long as it is open. Nobody while the viewer's own to-dos wait for their reply. Whether they are named
+ * or only counted is leftLabel's part (organisers see names).
  */
-export function whoIsLeft(
-  view: Pick<TodoView, 'mode' | 'done' | 'leftIds' | 'createdBy'>,
-  viewer: Pick<Viewer, 'userId' | 'isOrganizer'>,
-  holding: boolean
-): string[] {
+export function whoIsLeft(view: Pick<TodoView, 'mode' | 'done' | 'leftIds'>, holding: boolean): string[] {
   if (holding || view.done || view.mode !== 'everyone') return []
-  const runsIt = viewer.isOrganizer || (!!viewer.userId && view.createdBy === viewer.userId)
-  return runsIt || view.leftIds.length <= NAME_WHO_IS_LEFT_UP_TO ? view.leftIds : []
+  return view.leftIds
 }
 
 // ---------------------------------------------------------------------------
@@ -287,7 +282,7 @@ export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | '
   if (days === 0) return { label: `${prefix}Due today`, tone: 'soon' }
   if (days < 0 && held) return { label: before ? 'Before trip' : `Was due ${formatDayMonth(view.due)}`, tone: 'plain' }
   // A no-break space: the number and its unit stay on one line.
-  if (days < 0) return { label: `${prefix}Overdue by ${Math.abs(days)}\u00a0day${Math.abs(days) === 1 ? '' : 's'}`, tone: 'overdue' }
+  if (days < 0) return { label: `${prefix}Was due ${formatDayMonth(view.due)}`, tone: 'overdue' }
   return { label: `${prefix}${days}\u00a0day${days === 1 ? '' : 's'} left`, tone: days <= 2 ? 'soon' : 'plain' }
 }
 

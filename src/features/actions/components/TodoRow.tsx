@@ -4,6 +4,7 @@ import { claimLabel, claimedByLabel, doneCountLabel, leftLabel, NO_LONGER_NEEDED
 import { canClaim, canTick, dueChip, isHeldForViewer, isTickOnBehalf, rowDomId, whoIsLeft } from '../lib/todoModel'
 import type { TodoView, Viewer } from '../lib/todoModel'
 import { firstNameIn, shownTitle, tickLabel } from '../lib/todoText'
+import { LateMeta } from './LateMeta'
 import { WholeParts } from './WholeParts'
 
 export interface TodoRowProps {
@@ -46,12 +47,14 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
           : `${isMine ? 'You' : (name ?? 'Someone')}${view.done ? ' · done' : ''}`
   const meta = view.noLongerNeeded ? (
     NO_LONGER_NEEDED
+  ) : chip?.tone === 'overdue' ? (
+    <LateMeta text={`${who} · ${chip.label}`} own={view.mode !== 'everyone' && isMine} />
   ) : chip ? (
     <WholeParts text={`${who} · ${chip.label}`} />
   ) : (
     who
   )
-  const left = leftLabel(whoIsLeft(view, viewer, holding === true).map((id) => firstNameIn(participants, id) ?? 'Someone'))
+  const left = leftLabel(whoIsLeft(view, holding === true).map((id) => firstNameIn(participants, id) ?? 'Someone'), viewer.isOrganizer)
 
   return (
     <Row
@@ -67,7 +70,7 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
           meta
         )
       }
-      metaTone={chip?.tone === 'overdue' ? 'danger' : chip?.tone === 'soon' ? 'warn' : 'muted'}
+      metaTone={chip?.tone === 'soon' ? 'warn' : 'muted'}
       control={
         tickable ? (
           <TickCircle checked={checked} disabled={busy} onChange={onTick} label={tickLabel(view, checked, isTickOnBehalf(view, viewer) ? name : null)} />

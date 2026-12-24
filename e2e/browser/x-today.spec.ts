@@ -144,7 +144,7 @@ test('a place nobody gave: the card says why there are no codes', async ({ page,
   give(mock, null)
   await p.goto(J)
   await loaded(p)
-  await expect(essentials(p)).toContainText('An organiser has to give you your place before you can see door codes, tickets and how to pay people.')
+  await expect(essentials(p)).toContainText("an organiser still needs to give you a place. Once they have, door codes, tickets and how to pay people show here.")
 })
 
 test('on the trip the debt is said once, with who it goes to, and Add expense says what happens without signal', async ({ page, mock, context }) => {

@@ -162,12 +162,13 @@ test('organiser: own to-dos, then the Organising list, and the two counts add up
   await expect(today(page).getByText(/to-dos in all/)).toHaveCount(0)
   expect((await filled(page)).length).toBeLessThanOrEqual(1)
 
-  // What the first card stands for, what "Your to-dos" counts and the organiser's to-do rows are the tab's number.
+  // What "Your to-dos" counts (the first card's included) and the organiser's to-do rows are the tab's number.
   const card = Number(await page.getByTestId('where-you-stand').getAttribute('data-todo-count'))
   const heading = today(page).getByRole('heading', { name: /^Your to-dos/ })
   const mine = (await heading.count()) ? Number((await heading.innerText()).match(/\d+/)?.[0] ?? 0) : 0
   const orgRows = await organising.getByRole('button', { name: /^(Decide|Book|Invite|Ask the group|Freeze|Close answers|Tie|A place is free)/ }).count()
-  const total = card + mine + orgRows
+  const jobInCard = (await page.getByTestId('where-you-stand').getAttribute('data-next')) === 'organiser' ? card : 0
+  const total = (mine || card - jobInCard) + jobInCard + orgRows
   if (total > 0) await expect(page.getByRole('button', { name: new RegExp(`\\b${total} to-dos?\\b`) }).filter({ visible: true }).first()).toBeVisible()
   await fits(page)
 

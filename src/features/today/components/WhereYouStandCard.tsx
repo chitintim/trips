@@ -1,5 +1,7 @@
 import { Button, Card, Skeleton } from '../../../components/ui'
 import type { NextThing } from '../lib/whereYouStand'
+import { isOwnTodo } from '../lib/todoRows'
+import { LateMeta } from '../../actions/components/LateMeta'
 
 export interface WhereYouStandCardProps {
   /** Line 1, from standingLine; null when there is nothing to say. */
@@ -39,7 +41,9 @@ export function WhereYouStandCard({ standing, note, next, loading, filled, readO
           {next && (next.title || next.meta) && (
             <div className={standing || note ? 'inset-line space-y-1 pt-3' : 'space-y-1'}>
               {next.title && <p className="break-words text-body font-semibold text-[var(--text-primary)]">{next.title}</p>}
-              {next.meta && <p className={`break-words text-meta ${next.overdue ? 'text-[var(--text-danger)]' : 'text-[var(--text-muted)]'}`}>{next.meta}</p>}
+              {next.meta && (
+                <p className="break-words text-meta text-[var(--text-muted)]">{next.overdue ? <LateMeta text={next.meta} own={isOwnTodo({ subtitle: next.meta })} /> : next.meta}</p>
+              )}
             </div>
           )}
           {next?.kind === 'offer' && !readOnly && (

@@ -265,12 +265,12 @@ describe('countdownLabel', () => {
   it('formats overdue', () => {
     const yesterday = localDateOffset(-1)
     const action = makeAction({ deadline_kind: 'fixed', due_date: yesterday })
-    expect(countdownLabel(action, undefined)).toBe('Overdue by 1 day')
+    expect(countdownLabel(action, undefined)).toBe('Was due 15 Nov')
   })
 
   it('pluralizes overdue days', () => {
     const action = makeAction({ deadline_kind: 'fixed', due_date: localDateOffset(-3) })
-    expect(countdownLabel(action, undefined)).toBe('Overdue by 3 days')
+    expect(countdownLabel(action, undefined)).toBe('Was due 13 Nov')
   })
 
   it('prefixes before_trip deadlines', () => {

@@ -34,8 +34,8 @@ describe('the Organising list', () => {
   })
 
   it('a late organiser to-do says so and opens its own link', () => {
-    const [row] = organisingList({ ...nothing, todos: [todo({ overdue: true, subtitle: null })] })
-    expect(row).toMatchObject({ meta: 'Overdue', tone: 'danger', action: { type: 'link', link: '?open=book:o' } })
+    const [row] = organisingList({ ...nothing, todos: [todo({ overdue: true, subtitle: null, due: '2027-01-05' })] })
+    expect(row).toMatchObject({ meta: 'Was due 5 Jan', tone: 'danger', action: { type: 'link', link: '?open=book:o' } })
   })
 
   it.each([

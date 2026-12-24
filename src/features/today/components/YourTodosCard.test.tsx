@@ -39,13 +39,16 @@ describe('Your to-dos', () => {
     draw([reply, pay], { asking: true, shownAbove: ['rsvp'] })
     expect(screen.queryByText('Are you coming to Japan?')).toBeNull()
     expect(screen.getByText('Pay Sam £10')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 1')
+    // The heading's number is the badge's: what is said higher up is counted, and said (142 section 6.1 row 12).
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 2')
+    expect(screen.getByText('1 to-do is above.')).toBeTruthy()
   })
 
   it('leaves out what "Where you stand" shows', () => {
     draw([pay, todo('task', '1', 'Task 1', { link: '?open=todo:1' })], { cardAbove: true, taken: ['pay:s'] })
     expect(screen.queryByText('Pay Sam £10')).toBeNull()
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 1')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 2')
+    expect(screen.getByText('1 to-do is above.')).toBeTruthy()
   })
 
   it('draws nothing, not even "all set", when the card above took the only one', () => {
@@ -66,11 +69,11 @@ describe('Your to-dos', () => {
 
   it('shows four rows, overdue first, then "See all"; a task has a tick box and the bring emoji is gone', () => {
     const tasks = [1, 2, 3, 4].map((n) => todo('task', String(n), `Task ${n}`, { link: `?open=todo:${n}` }))
-    draw([...tasks, todo('task', 'b', '🎒 Bring: Goggles', { link: '?open=bring:b', overdue: true, subtitle: 'You' })])
+    draw([...tasks, todo('task', 'b', '🎒 Bring: Goggles', { link: '?open=bring:b', overdue: true, subtitle: 'You · was due 5 Jan' })])
     const rows = screen.getAllByTestId('today-todo')
     expect(rows).toHaveLength(4)
     expect(rows[0].textContent).toContain('Bring: Goggles')
-    expect(rows[0].textContent).toContain('Overdue · You')
+    expect(rows[0].querySelector('[data-late]')?.textContent).toBe('was due 5 Jan')
     expect(rows[0].textContent).not.toContain('🎒')
     expect(screen.getByRole('checkbox', { name: 'Mark done: Task 1' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'See all 5' }))
@@ -84,6 +87,12 @@ describe('Your to-dos', () => {
       expect.stringContaining('2 questions need your answer'),
       expect.stringContaining('Task 1'),
     ])
+  })
+
+  it('says how many questions are above', () => {
+    draw([pay, todo('answer', 'a', 'Which lodge?'), todo('answer', 'b', 'Which day?'), todo('answer', 'c', 'Which car?')], { cardAbove: true, taken: ['answer:a', 'answer:b', 'answer:c'] })
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 4')
+    expect(screen.getByText('3 questions are above.')).toBeTruthy()
   })
 
   it('has nothing to tick on an archived trip', () => {

@@ -7,12 +7,12 @@ import { useTodos } from '../../../lib/queries/useTodos'
 import { personalTodos } from '../../../lib/todos/computeTodos'
 import { DEEP_LINKS, TODO_EMPTY_STATE } from '../../../lib/todos/copy'
 import type { Todo, TodoKind } from '../../../lib/todos/types'
-import { WholeParts } from '../../actions/components/WholeParts'
+import { LateMeta } from '../../actions/components/LateMeta'
 import { useTodoGroups } from '../../actions/lib/useTodoGroups'
 import { allTodosRowLabel, openSheetCount } from '../../actions/lib/todoSheetSummary'
 import { canCreate } from '../../actions/lib/todoModel'
 import { useAuth } from '../../../hooks/useAuth'
-import { TODAY_ROWS, TODO_ICON, answerCardText, overdueFirst, tickTarget, todoMeta, todoTitle, waitingLine } from '../lib/todoRows'
+import { TODAY_ROWS, TODO_ICON, answerCardText, isOwnTodo, overdueFirst, tickTarget, todoMeta, todoTitle, waitingLine } from '../lib/todoRows'
 import { listOrder, NOTHING_NEEDS_YOU, WILL_EMAIL } from '../lib/whereYouStand'
 import { keepFocusWhenItLeaves } from '../../actions/lib/keepFocus'
 import { useTickTodo } from '../lib/useTickTodo'
@@ -48,6 +48,13 @@ export interface YourTodosCardProps {
 
 /** The engine's "nothing to do" words, with the email promised only where it is true. */
 const emptyBody = (willEmail: boolean) => (willEmail ? TODO_EMPTY_STATE.body : TODO_EMPTY_STATE.body.replace(` ${WILL_EMAIL}`, '').trim() || NOTHING_NEEDS_YOU)
+
+/** "3 questions are above.": how many of the number in the heading are said higher up the page. */
+function aboveWords(above: ReadonlyArray<Todo>): string {
+  const n = above.length
+  const noun = above.every((t) => t.kind === 'answer') ? 'question' : 'to-do'
+  return `${n} ${noun}${n === 1 ? ' is' : 's are'} above.`
+}
 
 /**
  * "Your to-dos": the person's own part of the engine's list (the organiser's jobs are in "Organising"), without what "Where you stand" above already
@@ -108,7 +115,10 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
   const room = TODAY_ROWS - (card ? 1 : 0)
   const shown = expanded ? visible : visible.slice(0, room)
   const hasList = listed.length > 0 || visible.length > 0
-  const count = listed.length
+  // One number: what the badge shows, less the organiser's jobs (142 section 6.1 row 12). What is said higher up is counted, and said.
+  const count = personal.length
+  const above = personal.filter((t) => !listed.includes(t))
+  const aboveLine = above.length > 0 ? aboveWords(above) : null
 
   const openCount = sheet.isLoading || sheet.failed ? 0 : openSheetCount(sheet.groups)
   // While "Are you coming?" is asked, the held to-dos have their own row ("6 to-dos are waiting"). With none held, this is the only way to the sheet.
@@ -151,8 +161,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
         data-testid="today-todo"
         className={done ? 'opacity-0 transition-opacity duration-[400ms]' : 'transition-opacity'}
         title={todoTitle(todo)}
-        meta={todoMeta(todo) && <WholeParts text={todoMeta(todo) as string} />}
-        metaTone={todo.overdue ? 'danger' : 'muted'}
+        meta={todoMeta(todo) && <LateMeta text={todoMeta(todo) as string} own={isOwnTodo(todo)} />}
         control={
           tickable ? (
             <TickCircle
@@ -190,6 +199,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
       {hasList ? (
         <Section title="Your to-dos" count={count}>
           <Card noPadding>
+            {aboveLine && <p className="px-4 py-3 text-meta text-[var(--text-muted)]">{aboveLine}</p>}
             {items}
             {visible.length > room && (
               <div className="inset-line flex justify-end px-2 py-2">

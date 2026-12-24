@@ -336,22 +336,18 @@ describe('form -> columns', () => {
   })
 })
 
-describe('whoIsLeft: who an Everyone row may name', () => {
-  const view = (over: Partial<{ mode: 'everyone' | 'person' | 'anyone'; done: boolean; leftIds: string[]; createdBy: string }> = {}) => ({
-    mode: 'everyone' as const, done: false, leftIds: ['a', 'b', 'c', 'd'], createdBy: SAM, ...over,
+describe('whoIsLeft: who has still to do an Everyone to-do', () => {
+  // Who may be NAMED is leftLabel's part: organisers see names, everybody else only the number (141 P29).
+  const view = (over: Partial<{ mode: 'everyone' | 'person' | 'anyone'; done: boolean; leftIds: string[] }> = {}) => ({
+    mode: 'everyone' as const, done: false, leftIds: ['a', 'b', 'c', 'd'], ...over,
   })
-  const cases: [string, ReturnType<typeof view>, Partial<Viewer>, boolean, number][] = [
-    ['an organiser, however many', view(), { isOrganizer: true }, false, 4],
-    ['whoever made it, however many', view({ createdBy: ME }), {}, false, 4],
-    ['anybody else, four left', view(), {}, false, 0],
-    ['anybody else, three left', view({ leftIds: ['a', 'b', 'c'] }), {}, false, 3],
-    ['an organiser while their to-dos wait', view(), { isOrganizer: true }, true, 0],
-    ['anybody else while theirs wait, one left', view({ leftIds: ['a'] }), {}, true, 0],
-    ['a finished to-do', view({ done: true }), { isOrganizer: true }, false, 0],
-    ["a named person's to-do", view({ mode: 'person' }), { isOrganizer: true }, false, 0],
-  ]
-  it.each(cases)('%s', (_name, v, who, holding, named) => {
-    expect(whoIsLeft(v, viewer(who), holding)).toEqual(v.leftIds.slice(0, named))
+  it.each<[string, ReturnType<typeof view>, boolean, number]>([
+    ['open', view(), false, 4],
+    ['somebody holding their own for a reply', view(), true, 0],
+    ['done', view({ done: true }), false, 0],
+    ['not for everyone', view({ mode: 'person' }), false, 0],
+  ])('%s', (_name, v, holding, count) => {
+    expect(whoIsLeft(v, holding)).toEqual(v.leftIds.slice(0, count))
   })
 })
 
@@ -359,6 +355,6 @@ describe('dueChip keeps a number and its unit on one line', () => {
   const chip = (due: string) => dueChip({ due, deadlineKind: 'fixed', done: false, overdue: false }, false, '2027-01-10')?.label
   it('uses a no-break space', () => {
     expect(chip('2027-01-30')).toBe('20\u00a0days left')
-    expect(chip('2027-01-09')).toBe('Overdue by 1\u00a0day')
+    expect(chip('2027-01-09')).toBe('Was due 9 Jan')
   })
 })

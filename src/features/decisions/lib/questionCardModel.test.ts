@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterAll, beforeAll, vi } from 'vitest'
 import { buildQuestionCardModel, type CardInput } from './questionCardModel'
 import { legacySkiRental, option, rankedStay, section, tripDates, vote } from './answerFixtures'
 
 const NOW = new Date('2026-11-16T12:00:00Z')
+// a deadline is worded for the reader's clock: here, somebody on the trip's own
+beforeAll(() => { vi.stubEnv('TZ', 'Europe/London') })
+afterAll(() => { vi.unstubAllEnvs() })
 const trip = { status: 'booking_details' as const, start_date: '2027-02-06', end_date: '2027-02-13' }
 const people = ['sam', 'tim', 'amy', 'bo'].map((id) => ({ user_id: id, active: true, confirmation_status: 'confirmed' }))
 
@@ -17,7 +20,7 @@ describe('QuestionCard model: four states', () => {
     expect(m.chip).toEqual({ label: 'Needs your answer', tone: 'warning' })
     expect(m.defaultExpanded).toBe(true)
     // the trip's clock (London in November = UTC); the zone is named only when the device's clock differs
-    expect(m.subtitle).toMatch(/^Group choice · Rank your top choices · 1 of 4 answered · answer by Sat 21 Nov, 12:00( \(UK time\))?$/)
+    expect(m.subtitle).toMatch(/^Group choice · Rank your top choices · 1 of 4 answered · answer by Sat 21 Nov, 12:00$/)
     expect(m.strip?.map((s) => [s.key, s.state])).toEqual([['open', 'current'], ['decided', 'todo'], ['booked', 'todo']])
     expect(m.answersClosed).toBe(false)
   })
@@ -99,7 +102,7 @@ describe('QuestionCard model: four states', () => {
     const future = '2026-11-21T12:00:00Z'
     it('says when it decides and how many answers it needs (half of four people = 2)', () => {
       const m = card({ section: { ...rankedStay, vote_deadline: future }, trip: on })
-      expect(m.autoDecideNote).toMatch(/^Decides automatically on Sat 21 Nov, 12:00( \(UK time\))? if there's a clear leader and at least 2 people have answered\.$/)
+      expect(m.autoDecideNote).toMatch(/^Decides automatically on Sat 21 Nov, 12:00 if there's a clear leader and at least 2 people have answered\.$/)
     })
     it('uses the question\'s own quorum', () => {
       const m = card({ section: { ...rankedStay, vote_deadline: future, quorum: 3 }, trip: on })

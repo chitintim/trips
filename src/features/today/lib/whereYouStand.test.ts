@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Todo, TodoKind } from '../../../lib/todos/types'
 import { nextThing, ordinal, remindersReach, standingLine, type NextInput, type StandingInput } from './whereYouStand'
 
@@ -8,6 +8,10 @@ const todo = (kind: TodoKind, id = kind as string, extra: Partial<Todo> = {}) =>
   ({ id: `${kind}:${id}`, kind, group: 'personal', title: `${kind} ${id}`, subtitle: null, overdue: false, link: `?open=${kind}:${id}`, actionLabel: 'Go', ...extra }) as Todo
 const none: NextInput = { todos: [], offer: false, justJoined: false, daysToStart: 60, organiser: null, willEmail: false }
 const kind = (input: Partial<NextInput>) => nextThing({ ...none, ...input }).kind
+
+// a deadline is worded for the reader's clock: here, somebody on the trip's own
+beforeAll(() => { vi.stubEnv('TZ', 'Europe/London') })
+afterAll(() => { vi.unstubAllEnvs() })
 
 describe('line 1: how you stand', () => {
   it.each<[Partial<StandingInput>, string | null]>([
@@ -19,7 +23,13 @@ describe('line 1: how you stand', () => {
     [{ status: 'pending' }, null],
     [{ trackingOn: false }, null],
     [{ status: 'waitlist', offerEndsAt: '2027-01-23T14:00:00Z' }, 'A place is yours until Sat 23 Jan, 14:00'],
-  ])('%o', (input, words) => expect(standingLine({ ...base, ...input })?.replace(/ \(.*\)$/, '') ?? null).toBe(words))
+  ])('%o', (input, words) => expect(standingLine({ ...base, ...input })).toBe(words))
+
+  it("gives the reader's own time first when their clock differs", () => {
+    vi.stubEnv('TZ', 'Asia/Hong_Kong')
+    expect(standingLine({ ...base, status: 'waitlist', offerEndsAt: '2027-01-23T14:00:00Z' })).toBe('A place is yours until Sat 23 Jan, 22:00 your time (14:00 in the UK)')
+    vi.stubEnv('TZ', 'Europe/London')
+  })
 
   it('counts in words people use', () => expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd']))
 })

@@ -40,10 +40,10 @@ const table: Array<[string, unknown, ErrorKind, RegExp]> = [
   ['rate limited edge', { status: 429, message: 'Rate limit exceeded. Try again later.' }, 'rate_limited', /rate limit exceeded/i],
   ['rate limited coded', { status: 429, body: { success: false, error: 'x', message: "You've reached your daily scan limit. Try again tomorrow.", code: 'rate_limited' }, message: 'Edge Function returned a non-2xx status code' }, 'rate_limited', /daily scan limit/i],
   ['busy coded', { status: 503, code: 'busy', message: 'The scanner is busy right now. Please try again in a minute.' }, 'busy', /scanner is busy/i],
-  ['edge 500', named('FunctionsHttpError', 'Edge Function returned a non-2xx status code', { context: { status: 500 } }), 'server', /on our side/i],
-  ['relay error', named('FunctionsRelayError', 'Relay Error invoking the Edge Function'), 'server', /on our side/i],
-  ['postgrest schema cache', pg('PGRST002', 'Could not query the database for the schema cache. Retrying.'), 'server', /on our side/i],
-  ['502', { status: 502, message: 'Bad gateway' }, 'server', /on our side/i],
+  ['edge 500', named('FunctionsHttpError', 'Edge Function returned a non-2xx status code', { context: { status: 500 } }), 'server', /it's our side, not you/i],
+  ['relay error', named('FunctionsRelayError', 'Relay Error invoking the Edge Function'), 'server', /it's our side, not you/i],
+  ['postgrest schema cache', pg('PGRST002', 'Could not query the database for the schema cache. Retrying.'), 'server', /it's our side, not you/i],
+  ['502', { status: 502, message: 'Bad gateway' }, 'server', /it's our side, not you/i],
   ['edge plain message', { status: 422, body: { success: false, error: "We couldn't read this receipt. Try a clearer, flatter photo." }, message: 'Edge Function returned a non-2xx status code' }, 'unknown', /clearer, flatter photo/i],
   ['js bug', new TypeError("Cannot read properties of undefined (reading 'map')"), 'unknown', /couldn't do that/i],
   ['unexpected json', new SyntaxError('Unexpected token < in JSON at position 0'), 'unknown', /couldn't do that/i],
@@ -166,5 +166,19 @@ describe('with something typed on screen, nothing says to reload', () => {
       vi.unstubAllGlobals()
     }
     expect(friendlyMessage(new Error('PGRST999 something'))).toMatch(/reload the page/)
+  })
+})
+
+describe('review 141: our side', () => {
+  const OURS = "That didn't work, and it's our side, not you. Try again in a minute."
+  it('words a server failure as ours (M153)', () => expect(friendlyMessage({ status: 500, message: 'boom' })).toBe(OURS))
+  it.each(['internal error', 'Internal Error', 'INTERNAL ERROR', 'internal server error', new Error('internal error'), { success: false, error: 'internal error' }])('treats a bare %s as our side', (e) => {
+    expect(friendlyError(e)).toMatchObject({ kind: 'server', message: OURS, retryable: true })
+  })
+  it('keeps a sentence that only mentions one', () => expect(friendlyMessage('There was an internal error in the villa booking.')).toBe('There was an internal error in the villa booking.'))
+  it('words holds_code in the app, whatever the database says (E1)', () => {
+    expect(friendlyMessage({ code: 'P0001', hint: 'holds_code', message: 'That message has a saved code or number in it. Take it out: people who are going can see it on Today.' })).toBe(
+      "This has a door code or booking number in it, so it can't go in an email. Take it out and try again. People who are going can see it in the app.",
+    )
   })
 })

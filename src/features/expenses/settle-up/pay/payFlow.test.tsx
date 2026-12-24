@@ -69,7 +69,7 @@ describe('PayOptions', () => {
     // the lines are drawn in parts (so a number never splits): read each line whole
     const lines = screen.getByTestId('pay-options').textContent
     expect(lines).toContain('type £52.00 yourself')
-    expect(screen.getByText(/Trips never sees or moves your money/)).toBeTruthy()
+    expect(screen.getByText(/The money goes straight to .*, never through this app/)).toBeTruthy()
     expect(lines).toContain('PayNow: 999')
     expect(lines).toContain('Reference: Japow 2027')
     expect(screen.getByText(/^Sam added how they'd like to be paid on .*Nov/)).toBeTruthy()

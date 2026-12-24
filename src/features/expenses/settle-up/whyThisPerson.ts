@@ -26,8 +26,8 @@ export function whyThisPerson(input: { suggested: ReadonlyArray<Transaction>; di
   const paysTheLot = mine.length === 1 && minor(mine[0].amount) > (alone.get(mine[0].to) ?? 0) + ROUNDING_MINOR
   return {
     sentence: paysTheLot
-      ? `To save everyone transfers, you pay ${firstName(mine[0].to)} the lot and they pass on what the others are due. Your total is the same.`
-      : 'To save everyone transfers, who you pay has been rearranged. Your total is the same.',
+      ? `You pay ${firstName(mine[0].to)} the lot, and they pass on what the others are due. That way there are fewer payments, and your total is the same.`
+      : 'Payments are combined so there are fewer of them, which is why you may be paying somebody you don\'t owe directly. Your total is the same.',
     without: [
       ...direct.filter((t) => t.from === viewerId).map((t) => ({ userId: t.to, name: firstName(t.to), amount: t.amount, theyPayMe: false })),
       ...direct.filter((t) => t.to === viewerId).map((t) => ({ userId: t.from, name: firstName(t.from), amount: t.amount, theyPayMe: true })),

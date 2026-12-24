@@ -1,12 +1,18 @@
 import { formatDateShort } from '../../../lib/time'
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { useTrips } from '../../../lib/queries/useTrip'
-import { Banner, Button, Card, Icon, Modal, Row, UserAvatar } from '../../../components/ui'
+import { Banner, Button, Card, Disclosure, Icon, Modal, Note, Row, UserAvatar } from '../../../components/ui'
+import { MetaText } from '../../../components/ui/MetaText'
+import { SumRows } from '../components/SumRows'
+import { heldPayers } from '../settle-up/heldPayments'
+import { firstNames } from '../settle-up/firstNames'
+import { toMinorUnits } from '../../../lib/money/minorUnits'
+import { formatMoney } from '../lib/formatMoney'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { expenseLedgerLines, withMoneyParticipants } from '../lib/balances'
 import { positionParagraphs } from './positionSentence'
 import { myPayments, paymentWords } from './myPayments'
-import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
+import { explainMoneyPosition, type FrozenReader } from '../../../lib/cost/moneyEquation'
 import { buildMoneyPositionView, visiblePairRows } from './moneyPositionView'
 import { computeMoneyPosition, computePairwiseLedger, mergeSettlementsWithUsableCarryovers } from './moneyPosition'
 import type { PairwiseLedgerEntry } from './moneyPosition'
@@ -45,6 +51,10 @@ export interface MoneyPositionHeaderProps {
   onOpenExpense?: (expenseId: string) => void
   /** source trip id -> name, for money carried over from another trip. */
   tripNames?: Readonly<Record<string, string>>
+  /** The cards for payments waiting for this person, drawn under the words and above the buttons. */
+  confirm?: ReactNode
+  /** Who is reading, for the line that says a frozen trip's amounts have changed. */
+  frozenReader?: FrozenReader
 }
 
 /** Short human date for a ledger entry line ("1 Jul"). */
@@ -54,14 +64,41 @@ function ledgerDateLabel(date: string): string {
 }
 
 /** Said under a person's lines when a second look-alike payment was left out of them. */
-const COUNTED_ONCE = 'A payment that looks recorded twice is counted once.'
+const COUNTED_ONCE = 'Two payments here look the same, so only one is in the sum.'
 
-/** What a non-expense ledger entry IS, viewer-relative: sign already encodes direction (+ = the current user paid / is owed more). */
-function ledgerEntryLabel(entry: PairwiseLedgerEntry, counterpartyName: string, carryovers: SettlementCarryover[]): string {
-  if (entry.kind === 'carryover') return carryovers.some((c) => c.movedTo && `carryover:${c.id}` === entry.id) ? 'Moved to another trip' : 'Carried over from another trip'
+/** What a line that is not an expense IS, said to the reader (141 section 2.4). `rowNet`: what the pair's row comes to. */
+function ledgerEntryLabel(entry: PairwiseLedgerEntry, name: string, carryovers: SettlementCarryover[], tripNames: Readonly<Record<string, string>>, rowNet: number): string {
+  if (entry.kind === 'carryover') {
+    const c = carryovers.find((x) => `carryover:${x.id}` === entry.id)
+    const trip = c ? tripNames[c.movedTo ?? c.source_trip_id] : undefined
+    if (c?.movedTo) return `Now on ${trip ?? 'another trip'}`
+    return `From ${trip ?? 'another trip'}`
+  }
   const sent = entry.amountMinor >= 0
-  const words = sent ? `You paid ${counterpartyName}` : `${counterpartyName} paid you`
-  return entry.pending ? `${words} · waiting for ${sent ? counterpartyName : 'you'} to confirm` : words
+  if (!entry.pending) return sent ? `You paid ${name}` : `${name} paid you`
+  const words = sent ? `You sent ${name} money · not confirmed yet` : `${name} says they sent you money · not confirmed yet`
+  // money that went the other way from the debt adds to it: it will have to be paid back
+  return Math.sign(entry.amountMinor) === Math.sign(rowNet) ? `${words} · to be paid back` : words
+}
+
+/** One person's lines as a sum: in a "you owe" row every sign is turned round, so that they stand under the figure (141 M83). Colour says who gains. */
+function ledgerRows(ledger: PairwiseLedgerEntry[], rowNet: number, currency: string, label: (e: PairwiseLedgerEntry) => string) {
+  const side = rowNet >= 0 ? 1 : -1
+  return ledger.map((entry) => {
+    const plus = entry.amountMinor * side >= 0
+    const date = ledgerDateLabel(entry.date)
+    return {
+      key: entry.id,
+      label: entry.kind === 'expense' ? entry.label : label(entry),
+      sign: plus ? ('+' as const) : ('−' as const),
+      spoken: plus ? ('plus' as const) : ('less' as const),
+      amount: formatMoneyMinor(Math.abs(entry.amountMinor), currency),
+      minor: Math.abs(entry.amountMinor),
+      note: [date, entry.note].filter(Boolean).join(', ') || undefined,
+      strong: false,
+      good: entry.amountMinor >= 0,
+    }
+  })
 }
 
 /**
@@ -97,6 +134,8 @@ function PositionCard({
   tripOver = false,
   onOpenExpense,
   tripNames,
+  confirm,
+  frozenReader,
 }: MoneyPositionHeaderProps) {
   const [sumOpen, setSumOpen] = useState(false)
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null)
@@ -113,8 +152,7 @@ function PositionCard({
   // (explainMoneyPosition wraps computeBalances), plus payments by status.
   const explained = useMemo(() => {
     if (!currentUserId) return null
-    const names: Record<string, string> = {}
-    for (const p of [...allParticipants, ...participants]) names[p.user_id] = p.user?.full_name || 'someone'
+    const names = firstNames(allParticipants, participants)
     const equation = explainMoneyPosition({
         expenses,
         settlements,
@@ -126,32 +164,28 @@ function PositionCard({
         inputsSettled,
         names,
         carryoverTripNames: tripNames,
+        frozenReader,
     })
     return { equation, view: buildMoneyPositionView(equation) }
-  }, [expenses, settlements, carryovers, participants, allParticipants, currentUserId, baseCurrency, frozen, inputsSettled, tripNames])
+  }, [expenses, settlements, carryovers, participants, allParticipants, currentUserId, baseCurrency, frozen, inputsSettled, tripNames, frozenReader])
   const view = explained?.view ?? null
   const equation = explained?.equation
   const sentence = equation ? positionParagraphs(equation) : []
-  // The sentence already says what is waiting. The headline's second line stays where it says more: sent too much, "hasn't arrived", changed since
-  // frozen, a payment waiting the other way ("Confirm it first."), and a payment that looks recorded twice.
-  const noteAddsSomething =
-    !!equation &&
-    (equation.stale ||
-      equation.overpaid > 0 ||
-      (equation.position < 0 && equation.receivedWaiting > 0) ||
-      (equation.position > 0 && equation.sentWaiting > 0) ||
-      equation.hasDuplicatePayments ||
-      [...equation.sentPayments, ...equation.receivedPayments].some((p) => p.disputed))
-
-  const nameOf = (id: string) => byUserId.get(id)?.user?.full_name || (byUserId.get(id)?.user ? 'Someone' : 'Former member')
-  const toPayWords =
-    sumOpen && currentUserId
-      ? paymentWords(
-          myPayments({ expenses, settlements, carryovers, active: participants, all: allParticipants, me: currentUserId, baseCurrency, frozen }),
-          currentUserId,
-          nameOf
-        )
-      : null
+  const shortNames = firstNames(allParticipants, participants)
+  const nameOf = (id: string) => shortNames[id] ?? 'Former member'
+  // Who is paid and who pays: the rows Settle up offers. Money sent beyond a debt is not asked for until it is confirmed (143 item 2).
+  const held = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen })
+  const payments = currentUserId
+    ? myPayments({ expenses, settlements, carryovers, active: participants, all: allParticipants, me: currentUserId, baseCurrency, frozen }).filter((p) => !held.has(p.from))
+    : []
+  // An amount owed is followed at once by to whom (142 6.1 row 11): only where the rows I pay come to the figure.
+  const owedTo = (() => {
+    if (!equation || equation.headline.kind !== 'owe' || payments.some((p) => p.to === currentUserId)) return null
+    const mine = payments.filter((p) => p.from === currentUserId)
+    if (mine.reduce((sum, p) => sum + toMinorUnits(p.amount, baseCurrency), 0) !== toMinorUnits(equation.remainingToPay, baseCurrency)) return null
+    return mine.length === 1 ? `To ${nameOf(mine[0]!.to)}` : mine.length > 1 ? `To ${mine.length} people` : null
+  })()
+  const toPayWords = currentUserId ? paymentWords(payments, currentUserId, nameOf) : null
   const biggest =
     sumOpen && currentUserId
       ? expenses
@@ -197,11 +231,11 @@ function PositionCard({
   // "Record a payment" sits beside "Settle up", so the list starts higher; where there is no button it is a row.
   const canRecord = !alone && onRecordPayment !== null
   const missing = position.expensesMissingRate.length
-  const hasSum = !!view && (view.rows.length > 0 || perPerson.length > 0 || expenses.length > missing)
+  const hasSum = !!view && (view.sums.length > 0 || perPerson.length > 0 || expenses.length > missing)
 
   return (
     <Card noPadding>
-      <div className="space-y-2 px-4 py-3">
+      <div className="px-4 py-3">
         <div>
           <h2 data-focus-next="" className="break-words text-[var(--text-primary)]">
             {square ? (
@@ -215,6 +249,7 @@ function PositionCard({
               <span className="block text-heading">{view ? view.headline : '—'}</span>
             )}
           </h2>
+          {owedTo && <p className="text-body text-[var(--text-secondary)]">{owedTo}</p>}
           {line && <p className="text-meta text-[var(--text-secondary)]">{line}</p>}
           {!square && sentence.length > 0 && (
             <div className="text-meta text-[var(--text-secondary)]" data-testid="position-sentence">
@@ -226,9 +261,13 @@ function PositionCard({
               ))}
             </div>
           )}
-          {view?.note && noteAddsSomething && <p className="text-meta text-[var(--text-secondary)]">{view.note}</p>}
+          {view?.why && <Note>{view.why}</Note>}
+          {view?.next && <Note>{view.next}</Note>}
+          {view?.stale && <Note tone="warn">{view.stale}</Note>}
         </div>
-
+      </div>
+      {confirm}
+      <div className="space-y-2 px-4 pb-3 empty:hidden">
         {missing > 0 && (
           <Banner tone="warn">
             {missing} expense{missing === 1 ? ' has' : 's have'} no exchange rate, so {missing === 1 ? "it isn't" : "they aren't"} counted.
@@ -237,7 +276,7 @@ function PositionCard({
 
         {!square && (
           <div className="flex flex-wrap gap-2">
-            <Button write variant={settleIsSecondary ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
+            <Button variant={settleIsSecondary ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
               Settle up
             </Button>
             {canRecord && (
@@ -265,40 +304,27 @@ function PositionCard({
           // One receipt: straight to it. Several: the sum sheet lists them.
           <Row
             title={<span className="text-meta font-normal">{view.unclaimedNotice.text}</span>}
-            meta={view.unclaimedNotice.receipts.map((r) => r.label).join(' · ')}
+            meta={<MetaText parts={view.unclaimedNotice.receipts.map((r) => r.label)} />}
             to={view.unclaimedNotice.receipts.length === 1 && view.unclaimedNotice.receipts[0].claimCode ? `/claim/${view.unclaimedNotice.receipts[0].claimCode}` : undefined}
             onClick={view.unclaimedNotice.receipts.length > 1 ? () => setSumOpen(true) : undefined}
           />
         )}
         {hasSum && <Row title="How this adds up" onClick={() => setSumOpen(true)} aria-haspopup="dialog" />}
-        {openRow && <Row write title="Open Settle up" meta="Statement, past payments and export" onClick={onSettleUp} />}
+        {openRow && <Row title="Open Settle up" meta="Statement, past payments and export" onClick={onSettleUp} />}
         {square && canRecord && <Row write title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
       </div>
 
       <Modal isOpen={sumOpen} onClose={() => setSumOpen(false)} title="How this adds up" size="md">
         {view && (
           <div className="space-y-4">
-            {view.rows.length > 0 && (
-              <dl className="space-y-1 text-body">
-                {view.rows.map((row) => (
-                  <div
-                    key={row.key}
-                    className={`flex items-baseline justify-between gap-3 ${row.strong ? 'border-t border-[var(--border-subtle)] pt-1 font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
-                  >
-                    <dt className="min-w-0">
-                      {row.sign && (
-                        <>
-                          <span className="inline-block w-4 text-[var(--text-muted)]" aria-hidden="true">{row.sign}</span>
-                          <span className="sr-only">{row.sign === '+' ? 'plus ' : 'minus '}</span>
-                        </>
-                      )}
-                      {row.label}
-                    </dt>
-                    {row.amount && <dd className="shrink-0 tabular-nums">{row.amount}</dd>}
-                  </div>
-                ))}
-              </dl>
-            )}
+            {/* The answer first: the total is seen without scrolling (142 6.2). */}
+            <p className="break-words text-title tabular-nums text-[var(--text-primary)]">{view.headline}</p>
+            {view.sums.map((sum) => (
+              <section key={sum.heading ?? 'sum'}>
+                {sum.heading && <h3 className="pb-2 text-body font-semibold text-[var(--text-primary)]">{sum.heading}</h3>}
+                <SumRows rows={sum.rows} />
+              </section>
+            ))}
             {view.unclaimedNotice && view.unclaimedNotice.receipts.length > 1 && (
               <div className="-mx-[16px]">
                 {view.unclaimedNotice.receipts.map((r) => (
@@ -326,62 +352,75 @@ function PositionCard({
               </section>
             )}
 
-            {perPerson.length > 0 && (
+            {/* Payments first, then where they come from: side by side the two read as a contradiction (142 6.2). */}
+            {payments.length > 0 && (
               <section>
-              <h3 className="text-body font-semibold text-[var(--text-primary)]">Where it comes from, person by person</h3>
-              <p className="pb-1 text-meta text-[var(--text-secondary)]">
-                This isn't who to pay.{toPayWords ? ` To settle up, ${toPayWords}.` : ' There is nothing left to pay.'}
-              </p>
-              <div className="-mx-[16px]">
-                {perPerson.map((row) => {
-                  const person = byUserId.get(row.userId)
-                  const personName = person?.user?.full_name || (person?.user ? 'Someone' : 'Former member')
-                  const theyOweMe = row.netMinor > 0
-                  const isOpen = expandedPersonId === row.userId
-                  const ledger = isOpen ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency) : []
-                  const twice =
-                    isOpen &&
-                    findDuplicatePayments(settlements, baseCurrency).some(
-                      (g) => g.currency === baseCurrency && g.rows.some((r) => r.status === 'marked_paid') && [g.from, g.to].includes(row.userId) && [g.from, g.to].includes(currentUserId ?? '')
-                    )
-                  return (
-                    <div key={row.userId} className="row-line">
-                      <Row
-                        leading={<UserAvatar avatarData={person?.user} size="xs" alt="" />}
-                        title={personName}
-                        meta={`${theyOweMe ? 'owes you' : 'you owe'} ${formatMoneyMinor(Math.abs(row.netMinor), baseCurrency)}`}
-                        metaTone={theyOweMe ? 'success' : 'muted'}
-                        onClick={() => setExpandedPersonId((v) => (v === row.userId ? null : row.userId))}
-                        aria-expanded={isOpen}
-                        chevron={false}
-                        trailing={<Icon name={isOpen ? 'up' : 'down'} size={20} className="text-[var(--text-muted)]" />}
-                      />
-                      {isOpen && (
-                        <div className="space-y-2 px-4 pb-3">
-                          {ledger.map((entry) => (
-                            <div key={entry.id} className="flex items-baseline gap-2 text-meta">
-                              <span className="w-12 shrink-0 tabular-nums text-[var(--text-muted)]">{ledgerDateLabel(entry.date)}</span>
-                              <span className="min-w-0 flex-1 break-words text-[var(--text-secondary)]">
-                                {entry.kind === 'expense' ? entry.label : ledgerEntryLabel(entry, personName, carryovers)}
-                                {entry.note && <span className="text-[var(--text-muted)]"> · {entry.note}</span>}
-                              </span>
-                              <span className={`shrink-0 font-medium tabular-nums ${entry.amountMinor >= 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
-                                {entry.amountMinor >= 0 ? '+' : '−'}
-                                {formatMoneyMinor(Math.abs(entry.amountMinor), baseCurrency)}
-                              </span>
-                            </div>
-                          ))}
-                          <p className="text-meta text-[var(--text-muted)]">
-                            + raises what {personName} owes you · − lowers it
-                          </p>
-                          {twice && <p className="text-meta text-[var(--text-muted)]">{COUNTED_ONCE}</p>}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
+                <h3 className="text-body font-semibold text-[var(--text-primary)]">To settle up</h3>
+                <div className="-mx-[16px]">
+                  {payments.map((p) => (
+                    <Row
+                      key={`${p.from}:${p.to}`}
+                      title={p.from === currentUserId ? `You pay ${nameOf(p.to)}` : `${nameOf(p.from)} pays you`}
+                      trailing={formatMoney(p.amount, p.currency)}
+                    />
+                  ))}
+                </div>
               </section>
+            )}
+
+            {perPerson.length > 0 && (
+              <div className="-mx-[16px]">
+                <Disclosure title="Between you and each person">
+                  <div className="px-4 pb-1">
+                    <Note>
+                      {toPayWords
+                        ? `This is only what the two of you paid for each other. Settle up combines it all into fewer payments, so the amounts there are different: ${toPayWords}.`
+                        : "This is only what the two of you paid for each other. There's nothing left to pay."}
+                    </Note>
+                  </div>
+                  {perPerson.map((row) => {
+                    const person = byUserId.get(row.userId)
+                    const personName = person?.user?.full_name || (person?.user ? 'Someone' : 'Former member')
+                    const theyOweMe = row.netMinor > 0
+                    const isOpen = expandedPersonId === row.userId
+                    const ledger = isOpen ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency) : []
+                    const twice =
+                      isOpen &&
+                      findDuplicatePayments(settlements, baseCurrency).some(
+                        (g) => g.currency === baseCurrency && g.rows.some((r) => r.status === 'marked_paid') && [g.from, g.to].includes(row.userId) && [g.from, g.to].includes(currentUserId ?? '')
+                      )
+                    return (
+                      <div key={row.userId} className="row-line">
+                        <Row
+                          leading={<UserAvatar avatarData={person?.user} size="xs" alt="" />}
+                          title={personName}
+                          meta={`${theyOweMe ? 'owes you' : 'you owe'} ${formatMoneyMinor(Math.abs(row.netMinor), baseCurrency)}`}
+                          metaTone={theyOweMe ? 'success' : 'muted'}
+                          onClick={() => setExpandedPersonId((v) => (v === row.userId ? null : row.userId))}
+                          aria-expanded={isOpen}
+                          chevron={false}
+                          trailing={<Icon name={isOpen ? 'up' : 'down'} size={20} className="text-[var(--text-muted)]" />}
+                        />
+                        {isOpen && (
+                          <div className="space-y-2 px-4 pb-3">
+                            <SumRows rows={ledgerRows(ledger, row.netMinor, baseCurrency, (e) => ledgerEntryLabel(e, nameOf(row.userId), carryovers, tripNames ?? {}, row.netMinor))} />
+                            <p className="text-meta text-[var(--text-muted)]">
+                              <MetaText
+                                text={
+                                  theyOweMe
+                                    ? `+ adds to what ${nameOf(row.userId)} owes you · − takes off it`
+                                    : `+ adds to what you owe ${nameOf(row.userId)} · − takes off it`
+                                }
+                              />
+                            </p>
+                            {twice && <p className="text-meta text-[var(--text-muted)]">{COUNTED_ONCE}</p>}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </Disclosure>
+              </div>
             )}
 
             {expenses.length > missing && (

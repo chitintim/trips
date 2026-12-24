@@ -6,7 +6,7 @@ import type { computeRemainingSuggestions } from '../settleUpLogic'
 import type { PaymentContext } from './PaymentCard'
 import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
-import { NeedsSignal } from './NeedsSignal'
+import { StickyPayee } from './StickyPayee'
 
 type Suggestion = ReturnType<typeof computeRemainingSuggestions>[number]
 
@@ -19,6 +19,18 @@ export interface SuggestedRowsProps {
   filled?: boolean
   /** "Send a reminder" under each one owed to me. */
   onRemind?: (t: Suggestion) => void
+}
+
+/** "Send a reminder", or what has to be answered before anybody is chased. */
+function Reminder({ wait, onRemind }: { wait: { line: string | null } | null; onRemind: () => void }) {
+  if (wait) return wait.line ? <p className="px-4 pb-3 text-meta text-[var(--text-secondary)]">{wait.line}</p> : null
+  return (
+    <div className="px-4 pb-3">
+      <Button variant="quiet" onClick={onRemind}>
+        Send a reminder
+      </Button>
+    </div>
+  )
 }
 
 /** My own payments first (they are what I can act on), then those owed to me. */
@@ -38,7 +50,9 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
         const held = c.isDoubled(t.from, t.to)
         return (
           <div key={`${t.from}:${t.to}`}>
-            <Row leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />} title={words.who} meta={words.does} trailing={formatMoney(t.amount, c.baseCurrency)} />
+            <StickyPayee stick={fromMe && !held}>
+              <Row leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />} title={words.who} meta={words.does} trailing={formatMoney(t.amount, c.baseCurrency)} />
+            </StickyPayee>
             {held && (
               <div className="px-4 pb-3">
                 <DoubledPayment />
@@ -52,15 +66,10 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
                     I&apos;ve paid this
                   </Button>
                 )}
-                {onPaid && <NeedsSignal />}
               </div>
             )}
             {toMe && !held && onRemind && (
-              <div className="px-4 pb-3">
-                <Button variant="quiet" onClick={() => onRemind(t)}>
-                  Send a reminder
-                </Button>
-              </div>
+              <Reminder wait={c.holdReminder(t.from)} onRemind={() => onRemind(t)} />
             )}
           </div>
         )

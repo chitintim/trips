@@ -35,7 +35,6 @@ import {
 } from './recordPaymentLogic'
 import { PayOptions } from './pay/PayOptions'
 import { hiddenDetailsLine } from './pay/changeLine'
-import { NeedsSignal } from './view/NeedsSignal'
 import { useOnline } from '../../../lib/useOnline'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
 import { clearPayment, rememberPayment, startPayment } from './pay/pendingPayment'
@@ -61,7 +60,7 @@ export interface RecordPaymentSheetProps {
 
 // one-primary: "Record it anyway" replaces the submit button, never beside it
 function blankForm(otherUserId = '', amountText = ''): RecordPaymentForm {
-  return { direction: 'i_paid', otherUserId, amountText, method: 'Bank transfer', customMethod: '', paidOn: todayLocal(), note: '' }
+  return { direction: 'i_paid', otherUserId, amountText, method: 'Bank transfer', customMethod: '', paidOn: todayLocal(), note: '' } // copy-ok
 }
 
 /**
@@ -405,7 +404,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               canPay
               viewerOrganises={organises}
               onStart={(method) => startPayment(started(method))}
-              onRemember={() => rememberPayment(started('Bank transfer'))}
+              onRemember={() => rememberPayment(started('Bank transfer'))} // copy-ok
             />
           )}
           {/* before an amount is typed there are no pay buttons to say it, so it is said here */}
@@ -441,10 +440,9 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               <Button type="button" variant="secondary" fullWidth onClick={() => setWarning(null)} disabled={record.isPending}>
                 Change the amount
               </Button>
-              <NeedsSignal />
             </div>
           ) : (
-            <div className="space-y-1">
+            <div>
             <Button
               write
               type="submit"
@@ -456,7 +454,6 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             >
               {recordButtonLabel(form, baseCurrency, name, check)}
             </Button>
-            <NeedsSignal />
             </div>
           )}
         </form>

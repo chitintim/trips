@@ -58,7 +58,7 @@ describe('explainMoneyPosition: Sicily', () => {
       ['received', '−', 10543.13],
     ])
     expect(eq.equationText).toBe('You paid £11,563.80 − your share £5,719.28 − paid back to you £10,543.13 = you owe £4,698.61')
-    expect(eq.headline).toEqual({ kind: 'owe', amount: 4698.61, text: 'You owe £4,698.61', why: null, next: null, note: null })
+    expect(eq.headline).toEqual({ kind: 'owe', amount: 4698.61, text: 'You owe £4,698.61', why: null, next: null })
   })
 
   it('agrees with the existing money position headline', () => {
@@ -75,7 +75,7 @@ describe('explainMoneyPosition: Sicily', () => {
     expect(eq.remainingToPay).toBe(1698.61)
     expect(eq.headline.kind).toBe('owe')
     expect(eq.headline.text).toBe('You owe £1,698.61')
-    expect(eq.headline.note).toBe('£3,000.00 sent, waiting for Alex and Ben to confirm')
+    expect(eq.headline.why).toBe('Before these, you owed £4,698.61. You sent Alex £2,000.00, not confirmed yet. You sent Ben £1,000.00, not confirmed yet.')
     // the confirmed arithmetic is unchanged
     expect(eq.net).toBe(-4698.61)
   })
@@ -89,7 +89,6 @@ describe('explainMoneyPosition: Sicily', () => {
       text: '£4,698.61 sent, waiting for Alex to confirm',
       why: "That's everything you owed.",
       next: null,
-      note: null,
     })
     expect(eq.headline.text).not.toMatch(/You owe/)
   })
@@ -125,7 +124,7 @@ describe('explainMoneyPosition: being owed', () => {
     expect(eq.receivedWaiting).toBe(3000)
     expect(eq.remainingToReceive).toBe(2844.52)
     expect(eq.headline.text).toBe("You're owed £2,844.52")
-    expect(eq.headline.note).toBe('£3,000.00 more is waiting for you to confirm.')
+    expect(eq.headline.why).toBe("That's the £5,844.52 you were owed, less £3,000.00 Alex says they sent you.")
   })
   it('all of it reported paid: confirm receipt headline', () => {
     const eq = explain([pay('r', ALEX, ME, 3000, 'marked_paid'), pay('r2', BEN, ME, 2844.52, 'marked_paid')])
@@ -137,7 +136,7 @@ describe('explainMoneyPosition: being owed', () => {
     expect(eq.kind).toBe('settled')
     // the ledger: paid 11563.80 - share 5719.28 - received 5844.52 = 0
     expect(eq.net).toBe(0)
-    expect(eq.headline).toEqual({ kind: 'settled', amount: 0, text: 'All square', why: null, next: null, note: null })
+    expect(eq.headline).toEqual({ kind: 'settled', amount: 0, text: 'All square', why: null, next: null })
   })
 })
 
@@ -202,7 +201,13 @@ describe('D2: a frozen trip cannot be square while suggested payments from you e
     expect(eq.kind).toBe('settled')
     expect(eq.stale).toBe(true)
     expect(eq.headline.kind).toBe('stale')
-    expect(eq.headline.text).toBe('Balances changed since they were frozen — ask the organiser to refresh')
+    expect(eq.headline.text).toBe('The amounts have changed since they were frozen. Ask an organiser to bring them up to date.')
+  })
+  it('who reads it decides what it says (141 M106, M107)', () => {
+    const read = (frozenReader: { organiser: boolean; byViewer: boolean; ask: string | null }) => explainMoneyPosition({ ...input, frozen: true, frozenReader }).headline.text
+    expect(read({ organiser: true, byViewer: true, ask: null })).toBe('The amounts have changed since you froze them. Unfreeze, then freeze again to bring them up to date.')
+    expect(read({ organiser: true, byViewer: false, ask: 'Olivia' })).toBe('The amounts have changed since they were frozen. Unfreeze, then freeze again to bring them up to date.')
+    expect(read({ organiser: false, byViewer: false, ask: 'Olivia' })).toBe('The amounts have changed since they were frozen. Ask Olivia to bring them up to date.')
   })
   it('inputs still loading or refetching: no stale claim, and the headline falls back to the plain ledger', () => {
     const loading = explainMoneyPosition({ ...input, frozen: true, inputsSettled: false })
@@ -210,7 +215,7 @@ describe('D2: a frozen trip cannot be square while suggested payments from you e
     expect(loading.headline.kind).toBe('settled')
     expect(loading.headline.text).not.toContain('changed since they were frozen')
     const partial = explainMoneyPosition({ ...input, settlements: [pay('part', ME, ALEX, 40, 'confirmed'), pay('sug', ME, ALEX, 100, 'suggested')], frozen: true, inputsSettled: false })
-    expect(partial.headline.note).toBeNull()
+    expect(partial.headline.stale ?? null).toBeNull()
   })
   it('the same inputs once everything has loaded do show it', () => {
     expect(explainMoneyPosition({ ...input, frozen: true, inputsSettled: true }).stale).toBe(true)
@@ -228,7 +233,7 @@ describe('D2: a frozen trip cannot be square while suggested payments from you e
   it('frozen, you owe less than the suggested row: the owe headline carries the stale note', () => {
     const eq = explainMoneyPosition({ ...input, settlements: [pay('part', ME, ALEX, 40, 'confirmed'), pay('sug', ME, ALEX, 100, 'suggested')], frozen: true })
     expect(eq.headline.text).toBe('You owe £60.00')
-    expect(eq.headline.note).toBe('Balances changed since they were frozen — ask the organiser to refresh')
+    expect(eq.headline.stale).toBe('The amounts have changed since they were frozen. Ask an organiser to bring them up to date.')
   })
 })
 
@@ -240,7 +245,7 @@ describe('D3/E3: money in another currency is never read 1:1', () => {
     expect(eq.sentWaiting).toBe(0)
     expect(eq.remainingToPay).toBe(100)
     expect(eq.headline.text).toBe('You owe £100.00')
-    expect(eq.headline.note).toBeNull()
+    expect(eq.headline.why).toBeNull()
     expect(eq.excludedForeign.map((p) => p.id)).toEqual(['yen'])
   })
   it('is in no figure, only listed (review 115 section 1.2: the trip’s currency only)', () => {
@@ -255,7 +260,7 @@ describe('D3/E3: money in another currency is never read 1:1', () => {
     expect(eq.ledgerAmount).toBeCloseTo(4698.61, 2)
     expect(eq.sentWaiting).toBe(2349.3)
     expect(eq.hasDuplicatePayments).toBe(true)
-    expect(eq.headline).toEqual({ kind: 'owe', amount: 2349.31, text: 'You owe £2,349.31', note: '£2,349.30 sent, waiting for Alex to confirm · Two payments of £2,349.30 to Alex look the same, so it\'s counted once until that\'s sorted out.', why: "That's the £4,698.61 you owed, less £2,349.30 you sent Alex. Two payments of £2,349.30 look the same, so it's counted once until that's sorted out.", next: "If you sent both, £0.01 is left once Alex confirms them. If you sent one, take the other back in Settle up." })
+    expect(eq.headline).toEqual({ kind: 'owe', amount: 2349.31, text: 'You owe £2,349.31', why: "That's the £4,698.61 you owed, less £2,349.30 you sent Alex. Two payments of £2,349.30 look the same, so it's counted once until that's sorted out.", next: "If you sent both, £0.01 is left once Alex confirms them. If you sent one, take the other back in Settle up." })
   })
 
   it('sent beyond the debt by payments that are not look-alikes is an overpayment', () => {
@@ -273,16 +278,16 @@ describe('explainMoneyPosition: a payment the receiver says has not arrived', ()
     expect(eq.sentWaiting).toBe(2000)
     expect(eq.remainingToPay).toBe(2698.61)
     expect(eq.headline.kind).toBe('owe')
-    expect(eq.headline.note).toBe("Alex says £2,000.00 hasn't arrived")
+    expect(eq.headline.why).toBe("That's the £4,698.61 you owed, less £2,000.00 you sent Alex. Alex says it hasn't arrived.")
   })
   it('receiver side reads "You said ... hasn\'t arrived"', () => {
     const eq = explain([disputed(pay('r', ALEX, ME, 3000, 'marked_paid'))])
     expect(eq.receivedWaiting).toBe(3000)
-    expect(eq.headline.note).toBe("You said £3,000.00 from Alex hasn't arrived. It is still counted as sent.")
+    expect(eq.headline.why).toBe("That's the £5,844.52 you were owed, less £3,000.00 you said hasn't arrived.")
   })
   it('mixed: undisputed and disputed notes are both shown', () => {
     const eq = explain([disputed(pay('r', ALEX, ME, 3000, 'marked_paid')), pay('r2', BEN, ME, 1000, 'marked_paid')])
-    expect(eq.headline.note).toBe("£1,000.00 more is waiting for you to confirm. You said £3,000.00 from Alex hasn't arrived. It is still counted as sent.")
+    expect(eq.headline.why).toBe('Before these, you were owed £5,844.52. Alex says they sent you £3,000.00, not confirmed yet. Ben says they sent you £1,000.00, not confirmed yet.')
   })
   it('a stale flag on a confirmed or suggested row changes nothing', () => {
     const a = explain([...confirmedBack, pay('p1', ME, ALEX, 2000, 'marked_paid')])

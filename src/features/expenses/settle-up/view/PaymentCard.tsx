@@ -3,6 +3,8 @@
  * what happened, "It hasn't arrived". The `confirm` variant is the card for a payment waiting for the viewer's "Confirm received".
  */
 import { pendingDifference } from '../pendingDifference'
+import type { ReceiverWords } from '../confirmPayments'
+import { ConfirmBody } from './ConfirmBody'
 import type { ReactNode } from 'react'
 import { Badge, Banner, Button, Row, UserAvatar } from '../../../../components/ui'
 import { deviceZone, formatDateTime, formatInstantDay } from '../../../../lib/time'
@@ -20,9 +22,10 @@ import { DisputeActions } from '../DisputeActions'
 import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
 import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
+import { StickyPayee } from './StickyPayee'
 
 /** Audit finding #8: the status badge used to render the raw database value. */
-const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
+const STATUS_LABELS: Record<string, string> = { suggested: 'To pay', marked_paid: 'Not confirmed yet', confirmed: 'Received' }
 
 export interface PaymentContext {
   tripId: string
@@ -41,6 +44,11 @@ export interface PaymentContext {
   managerIds: Set<string>
   disputeOn: boolean
   mismatches: Map<string, number>
+  /** What a payment waiting for the viewer means if it arrived and if it did not. */
+  receiverWordsOf: (s: Settlement) => ReceiverWords | null
+  /** Said where "Send a reminder" would be, or null to offer the button: while something between us is uncertain nobody is chased (141, P36, P37). */
+  holdReminder: (fromId: string) => { line: string | null } | null
+  firstName: (userId: string) => string
   /** A suggested payment between these two is held back: one of them has a payment that looks recorded twice. */
   isDoubled: (from: string, to: string) => boolean
   behalfBusy: boolean
@@ -76,20 +84,22 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   // Bug #14: a bare status told nobody whose turn it was. One caption per status and viewer.
   let caption: string | null = null
   if (s.status === 'suggested') {
-    caption = c.archived || held ? null : fromMe ? "Still owed — mark it paid once you've sent the money." : toMe ? `Waiting for ${fromName} to pay.` : null
+    caption = c.archived || held ? null : fromMe ? "Tap Mark paid once you've sent it." : toMe ? `Waiting for ${fromName} to pay.` : null
   } else if (s.status === 'marked_paid') {
     const via = s.payment_method ? ` via ${s.payment_method}` : ''
     caption = fromMe
-      ? `You marked this paid on ${paidDate}${via}. ${toName} is asked to confirm it.`
+      ? `You said you sent this on ${paidDate}${via}. ${c.firstName(s.to_user_id)} hasn't confirmed it yet.`
       : toMe
-        ? `${fromName} marked this paid on ${paidDate}${via}. Confirm once you've received it.`
+        ? `Sent on ${paidDate}${via}.`
         : null
   }
 
   const difference =
-    s.status === 'marked_paid' && mismatchAmount !== undefined
-      ? pendingDifference({ payerName: fromName, receiver: toMe ? 'you' : toName, paid: s.amount, suggested: mismatchAmount, currency })
+    s.status === 'marked_paid' && mismatchAmount !== undefined && !fromMe && !toMe
+      ? pendingDifference({ payerName: c.firstName(s.from_user_id), receiverName: c.firstName(s.to_user_id), paid: s.amount, suggested: mismatchAmount, currency })
       : null
+  const receiver = s.status === 'marked_paid' && toMe && variant === 'confirm' ? c.receiverWordsOf(s) : null
+  const reminder = toMe && s.status === 'suggested' ? c.holdReminder(s.from_user_id) : null
 
   const showNote = !!s.notes && (c.canManageTrip || fromMe || toMe)
   const paidVia = (s.payment_method || s.notes) && s.status !== 'suggested' && !(variant === 'confirm' && !showNote)
@@ -106,6 +116,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       )}
       {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
+      <ConfirmBody words={receiver} />
       {variant === 'confirm' && toMe && s.status === 'marked_paid' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onConfirm(s)}>
           Confirm received
@@ -119,6 +130,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         view={c.archived ? archivedDisputeView(dView, isRecordedByHand(s)) : dView}
         recordedOnBehalf={s.status === 'marked_paid' && rec?.toStatus === 'marked_paid'}
         recordedByHand={isRecordedByHand(s)}
+        sentByViewer={fromMe}
       />
       {isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (s.created_by === c.viewerId || c.canManageTrip) && (
         <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
@@ -135,11 +147,12 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
           Mark paid
         </Button>
       )}
-      {!held && !c.archived && toMe && s.status === 'suggested' && (
+      {!held && !c.archived && toMe && s.status === 'suggested' && !reminder && (
         <Button variant="quiet" onClick={() => c.onRemind(s)}>
           Send a reminder
         </Button>
       )}
+      {!held && !c.archived && reminder?.line && <p className="text-meta text-[var(--text-secondary)]">{reminder.line}</p>}
       {!held && fromMe && s.status !== 'confirmed' && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, s.status === 'suggested')}
     </>
   )
@@ -149,7 +162,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
       <div id={`settlement-${s.id}`} className="space-y-2 p-4">
         <div className="flex items-start gap-3">
           <p className="min-w-0 flex-1 break-words text-body font-semibold text-[var(--text-primary)]">
-            {fromName} says they paid you <span className="whitespace-nowrap tabular-nums">{amount}</span>
+            {c.firstName(s.from_user_id)} says they sent you <span className="whitespace-nowrap tabular-nums">{amount}</span>
           </p>
           {menu}
         </div>
@@ -160,25 +173,27 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
 
   return (
     <div id={`settlement-${s.id}`}>
-      <Row
-        leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />}
-        title={words.who}
-        // the badge sits under the words, not beside the amount, so that at 320px a name still has room for its words
-        meta={
-          s.status === 'suggested' ? (
-            words.does
-          ) : (
-            <>
-              <span className="block">{words.does}</span>
-              <Badge variant={s.status === 'confirmed' ? 'success' : 'warning'} size="sm" wrap>
-                {STATUS_LABELS[s.status] ?? s.status}
-              </Badge>
-            </>
-          )
-        }
-        trailing={amount}
-        action={behalfActions.length > 0 ? menu : undefined}
-      />
+      <StickyPayee stick={fromMe && s.status === 'suggested' && !held}>
+        <Row
+          leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />}
+          title={words.who}
+          // the badge sits under the words, not beside the amount, so that at 320px a name still has room for its words
+          meta={
+            s.status === 'suggested' ? (
+              words.does
+            ) : (
+              <>
+                <span className="block">{words.does}</span>
+                <Badge variant={s.status === 'confirmed' ? 'success' : 'warning'} size="sm" wrap>
+                  {STATUS_LABELS[s.status] ?? s.status}
+                </Badge>
+              </>
+            )
+          }
+          trailing={amount}
+          action={behalfActions.length > 0 ? menu : undefined}
+        />
+      </StickyPayee>
       <div className="space-y-2 px-4 pb-3 empty:hidden">{details}</div>
     </div>
   )

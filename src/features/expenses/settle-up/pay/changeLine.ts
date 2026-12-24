@@ -1,7 +1,7 @@
 import { deviceZone, formatInstantDay } from '../../../../lib/time'
 import type { Payee } from './usePayees'
 
-export const TRUST_LINE = 'Trips never sees or moves your money.'
+export const TRUST_LINE = 'The money goes straight to them, never through this app.'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

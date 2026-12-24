@@ -12,7 +12,7 @@ describe('why this person', () => {
 
   it('explains paying one person the lot, with the person-by-person figures', () => {
     expect(ask([t('me', 'olivia', 30)], [t('me', 'olivia', 20), t('me', 'marcus', 10)])).toEqual({
-      sentence: 'To save everyone transfers, you pay olivia the lot and they pass on what the others are due. Your total is the same.',
+      sentence: 'You pay olivia the lot, and they pass on what the others are due. That way there are fewer payments, and your total is the same.',
       without: [
         { userId: 'olivia', name: 'olivia', amount: 20, theyPayMe: false },
         { userId: 'marcus', name: 'marcus', amount: 10, theyPayMe: false },
@@ -22,7 +22,7 @@ describe('why this person', () => {
 
   it('does not say "the lot" when the one payment is smaller, and shows what would come back', () => {
     const why = ask([t('me', 'olivia', 20)], [t('me', 'olivia', 30), t('ben', 'me', 10)])
-    expect(why?.sentence).toBe('To save everyone transfers, who you pay has been rearranged. Your total is the same.')
+    expect(why?.sentence).toBe('Payments are combined so there are fewer of them, which is why you may be paying somebody you don\'t owe directly. Your total is the same.')
     expect(why?.without[1]).toEqual({ userId: 'ben', name: 'ben', amount: 10, theyPayMe: true })
   })
 })

@@ -21,7 +21,7 @@ export function RemoveRecordedPaymentButton({ tripId, settlementId, receiverName
       <Modal isOpen={open} onClose={() => (remove.isPending ? undefined : setOpen(false))} title={REMOVE_PAYMENT_TITLE} size="sm">
         <div className="space-y-4">
           <p className="text-body text-[var(--text-secondary)]">{removePaymentBody(receiverName, true)}</p>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={remove.isPending}>Keep it</Button>
             <Button
               variant="danger"

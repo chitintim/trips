@@ -7,11 +7,13 @@
 import { formatMoney } from '../../../lib/money/format'
 import type { MoneyEquation } from '../../../lib/cost/moneyEquation'
 import type { MoneyPositionView } from '../money-space/moneyPositionView'
+import { positionParagraphs } from '../money-space/positionSentence'
 
 export interface SettleStatement {
   /** The line at the top of the sheet, or null when there is no money on the trip. */
   headline: string | null
-  note: string | null
+  /** Under it, in reading order: what was paid and your part, other trips, why, what next (141 section 1.3). */
+  lines: string[]
   /** The "Everything is settled" box. */
   showSettled: boolean
 }
@@ -22,18 +24,22 @@ export function settleStatement(input: {
   frozen: boolean
   /** Every current payment row is confirmed (and, unless frozen, nothing is suggested). */
   paymentsDone: boolean
+  /** Who to ask to bring a frozen list up to date: "Olivia", "Olivia or Marcus". */
+  ask?: string | null
 }): SettleStatement {
-  const { equation, view, frozen, paymentsDone } = input
-  if (!equation || !view) return { headline: null, note: null, showSettled: paymentsDone }
+  const { equation, view, frozen, paymentsDone, ask } = input
+  if (!equation || !view) return { headline: null, lines: [], showSettled: paymentsDone }
   const showSettled = paymentsDone && view.square
   const kind = equation.headline.kind
   if (frozen && paymentsDone && (kind === 'owe' || kind === 'owed')) {
     const amount = formatMoney(equation.headline.amount, equation.currency, { mode: 'exact' })
     return {
-      headline: `Balances are frozen. ${kind === 'owed' ? `You're still owed ${amount}` : `You still owe ${amount}`}.`,
-      note: "The payments listed here don't cover this.",
+      headline: kind === 'owed' ? `You're still owed ${amount}` : `You still owe ${amount}`,
+      lines: [`The payments below were worked out before something changed, so they don't cover it. Ask ${ask || 'an organiser'} to bring them up to date.`],
       showSettled,
     }
   }
-  return { headline: view.square ? 'All square' : view.headline, note: view.note, showSettled }
+  if (view.square) return { headline: 'All square', lines: view.why ? [view.why] : [], showSettled }
+  const lines = [...positionParagraphs(equation), view.why, view.next, view.stale].filter((l): l is string => !!l)
+  return { headline: view.headline, lines, showSettled }
 }

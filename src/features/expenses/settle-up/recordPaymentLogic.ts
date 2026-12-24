@@ -8,7 +8,7 @@ import { ARCHIVED_REFUSAL } from '../../trip-lifecycle/lib/tripWritable'
 
 export type PaymentDirection = 'i_paid' | 'they_paid'
 
-export const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'PayPal', 'Other'] as const
+export const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'PayPal', 'Other'] as const // copy-ok
 
 export interface RecordPaymentForm {
   direction: PaymentDirection
@@ -123,7 +123,7 @@ export function removePaymentErrorMessage(err: unknown): string {
     case 'not_allowed':
       return "You can't remove this payment. Ask an organiser."
     case 'not_recorded':
-      return 'This payment is from the suggested list, so it can be undone with "I haven\'t paid yet" instead.'
+      return 'This one is from the list of who pays whom. Use "Take it back, I haven\'t sent it" on it instead.'
     case 'reload':
       return e.message ?? 'Payments are being updated. Reload the page and try again.'
     default:

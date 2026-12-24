@@ -40,7 +40,7 @@ import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
 import { countWaiting, findDuplicatePayments, positions } from '../money/position'
-import { lookAlikeSentence, positionWords, type LookAlike, type Waiting } from '../money/positionWords'
+import { positionWords, type LookAlike, type PositionWordsInput, type Waiting } from '../money/positionWords'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
 
@@ -79,7 +79,19 @@ export type PositionHeadlineKind =
   | 'settled'
   | 'stale' // frozen: suggested payments from you still exist but the live ledger no longer matches them
 
-export const STALE_BALANCES_NOTE = 'Balances changed since they were frozen — ask the organiser to refresh'
+/** Who is reading a frozen trip whose amounts have since changed: an organiser can mend it, everybody else is told whom to ask. */
+export interface FrozenReader {
+  organiser: boolean
+  byViewer: boolean
+  /** Who froze, else who organises: "Olivia", "Olivia or Marcus". */
+  ask: string | null
+}
+
+/** M106, M107. */
+export function staleBalancesNote(reader?: FrozenReader): string {
+  if (reader?.organiser) return `The amounts have changed since ${reader.byViewer ? 'you froze them' : 'they were frozen'}. Unfreeze, then freeze again to bring them up to date.`
+  return `The amounts have changed since they were frozen. Ask ${reader?.ask || 'an organiser'} to bring them up to date.`
+}
 
 /** A debt or credit brought in from another trip (settlement_carryovers). */
 export interface CarriedOver {
@@ -104,8 +116,8 @@ export interface PositionHeadline {
   why: string | null
   /** What happens next, for somebody with no card to act on, else null. */
   next: string | null
-  /** Second line when something is also waiting ("£50 sent — waiting for Sam to confirm"), else null. */
-  note: string | null
+  /** The "amounts have changed since they were frozen" line, when the headline is not that line itself. */
+  stale?: string | null
 }
 
 /** A receipt you paid for that has value nobody has claimed yet (counted as yours until it is shared). */
@@ -178,6 +190,8 @@ export interface MoneyEquation {
   /** "You paid £11,563.80 − your share £5,719.28 − paid back to you £10,543.13 = you owe £4,698.61". */
   equationText: string
   expensesMissingRate: string[]
+  /** What the headline was worded from (lib/money/positionWords): "How this adds up" words its sums from the same. */
+  words: PositionWordsInput
   /** Set only when you paid for itemised receipts with unclaimed value; others never see it. */
   unclaimed: UnclaimedForYou | null
 }
@@ -200,24 +214,13 @@ export interface ExplainMoneyInput {
   inputsSettled?: boolean
   /** carryover.source_trip_id -> trip name, for "from Sicily". */
   carryoverTripNames?: Readonly<Record<string, string | null | undefined>>
-  /** user id -> display name; unknown ids print as "someone". */
+  /** user id -> display name (first names, shortNames); unknown ids print as "someone". */
   names?: Readonly<Record<string, string | null | undefined>>
-}
-
-function nameList(names: string[]): string {
-  const unique = [...new Set(names)]
-  if (unique.length === 0) return 'them'
-  if (unique.length === 1) return unique[0]
-  if (unique.length === 2) return `${unique[0]} and ${unique[1]}`
-  return `${unique[0]}, ${unique[1]} and ${unique.length - 2} other${unique.length - 2 === 1 ? '' : 's'}`
+  /** For the words when a frozen trip's amounts have since changed. */
+  frozenReader?: FrozenReader
 }
 
 export { frozenDriftToleranceMinor }
-
-/** The second line: parts that are not full sentences are set apart by a dot. */
-function joinNotes(...parts: Array<string | false | null | undefined>): string | null {
-  return parts.filter((p): p is string => !!p).reduce<string | null>((out, p) => (out === null ? p : `${out}${out.endsWith('.') ? ' ' : ' · '}${p}`), null)
-}
 
 export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const { expenses, settlements, participantUserIds, currentUserId, baseCurrency } = input
@@ -321,16 +324,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const lookAlikes = findDuplicatePayments(settlements, baseCurrency).filter((g) => g.from === currentUserId || g.to === currentUserId)
   const hasDuplicatePayments = lookAlikes.length > 0
 
-  // The words beside the figure (review 115 section 1.2). A payment the receiver says hasn't arrived still counts; only the words change.
-  const plain = (list: PositionPayment[]) => list.filter((p) => !p.disputed)
-  const flagged = (list: PositionPayment[]) => list.filter((p) => p.disputed)
-  const names = (list: PositionPayment[]) => nameList(list.map((p) => p.counterpartyName))
-  const sentSentence = (list: PositionPayment[]) => `${money(sumOf(list))} sent, waiting for ${names(list)} to confirm`
-  const paidYou = (list: PositionPayment[]) =>
-    `${names(list)} ${new Set(list.map((p) => p.counterpartyId)).size > 1 ? 'say' : 'says'} they've paid you ${money(sumOf(list))}`
-  const notArrived =
-    flagged(sentRows).length > 0 &&
-    `${names(flagged(sentRows))} ${new Set(flagged(sentRows).map((p) => p.counterpartyId)).size > 1 ? 'say' : 'says'} ${money(sumOf(flagged(sentRows)))} hasn't arrived`
+  // The words beside the figure (review 141 section 1). A payment the receiver says hasn't arrived still counts; only the words change.
   const alike: LookAlike[] = lookAlikes
     .filter((g) => g.currency === baseCurrency && g.rows.some((r) => r.status === 'marked_paid'))
     .map((g) => ({
@@ -339,7 +333,6 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
       minor: toMinorUnits(g.amount, baseCurrency),
       count: g.rows.length,
     }))
-  const twice = alike.map((l) => lookAlikeSentence(l, baseCurrency))
   const waiting: Waiting[] = [...sentRows, ...receivedRows].map((p) => ({
     direction: sentRows.includes(p) ? 'sent' : 'received',
     personId: p.counterpartyId,
@@ -347,65 +340,24 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     minor: toMinorUnits(p.amount, baseCurrency),
     disputed: !!p.disputed,
   }))
-  const words = positionWords({
+  const wordsInput: PositionWordsInput = {
     currency: baseCurrency,
     // without the waiting payments, so that what is printed adds up to the figure (also where old pennies were settled by a freeze)
     ledgerMinor: standsMinor - minorOf(sentRows) + minorOf(receivedRows),
     positionMinor: standsMinor,
     waiting,
     lookAlikes: alike,
-  })
+  }
+  const words = positionWords(wordsInput)
   const said = { text: words.headline, why: words.why, next: words.next }
-  const mySentPlain = plain(sentRows)
-  const theirsPlain = plain(receivedRows)
-  const theirsFlagged = flagged(receivedRows)
 
   let headline: PositionHeadline
-  if (overpaid > 0) {
-    headline = {
-      kind: 'overpaid',
-      amount: overpaid,
-      ...said,
-      note: joinNotes(mySentPlain.length > 0 && sentSentence(mySentPlain), notArrived, ...twice),
-    }
-  } else if (standsMinor < 0) {
-    headline = {
-      kind: 'owe',
-      amount: remainingToPay,
-      ...said,
-      note: joinNotes(
-        mySentPlain.length > 0 && sentSentence(mySentPlain),
-        notArrived,
-        theirsPlain.length > 0 && `${paidYou(theirsPlain)}, ${netMinor >= 0 ? 'more than they owed' : 'and that is in this figure'}. Confirm it first.`,
-        theirsFlagged.length > 0 && `This includes ${money(sumOf(theirsFlagged))} you said hasn't arrived. Wait for ${names(theirsFlagged)} before you pay that part.`,
-        ...twice
-      ),
-    }
-  } else if (standsMinor > 0) {
-    headline = {
-      kind: 'owed',
-      amount: remainingToReceive,
-      ...said,
-      note: joinNotes(
-        mySentPlain.length > 0 && `${money(sumOf(mySentPlain))} of this is money you sent ${names(mySentPlain)}, waiting for them to confirm`,
-        notArrived,
-        theirsPlain.length > 0 && `${money(sumOf(theirsPlain))} more is waiting for you to confirm.`,
-        theirsFlagged.length > 0 && `You said ${money(sumOf(theirsFlagged))} from ${names(theirsFlagged)} hasn't arrived. It is still counted as sent.`,
-        ...twice
-      ),
-    }
-  } else if (sentRows.length > 0) {
-    headline = {
-      kind: 'sent_waiting',
-      amount: sentWaiting,
-      ...said,
-      note: joinNotes(notArrived, receivedRows.length > 0 && `${paidYou(receivedRows)} — confirm receipt`, ...twice),
-    }
-  } else if (receivedRows.length > 0) {
-    headline = { kind: 'confirm_receipt', amount: receivedWaiting, ...said, note: joinNotes(...twice) }
-  } else {
-    headline = { kind: 'settled', amount: 0, ...said, note: joinNotes(...twice) }
-  }
+  if (overpaid > 0) headline = { kind: 'overpaid', amount: overpaid, ...said }
+  else if (standsMinor < 0) headline = { kind: 'owe', amount: remainingToPay, ...said }
+  else if (standsMinor > 0) headline = { kind: 'owed', amount: remainingToReceive, ...said }
+  else if (sentRows.length > 0) headline = { kind: 'sent_waiting', amount: sentWaiting, ...said }
+  else if (receivedRows.length > 0) headline = { kind: 'confirm_receipt', amount: receivedWaiting, ...said }
+  else headline = { kind: 'settled', amount: 0, ...said }
 
   // Frozen: the pay to-dos are the suggested rows. If those to and from you no longer net to where you stand, the headline must not
   // contradict them (and never says "square").
@@ -413,11 +365,9 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   // (A three-decimal currency's frozen rows were stored to two: their difference is not a change, and there is no settling up to redo.)
   const stale = !!input.frozen && !settleUnavailable(baseCurrency) && input.inputsSettled !== false && suggestedRows > 0 && Math.abs(suggestedNet - standsMinor) > Math.max(1, frozenDriftMinor)
   if (stale) {
-    if (headline.kind === 'settled') {
-      headline = { kind: 'stale', amount: fromMinorUnits(Math.abs(suggestedNet), baseCurrency), text: STALE_BALANCES_NOTE, why: null, next: null, note: null }
-    } else {
-      headline = { ...headline, note: headline.note ? `${headline.note} · ${STALE_BALANCES_NOTE}` : STALE_BALANCES_NOTE }
-    }
+    const note = staleBalancesNote(input.frozenReader)
+    if (headline.kind === 'settled') headline = { kind: 'stale', amount: fromMinorUnits(Math.abs(suggestedNet), baseCurrency), text: note, why: null, next: null }
+    else headline = { ...headline, stale: note }
   }
 
   const terms: EquationTerm[] = [
@@ -470,6 +420,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     terms,
     equationText,
     expensesMissingRate,
+    words: wordsInput,
     unclaimed,
   }
 }

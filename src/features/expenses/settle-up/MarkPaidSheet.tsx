@@ -16,7 +16,7 @@ export interface MarkPaidSheetProps {
 }
 
 const PAYMENT_METHOD_OPTIONS = [
-  { value: 'Bank transfer', label: 'Bank transfer' },
+  { value: 'Bank transfer', label: 'Bank transfer' }, // copy-ok
   { value: 'Cash', label: 'Cash' },
   { value: 'PayPal', label: 'PayPal' },
   { value: 'Other', label: 'Other' },
@@ -41,7 +41,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   const updateStatus = useUpdateSettlementStatus(tripId)
   const logTypedActivity = useTripActivityLog(tripId)
 
-  const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' })
+  const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }) // copy-ok
   const [method, setMethod] = useState(initial.current.method)
   const [customMethod, setCustomMethod] = useState(initial.current.customMethod)
   const [date, setDate] = useState(initial.current.date)
@@ -58,7 +58,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   useEffect(() => {
     if (isOpen && !wasOpen.current) {
       submitting.current = false
-      const seeded = { method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }
+      const seeded = { method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' } // copy-ok
       initial.current = seeded
       setMethod(seeded.method)
       setCustomMethod(seeded.customMethod)
@@ -120,7 +120,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         onSubmit={handleSave}
         submitLabel="Mark as paid"
         pending={updateStatus.isPending}
-        submitDisabled={alreadyMarked}
+        blocked={alreadyMarked ? { text: 'This payment is already marked as paid.' } : null}
         missing={
           method === 'Other' && !customMethod.trim()
             ? { text: 'Name the method.', field: 'mark-paid-method' }
@@ -146,7 +146,6 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
           maxLength={500}
           placeholder="e.g. Sent via Revolut, ref 'Sicily trip'"
         />
-        {alreadyMarked && <p className="text-meta text-[var(--text-muted)]">This payment is already marked as paid.</p>}
       </SheetForm>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />

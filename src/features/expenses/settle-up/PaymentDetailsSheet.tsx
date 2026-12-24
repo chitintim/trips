@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { saveOtherPaymentDetails, savePaymentHandles } from './paymentWrites'
 import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +11,6 @@ import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { type PaymentRail } from './paymentDetails'
 import { checkHandleForm, formatSortCode, HANDLE_KEYS, type HandleKey, type PaymentHandles } from './pay/handles'
 import { fetchPayees, PAYEES_KEY, type Payee } from './pay/usePayees'
-import { TRUST_LINE } from './pay/changeLine'
 import { buildOtherPaymentDetails } from './paymentPayloads'
 
 export interface PaymentDetailsSheetProps {
@@ -36,7 +36,7 @@ export function PaymentDetailsSheet({ isOpen, onClose }: PaymentDetailsSheetProp
   const { user } = useAuth()
   const userId = user?.id
   // Read fresh on every opening, so the form never starts from (and then saves back) an old copy.
-  const { data, isError, refetch } = useQuery({
+  const query = useQuery({
     queryKey: [PAYEES_KEY, 'mine', userId],
     queryFn: async () => (await fetchPayees([userId as string]))[userId as string],
     enabled: isOpen && !!userId,
@@ -44,12 +44,13 @@ export function PaymentDetailsSheet({ isOpen, onClose }: PaymentDetailsSheetProp
     gcTime: 0,
     refetchOnWindowFocus: false,
   })
+  const { data, refetch } = query
 
   if (!isOpen) return null
   if (data && userId) return <Form userId={userId} saved={data} onClose={onClose} />
   return (
     <Modal isOpen onClose={onClose} title="How you'd like to be paid" size="sm">
-      {isError ? (
+      {loadView(query) === 'failed' ? (
         <div className="space-y-3">
           <p className="text-body text-[var(--text-secondary)]">Your payment details couldn't be loaded.</p>
           <Button variant="secondary" fullWidth onClick={() => void refetch()}>
@@ -127,7 +128,7 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
       <div ref={firstError}>
       <SheetForm onSubmit={handleSave} submitLabel="Save" pending={isSaving}>
         <p className="text-body text-[var(--text-secondary)]">
-          All optional. Only people on a trip with you can see these, and they are told when you change them. {TRUST_LINE}
+          All optional. Only people on a trip with you can see these, and they&apos;re told when you change them. Money goes straight to you, never through this app.
         </p>
 
         {FIELDS.map((f) => (

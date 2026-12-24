@@ -28,20 +28,22 @@ export function ClosingCard({ receiptsLeft, firstClaimCode, frozen, freeze, paym
   )
   return (
     <Card>
-      <section aria-label="Closing the books">
+      <section aria-label="What's left to settle">
         <ol className="divide-y divide-[var(--border-subtle)]">
           {step(
             1,
-            'Receipts claimed',
+            'Everybody has picked what they had',
             receiptsLeft === 0,
             `${receiptsLeft} left`,
             receiptsLeft > 0 && firstClaimCode ? (
-              <Link to={`/claim/${firstClaimCode}`} className="inline-flex min-h-11 items-center text-body font-semibold text-[var(--text-action)]">
+              <Link
+                // copy-ok: a route
+                to={`/claim/${firstClaimCode}`} className="inline-flex min-h-11 items-center text-body font-semibold text-[var(--text-action)]">
                 Open the first
               </Link>
             ) : undefined
           )}
-          {step(2, 'Balances frozen', frozen, 'So everybody pays the same final amount', frozen ? undefined : freeze)}
+          {step(2, 'Balances frozen', frozen, 'So the amounts stay put while people pay', frozen ? undefined : freeze)}
           {step(3, 'Payments', paid, `${paymentsDone} of ${paymentsTotal} done`)}
         </ol>
       </section>

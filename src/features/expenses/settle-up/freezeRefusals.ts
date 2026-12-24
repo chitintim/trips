@@ -5,7 +5,7 @@
 export const MISSING_RATES_HINT = 'missing_rates'
 export const STALE_LEDGER_HINT = 'stale_ledger'
 
-export const STALE_LEDGER_MESSAGE = 'Balances changed since you opened this. Refreshed. Check them and freeze again.'
+export const STALE_LEDGER_MESSAGE = 'Something changed while you had this open. Here are the new amounts. Check them, then freeze.'
 
 /** "1 expense has no exchange rate yet. Open it and add one" / "3 expenses have no exchange rate yet. Open them and add one". */
 export function missingRatesMessage(count: number): string {
@@ -51,7 +51,7 @@ export function carryoverSentence(viewerId: string | undefined, fromId: string, 
   return `${nameOf(fromId)} owes ${nameOf(toId)}`
 }
 
-/** The "Unsettled from other trips" line for a candidate (net > 0 means the other person owes the viewer). Always about the viewer: candidates are the viewer's own. */
-export function carryoverCandidateLine(sourceTripName: string, netAmount: number, formattedAmount: string): string {
-  return `Carried from ${sourceTripName}: ${netAmount >= 0 ? 'owed to you' : 'you owe'} ${formattedAmount}, not in this trip's balances yet`
+/** One debt on another trip, about the viewer (net > 0 means the other person owes them), 141 M126. */
+export function carryoverCandidateLine(sourceTripName: string, netAmount: number, formattedAmount: string, name: string): string {
+  return netAmount >= 0 ? `${name} owes you ${formattedAmount} from ${sourceTripName}` : `You owe ${name} ${formattedAmount} from ${sourceTripName}`
 }

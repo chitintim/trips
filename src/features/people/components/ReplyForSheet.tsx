@@ -96,11 +96,14 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
             {refusal}
           </Banner>
         )}
-        {changed && !refusal && (
-          <Banner tone="warn" role="status">
-            {name}&apos;s reply changed while you had this open. It now says {rsvpStatusLabel(person.confirmation_status)}. Choose again if you still want to change it.
-          </Banner>
-        )}
+        {/* Always here, so that the warning is read out when it arrives. */}
+        <div role="status" className="empty:hidden">
+          {changed && !refusal && (
+            <Banner tone="warn">
+              {name}&apos;s reply changed while you had this open. It now says {rsvpStatusLabel(person.confirmation_status)}. Choose again if you still want to change it.
+            </Banner>
+          )}
+        </div>
         <div id="reply-for" tabIndex={-1} role="radiogroup" aria-label="Their reply" className="space-y-2">
           {CHOICES.map((c) => (
             <OptionCard key={c.value} kind="one" selected={choice === c.value} onClick={() => {

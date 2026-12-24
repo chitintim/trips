@@ -147,12 +147,11 @@ function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers
         <p className="py-4 text-body text-[var(--text-primary)]">{firstName} has nothing left to do.</p>
       ) : (
         <div className="space-y-4">
-          {reminded && who !== 'You' && <p role="status" className="text-meta text-[var(--text-warn)]">{`${who} reminded ${firstName} today.`}</p>}
-          {changed && (
-            <p role="status" className="text-meta text-[var(--text-warn)]">
-              {edited === null ? `${firstName}’s list has just changed. The message is up to date.` : `${firstName}’s list has changed since you wrote this.`}
-            </p>
-          )}
+          {/* Always here, so that what arrives in it is read out. */}
+          <div role="status" className="space-y-1 text-meta text-[var(--text-warn)] empty:hidden">
+            {reminded && who !== 'You' && <p>{`${who} reminded ${firstName} today.`}</p>}
+            {changed && <p>{edited === null ? `${firstName}’s list has just changed. The message is up to date.` : `${firstName}’s list has changed since you wrote this.`}</p>}
+          </div>
           <TextArea id="nudge-message" label="Message" value={message} onChange={(e) => setEdited(e.target.value)} rows={8} helperText="Change anything you like. You send it yourself." />
           {note && <p className="text-meta text-[var(--text-muted)]">{note}</p>}
           {kind && (

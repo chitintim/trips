@@ -149,7 +149,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
 for (const form of FORMS) {
   // 59's shares have no field for the button to name yet: the editor's package gives it one.
-  test(`${form.nn}: a tap while incomplete saves nothing and goes to what is missing ${form.nn === 59 ? '@X2' : ''}`.trim(), async ({ page, mock }) => {
+  test(`${form.nn}: a tap while incomplete saves nothing and goes to what is missing`, async ({ page, mock }) => {
     await openScreen(page, mock, SCREENS.find((s) => s.nn === form.nn)!)
     const scope = await scoped(page)
     const button = scope.getByRole('button', { name: form.button }).last()

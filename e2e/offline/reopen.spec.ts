@@ -130,7 +130,7 @@ for (const { name, expired } of SIGN_INS) {
   for (const airplane of [true, false]) {
     const way = { airplane, expired }
     const how = airplane ? 'in airplane mode' : 'with a server that cannot be reached'
-    test(`reopened after a minute ${how}, ${name}: the header, the banner with its time and Your trips stay @X5`, async ({ context, page, servers }) => {
+    test(`reopened after a minute ${how}, ${name}: the header, the banner with its time and Your trips stay`, async ({ context, page, servers }) => {
       test.setTimeout(200_000)
       await openedThenOffline(context, page, servers, way)
       // Both at once: the wait for the refresh to give up is the long part.
@@ -142,7 +142,7 @@ for (const { name, expired } of SIGN_INS) {
   }
 
   const way = { airplane: true, expired }
-  test(`reopened after a minute with no signal, ${name}: Today keeps the day, the booking reference and the door code @X3`, async ({ context, page, servers }) => {
+  test(`reopened after a minute with no signal, ${name}: Today keeps the day, the booking reference and the door code`, async ({ context, page, servers }) => {
     test.setTimeout(200_000)
     await openedThenOffline(context, page, servers, way)
     const today = await reopen(context, `/${ID.tripPlan}`, way)
@@ -151,7 +151,7 @@ for (const { name, expired } of SIGN_INS) {
     await expect(today.getByRole('dialog').getByText(REF)).toBeVisible()
   })
 
-  test(`reopened after a minute with no signal, ${name}: Plan keeps the plan and the booking reference @X3`, async ({ context, page, servers }) => {
+  test(`reopened after a minute with no signal, ${name}: Plan keeps the plan and the booking reference`, async ({ context, page, servers }) => {
     test.setTimeout(200_000)
     await openedThenOffline(context, page, servers, way)
     const plan = await reopen(context, `/${ID.tripPlan}/plan`, way)
@@ -160,14 +160,14 @@ for (const { name, expired } of SIGN_INS) {
     await expect(plan.getByRole('dialog').getByText(REF)).toBeVisible()
   })
 
-  test(`reopened after a minute with no signal, ${name}: Money keeps "You owe" with its amount @X1`, async ({ context, page, servers }) => {
+  test(`reopened after a minute with no signal, ${name}: Money keeps "You owe" with its amount`, async ({ context, page, servers }) => {
     test.setTimeout(200_000)
     await openedThenOffline(context, page, servers, way)
     const money = await reopen(context, `/${ID.tripPlan}/money`, way)
     await stays(money, way, ['You owe', '£15.00', 'Welcome dinner'])
   })
 
-  test(`reopened after a minute with no signal, ${name}: People keeps the people @X4`, async ({ context, page, servers }) => {
+  test(`reopened after a minute with no signal, ${name}: People keeps the people`, async ({ context, page, servers }) => {
     test.setTimeout(200_000)
     await openedThenOffline(context, page, servers, way)
     const people = await reopen(context, `/${ID.tripPlan}/people`, way)
@@ -175,7 +175,7 @@ for (const { name, expired } of SIGN_INS) {
   })
 }
 
-test('an expense typed with no signal is still there when the signal is back, and is added once @X5', async ({ context, page, servers }) => {
+test('an expense typed with no signal is still there when the signal is back, and is added once', async ({ context, page, servers }) => {
   test.setTimeout(200_000)
   const way = { airplane: false, expired: true }
   await openedThenOffline(context, page, servers, way)

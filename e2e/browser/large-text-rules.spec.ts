@@ -1,7 +1,6 @@
 /**
  * Large text (review 142, 4.4): words keep growing, furniture stops. On a 320 x 568 phone at twice the text size nothing pinned takes more than its share
  * of the window, the bottom bar keeps its five words, words are never squeezed to one a line, and nothing sticks out of a card, a sheet or the page.
- * A screen that still needs its own package's work carries its tag.
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../support/test'
@@ -106,20 +105,20 @@ const wordFaults = (page: Page) =>
     return { squeezed, out, sideways }
   })
 
-// The screens of 4.4, and the tag of the package that owns what is left to do with each one's words (pinned parts pass everywhere).
-const PAGES: Array<{ nn: number; name: string; tag: string }> = [
-  { nn: 10, name: 'Today', tag: '@X3' },
-  { nn: 22, name: 'Plan', tag: '' },
-  { nn: 50, name: 'Money', tag: '@X1' },
-  { nn: 40, name: 'People', tag: '' },
-  { nn: 57, name: 'a form sheet', tag: '' },
-  { nn: 79, name: 'the Ask sheet with a confirm card', tag: '@X5' },
-  { nn: 63, name: 'Settle up', tag: '@X1' },
-  { nn: 189, name: 'Search', tag: '' },
-  { nn: 77, name: 'Profile', tag: '@X5' },
-  { nn: 3, name: 'Join', tag: '' },
-  { nn: 87, name: 'Admin, Health', tag: '@X5' },
-  { nn: 170, name: 'Admin, Users', tag: '@X5' },
+// The screens of 4.4.
+const PAGES: Array<{ nn: number; name: string }> = [
+  { nn: 10, name: 'Today' },
+  { nn: 22, name: 'Plan' },
+  { nn: 50, name: 'Money' },
+  { nn: 40, name: 'People' },
+  { nn: 57, name: 'a form sheet' },
+  { nn: 79, name: 'the Ask sheet with a confirm card' },
+  { nn: 63, name: 'Settle up' },
+  { nn: 189, name: 'Search' },
+  { nn: 77, name: 'Profile' },
+  { nn: 3, name: 'Join' },
+  { nn: 87, name: 'Admin, Health' },
+  { nn: 170, name: 'Admin, Users' },
 ]
 
 for (const [width, height, percent, all] of [
@@ -128,7 +127,7 @@ for (const [width, height, percent, all] of [
   [320, 568, 150, false],
 ] as const) {
   for (const p of PAGES) {
-    test(`${p.name} at ${width} x ${height}, text ${percent}%: pinned parts${all ? ', words' : ''} ${all ? p.tag : ''}`.trim(), async ({ page, mock }) => {
+    test(`${p.name} at ${width} x ${height}, text ${percent}%: pinned parts${all ? ', words' : ''}`, async ({ page, mock }) => {
       await open(page, mock, p.nn, width, height, percent)
       expect(await barFaults(page), 'the bottom bar').toEqual([])
       if (all) {

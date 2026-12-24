@@ -106,7 +106,7 @@ for (const way of WAYS) {
 }
 
 /** Review 143 item 10: the copy is older than the refresh time and the refresh fails. The cold starts above look at the first paint only. */
-test('reopened a minute later with no signal, the saved money and plan stay once the refresh has given up @X1', async ({ page, mock }) => {
+test('reopened a minute later with no signal, the saved money and plan stay once the refresh has given up', async ({ page, mock }) => {
   test.setTimeout(60_000)
   await openedOnce(page, mock)
   await page.clock.setFixedTime(new Date(Date.parse(AT_0912) + 60_000))

@@ -1,6 +1,6 @@
 /**
  * What cannot work now is drawn one way (142, 2): flat and grey, unfaded, with an icon and the reason in words beside it. A tap does nothing but repeat
- * the reason. The screens that still need their own package's work carry its tag.
+ * the reason.
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../support/test'
@@ -88,19 +88,11 @@ async function check(page: Page) {
 }
 
 // 156 money offline, 163 sign-in ended, 213 record a payment, 243 itemised, 246 photo buttons, 325 email settings, 375 give a place / remove.
-const SCREENS_WITH_BLOCKED: Array<[number, string]> = [
-  [156, ''],
-  [163, ''],
-  [213, ''],
-  [243, ''],
-  [246, ''],
-  [325, ''],
-  [375, ''],
-]
+const SCREENS_WITH_BLOCKED = [156, 163, 213, 243, 246, 325, 375]
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const [nn, tag] of SCREENS_WITH_BLOCKED) {
-    test(`${nn} ${scheme}: what is blocked looks it and says why ${tag}`.trim(), async ({ page, mock }) => {
+  for (const nn of SCREENS_WITH_BLOCKED) {
+    test(`${nn} ${scheme}: what is blocked looks it and says why`, async ({ page, mock }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await openScreen(page, mock, SCREENS.find((s) => s.nn === nn)!)
       await check(page)

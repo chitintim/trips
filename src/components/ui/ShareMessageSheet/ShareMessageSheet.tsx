@@ -101,8 +101,9 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
               Put it in the next daily email
             </Button>
           )}
+          {/* A long explanation is read at 16px (review 142, 3.4). */}
           {emailError && (
-            <p role="alert" className="text-meta text-[var(--text-danger)]">
+            <p role="alert" className={`${`Couldn't add it to the email. ${emailError}`.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-danger)]`}>
               Couldn't add it to the email. {emailError}
             </p>
           )}

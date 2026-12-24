@@ -30,8 +30,8 @@ describe('settleStatement: one statement of where the person stands', () => {
     // frozen, standing, payments, viewer, rows, headline, settled box
     [true, 'square', 'confirmed', 'ann', full('confirmed'), 'All square', true],
     [false, 'square', 'confirmed', 'ann', full('confirmed'), 'All square', true],
-    [true, 'square', 'recorded', 'ann', full('marked_paid'), /say they've paid you/, false],
-    [false, 'square', 'recorded', 'ann', full('marked_paid'), /say they've paid you/, false],
+    [true, 'square', 'recorded', 'ann', full('marked_paid'), /says? they sent you/, false],
+    [false, 'square', 'recorded', 'ann', full('marked_paid'), /says? they sent you/, false],
     [true, 'owed', 'confirmed', 'ann', part('confirmed'), "Balances are frozen. You're still owed £10.00.", false],
     [false, 'owed', 'confirmed', 'ann', part('confirmed'), "You're owed £10.00", false],
     [true, 'owed', 'recorded', 'ann', part('marked_paid'), /£10\.00/, false],

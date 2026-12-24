@@ -138,7 +138,7 @@ describe('"How this adds up" as printed (141 sections 2.2 and 2.3)', () => {
   })
   it('a middle row of nothing (M63), and waiting both ways', () => {
     const s = sums(0, [sent(O, 3000), got(P, 3000)], { paidMinor: 500, shareMinor: 500 })
-    expect(printed(s[0]!.rows).at(-1)).toBe('= You were all square £0.00')
+    expect(printed(s[0]!.rows).slice(-1)).toEqual(['= You were all square £0.00'])
     expect(printed(s[1]!.rows)).toEqual(['You sent Olivia, not confirmed yet £30.00', '− Priya says they sent you £30.00', '= All square £0.00'])
   })
   it('money from and to other trips (M60, M61), and the note under the share (M55)', () => {

@@ -140,7 +140,7 @@ describe('review D1/D2/D3/E1 in the view', () => {
     const dup = (id: string) => settlement(id, 'me', 'a', 100, 'marked_paid')
     const v = run([expense('e1', 300, 'a')], [dup('s1'), dup('s2')])
     expect(v.headline).toBe('£100.00 sent, waiting for Sam to confirm')
-    expect(v.note).toBe('Two payments of £100.00 to Sam look like the same one, so one is counted.')
+    expect(v.note).toBe("Two payments of £100.00 to Sam look the same, so it's counted once until that's sorted out.")
     expect(v.rows[v.rows.length - 1]).toMatchObject({ label: 'Nothing more to pay once confirmed', amount: null })
     expect(v.rows.find((r) => r.key === 'ledger')).toMatchObject({ label: 'Before the payments still to confirm, you owed', amount: '£100.00' })
     expect(v.settleHint).toBe('Some payments look recorded twice — check Settle up')

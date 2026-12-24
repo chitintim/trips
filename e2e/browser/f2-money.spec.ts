@@ -59,6 +59,22 @@ test('"Only one arrived" confirms the first and says the second has not arrived'
   await expect(page.getByTestId('look-alike-card')).toHaveCount(0)
 })
 
+// Review 161 SHOULD-FIX 2 and 3: after an answer the keyboard is on something in view, and one message says what was recorded.
+for (const [button, said] of [
+  ['Two arrived, £10.00 in all', 'Recorded: two arrived'],
+  ['Only one arrived', 'Recorded: only one arrived'],
+  ['Neither has arrived', 'Recorded: neither has arrived'],
+] as const) {
+  test(`"${button}" by keyboard: the answer is said, and the focus stays in view`, async ({ page, mock }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await twice(page, mock)
+    await card(page).getByRole('button', { name: button }).press('Enter')
+    await expect(page.getByText(said)).toHaveCount(1)
+    await expect(page.getByTestId('look-alike-card')).toHaveCount(0)
+    await expect(page.locator(':focus')).toBeInViewport()
+  })
+}
+
 test('the second write fails: it is said, what is true now is drawn, and a second tap does not repeat the first', async ({ page, mock }) => {
   await twice(page, mock)
   mock.override({ match: (t) => t === 'rpc/dispute_payment', status: 500, body: { message: 'boom' }, times: 1 })

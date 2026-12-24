@@ -226,7 +226,8 @@ function PositionCard({
     </>
   ) : square ? (
     expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'
-  ) : tripOver ? (
+  ) : tripOver && !view?.held && equation?.headline.kind !== 'sent_waiting' && equation?.headline.kind !== 'overpaid' ? (
+    // not said to somebody who has sent everything and is waiting, nor to a held person: there is nothing for them to pay
     'The trip is over. Settle up while everyone remembers.'
   ) : null
   // "Record a payment" sits beside "Settle up", so the list starts higher; where there is no button it is a row.
@@ -266,6 +267,7 @@ function PositionCard({
           {view?.why && <Note>{view.why}</Note>}
           {view?.next && <Note>{view.next}</Note>}
           {view?.stale && <Note tone="warn">{view.stale}</Note>}
+          {view?.held?.note && <Note>{view.held.note}</Note>}
         </div>
       </div>
       {confirm}
@@ -278,7 +280,7 @@ function PositionCard({
 
         {!square && (
           <div className="flex flex-wrap gap-2">
-            <Button variant={settleIsSecondary ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
+            <Button variant={settleIsSecondary || view?.held ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
               Settle up
             </Button>
             {canRecord && (
@@ -377,7 +379,7 @@ function PositionCard({
                     <Note>
                       {toPayWords
                         ? `This is only what the two of you paid for each other. Settle up combines it all into fewer payments, so the amounts there are different: ${toPayWords}.`
-                        : "This is only what the two of you paid for each other. There's nothing left to pay."}
+                        : `This is only what the two of you paid for each other. ${view.held ? view.held.ask : "There's nothing left to pay."}`}
                     </Note>
                   </div>
                   {perPerson.map((row) => {

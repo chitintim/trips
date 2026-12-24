@@ -113,7 +113,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
   const over = stage === 'trip_ongoing' || stage === 'trip_completed'
   // Nothing of theirs at all (not going, on no expense): no line about paying, unless money is owed.
   const pay =
-    position && !over && !carryovers.isLoading && loadView(settlements) === 'ready' && (!view.empty || logged > 0 || owing || position.hasExpenses === false)
+    position && !over && !carryovers.isLoading && loadView(settlements) === 'ready' && (!view.empty || logged > 0 || owing || !!position.view.held || position.hasExpenses === false)
       ? payLine({ position, frozen: trip.settlement_snapshot != null })
       : null
 

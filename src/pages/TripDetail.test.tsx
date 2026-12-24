@@ -37,7 +37,7 @@ vi.mock('../lib/queries/useTodos', () => ({
 vi.mock('../lib/queries/usePlanning', () => ({ useSections: () => ({ data: [] }) }))
 vi.mock('../lib/queries/useTimeline', () => ({ useTimeline: () => ({ data: [] }) }))
 vi.mock('../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: undefined }) }))
-vi.mock('../lib/queries/useSettlements', () => ({ useSettlements: () => ({ data: [] }) }))
+vi.mock('../lib/queries/useSettlements', () => ({ useSettlements: () => ({ data: [] }), useSettlementCarryovers: () => ({ data: [] }) }))
 const todosState = vi.hoisted(() => ({ count: 0, hasOverdue: false }))
 const addState = vi.hoisted(() => ({ intents: [] as string[] }))
 vi.mock('../features/plan/lib/useAddToPlanSave', () => ({ useAddIntents: () => ({ intents: addState.intents, isMember: true }) }))

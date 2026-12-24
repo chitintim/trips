@@ -6,6 +6,7 @@ import { computeRemainingSuggestions } from '../../expenses/settle-up/settleUpLo
 import { buildSettleUpPeople } from '../../expenses/settle-up/settleUpPeople'
 import { displayNames } from '../../expenses/claims/claimNames'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
+import { heldPayers } from '../../../lib/money/position'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 
@@ -17,6 +18,8 @@ export interface SettleRow {
   /** Minor units of `currency`. */
   minor: number
   currency: string
+  /** The payer owes only because of money not yet confirmed (`heldPayers`): Settle up asks them for nothing. */
+  held?: boolean
 }
 
 type Person = Parameters<typeof buildSettleUpPeople>[0]['active'][number]
@@ -37,5 +40,6 @@ export function settleRows(input: {
   const rows = frozen
     ? settlements.filter((s) => s.status === 'suggested').map((s) => ({ from: s.from_user_id, to: s.to_user_id, amount: Number(s.amount), currency: s.currency || baseCurrency }))
     : computeRemainingSuggestions(expenses, settlements, people, baseCurrency, true, carryovers).map((t) => ({ from: t.from, to: t.to, amount: t.amount, currency: baseCurrency }))
-  return rows.map((r) => ({ from: r.from, to: r.to, fromName: name(r.from), toName: name(r.to), minor: toMinorUnits(r.amount, r.currency), currency: r.currency }))
+  const notAsked = heldPayers({ expenses, settlements, participantIds: input.active.map((p) => p.user_id), baseCurrency, carryovers, frozen })
+  return rows.map((r) => ({ ...(notAsked.has(r.from) ? { held: true } : {}), from: r.from, to: r.to, fromName: name(r.from), toName: name(r.to), minor: toMinorUnits(r.amount, r.currency), currency: r.currency }))
 }

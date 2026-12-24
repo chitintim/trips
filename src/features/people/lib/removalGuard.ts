@@ -1,6 +1,6 @@
 import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
 import { balanceEpsilonMajor } from '../../expenses/settle-up/settleUpLogic'
-import { positions } from '../../../lib/money/position'
+import { heldPayers, positions } from '../../../lib/money/position'
 import { fromMinorUnits } from '../../../lib/money'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
@@ -24,6 +24,8 @@ export interface RemovalGuardResult {
   netBalanceMinor: number | null
   hasBalance: boolean
   hasOpenSettlement: boolean
+  /** They owe only because of money not yet confirmed (`heldPayers`): still not settled, and nothing for them to pay. */
+  held?: boolean
   /** They paid or are split on expenses with no FX rate, so their balance is unknown. */
   hasUnconvertedExpenses: boolean
   blocked: boolean
@@ -68,6 +70,7 @@ export function evaluateRemovalGuard(input: RemovalGuardInput): RemovalGuardResu
     netBalanceMinor: net,
     hasBalance,
     hasOpenSettlement,
+    held: heldPayers({ expenses, settlements, participantIds: activeUserIds, baseCurrency, carryovers, frozen }).has(userId),
     hasUnconvertedExpenses,
     blocked: ledgerOpen || hasBalance || hasOpenSettlement || hasUnconvertedExpenses,
   }

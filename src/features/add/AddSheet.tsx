@@ -24,7 +24,7 @@ export function AddSheet({ isOpen, onClose, items, onPick }: AddSheetProps) {
   }, [isOpen, items])
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Add">
-      <div className="-mx-4">
+      <div className="-mx-[16px]">
         {items.map((item) => (
           <Row
             key={item.key}

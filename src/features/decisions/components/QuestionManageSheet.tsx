@@ -292,7 +292,7 @@ function ManageBody({
                         <p className="text-meta text-[var(--text-muted)]">{a.hint}</p>
                       </div>
                     ))}
-                  <Card noPadding className="-mx-4 bg-transparent">
+                  <Card noPadding className="-mx-[16px] bg-transparent">
                     {available
                       .filter((a) => a.tone === 'default')
                       .map((a) => (

@@ -116,7 +116,7 @@ export function TodoFormModal({ tripId, editing, onClose, onSaved }: TodoFormMod
         )}
 
         {(!bring || !editing) && (
-          <div className="-mx-4">
+          <div className="-mx-[16px]">
             <Disclosure title="More options" defaultOpen={!!editing && !!(values.notes || values.sectionId)}>
               <div className="space-y-4 px-4 pb-2">
                 {!bring && (

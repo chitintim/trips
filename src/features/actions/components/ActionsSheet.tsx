@@ -59,7 +59,7 @@ const HIGHLIGHT_CLASSES = ['bg-[var(--action-soft)]']
 const HIGHLIGHT_MS = 2200
 const GRABS_SECTION_ID = 'todo-section-grabs'
 /** Cards in a sheet reach out to its edges, so the rows line up with the headings. */
-const LIST = '-mx-4'
+const LIST = '-mx-[16px]'
 
 /**
  * "After you reply": everything that waits for the reply, the same number Today says is waiting. The shared to-dos are drawn as usual

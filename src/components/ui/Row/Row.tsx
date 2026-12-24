@@ -66,11 +66,12 @@ export function Row({ title, meta, metaTone = 'muted', leading, control, trailin
       {showChevron && <Icon name="forward" size={20} className="text-[var(--text-muted)]" />}
     </>
   )
-  const inner = `flex min-h-14 min-w-0 flex-1 items-center gap-3 py-3 ${trailing ? 'flex-wrap' : ''} text-left ${control ? '' : 'pl-4'} ${action ? '' : 'pr-4'}`
+  // With a button of its own on the right, the row keeps room for its words: at large text the button goes under them instead of squeezing them.
+  const inner = `flex min-h-14 ${action ? 'min-w-[min(6rem,70%)]' : 'min-w-0'} flex-1 items-center gap-3 py-3 ${trailing ? 'flex-wrap' : ''} text-left ${control ? '' : 'pl-4'} ${action ? '' : 'pr-4'}`
   const target = `${inner} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)] ${opens ? 'hover:bg-[var(--surface-sunken)]' : ''} disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`
   const aria = { 'aria-label': label, 'aria-expanded': rest['aria-expanded'], 'aria-haspopup': rest['aria-haspopup'] }
   return (
-    <div id={id} data-row="" data-testid={rest['data-testid']} className={`row-line flex items-center ${className}`.trim()}>
+    <div id={id} data-row="" data-testid={rest['data-testid']} className={`row-line flex flex-wrap items-center ${className}`.trim()}>
       {control && <span className="flex shrink-0 items-center pl-2 pr-1">{control}</span>}
       {to ? (
         <Link to={to} className={target} {...aria}>
@@ -87,7 +88,7 @@ export function Row({ title, meta, metaTone = 'muted', leading, control, trailin
       ) : (
         <div className={inner}>{body}</div>
       )}
-      {action && <span className="flex shrink-0 items-center pl-2 pr-2">{action}</span>}
+      {action && <span className="ml-auto flex max-w-full shrink-0 items-center pl-2 pr-2">{action}</span>}
     </div>
   )
 }

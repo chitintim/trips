@@ -13,7 +13,7 @@ export function IntentChooser({
   memberHappening?: boolean
 }) {
   return (
-    <Card noPadding className="-mx-4 bg-transparent">
+    <Card noPadding className="-mx-[16px] bg-transparent">
       {INTENT_TILES.filter((t) => intents.includes(t.intent)).map((tile) => (
         <Row
           key={tile.intent}

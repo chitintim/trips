@@ -107,7 +107,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
                 Not under the heading's "All bookings", which needs its 8px. */}
             <div className={`flex flex-wrap items-center justify-between gap-x-2 pl-4 pr-2 ${stay.place || stay.where || stay.address ? (views.length > 0 ? '' : '-mt-2') : 'pt-3'}`}>
               <p className={`text-meta text-[var(--text-muted)] ${stay.place || stay.where || stay.address ? 'pt-2' : ''}`}>Where we’re staying</p>
-              <div className="ml-auto flex items-center gap-2">
+              <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                 {(stay.place || stay.where) && (
                   <a
                     className={LINK}

@@ -32,7 +32,7 @@ export function TripMenu({ isOpen, onClose, tripName, groups }: TripMenuProps) {
   ) as unknown as string
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title}>
-      <div className="-mx-4 space-y-2">
+      <div className="-mx-[16px] space-y-2">
         {groups
           .filter((g) => g.length > 0)
           .map((group, i) => (

@@ -5,6 +5,7 @@ import { ClearSheetKey } from './SheetKeyScope'
 import { SheetFooterContext } from './sheetFooterContext'
 import { Icon } from '../Icon'
 import { useSheetKey } from './sheetKeyContext'
+import { useElementHeight, useWindowHeight } from '../../../lib/useElementHeight'
 import { OfflineBanner } from '../../layout/OfflineBanner'
 
 // ============================================================================
@@ -248,6 +249,11 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
     const sheetFooter = useMemo(() => ({ node: footerNode, claim }), [footerNode, claim])
     const hasFooter = !!footer || claims > 0
 
+    // Large text: a title and pinned buttons that leave less than about a third of the screen for the content are not pinned; the whole sheet scrolls.
+    const [headRef, headHeight] = useElementHeight()
+    const [footRef, footHeight] = useElementHeight()
+    const unpinned = headHeight + footHeight > useWindowHeight() * 0.6
+
     // Swipe down on the handle to close (80 px or more). The Close button stays for anyone who cannot drag.
     const dragStart = useRef<number | null>(null)
     const [dragY, setDragY] = useState(0)
@@ -304,6 +310,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               shadow-float
               max-h-[92dvh] md:max-h-[90dvh]
               flex flex-col
+              ${unpinned ? 'overflow-y-auto scroll-pt-4' : ''}
               ${sizeMaxWidthClass[size]}
               animate-[fable-sheet-up_var(--duration-base)_var(--ease-spring)] md:animate-[fable-scale-in_var(--duration-base)_var(--ease-spring)]
               ${className}
@@ -328,7 +335,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
             </div>
 
             {(title || showCloseButton) && (
-              <div data-sheet-header="" className="flex shrink-0 items-center gap-2 pt-2 pb-2 pl-[20px] pr-2">
+              <div ref={headRef} data-sheet-header="" className="flex shrink-0 items-center gap-2 pt-2 pb-2 pl-[20px] pr-2">
                 {title && (
                   <h2 id={titleId} ref={titleRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-heading text-[var(--text-primary)] outline-none">
                     {title}
@@ -354,7 +361,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               <OfflineBanner />
             </div>
 
-            <div className={`min-h-0 flex-1 overflow-y-auto scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>
+            <div className={`${unpinned ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto'} scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>
               <SheetFooterContext.Provider value={sheetFooter}>
                 <ClearSheetKey>{children}</ClearSheetKey>
               </SheetFooterContext.Provider>
@@ -362,6 +369,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
 
             {/* Pinned under the scrolling body: what was passed as `footer`, then a SheetForm's button. */}
             <div
+              ref={footRef}
               data-sheet-footer=""
               hidden={!hasFooter}
               className={hasFooter ? 'shrink-0 space-y-3 border-t border-[var(--border-subtle)] px-[20px] pt-3 pb-[max(env(safe-area-inset-bottom),16px)]' : undefined}

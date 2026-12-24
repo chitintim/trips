@@ -15,6 +15,11 @@ const test = base.extend<{ servers: Servers }>({
   // eslint-disable-next-line no-empty-pattern
   servers: async ({}, use) => {
     const servers = new Servers()
+    // A page that leaves while it is still sending (a sign-out, somebody else's sign-in) is not a fault of the app: WebKit cuts the request
+    // and the little server's read of it then throws "aborted".
+    const api = servers as unknown as { serveApi: (req: unknown, res: unknown) => Promise<void> }
+    const serve = api.serveApi.bind(servers)
+    api.serveApi = (req, res) => serve(req, res).catch((error: Error) => { if (error.message !== 'aborted') throw error })
     const db = (servers.mock.db = makeDb({ stage: 'during' }))
     const event = db.trip_timeline_events[0]
     db.bookings.push({ id: ID.booking, trip_id: ID.tripPlan, title: 'Snow Lodge', vendor: 'Snow Lodge', confirmation_ref: 'ZZ-STAY-42', timeline_event_id: event.id, option_id: null,
@@ -93,8 +98,11 @@ async function cleanedButDrafts(page: Page) {
 /** Somebody else signs in on this phone: nothing of the last person but their unsent expense, which only they can see. */
 async function secondPerson(page: Page, servers: Servers) {
   servers.mock.overrides.splice(0)
+  // Let what is being sent arrive: a page left mid-request makes the little server here fail the test ("aborted").
+  await page.waitForLoadState('networkidle')
   servers.mock.currentUserId = ID.olive
   await page.goto('/login')
+  await page.waitForLoadState('networkidle')
   await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify(sess(servers, LIVE)) })
   await page.goto('/')
   await expect.poll(async () => personal((await dump(page)).local).filter((k) => k.includes(ID.pat)), { timeout: 30_000 }).toEqual([`trips.kept-expense.${ID.pat}.t.c1`])
@@ -104,6 +112,7 @@ async function secondPerson(page: Page, servers: Servers) {
 test('refused and the app opened again; then somebody else signs in', async ({ context, page, servers }) => {
   await opened(context, page, servers)
   await expire(page, servers)
+  await page.waitForLoadState('networkidle')
   await page.close()
   refuse(servers)
   const again = await context.newPage()

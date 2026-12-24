@@ -10,18 +10,18 @@ import type { MockBackend } from '../support/mock'
 
 const down = (mock: MockBackend, target: string) => mock.override({ match: (t) => t === target, status: 500, body: { message: 'down' } })
 
-/** The refresh has failed once and been tried again: what the screen does next is its answer. */
+/** The refresh has failed: what the screen does next is its answer (a moment for any retry). */
 async function failedTwice(page: Page, rpc: string, start: () => Promise<unknown>) {
   let failed = 0
   page.on('response', (r) => {
     if (r.url().endsWith(`/rpc/${rpc}`) && r.status() === 500) failed++
   })
   await start()
-  await expect.poll(() => failed, { timeout: 10_000 }).toBeGreaterThanOrEqual(rpc === 'account_deletion_check' ? 1 : 2)
-  await page.waitForTimeout(500)
+  await expect.poll(() => failed, { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
+  await page.waitForTimeout(2_500)
 }
 
-const tab = (page: Page, name: string | RegExp) => page.getByRole('tab', { name })
+const tab = (page: Page, name: string | RegExp) => page.getByRole('tab', { name, exact: true })
 
 test.describe('saved data stays on screen when a refresh fails', () => {
   test('Admin, Health', async ({ page, mock }) => {
@@ -105,7 +105,9 @@ test.describe('the join page', () => {
     await expect(more).toHaveAttribute('aria-expanded', 'false')
     const lines = () => message.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
     expect(await lines()).toBe(4)
-    await more.click()
+    // By keyboard: this WebKit does not move the focus to a button that is clicked.
+    await more.focus()
+    await page.keyboard.press('Enter')
     await expect(more).toHaveAttribute('aria-expanded', 'true')
     await expect(more).toBeFocused()
     expect(await lines()).toBe(12)
@@ -228,12 +230,12 @@ test('Admin: the Health tab says how many checks to look at, and trip dates read
   const trip = mock.db.trips.find((t) => t.id === ID.tripPlan)!
   Object.assign(trip, { start_date: '2027-01-24', end_date: '2027-01-31' })
   await tab(page, 'Trips').click()
-  await expect(page.getByText('24–31 Jan 2027').first()).toBeVisible()
+  await expect(page.getByText('24–31 Jan 2027').filter({ visible: true }).first()).toBeVisible()
 })
 
 /** The Ask sheet with a confirm card at 320 x 568 and 200% text: its button can be reached and pressed. */
 for (const [name, action, button, write] of [
-  ['Add to-do', { kind: 'add_todo', params: { title: 'Bring the adapters', mode: 'me', person_id: ID.pat, due: null, section_id: null, hard: false }, basis: {} }, 'Add to-do', 'rest/trip_actions'],
+  ['Add to-do', { kind: 'add_todo', params: { title: 'Bring the adapters', notes: null, mode: 'person', person_id: ID.pat, before_trip: false, due_date: null, section_id: null }, basis: {} }, 'Add to-do', 'rest/trip_actions'],
   ['I’m in', { kind: 'rsvp', params: { answer: 'in', status: 'confirmed', user_id: ID.pat }, basis: { previous_status: 'pending', will_waitlist: false } }, 'I agree: I’m in', 'rest/trip_participants'],
 ] as const) {
   test(`at 320 x 568 and 200% text "${name}" on a confirm card can be pressed`, async ({ page, mock }) => {

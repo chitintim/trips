@@ -35,7 +35,7 @@ describe('emails', () => {
       await waitFor(() => expect(h.result.current.emailGroup).not.toBeNull())
       for (const text of ['Team dinner is now 20:00', 'Meet at the lift', 'Bring a torch']) await act(() => h.result.current.emailGroup!.send(text))
       expect(await one(`select count(*)::int n, min(kind) k from public.trip_updates where trip_id = $1 and author = $2`, [trip, ORG])).toEqual({ n: 3, k: 'plan' })
-      await expect(h.result.current.emailGroup!.send('One more')).rejects.toThrow('Three messages have gone to the group today. Try again tomorrow.')
+      await expect(h.result.current.emailGroup!.send('One more')).rejects.toThrow('Three messages have gone out by email today, which is the most in a day. You can still share this one yourself.')
       sb.calls = sb.calls.filter((c) => c.error?.hint !== 'daily_limit')
       cleanup()
       sb.signIn(ANNA)

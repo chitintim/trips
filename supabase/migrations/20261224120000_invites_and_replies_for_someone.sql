@@ -3,7 +3,9 @@ SET LOCAL statement_timeout = '60s';
 
 -- The invitation says more, and an organiser can write down what they were told (package P16).
 --
--- 1. get_invitation_preview (anyone holding the code, signed in or not) now also answers places_left, is_full, reply_by and organizer_message, ONLY for a trip with
+-- 1. get_invitation_preview (anyone holding the code, signed in or not) also answers dates_pending (last column: true while the trip's dates are not decided, so the join page
+--    does not show the placeholder ones), and
+--    now also answers places_left, is_full, reply_by and organizer_message, ONLY for a trip with
 --    replies on (else all four are NULL). places_left = capacity - going - waitlisted (active people), never below 0; NULL without a limit. The total number of places is NOT given.
 --    reply_by is a date on the trip's clock (the same rule as src/lib/time/replyBy.ts), NULL once that day has passed there. organizer_message is trips.confirmation_message, at most
 --    500 characters, ONLY when an organiser has said so: trips.message_on_invite, false for every existing trip (review 115 section 4).
@@ -411,7 +413,7 @@ CREATE TRIGGER zz_guard_trip_invite_message BEFORE INSERT OR UPDATE OF confirmat
 DROP FUNCTION IF EXISTS public.get_invitation_preview(text);
 CREATE FUNCTION public.get_invitation_preview(p_code text)
  RETURNS TABLE(trip_name text, location text, start_date date, end_date date, accent_seed text, estimated_cost numeric, cost_currency text, confirmed_count integer, organizer_first_name text,
-               places_left integer, is_full boolean, reply_by date, organizer_message text)
+               places_left integer, is_full boolean, reply_by date, organizer_message text, dates_pending boolean)
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -443,7 +445,9 @@ BEGIN
     CASE WHEN t.confirmation_enabled AND r.day >= (now() AT TIME ZONE coalesce(t.time_zone, 'Europe/London'))::date THEN r.day END,
     -- not once the trip is archived or over
     CASE WHEN t.confirmation_enabled AND t.message_on_invite AND t.archived_at IS NULL AND t.end_date >= (now() AT TIME ZONE coalesce(t.time_zone, 'Europe/London'))::date
-         THEN nullif(btrim(left(t.confirmation_message, 500)), '') END
+         THEN nullif(btrim(left(t.confirmation_message, 500)), '') END,
+    -- the dates are still being chosen (the app's parseDatesPending: only a true true counts)
+    coalesce(t.chase_settings -> 'dates_pending' = 'true'::jsonb, false)
   FROM public.invitations i
   JOIN public.trips t ON t.id = i.trip_id
   LEFT JOIN public.users u ON u.id = t.created_by

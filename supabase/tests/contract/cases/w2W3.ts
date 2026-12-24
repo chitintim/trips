@@ -19,7 +19,7 @@ describe('a saved code in a message to the group', () => {
       cleanup()
       const h = render(() => useGroupUpdate(trip, 'note'))
       await waitFor(() => expect(h.result.current.emailGroup).not.toBeNull())
-      await expect(h.result.current.emailGroup!.send('The gate is W3 GATE 9931')).rejects.toThrow('That message has a saved code or number in it. Take it out: people who are going can see it on Today.')
+      await expect(h.result.current.emailGroup!.send('The gate is W3 GATE 9931')).rejects.toThrow("This has a door code or booking number in it, so it can't go in an email. Take it out and try again. People who are going can see it in the app.")
       sb.calls = sb.calls.filter((c) => c.error?.hint !== 'holds_code')
       expect(await one(`select count(*)::int as n from public.trip_updates where trip_id = $1`, [trip])).toEqual({ n: 0 })
       cleanup()

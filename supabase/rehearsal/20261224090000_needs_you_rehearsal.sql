@@ -80,7 +80,7 @@ SET LOCAL statement_timeout = '60s';
 --   offer            I am on the waitlist, a place offered to me has not run out.
 --   reply            replies are on and I have not answered (no reply, not sure with a reply-by date, or a condition whose date has come). Not when the trip is full,
 --                    not once bookings have started, never while I am on the waitlist.
---   confirm_payment  a payment marked as paid to me, not flagged as not arrived. Any trip, frozen or not, archived too.
+--   confirm_payment  a payment marked as paid to me, not flagged as not arrived; payments that look like the same one count once. Any trip, frozen or not, archived too.
 --   respond_payment  a payment I marked as sent that the receiver says has not arrived. Frozen or not, finished and declined trips too; never an archived one.
 --   pay              a payment I still have to make, on a frozen trip.
 --   questions        open questions I have not answered (a passed answer-by date still counts). Held back while I have not replied and the trip has not started.
@@ -203,13 +203,30 @@ AS $$
            OR (k.cs = 'conditional' AND k.conditional_type IS DISTINCT FROM 'users' AND k.conditional_date <= k.today))
       AND NOT coalesce(k.capacity_limit > 0 AND k.capacity_limit - c.going - c.waitlisted <= 0, false)
   ),
-  a_confirm AS (
-    SELECT st.trip_id, count(*)::int AS n
+  -- payments that look like the same one (same payer, receiver, amount and currency, each within 24 hours of the one before; a proposal is not a payment) are one thing to
+  -- answer, as in the to-do list (findDuplicatePayments): the groups that still hold a waiting, unflagged payment to me are counted, not the payments
+  sent_to_me AS (
+    SELECT st.id, st.trip_id, st.from_user_id, st.amount, coalesce(st.currency, t.base_currency, 'GBP') AS currency, st.status, st.receipt_disputed_at, st.created_at
     FROM public.settlements st
     JOIN my ON my.trip_id = st.trip_id
+    JOIN public.trips t ON t.id = st.trip_id
     CROSS JOIN me
-    WHERE st.to_user_id = me.uid AND st.status = 'marked_paid' AND st.receipt_disputed_at IS NULL
-    GROUP BY st.trip_id
+    WHERE st.to_user_id = me.uid AND coalesce(st.status, 'confirmed') <> 'suggested'
+  ),
+  sent_starts AS (
+    SELECT p.*, CASE WHEN row_number() OVER w = 1 OR p.created_at - lag(p.created_at) OVER w >= interval '24 hours' THEN 1 ELSE 0 END AS opens
+    FROM sent_to_me p
+    WINDOW w AS (PARTITION BY p.trip_id, p.from_user_id, p.amount, p.currency ORDER BY p.created_at NULLS FIRST, p.id::text COLLATE "C")
+  ),
+  sent_grouped AS (
+    SELECT p.*, sum(p.opens) OVER (PARTITION BY p.trip_id, p.from_user_id, p.amount, p.currency ORDER BY p.created_at NULLS FIRST, p.id::text COLLATE "C") AS grp
+    FROM sent_starts p
+  ),
+  a_confirm AS (
+    SELECT g.trip_id, count(DISTINCT (g.from_user_id, g.amount, g.currency, g.grp))::int AS n
+    FROM sent_grouped g
+    WHERE g.status = 'marked_paid' AND g.receipt_disputed_at IS NULL
+    GROUP BY g.trip_id
   ),
   a_respond AS (
     SELECT st.trip_id, count(*)::int AS n

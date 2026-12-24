@@ -22,7 +22,7 @@
  * figure.
  *
  * Three honesty rules (phase 3 review):
- *  - Carryovers are described as what they are ("carried over from <trip>"),
+ *  - Carryovers are described as what they are ("from <trip>"),
  *    never as a payment sent or received. They reach the ledger as reversed
  *    pseudo-settlements, so they are split back out of sent / received here.
  *  - Frozen trips: the pay to-dos come from the 'suggested' settlement rows
@@ -198,7 +198,7 @@ export interface ExplainMoneyInput {
    * from half-refreshed data. Default true.
    */
   inputsSettled?: boolean
-  /** carryover.source_trip_id -> trip name, for "carried over from Sicily". */
+  /** carryover.source_trip_id -> trip name, for "from Sicily". */
   carryoverTripNames?: Readonly<Record<string, string | null | undefined>>
   /** user id -> display name; unknown ids print as "someone". */
   names?: Readonly<Record<string, string | null | undefined>>
@@ -430,7 +430,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     terms.push({
       key: 'carried',
       id: `carried:${c.id}`,
-      label: c.moved ? `moved to ${c.tripLabel}` : `carried over from ${c.tripLabel}`,
+      label: c.moved ? `now on ${c.tripLabel}` : `from ${c.tripLabel}`,
       amount: c.amount,
       sign: c.direction === 'owed_to_you' ? '+' : '−',
     })

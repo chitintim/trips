@@ -166,7 +166,7 @@ function carry(id: string, from: string, to: string, amount: number): Settlement
 }
 
 describe('D1: carryovers are described as carryovers, never as payments', () => {
-  it('a debt carried in is a "carried over from <trip>" term, not "paid back to you"', () => {
+  it('a debt carried in is a "from <trip>" term, not "paid back to you"', () => {
     const eq = explainMoneyPosition({
       expenses: [], settlements: [], participantUserIds: PEOPLE, currentUserId: ME, baseCurrency: 'GBP', names: NAMES,
       carryovers: [carry('c1', ME, ALEX, 20)], carryoverTripNames: { sicily: 'Sicily' },
@@ -175,8 +175,8 @@ describe('D1: carryovers are described as carryovers, never as payments', () => 
     expect(eq.receivedConfirmed).toBe(0)
     expect(eq.sentConfirmed).toBe(0)
     expect(eq.carriedOver).toEqual([{ id: 'c1', tripLabel: 'Sicily', amount: 20, direction: 'owed_by_you', otherPartyName: 'Alex' }])
-    expect(eq.terms.map((t) => [t.key, t.label, t.sign, t.amount])).toContainEqual(['carried', 'carried over from Sicily', '−', 20])
-    expect(eq.equationText).toContain('− carried over from Sicily £20.00')
+    expect(eq.terms.map((t) => [t.key, t.label, t.sign, t.amount])).toContainEqual(['carried', 'from Sicily', '−', 20])
+    expect(eq.equationText).toContain('− from Sicily £20.00')
     expect(eq.equationText).not.toContain('paid back to you')
     expect(eq.headline.text).toBe('You owe £20.00')
   })

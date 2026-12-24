@@ -10,7 +10,9 @@ import { Servers } from './servers'
 import { signInOnDevice } from './signedIn'
 import { STORAGE_KEY } from './env'
 
+/* eslint-disable react-hooks/rules-of-hooks -- `use` is Playwright's fixture callback, not a React hook */
 const test = base.extend<{ servers: Servers }>({
+  // eslint-disable-next-line no-empty-pattern
   servers: async ({}, use) => {
     const servers = new Servers()
     const db = (servers.mock.db = makeDb({ stage: 'during' }))

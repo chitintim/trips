@@ -11,6 +11,9 @@ const trip = (mock: MockBackend) => mock.db.trips.find((t: any) => t.id === ID.t
 const member = (mock: MockBackend, id: string) => mock.db.trip_participants.find((p: any) => p.trip_id === ID.tripPlan && p.user_id === id) as any
 const open = async (page: Page, name: string) => {
   await page.goto(`${T}/people`)
+  await expect(row(page, 'Olive')).toBeVisible()
+  // "Not going" is closed to begin with
+  if (!(await row(page, name).isVisible())) await page.getByRole('button', { name: /not going/i }).click()
   await row(page, name).click()
   await expect(sheet(page).getByText('Travel', { exact: true })).toBeVisible()
 }
@@ -140,7 +143,7 @@ test('a reply the person gave while the sheet was open is not overwritten withou
   await sheet(page).getByRole('radio', { name: 'Going', exact: true }).click()
   Object.assign(member(mock, ID.nora), { confirmation_status: 'interested', confirmation_note: 'still checking' })
   await sheet(page).getByRole('button', { name: 'Save reply' }).click()
-  await expect(sheet(page).getByText(/reply changed while you had this open/)).toBeVisible()
+  await expect(sheet(page).getByText(/reply changed while you had this open. It now says Not sure. They answered for themselves, so only they can change it/)).toBeVisible()
   expect(mock.writesTo('rpc/set_reply_for')).toHaveLength(0)
 })
 
@@ -203,3 +206,35 @@ test('the reply steps move focus on with them', async ({ page, mock }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect.poll(() => focused(page)).not.toBe('body')
 })
+
+for (const status of ['confirmed', 'declined', 'interested', 'conditional', 'cancelled']) {
+  test(`somebody who answered for themselves (${status}) is not offered to the organiser, and it says why`, async ({ page, mock }) => {
+    writable(mock)
+    member(mock, ID.nora).confirmation_status = status
+    await signIn(page, mock)
+    await open(page, 'Nora')
+    await expect(sheet(page).getByText('Nora has answered for themselves, so only they can change it.')).toBeVisible()
+    await expect(sheet(page).getByRole('button', { name: 'Write down their reply' })).toHaveCount(0)
+  })
+}
+
+test('an answer an organiser wrote down can still be changed', async ({ page, mock }) => {
+  writable(mock)
+  Object.assign(member(mock, ID.nora), { confirmation_status: 'interested', reply_set_by: ID.olive, reply_set_at: new Date().toISOString() })
+  await signIn(page, mock)
+  await open(page, 'Nora')
+  await expect(sheet(page).getByRole('button', { name: 'Write down their reply' })).toBeVisible()
+})
+
+for (const [hint, words] of [
+  ['they_answered', 'They have answered for themselves, so only they can change it.'],
+  ['trip_over', 'This trip is over.'],
+] as const) {
+  test(`the server's refusal "${hint}" from a screen that had not heard is shown where it was asked`, async ({ page, mock }) => {
+    writable(mock)
+    mock.override({ match: (t) => t === 'rpc/set_reply_for', status: 400, body: { code: 'P0001', hint, message: hint === 'trip_over' ? 'This trip is over' : 'They have answered this themselves before. Ask them to answer again.' } })
+    await signIn(page, mock)
+    await replyFor(page, 'Going')
+    await expect(sheet(page).getByRole('alert')).toContainText(words)
+  })
+}

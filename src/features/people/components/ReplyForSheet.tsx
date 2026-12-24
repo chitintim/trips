@@ -8,6 +8,7 @@ import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuar
 import { useSubmitGuard } from '../../../lib/submitGuard'
 import { firstNameOf, personName } from '../lib/personName'
 import { keepFocus, rememberFocus } from '../lib/keepFocus'
+import { answeredThemselves, ONLY_THEY } from '../lib/ownAnswer'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
 import { NOTE_IS_SHARED } from '../lib/rsvpTerms'
 
@@ -29,7 +30,7 @@ interface ReplyForSheetProps {
 
 /** "Priya told me yes at dinner": an organiser writes it down for her. */
 /** What the database refuses for a reason that trying again will not change (set_reply_for). */
-const REFUSALS = new Set(['they_said_no', 'they_said_yes', 'trip_over', 'replies_off', 'archived'])
+const REFUSALS = new Set(['they_said_no', 'they_said_yes', 'they_answered', 'trip_over', 'replies_off', 'archived'])
 
 export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onClose }: ReplyForSheetProps) {
   const name = firstNameOf(person.user) || personName(person.user)
@@ -77,8 +78,9 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
       onClose()
     } catch (err) {
       setSaving(false)
-      if (err instanceof Error && REFUSALS.has((err as Error & { hint?: string }).hint ?? '')) {
-        setRefusal(err.message.replace(/\.?$/, '.'))
+      const hint = (err as Error & { hint?: string }).hint ?? ''
+      if (err instanceof Error && REFUSALS.has(hint)) {
+        setRefusal(hint === 'they_answered' ? `They have answered for themselves, ${ONLY_THEY}` : err.message.replace(/\.?$/, '.'))
         setChoice(null)
         keepFocus(() => document.getElementById('reply-for'))
         return
@@ -90,7 +92,7 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
 
   return (
     <Modal isOpen onClose={() => confirmClose(onClose)} title={`Reply for ${name}`} size="md">
-      <SheetForm onSubmit={() => guard.run(save)} autoFocusSingleField={false} submitLabel="Save reply" pending={saving} missing={choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
+      <SheetForm onSubmit={() => guard.run(save)} autoFocusSingleField={false} submitLabel="Save reply" pending={saving} missing={answeredThemselves(person) ? { text: `They answered for themselves, ${ONLY_THEY}` } : choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
         {refusal && (
           <Banner tone="warn" role="alert">
             {refusal}
@@ -100,7 +102,8 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
         <div role="status" className="empty:hidden">
           {changed && !refusal && (
             <Banner tone="warn">
-              {name}&apos;s reply changed while you had this open. It now says {rsvpStatusLabel(person.confirmation_status)}. Choose again if you still want to change it.
+              {name}&apos;s reply changed while you had this open. It now says {rsvpStatusLabel(person.confirmation_status)}.{' '}
+              {answeredThemselves(person) ? `They answered for themselves, ${ONLY_THEY}` : 'Choose again if you still want to change it.'}
             </Banner>
           )}
         </div>

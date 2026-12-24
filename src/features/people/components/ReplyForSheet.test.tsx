@@ -7,7 +7,8 @@ import { ToastProvider } from '../../../components/ui'
 import { ReplyForSheet } from './ReplyForSheet'
 
 const setReply = vi.fn()
-const priya = (status: string) => ({ user_id: 'u2', confirmation_status: status, confirmation_note: null, user: { full_name: 'Priya Raman' } }) as never
+// as an organiser left it: a reply of the person's own cannot be written over (lib/ownAnswer)
+const priya = (status: string) => ({ user_id: 'u2', reply_set_by: 'u1', confirmation_status: status, confirmation_note: null, user: { full_name: 'Priya Raman' } }) as never
 const view = (status: string) => (
   <ToastProvider>
     <ReplyForSheet tripId="t1" person={priya(status)} setReply={setReply} onClose={() => {}} />
@@ -43,16 +44,17 @@ describe('ReplyForSheet', () => {
     ['they_said_no', 'They said they are not going themselves. Ask them to change it.'],
     ['they_said_yes', 'They said they are going themselves. Only they can change that.'],
     ['trip_over', 'This trip is over'],
+    ['they_answered', 'They have answered this themselves before. Ask them to answer again.', 'They have answered for themselves, so only they can change it.'],
     ['replies_off', 'Replies are not switched on for this trip'],
     ['archived', "This trip is archived, so it can't be changed. An organiser can unarchive it from the trip menu."],
-  ])('%s is said in the sheet and the choice is taken back', async (hint, message) => {
+  ])('%s is said in the sheet and the choice is taken back', async (hint, message, shown = message) => {
     setReply.mockImplementation(async () => {
       throw Object.assign(new Error(message), { hint })
     })
     renderWithProviders(view('declined'))
     fireEvent.click(screen.getByRole('radio', { name: /^Going/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Save reply' }))
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message.replace(/\.?$/, '.')))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(shown.replace(/\.?$/, '.')))
     expect(screen.getByRole('radio', { name: /^Going/ }).getAttribute('aria-checked')).toBe('false')
     expect(screen.queryByText("Couldn't save their reply")).toBeNull()
   })

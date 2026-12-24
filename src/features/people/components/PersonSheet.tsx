@@ -13,6 +13,7 @@ import { travelLine } from '../lib/travelLine'
 import { ReplyForSheet } from './ReplyForSheet'
 import { SendTripLink } from './SendTripLink'
 import { keepFocus, rememberFocus } from '../lib/keepFocus'
+import { answeredThemselves, ONLY_THEY } from '../lib/ownAnswer'
 import { useTrip } from '../../../lib/queries/useTrip'
 import { tripToday } from '../../../lib/time'
 import { useTripEmails, useUnplacedPeople } from '../../../lib/queries/useTripContacts'
@@ -252,6 +253,14 @@ function ReplyFor({ tripId, participant, notJoined }: { tripId: string; particip
   // The database takes no reply for somebody else once the trip is over (set_reply_for), so none is offered.
   if (trip && (trip.status === 'trip_completed' || trip.end_date < tripToday(trip))) {
     return <p className="text-body text-[var(--text-secondary)]">This trip is over, so a reply can’t be written down for anybody now.</p>
+  }
+  // A sheet already open stays, and says so itself.
+  if (!open && answeredThemselves(participant)) {
+    return (
+      <p className="text-body text-[var(--text-secondary)]">
+        {firstNameOf(participant.user) || personName(participant.user)} has answered for themselves, {ONLY_THEY}
+      </p>
+    )
   }
   return (
     <>

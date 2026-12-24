@@ -11,7 +11,8 @@ describe('why this person', () => {
   })
 
   it('explains paying one person the lot, with the person-by-person figures', () => {
-    expect(ask([t('me', 'olivia', 30)], [t('me', 'olivia', 20), t('me', 'marcus', 10)])).toEqual({
+    // person by person Olivia owes Marcus the £10 herself: the lists must add up to the same balances, so she is the one who passes it on
+    expect(ask([t('me', 'olivia', 30)], [t('me', 'olivia', 20), t('me', 'marcus', 10), t('olivia', 'marcus', 10)])).toEqual({
       sentence: 'You pay olivia the lot, and they pass on what the others are due. That way there are fewer payments, and your total is the same.',
       without: [
         { userId: 'olivia', name: 'olivia', amount: 20, theyPayMe: false },
@@ -24,5 +25,11 @@ describe('why this person', () => {
     const why = ask([t('me', 'olivia', 20)], [t('me', 'olivia', 30), t('ben', 'me', 10)])
     expect(why?.sentence).toBe('Payments are combined so there are fewer of them, which is why you may be paying somebody you don\'t owe directly. Your total is the same.')
     expect(why?.without[1]).toEqual({ userId: 'ben', name: 'ben', amount: 10, theyPayMe: true })
+  })
+
+  it('does not say they pass anything on when they keep it all, as after a balance has moved to another trip', () => {
+    // I owed Cat, Cat now owes Ben (her balance moved), Ben owes Olivia: listed, I pay Olivia, and she owes nobody
+    const why = ask([t('me', 'olivia', 50)], [t('me', 'cat', 50), t('cat', 'ben', 50), t('ben', 'olivia', 50)])
+    expect(why?.sentence).toBe('Payments are combined so there are fewer of them, which is why you may be paying somebody you don\'t owe directly. Your total is the same.')
   })
 })

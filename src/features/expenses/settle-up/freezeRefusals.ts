@@ -55,3 +55,11 @@ export function carryoverSentence(viewerId: string | undefined, fromId: string, 
 export function carryoverCandidateLine(sourceTripName: string, netAmount: number, formattedAmount: string, name: string): string {
   return netAmount >= 0 ? `${name} owes you ${formattedAmount} from ${sourceTripName}` : `You owe ${name} ${formattedAmount} from ${sourceTripName}`
 }
+
+/** Why a balance on another trip cannot be added by the person looking (carryRefusal). */
+export function carryoverRefusedLine(refused: 'source_archived' | 'account_deleted' | 'source_frozen' | 'source_list', tripName: string, name: string): string {
+  if (refused === 'source_frozen') return `Balances on ${tripName} are frozen, so only somebody who organises both trips can bring this over.`
+  if (refused === 'source_list') return `The payments listed on ${tripName} would no longer add up, so an organiser of that trip has to unfreeze it first.`
+  if (refused === 'source_archived') return `${tripName} is archived, so nothing can be brought over from it.`
+  return `${name} has deleted their account, so this can't be brought over.`
+}

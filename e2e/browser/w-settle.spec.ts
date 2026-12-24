@@ -111,7 +111,7 @@ test('with no connection "I\'ve paid this" is there, unavailable, and says why',
 test('why this person: the sentence, and the person-by-person figures under it, closed', async ({ page, mock }) => {
   ginaPaysForPat(mock)
   await open(page, mock)
-  await expect(page.getByText('You pay Olive the lot, and they pass on what the others are due. That way there are fewer payments, and your total is the same.')).toBeVisible()
+  await expect(page.getByText('Payments are combined so there are fewer of them, which is why you may be paying somebody you don\'t owe directly. Your total is the same.')).toBeVisible()
   await expect(page.getByText('You can pay now. If expenses change later, only the difference is left.')).toBeVisible()
   const without = page.getByRole('button', { name: "What you'd pay person by person" })
   await expect(without).toHaveAttribute('aria-expanded', 'false')

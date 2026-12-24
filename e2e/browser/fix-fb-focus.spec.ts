@@ -118,3 +118,56 @@ test('an Undo in a toast over a sheet can be reached with Tab', async ({ page, m
   await page.waitForTimeout(10_500)
   await expect(action).toBeFocused()
 })
+
+test('ticking a to-do on Today and in the list leaves the focus on something', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  await page.goto(T)
+  const tick = page.locator('main').getByRole('checkbox', { name: /^Mark done/ }).first()
+  await tick.focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByText('To-do done')).toBeVisible()
+  await expect.poll(() => focused(page)).not.toBe('BODY')
+  await page.getByTestId('all-todos-row').click()
+  const sheet = page.getByRole('dialog').last()
+  const inSheet = sheet.getByRole('checkbox', { name: /^Mark done/ }).first()
+  await inSheet.focus()
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(1500)
+  expect(await focused(page)).not.toBe('BODY')
+})
+
+test('every sheet of this area gives the focus back where it was opened', async ({ page, mock }) => {
+  await duringTrip(page, mock)
+  mock.override({ match: (t) => t === 'rpc/get_trip_essentials', body: [1, 2, 3].map((i) => ({ id: `c${i}`, kind: 'door', label: `Door ${i}`, value: `44${i}` })) })
+  await signIn(page, mock)
+  await page.goto(T)
+  const openers = [
+    page.getByRole('button', { name: /^All bookings/ }),
+    page.getByRole('button', { name: /^Codes and numbers/ }),
+    page.getByRole('button', { name: 'Post a note' }),
+    page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first(),
+    page.getByRole('button', { name: /^Trip menu/ }).filter({ visible: true }).first(),
+    page.getByTestId('all-todos-row').getByRole('button'),
+  ]
+  for (const opener of openers) {
+    await opener.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role=dialog]'))).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(opener).toBeFocused()
+  }
+})
+
+test('Tab does not walk out of Organiser tools > Activity', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=console`)
+  const sheet = page.getByRole('dialog').last()
+  await sheet.getByRole('tab', { name: /Activity/ }).click()
+  await page.waitForTimeout(500)
+  for (let i = 0; i < 45; i++) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[role=dialog]'))).toBe(true)
+  }
+})

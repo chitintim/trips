@@ -19,8 +19,9 @@ afterEach(() => {
 
 describe('status regions', () => {
   it('the offline banner’s region is there before it has anything to say', () => {
-    render(<OfflineBanner />)
-    const region = screen.getByRole('status')
+    const { container } = render(<OfflineBanner />)
+    const region = container.firstElementChild!
+    expect(region.getAttribute('aria-live')).toBe('polite')
     expect(region.textContent).toBe('')
     online(false)
     act(() => void window.dispatchEvent(new Event('offline')))

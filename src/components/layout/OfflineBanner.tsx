@@ -33,9 +33,10 @@ export function OfflineBanner() {
   const text = bannerMessage({ offline: isOffline, sessionEnded: net.sessionEnded, slow: net.slow, savedAt })
   const showSignIn = !isOffline && net.sessionEnded
 
-  // The region is always there and its words change: one that arrives already filled may never be read out.
+  // The region is always there and its words change: one that arrives already filled may never be read out. Empty, it carries no role, so it is
+  // not one more "status" on every screen and sheet.
   return (
-    <div role="status">
+    <div aria-live="polite" role={text ? 'status' : undefined}>
       {text && (
         <div className="flex items-center gap-3 bg-[var(--surface-warn-soft)] px-4 py-2 text-meta text-[var(--text-warn)]">
           <Icon name={isOffline ? 'offline' : 'warning'} size={20} />

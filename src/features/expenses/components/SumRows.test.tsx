@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
-import { SumRows, type SumRow } from './SumRows'
+import type { SumRow } from '../../../lib/money/positionWords'
+import { SumRows } from './SumRows'
 
 const rows: SumRow[] = [
   { key: 'share', label: 'Your share of everything', sign: '', spoken: '', amount: '£100.00', minor: 10000, note: '£42.00 of that is items nobody has picked yet.', strong: false },

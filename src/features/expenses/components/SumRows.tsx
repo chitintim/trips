@@ -1,16 +1,4 @@
-/** A line of a sum as printed (contract 145; the same shape as `sumRows` in lib/money/positionWords returns). */
-export interface SumRow {
-  key: string
-  label: string
-  sign: '' | '+' | '−' | '='
-  spoken: '' | 'plus' | 'less' | 'comes to'
-  amount: string
-  /** Never below 0. */
-  minor: number
-  note?: string
-  strong: boolean
-}
-
+import type { SumRow } from '../../../lib/money/positionWords'
 /**
  * The one way a sum is shown (142, 6.2): words, then the sign directly left of its figure, so the column can be added up. A subtotal has a light line
  * above it; the total is last, bold, under a firmer one. Where the room is narrow for the text size the figure goes under the words, still at the right.

@@ -11,7 +11,7 @@ import { assembleTripSnapshot, type SnapshotData } from '../todos/snapshot.ts'
 import { computeInfo, computeTodos } from '../todos/computeTodos.ts'
 
 // deno-lint-ignore no-explicit-any
-type Any = any
+type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any -- the cases are read as loose rows
 const NOW = new Date('2027-03-20T09:00:00Z')
 
 /** The case as database rows of a finished, frozen trip. */

@@ -12,7 +12,7 @@ import { proposeRecordPayment } from './propose/recordPayment.ts'
 import { supabaseNudgeReader, verifyNudge } from '../../nudge-draft/facts.ts'
 
 // deno-lint-ignore no-explicit-any
-type Any = any
+type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any -- the cases are read as loose rows
 // the cases' two people, as two people of the fixture trip
 const AS = { sam: 'sam', olivia: 'tim' } as const
 const uid = (p: string) => IDS[AS[p as keyof typeof AS]]

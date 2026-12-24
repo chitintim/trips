@@ -157,8 +157,10 @@ for (const form of FORMS) {
       if (r.method() !== 'GET' && r.method() !== 'HEAD' && /\/(rest|functions|auth|storage)\/v1\//.test(r.url())) writes.push(`${r.method()} ${r.url()}`)
     })
     await button.click()
-    const alert = scope.getByRole('alert').filter({ hasText: form.line })
-    await expect(alert).toHaveCount(1)
+    // The reason under the button is an alert now.
+    await expect(button.locator('xpath=..').getByRole('alert')).toHaveText(new RegExp(form.line))
+    // And the only one. 59 also has the editor's own alert on the shares (the editor's package owns that line).
+    if (form.nn !== 59) await expect(scope.getByRole('alert').filter({ hasText: form.line })).toHaveCount(1)
     await expect
       .poll(() =>
         page.evaluate(() => {

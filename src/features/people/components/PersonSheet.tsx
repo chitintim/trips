@@ -409,6 +409,7 @@ function PersonActions({
             </p>
             {participant.role === 'organizer' ? (
               <Button
+                write
                 ref={role}
                 variant="secondary"
                 fullWidth
@@ -419,11 +420,11 @@ function PersonActions({
                 Step down as organiser
               </Button>
             ) : (
-              <Button ref={role} variant="secondary" fullWidth onClick={() => handleRole('organizer')} isLoading={setRole.isPending}>
+              <Button write ref={role} variant="secondary" fullWidth onClick={() => handleRole('organizer')} isLoading={setRole.isPending}>
                 Make organiser
               </Button>
             )}
-            <Button ref={remove} variant="danger-quiet" fullWidth onClick={() => step(true)} blocked={whyNot ? { text: whyNot, action: settleUp } : null}>
+            <Button write ref={remove} variant="danger-quiet" fullWidth onClick={() => step(true)} blocked={whyNot ? { text: whyNot, action: settleUp } : null}>
               Remove from trip
             </Button>
           </div>

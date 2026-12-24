@@ -1,6 +1,6 @@
 import { PriceByParts } from './PriceByParts'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, useId } from 'react'
 import { Badge, Button, Input, OptionCard, PriceTag, Select, SelectionAvatars, useToast, CheckRow } from '../../../components/ui'
 import { scrollBehaviour } from '../../../components/ui/scrollBehaviour'
 import { useAnswer, useVotes, type OptionWithSelections, type SectionWithOptions } from '../../../lib/queries/usePlanning'
@@ -323,6 +323,9 @@ function OwnChoice({
   }, [seedKey])
 
   const dirty = JSON.stringify(ownRowsToItems(draft)) !== seedKey
+  const pickId = useId()
+  // Where "what is missing" is put right: the first choice that can be ticked.
+  const firstPick = draft.find((r) => !r.disabled)?.optionId
   const totals = ownTotals(draft)
   const update = (optionId: string, patch: Partial<Pick<OwnRow, 'checked' | 'variant' | 'quantity' | 'startDate' | 'endDate'>>) =>
     setDraft((rows) => rows.map((r) => (r.optionId === optionId ? recomputeOwnRow(r, patch) : r)))
@@ -338,6 +341,7 @@ function OwnChoice({
             className={`space-y-3 rounded-card px-4 py-3 outline -outline-offset-1 ${row.checked ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : 'outline-1 outline-[var(--border-control)]'} ${focusOptionId === row.optionId ? 'outline-2 outline-[var(--action)]' : ''}`}
           >
             <CheckRow
+              id={row.optionId === firstPick ? pickId : undefined}
               type="checkbox"
               checked={row.checked}
               disabled={disabled || row.disabled}
@@ -410,7 +414,16 @@ function OwnChoice({
       )}
 
       {!disabled && (
-        <Button variant={secondary ? 'secondary' : 'primary'} fullWidth onClick={() => onSave(draft)} isLoading={pending} disabled={!dirty || pending}>
+        <Button
+          write
+          variant={secondary ? 'secondary' : 'primary'}
+          fullWidth
+          onClick={() => onSave(draft)}
+          isLoading={pending}
+          // Nothing ticked and nothing saved: say what is missing. A saved answer with nothing changed cannot be saved again (159 S4).
+          missing={!dirty && !totals.hasChecked && firstPick ? { text: 'Tick what you want first.', field: pickId } : null}
+          blocked={!dirty && totals.hasChecked ? { text: 'Saved. Change something to save again.' } : null}
+        >
           {totals.hasChecked || !dirty ? 'Save my answer' : 'Remove my answer'}
         </Button>
       )}

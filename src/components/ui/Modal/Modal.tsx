@@ -278,7 +278,12 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
     const [footRef, footHeight] = useElementHeight()
     const [panelRef, panelHeight] = useElementHeight()
     const windowHeight = useWindowHeight()
-    const enlarged = typeof document !== 'undefined' && parseFloat(getComputedStyle(document.documentElement).fontSize) >= 20
+    // Read after the drawing, never during it: asking for a style in the middle of a change of content makes WebKit lay the half-changed sheet
+    // out and lose its scroll place. A change of text size changes the heights above, so they are what it is read again for.
+    const [enlarged, setEnlarged] = useState(false)
+    useEffect(() => {
+      if (isOpen) setEnlarged(parseFloat(getComputedStyle(document.documentElement).fontSize) >= 20)
+    }, [isOpen, headHeight, footHeight, windowHeight])
     const unpinned = headHeight + bannerHeight + footHeight + (enlarged ? 16 : 0) > windowHeight * (enlarged ? 0.42 : 0.5)
 
     // One function for the life of the sheet: a new one on every drawing would report the panel gone and back each time.

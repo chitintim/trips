@@ -34,6 +34,8 @@ function fakeTables(tables: Record<string, Row[]>) {
     q.contains = (c: string, v: unknown[]) => chain(() => (rows = rows.filter((r) => v.every((x) => (r[c] as unknown[] | null)?.includes(x)))))
     q.maybeSingle = () => Promise.resolve({ data: rows[0] ?? null, error: null })
     q.range = (from: number, to: number) => Promise.resolve({ data: rows.slice(from, to + 1), error: null })
+    // awaited without a range, as the real builder can be
+    q.then = (done: (r: { data: Row[]; error: null }) => unknown) => Promise.resolve({ data: rows, error: null }).then(done)
     return q
   })
   supabaseMock.rpc.mockImplementation(async (fn: string) => ({
@@ -201,6 +203,20 @@ describe('collectMyData: the balance is the figure on the screens', () => {
     expect(Math.round(money.balance * 100)).toBe(withWaiting)
     expect(Math.round(money.balance_received_payments_only * 100)).toBe(received)
     expect(received - withWaiting).toBe(400)
+  })
+})
+
+describe('collectMyData: a balance carried out of a trip', () => {
+  it('counts on the trip it came from as dealt with, as the screens count it', async () => {
+    const before = (await collectMyData(ME)).trips[0].your_money!.balance
+    // Bob's debt to me on t1, carried into t2
+    fakeTables({
+      ...tables,
+      trips: [...tables.trips, { id: 't2', settlement_snapshot: null, base_currency: 'GBP' }],
+      settlement_carryovers: [{ id: 'c1', trip_id: 't2', source_trip_id: 't1', from_user_id: BOB, to_user_id: ME, amount: 3, currency: 'GBP', created_at: 'x' }],
+    })
+    const after = (await collectMyData(ME)).trips[0].your_money!.balance
+    expect(Math.round((before - after) * 100)).toBe(300)
   })
 })
 

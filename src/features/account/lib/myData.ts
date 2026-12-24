@@ -12,7 +12,7 @@ import { positions } from '../../../lib/money/position'
 import { csvEscape } from '../../expenses/lib/csvExport'
 import { computeBalances, expenseLedgerLines, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
-import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
+import { fetchSettlementCarryovers, type Settlement, type SettlementCarryover } from '../../../lib/queries/useSettlements'
 
 export const RECEIPT_LINK_SECONDS = 7 * 24 * 60 * 60
 
@@ -118,13 +118,14 @@ async function tripMoney(tripId: string, me: string, base: string, names: (ids: 
   const [expenseRows, settlements, carryovers, participants, tripRows] = await Promise.all([
     all(() => table('expenses').select('*, splits:expense_splits(*), line_items:expense_line_items(*), claims:expense_item_claims(*)').eq('trip_id', tripId).order('created_at').order('id')),
     all(() => table('settlements').select('*').eq('trip_id', tripId).order('created_at').order('id')),
-    all(() => table('settlement_carryovers').select('*').eq('trip_id', tripId).order('created_at').order('id')),
+    // both directions, as the screens read them: a line carried out of this trip counts here the other way round
+    fetchSettlementCarryovers(tripId),
     all(() => table('trip_participants').select('user_id').eq('trip_id', tripId).order('user_id')),
     all(() => table('trips').select('id, settlement_snapshot').eq('id', tripId).order('id')),
   ])
   const expenses = expenseRows.map((e) => ({ ...e, splits: e.splits ?? [], line_items: e.line_items ?? [], claims: e.claims ?? [], allocation_link: null })) as unknown as ExpenseWithDetails[]
   const settled = settlements as unknown as Settlement[]
-  const carried = carryovers as unknown as SettlementCarryover[]
+  const carried: SettlementCarryover[] = carryovers
   const ids = withMoneyParticipants(participants.map((p) => p.user_id as string), expenses, settled, base, carried)
   const computed = computeBalances(expenses, settled, ids, base, carried)
   const balances = tripRows[0]?.settlement_snapshot != null ? settleFrozenDrift(computed.balances, expenses, settled, base) : computed.balances

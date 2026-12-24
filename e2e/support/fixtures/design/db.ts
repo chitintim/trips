@@ -334,8 +334,7 @@ function makeBeforeDb(): Db {
     member(J, P.jun, 'participant', 'confirmed'),
     member(J, P.barty, 'participant', 'confirmed'),
     member(J, P.elif, 'participant', 'confirmed'),
-    // No offer here: with all eight places taken the database would offer none. The offer screens free a place and set one (states.ts, `offered`).
-    member(J, P.tom, 'participant', 'waitlist', { waitlisted_at: at(-22) }),
+    member(J, P.tom, 'participant', 'waitlist', { waitlist_offer_expires_at: at(1.5), waitlisted_at: at(-22) }),
     member(J, P.hannah, 'participant', 'waitlist', { waitlisted_at: at(-9) }),
     // Not sure, and waiting on somebody: "Who's waiting on whom" has a line to show.
     member(J, P.diego, 'participant', 'conditional', { conditional_type: 'users', conditional_user_ids: [P.hannah], confirmation_note: 'Waiting to hear about leave from work, should know next week.' }),

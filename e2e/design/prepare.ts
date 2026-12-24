@@ -13,6 +13,10 @@ const NO_MOTION = `*, *::before, *::after { animation: none !important; transiti
 
 export async function prepare(page: Page, mock: MockBackend, screen: Screen, tripSet: 'cool' | 'wide' | undefined = TRIP_SET) {
   mock.db = makeDesignDb(screen.db === 'during' ? { stage: 'during' } : {})
+  // With all eight places taken the database would offer none: the pictures have no offer, and the offer screens free a place and set one
+  // (states.ts, `offered`). The fixture itself keeps it, for the browser tests of the offer.
+  const tom = mock.db.trip_participants.find((p) => p.trip_id === D.japow && p.user_id === P.tom)!
+  tom.waitlist_offer_expires_at = null
   const now = screen.now ?? (screen.db === 'during' ? NOW_DURING : NOW)
   const me = screen.viewer === 'anonymous' ? null : VIEWER_ID[screen.viewer]
   mock.currentUserId = me ?? P.priya

@@ -203,7 +203,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
         if (e.key !== 'Tab' || !modalRef.current) return
         const inSheet = Array.from(modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
           // What cannot be seen cannot take the focus: counted, it would let Tab walk out of the sheet.
-          (el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true' && (el.checkVisibility?.() ?? true)
+          (el) => el.tabIndex >= 0 && !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true' && (el.checkVisibility?.() ?? true)
         )
         // A message's "Undo" sits outside the sheet and is still part of the round: otherwise a keyboard could never reach it.
         const actions = Array.from(document.querySelectorAll<HTMLElement>('.toast-stack [data-toast-action]')).filter((el) => !el.closest('[inert]'))
@@ -216,12 +216,11 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
         const active = document.activeElement
         const at = round.indexOf(active as HTMLElement)
         const step = e.shiftKey ? -1 : 1
-        // Inside the sheet the browser does the walking; only its ends, and the messages, are ours.
-        const ours =
-          actions.includes(active as HTMLElement) ||
-          (!modalRef.current.contains(active) && at < 0) ||
-          (e.shiftKey ? active === modalRef.current || at === 0 : at === inSheet.length - 1)
-        if (!ours) return
+        // Inside the sheet the browser does the walking; only its ends, and the messages, are ours. An end is where nothing in the sheet lies beyond.
+        const beyond = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING
+        const inside = !!active && modalRef.current.contains(active)
+        if (inside && active !== modalRef.current && inSheet.some((el) => el !== active && active!.compareDocumentPosition(el) & beyond)) return
+        if (inside && active === modalRef.current && !e.shiftKey) return
         e.preventDefault()
         const next = at < 0 ? (e.shiftKey ? round.length - 1 : 0) : (at + step + round.length) % round.length
         round[next].focus()

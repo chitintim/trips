@@ -2,6 +2,8 @@
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, duringTrip, ID, day } from '../support/test'
 import { openTripMenuItem } from '../support/app'
+import { sessionPage } from './w-today-helpers'
+import { D, P } from '../support/fixtures/design/db'
 
 const T = `/${ID.tripPlan}`
 
@@ -98,7 +100,8 @@ test('a button that is saving keeps the focus, and a refusal leaves it there', a
   expect(mock.writesTo('rpc/save_trip_essential')).toHaveLength(1)
 })
 
-test('an Undo in a toast over a sheet can be reached with Tab', async ({ page, mock }) => {
+test('an Undo in a toast over a sheet can be reached with Tab', async ({ page, mock, browserName }) => {
+  test.skip(browserName === 'webkit', 'Safari does not Tab to buttons unless the person turns it on')
   await signIn(page, mock)
   await page.goto(T)
   await page.getByRole('button', { name: 'Post a note' }).click()
@@ -129,7 +132,8 @@ test('ticking a to-do on Today and in the list leaves the focus on something', a
   await expect.poll(() => focused(page)).not.toBe('BODY')
   await page.getByTestId('all-todos-row').click()
   const sheet = page.getByRole('dialog').last()
-  const inSheet = sheet.getByRole('checkbox', { name: /^Mark done/ }).first()
+  await expect(sheet.getByRole('status', { name: 'Loading' })).toHaveCount(0, { timeout: 12_000 })
+  const inSheet = sheet.getByRole('checkbox', { name: /^Mark / }).first()
   await inSheet.focus()
   await page.keyboard.press('Space')
   await page.waitForTimeout(1500)
@@ -137,10 +141,10 @@ test('ticking a to-do on Today and in the list leaves the focus on something', a
 })
 
 test('every sheet of this area gives the focus back where it was opened', async ({ page, mock }) => {
-  await duringTrip(page, mock)
+  const p0 = await sessionPage(page, mock, P.olivia, 'during')
   mock.override({ match: (t) => t === 'rpc/get_trip_essentials', body: [1, 2, 3].map((i) => ({ id: `c${i}`, kind: 'door', label: `Door ${i}`, value: `44${i}` })) })
-  await signIn(page, mock)
-  await page.goto(T)
+  await p0.goto(`/${D.japow}`)
+  page = p0
   const openers = [
     page.getByRole('button', { name: /^All bookings/ }),
     page.getByRole('button', { name: /^Codes and numbers/ }),
@@ -168,6 +172,6 @@ test('Tab does not walk out of Organiser tools > Activity', async ({ page, mock 
   await page.waitForTimeout(500)
   for (let i = 0; i < 45; i++) {
     await page.keyboard.press('Tab')
-    expect(await page.evaluate(() => !!document.activeElement?.closest('[role=dialog]'))).toBe(true)
+    expect(await page.evaluate(() => (document.activeElement?.closest('[role=dialog]') ? 'in' : `${document.activeElement?.tagName} ${document.activeElement?.outerHTML.slice(0, 200)}`)), `Tab ${i}`).toBe('in')
   }
 })

@@ -39,6 +39,8 @@ import { NeedsSignal } from './view/NeedsSignal'
 import { useOnline } from '../../../lib/useOnline'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
 import { clearPayment, rememberPayment, startPayment } from './pay/pendingPayment'
+import { settleUnavailable } from '../../../lib/money/settleSupport'
+import { useHoldFocus } from '../lib/focus'
 import { EMPTY_PAYEE, usePayees } from './pay/usePayees'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 
@@ -71,6 +73,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const { showToast } = useToast()
   const { data: participants = [] } = useParticipants(tripId)
   const record = useRecordPayment(tripId)
+  const holdFocus = useHoldFocus()
   const trip = useTrip(isOpen ? tripId : undefined).data
   const tripName = trip?.name ?? 'Trip'
   const organises = (!!trip?.created_by && trip.created_by === user?.id) || participants.some((p) => p.user_id === user?.id && p.role === 'organizer' && p.active !== false)
@@ -298,10 +301,10 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Record a payment" size="sm">
-      {frozen ? (
+      {frozen || settleUnavailable(baseCurrency) ? (
         <div className="space-y-4">
           <p className="text-body text-[var(--text-secondary)]">
-            Balances are frozen while people settle up, so the payments are the ones listed on Settle up. Mark one of those as paid, or ask an organiser to unfreeze them.
+            {settleUnavailable(baseCurrency) ?? 'Balances are frozen while people settle up, so the payments are the ones listed on Settle up. Mark one of those as paid, or ask an organiser to unfreeze them.'}
           </p>
           <Button variant="secondary" fullWidth onClick={onClose}>
             Close
@@ -309,6 +312,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
         </div>
       ) : (
         <form
+          ref={holdFocus}
           className="space-y-4"
           // the button's `missing` line says what is wrong (validateRecordPayment), a later date included
           noValidate

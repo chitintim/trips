@@ -29,9 +29,12 @@ export function CarriedOver({
         {carryovers.map((c) => (
           <Row
             key={c.id}
-            title={carryoverSentence(viewerId, c.from_user_id, c.to_user_id, nameOf)}
+            // a line moved away is named as the debt it was, not as the turned-round line the sums use
+            title={c.movedTo ? carryoverSentence(viewerId, c.to_user_id, c.from_user_id, nameOf) : carryoverSentence(viewerId, c.from_user_id, c.to_user_id, nameOf)}
             meta={
-              excludedIds.has(c.id) ? (
+              c.movedTo ? (
+                'Moved to another trip. It is paid there, not here.'
+              ) : excludedIds.has(c.id) ? (
                 <Badge variant="warning" size="sm">
                   not included
                 </Badge>

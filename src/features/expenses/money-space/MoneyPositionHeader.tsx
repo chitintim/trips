@@ -57,8 +57,8 @@ function ledgerDateLabel(date: string): string {
 const COUNTED_ONCE = 'A payment that looks recorded twice is counted once.'
 
 /** What a non-expense ledger entry IS, viewer-relative: sign already encodes direction (+ = the current user paid / is owed more). */
-function ledgerEntryLabel(entry: PairwiseLedgerEntry, counterpartyName: string): string {
-  if (entry.kind === 'carryover') return 'Carried over from another trip'
+function ledgerEntryLabel(entry: PairwiseLedgerEntry, counterpartyName: string, carryovers: SettlementCarryover[]): string {
+  if (entry.kind === 'carryover') return carryovers.some((c) => c.movedTo && `carryover:${c.id}` === entry.id) ? 'Moved to another trip' : 'Carried over from another trip'
   const sent = entry.amountMinor >= 0
   const words = sent ? `You paid ${counterpartyName}` : `${counterpartyName} paid you`
   return entry.pending ? `${words} · waiting for ${sent ? counterpartyName : 'you'} to confirm` : words
@@ -203,7 +203,7 @@ function PositionCard({
     <Card noPadding>
       <div className="space-y-2 px-4 py-3">
         <div>
-          <h2 className="break-words text-[var(--text-primary)]">
+          <h2 data-focus-next="" className="break-words text-[var(--text-primary)]">
             {square ? (
               <span className="block text-title">All square</span>
             ) : parts ? (
@@ -237,11 +237,11 @@ function PositionCard({
 
         {!square && (
           <div className="flex flex-wrap gap-2">
-            <Button write variant={settleIsSecondary ? 'secondary' : 'primary'} className="flex-1" onClick={onSettleUp}>
+            <Button write variant={settleIsSecondary ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
               Settle up
             </Button>
             {canRecord && (
-              <Button write variant="quiet" className="flex-1 whitespace-nowrap" onClick={onRecordPayment ?? onSettleUp}>
+              <Button write variant="quiet" className="max-w-full flex-auto" onClick={onRecordPayment ?? onSettleUp}>
                 Record a payment
               </Button>
             )}
@@ -286,7 +286,12 @@ function PositionCard({
                     className={`flex items-baseline justify-between gap-3 ${row.strong ? 'border-t border-[var(--border-subtle)] pt-1 font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
                   >
                     <dt className="min-w-0">
-                      {row.sign && <span className="inline-block w-4 text-[var(--text-muted)]" aria-hidden="true">{row.sign}</span>}
+                      {row.sign && (
+                        <>
+                          <span className="inline-block w-4 text-[var(--text-muted)]" aria-hidden="true">{row.sign}</span>
+                          <span className="sr-only">{row.sign === '+' ? 'plus ' : 'minus '}</span>
+                        </>
+                      )}
                       {row.label}
                     </dt>
                     {row.amount && <dd className="shrink-0 tabular-nums">{row.amount}</dd>}
@@ -295,7 +300,7 @@ function PositionCard({
               </dl>
             )}
             {view.unclaimedNotice && view.unclaimedNotice.receipts.length > 1 && (
-              <div className="-mx-4">
+              <div className="-mx-[16px]">
                 {view.unclaimedNotice.receipts.map((r) => (
                   <Row key={r.key} title={r.label} meta={`${r.amount} not claimed`} to={r.claimCode ? `/claim/${r.claimCode}` : undefined} />
                 ))}
@@ -307,7 +312,7 @@ function PositionCard({
             {biggest.length > 0 && (
               <section>
                 <h3 className="pb-1 text-body font-semibold text-[var(--text-primary)]">The biggest parts</h3>
-                <div className="-mx-4">
+                <div className="-mx-[16px]">
                   {biggest.map(({ expense, minor }) => (
                     <Row
                       key={expense.id}
@@ -327,7 +332,7 @@ function PositionCard({
               <p className="pb-1 text-meta text-[var(--text-secondary)]">
                 This isn't who to pay.{toPayWords ? ` To settle up, ${toPayWords}.` : ' There is nothing left to pay.'}
               </p>
-              <div className="-mx-4">
+              <div className="-mx-[16px]">
                 {perPerson.map((row) => {
                   const person = byUserId.get(row.userId)
                   const personName = person?.user?.full_name || (person?.user ? 'Someone' : 'Former member')
@@ -357,7 +362,7 @@ function PositionCard({
                             <div key={entry.id} className="flex items-baseline gap-2 text-meta">
                               <span className="w-12 shrink-0 tabular-nums text-[var(--text-muted)]">{ledgerDateLabel(entry.date)}</span>
                               <span className="min-w-0 flex-1 break-words text-[var(--text-secondary)]">
-                                {entry.kind === 'expense' ? entry.label : ledgerEntryLabel(entry, personName)}
+                                {entry.kind === 'expense' ? entry.label : ledgerEntryLabel(entry, personName, carryovers)}
                                 {entry.note && <span className="text-[var(--text-muted)]"> · {entry.note}</span>}
                               </span>
                               <span className={`shrink-0 font-medium tabular-nums ${entry.amountMinor >= 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>

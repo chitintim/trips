@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
+import { carriedOutAsLines } from '../money/carried'
 import { Tables, TablesInsert, Json } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
 import { fetchAll } from './fetchAll'
@@ -12,7 +13,8 @@ import { invokePaymentNotice, notifyPaymentEventAndRefresh, shouldNotifyPaymentE
 import type { FreezeSuggestionPayload } from '../../features/expenses/settle-up/settlementFreeze'
 
 export type Settlement = Tables<'settlements'>
-export type SettlementCarryover = Tables<'settlement_carryovers'>
+/** `movedTo`: a line carried out of the trip being read into that one, already turned the other way round (lib/money/carried.ts). */
+export type SettlementCarryover = Tables<'settlement_carryovers'> & { movedTo?: string }
 
 export interface SettlementSnapshotTransaction {
   from: string
@@ -43,12 +45,28 @@ export function useSettlements(tripId: string | undefined) {
   })
 }
 
+/** Every carried line that counts on this trip: those brought into it, and those carried out of it (turned round, so that the same sums apply). */
+export async function fetchSettlementCarryovers(tripId: string): Promise<SettlementCarryover[]> {
+  // one request for both directions
+  const rows = await fetchAll<SettlementCarryover>((from, to) =>
+    supabase.from('settlement_carryovers').select('*').or(`trip_id.eq.${tripId},source_trip_id.eq.${tripId}`).order('created_at').order('id').range(from, to)
+  )
+  const into = rows.filter((c) => c.source_trip_id !== tripId)
+  const away = rows.filter((c) => c.source_trip_id === tripId && c.trip_id !== tripId)
+  if (away.length === 0) return into
+  const [trips, people] = await Promise.all([
+    supabase.from('trips').select('id, base_currency').in('id', [...new Set([tripId, ...away.map((c) => c.trip_id)])]),
+    supabase.from('trip_participants').select('user_id').eq('trip_id', tripId),
+  ])
+  if (trips.error) throw trips.error
+  if (people.error) throw people.error
+  return [...into, ...carriedOutAsLines(tripId, away, trips.data, people.data.map((p) => p.user_id))]
+}
+
 export function useSettlementCarryovers(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.settlementCarryovers(tripId || ''),
-    queryFn: async (): Promise<SettlementCarryover[]> => {
-      return fetchAll<SettlementCarryover>((from, to) => supabase.from('settlement_carryovers').select('*').eq('trip_id', tripId as string).order('created_at').order('id').range(from, to))
-    },
+    queryFn: () => fetchSettlementCarryovers(tripId as string),
     enabled: !!tripId,
   })
 }
@@ -149,8 +167,10 @@ export function useCreateSettlementCarryover(tripId: string) {
         p_currency: input.currency,
       })
     },
-    onSuccess: () => {
+    onSuccess: (_data, input) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.settlementCarryovers(tripId) })
+      // the trip it came from stops asking for it
+      queryClient.invalidateQueries({ queryKey: queryKeys.settlementCarryovers(input.source_trip_id) })
       // useCarryoverCandidates keys on ['carryoverCandidates', tripId, userId]
       // (not part of the queryKeys factory -- it's not trip-detail-prefixed
       // data). Invalidate the whole family by its literal string prefix so

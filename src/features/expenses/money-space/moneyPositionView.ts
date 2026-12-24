@@ -86,7 +86,12 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     for (const c of eq.carriedOver) {
       rows.push({
         key: `carried:${c.id}`,
-        label: c.direction === 'owed_by_you' ? `Carried over from ${c.tripLabel} (you owe ${c.otherPartyName})` : `Carried over from ${c.tripLabel} (${c.otherPartyName} owes you)`,
+        // moved away, the direction is the reverse of the debt: it takes it off this trip
+        label: c.moved
+          ? `Moved to ${c.tripLabel} (${c.direction === 'owed_to_you' ? `you owed ${c.otherPartyName}` : `${c.otherPartyName} owed you`})`
+          : c.direction === 'owed_by_you'
+            ? `Carried over from ${c.tripLabel} (you owe ${c.otherPartyName})`
+            : `Carried over from ${c.tripLabel} (${c.otherPartyName} owes you)`,
         amount: money(c.amount),
         sign: c.direction === 'owed_by_you' ? '−' : '+',
       })

@@ -7,6 +7,8 @@ import { EXPENSE_PARAM } from '../../../lib/share/tripLinks'
 import { PaymentToConfirmCard } from './PaymentToConfirmCard'
 import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
 import { KeptExpensesRow } from '../quick-capture/KeptExpensesRow'
+import { useHoldFocus } from '../lib/focus'
+import { settleUnavailable } from '../../../lib/money/settleSupport'
 import { ADD_EXPENSE_LABEL } from '../quick-capture/addExpenseEntry'
 import { ExpenseDetailSheet } from '../expenses-tab/ExpenseDetailSheet'
 import { disputeSupported, isDisputed } from '../settle-up/paymentDispute'
@@ -176,6 +178,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }, [editRequest, data])
 
   const [recordOpen, setRecordOpen] = useState(false)
+  const holdFocus = useHoldFocus()
 
   // "Did you pay?" holds the filled button unless a payment is waiting for you to confirm.
   const asking = !archived && !!pendingPayment && toConfirm.length === 0
@@ -203,7 +206,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={holdFocus} className="space-y-4">
       {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
       {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={asking} suggestedNowMinor={inputsSettled ? suggestedNowMinor : undefined} />}
 
@@ -235,7 +238,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         inputsSettled={inputsSettled}
         settleIsSecondary={toConfirm.length > 0 || asking}
         tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
-        onRecordPayment={moneyLocked ? null : () => setRecordOpen(true)}
+        onRecordPayment={moneyLocked || settleUnavailable(trip.base_currency) ? null : () => setRecordOpen(true)}
         onSettleUp={() => {
           setFocusDuplicates(false)
           setSettleUpOpen(true)

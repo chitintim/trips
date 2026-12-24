@@ -2,6 +2,7 @@ import { deviceZone, formatDateTime } from '../../../lib/time'
 import { useState } from 'react'
 import { Card, Button, Modal, useToast } from '../../../components/ui'
 import { useRemoveDuplicateSettlement } from '../../../lib/queries/useSettlements'
+import { isRecordedByHand } from '../../../lib/queries/useRecordPayment'
 import { formatMoney } from '../lib/formatMoney'
 import type { DuplicatePaymentGroup } from './settleUpLogic'
 import { canRemoveAsDuplicate } from './settlementFreeze'
@@ -20,10 +21,12 @@ export interface DuplicatePaymentsNoticeProps {
   shortNameOf?: (userId: string) => string
 }
 
+export const MAYBE_TWO = 'One was recorded before the other was listed to pay, so these are probably two separate payments. Check before removing either.'
+
 const STATUS_LABELS: Record<string, string> = { marked_paid: 'marked paid', confirmed: 'confirmed' }
 
 function formatDate(iso: string | null | undefined): string {
-  return iso ? formatDateTime(iso, deviceZone()) : 'unknown date'
+  return iso ? `${formatDateTime(iso, deviceZone())} (your time)` : 'unknown date'
 }
 
 /**
@@ -51,6 +54,9 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
   // Only a non-confirmed row that another non-suggested row proves a repeat of can go.
   const allRows = groups.flatMap((g) => g.rows)
   const removable = (g: DuplicatePaymentGroup, r: DuplicatePaymentGroup['rows'][number]) => canRemoveAsDuplicate(r, allRows, baseCurrency) && g.rows.length > 1
+
+  /** One written down by hand, then a listed payment made after it: the list was worked out with the first already taken off. */
+  const maybeTwo = (g: DuplicatePaymentGroup) => g.rows.some((r, i) => isRecordedByHand(r) && g.rows.slice(i + 1).some((later) => !isRecordedByHand(later)))
 
   const confirmRow = confirming ? confirming.group.rows.find((r) => r.id === confirming.rowId) : undefined
 
@@ -88,6 +94,7 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
               {nameOf(g.from)} paid {nameOf(g.to)} · {formatMoney(g.amount, g.currency)}
             </p>
             {counted && <p className="text-meta text-[var(--text-secondary)]">{counted}</p>}
+            {maybeTwo(g) && <p className="text-meta text-[var(--text-warn)]">{MAYBE_TWO}</p>}
             <ul className="space-y-1">
               {g.rows.map((r) => (
                 <li key={r.id}>

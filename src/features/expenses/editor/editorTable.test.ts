@@ -20,7 +20,7 @@ import { amountChoices, readingsSentence } from './amountChoices'
 import { currencyQuestion, pendingCurrency, agreement, CURRENCY_FIRST, type AnswerId, type Question } from './readCurrency'
 import { emptyWizardDraft, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
 import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildSplitRows } from './expenseSavePayload'
-import { draftAmountMajor, validateForm } from './expenseFormLogic'
+import { draftAmountMajor, validateForm, pickEditorScreen } from './expenseFormLogic'
 import { asSeen, itemisedPeople, nobodyChosen, onTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
 import { participantSelectionChanged } from './wizardState'
 import { rebase, changedOnly, moneyKey, keptLine } from './rebase'
@@ -84,6 +84,9 @@ interface World {
   server?: StoredExpense
   /** Written down on the phone; gone only once the database is known to have it. */
   kept?: ExpenseWizardDraft
+  /** Just taken off the phone by the person, and offered back by "Undo". */
+  removed?: ExpenseWizardDraft
+  archived?: boolean
   /** "This was already added as …" is up: what was just sent. */
   asked?: StoredExpense
   frozen?: boolean
@@ -619,6 +622,8 @@ const held = (d: ExpenseWizardDraft) => {
 const READ_AS = ['¥2,000', '£14.25', '£12.75']
 
 function check(before: World, after: World, name: string) {
+  // A kept expense opened again from its row is a new sitting on what was kept: nothing of the closed one is in it.
+  if (name === 'openKept') return void expect(after.state.draft, 'what is opened is what was kept').toEqual(after.kept)
   const { draft, session } = after.state
   const was = draftOf(before)
   const attached = session.picked ?? draft.receiptPath
@@ -1722,9 +1727,20 @@ const lost: Record<string, Apply> = {
   /** The database takes it and the answer never arrives. */
   answerLost: (w) => (!plainNew(w) || w.frozen || !save(w) ? null : { ...w, server: w.server ?? storedOf(sentOf(w)) }),
   freeze: (w) => (w.done || w.frozen ? null : { ...w, frozen: true }),
+  archive: (w) => (w.done || w.archived ? null : { ...w, archived: true }),
+  /** "Remove from this phone", on the form, the frozen screen or the list: a kept expense only, whatever the trip has become. */
+  removeKept: (w) => (w.kept && !w.asked ? { ...w, kept: undefined, removed: w.kept, done: true, stored: null } : null),
+  undoRemoveKept: (w) => (w.removed ? { ...w, kept: w.removed, removed: undefined } : null),
+  /** The row on the phone tapped again. A frozen or archived trip opens the list instead: there is no form to add from. */
+  openKept: (w) => {
+    if (!w.done || !w.kept || w.frozen || w.archived) return null
+    const draft = JSON.parse(JSON.stringify(w.kept)) as ExpenseWizardDraft
+    const session = openingSession({ editing: null, initial: draft, restored: false, parsed: null, receipt: null, receiptPath: null, kept: true })
+    return { ...w, state: { draft, session }, done: false, stored: null, mine: {} }
+  },
   save: (w) => {
-    // A frozen trip has no form to save from: a kept expense stays where it is.
-    if (w.asked || w.frozen) return null
+    // A frozen or archived trip has no form to save from: a kept expense stays where it is.
+    if (w.asked || pickEditorScreen(!!w.frozen || !!w.archived, false) === 'frozen') return null
     const next = EVENTS.save(w)
     if (!next || w.editing || screenOf(w) !== 'form') return next
     const sent = storedOf(sentOf(w))
@@ -1738,7 +1754,10 @@ const lost: Record<string, Apply> = {
 }
 /** After every event: one expense at most, the phone's copy stays until it is known to be saved, and "added" means what the screen stated. */
 function checkKept(before: World, next: World, name: string) {
-  if (before.kept && !next.kept) expect(['save', 'changeIt', 'leaveIt'], 'the phone\'s copy went without a confirmed save').toContain(name)
+  if (before.kept && !next.kept) expect(['save', 'changeIt', 'leaveIt', 'removeKept'], 'the phone\'s copy went without a confirmed save or a removal').toContain(name)
+  if (name === 'removeKept' || name === 'undoRemoveKept') expect(next.server, 'removing from the phone, or undoing it, reached the database').toEqual(before.server)
+  if (name === 'undoRemoveKept') expect(next.kept, 'Undo brought back something else').toEqual(before.removed)
+  if (name === 'save' && before.archived) expect(next.server, 'an archived trip was written to').toEqual(before.server)
   if (before.server && name !== 'changeIt') expect(next.server, 'what is stored changed without being asked').toEqual(before.server)
   if (next.done && !before.done && (name === 'save' || name === 'changeIt')) {
     const stated = name === 'save' ? (before.editing || screenOf(before) !== 'form' ? null : storedOf(sentOf(before))) : before.asked!
@@ -1898,6 +1917,11 @@ describe('the third round: every order of its events', () => {
     expect(after(w, 'save').kept).toBeUndefined()
     const frozen = after(w, 'freeze')
     expect([lost.save(frozen), frozen.kept?.amount]).toEqual([null, '20'])
+    for (const closed of [frozen, after(w, 'archive')]) {
+      expect([lost.openKept(after(closed, 'removeKept')), lost.save(closed)]).toEqual([null, null])
+      expect(after(closed, 'removeKept', 'undoRemoveKept').kept).toEqual(w.kept)
+      expect(after(closed, 'removeKept').kept).toBeUndefined()
+    }
     expect(lost.keepOnPhone(editWorld({}))).toBeNull()
     expect(lost.keepOnPhone(after(world(), 'scan', 'itemise', 'back'))).toBeNull()
   })

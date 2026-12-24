@@ -20,7 +20,7 @@ export function OnBehalfMenu({ paymentLabel, actions, disabled, onSelect }: OnBe
     <>
       <IconButton icon="more" label={`More actions for ${paymentLabel}`} aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)} />
       <Modal isOpen={open} onClose={() => setOpen(false)} title={paymentLabel} size="sm">
-        <div className="-mx-4">
+        <div className="-mx-[16px]">
           {actions.map((a) => (
             <Row
               key={a.kind}

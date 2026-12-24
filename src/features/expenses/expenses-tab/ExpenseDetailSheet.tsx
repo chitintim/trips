@@ -11,6 +11,7 @@ import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ReceiptRow } from '../components/ReceiptPreview'
 import { ExpenseHistoryNote } from '../editor/ExpenseHistoryNote'
 import { isItemizedExpense } from '../types'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
@@ -66,6 +67,7 @@ type BodyProps = Omit<ExpenseDetailSheetProps, 'expense' | 'checking'> & {
 
 function ExpenseBody({ expense, trip, participantsByUserId, currentUserId, onClose, onEdit, onOpenClaim, showReceipt, setShowReceipt, asking, setAsking }: BodyProps) {
   const { data: history = [] } = useExpenseHistory(trip.id, expense.id)
+  const secrets = useTripSecrets(trip.id)
   const base = trip.base_currency
   const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || 'Someone'
   const { parts, unclaimedMinor } = expenseParts(expense, base)
@@ -108,7 +110,7 @@ function ExpenseBody({ expense, trip, participantsByUserId, currentUserId, onClo
             <p className="text-meta text-[var(--text-secondary)]">{own(unclaimedMinor)} more that nobody has claimed yet counts as yours for now.</p>
           )}
         </div>
-        <div className="-mx-4">
+        <div className="-mx-[16px]">
           <Row leading={<Icon name="people" />} title={`Paid by ${isPayer ? 'you' : nameOf(expense.paid_by)}`} />
           <Row leading={<Icon name="plan" />} title={formatDay(expense.payment_date, { year: true })} />
           <Row leading={<Icon name={categoryIcon(expense.category)} />} title={categoryLabel(expense.category)} />
@@ -149,7 +151,7 @@ function ExpenseBody({ expense, trip, participantsByUserId, currentUserId, onClo
         </div>
       </SheetFooter>
       {showReceipt && expense.receipt_url && <ReceiptLightbox path={expense.receipt_url} title={expense.description} onClose={() => setShowReceipt(false)} />}
-      {asking && <ShareMessageSheet key={expense.id} title="Ask about this expense" message={asking} onClose={() => setAsking(null)} />}
+      {asking && <ShareMessageSheet key={expense.id} title="Ask about this expense" message={asking} secrets={secrets} onClose={() => setAsking(null)} />}
     </Modal>
   )
 }

@@ -12,11 +12,9 @@
 import { USER_PUBLIC_COLUMNS } from '../../../lib/queries/userColumns'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../../lib/supabase'
-import { computePairwiseBreakdown } from '../money-space/moneyPosition'
 import { BALANCE_EPSILON_MINOR } from '../lib/balances'
-import { countWaiting } from '../../../lib/money/position'
 import type { Settlement } from '../../../lib/queries/useSettlements'
-import { computeRemainingCarryoverMinor, isEligibleCarryoverSourceTrip } from './carryoverDedupe'
+import { carryoverCandidateMinor, isEligibleCarryoverSourceTrip } from './carryoverDedupe'
 import { fromMinorUnits } from '../../../lib/money'
 import type { ExpenseWithDetails, ExpenseLineItem, ExpenseItemClaim } from '../../../lib/queries/useExpenses'
 import type { Tables } from '../../../types/database.types'
@@ -114,8 +112,10 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
         const rawExpenses = (expensesData || []) as unknown as ExpenseWithDetails[]
         const itemizedExpenseIds = rawExpenses.filter((e) => e.ai_parsed && e.status).map((e) => e.id)
 
-        const [settlementsRes, existingCarryoversRes, lineItemsRes, claimsRes] = await Promise.all([
+        const [settlementsRes, carriedInRes, existingCarryoversRes, lineItemsRes, claimsRes] = await Promise.all([
           supabase.from('settlements').select('*').eq('trip_id', trip.id),
+          // Debts brought into this source trip: a payment of one made here is not money lent.
+          supabase.from('settlement_carryovers').select('*').eq('trip_id', trip.id),
           // De-dupe source: every carryover row already folded FROM this
           // source trip, regardless of which trip it was folded INTO --
           // folding the same old debt into two different trips would double
@@ -153,23 +153,18 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
         }))
 
         const allUserIds = (participants || []).map((p) => p.user_id)
-        const pairwise = computePairwiseBreakdown(expenses, countWaiting((settlementsRes.data || []) as unknown as Settlement[], trip.base_currency), allUserIds, currentUserId, trip.base_currency)
-        const existingCarryovers = existingCarryoversRes.data || []
 
         for (const other of sharedParticipants) {
-          // A missing pairwise row means the pair nets to ~zero ON THE
-          // SOURCE TRIP -- but that must NOT short-circuit the de-dupe
-          // arithmetic: if a carryover was folded earlier and the debt was
-          // THEN also repaid on the source trip (row disappears), skipping
-          // here would leave the stale fold permanently overstating the
-          // target trip. Treating the missing row as 0 lets the arithmetic
-          // surface the compensating COUNTER-candidate (0 - foldedAmount)
-          // instead. Pairs with no row AND no prior folds still net to 0
-          // and are dropped by the epsilon check below, exactly as before.
-          const row = pairwise.find((r) => r.userId === other.user_id)
-          const pairNetMinor = row?.netMinor ?? 0
-
-          const remainingMinor = computeRemainingCarryoverMinor(pairNetMinor, existingCarryovers, currentUserId, other.user_id)
+          const remainingMinor = carryoverCandidateMinor({
+            expenses,
+            settlements: (settlementsRes.data || []) as unknown as Settlement[],
+            carriedIn: carriedInRes.data || [],
+            carriedOut: existingCarryoversRes.data || [],
+            participantIds: allUserIds,
+            baseCurrency: trip.base_currency,
+            currentUserId,
+            otherUserId: other.user_id,
+          })
           if (Math.abs(remainingMinor) < BALANCE_EPSILON_MINOR) continue // nothing left to fold (or nothing was ever owed)
 
           const userInfo = (other as unknown as { user: { full_name: string | null } }).user

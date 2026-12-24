@@ -106,7 +106,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
                 {statement.payments.map((p) => (
                   <li key={`${p.id}:${p.direction}`} className="flex items-baseline justify-between gap-3 py-2 text-body">
                     <span className="min-w-0 flex-1 break-words text-[var(--text-primary)]">
-                      {p.kind === 'carryover' ? 'Carried over: ' : ''}
+                      {p.kind === 'carryover' ? (p.moved ? 'Moved to another trip: ' : 'Carried over: ') : ''}
                       {p.direction === 'sent' ? `Paid ${p.otherName}` : `${p.otherName} paid you`}
                       {p.date && <span className="text-meta text-[var(--text-muted)]"> · {formatDate(dayOf(p.date))}</span>}
                     </span>
@@ -137,15 +137,18 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
             <h3 id="stmt-totals" className="text-heading text-[var(--text-primary)]">Adding it up</h3>
             <dl className="space-y-1 text-body">
               {[
-                ['Paid for the group', statement.totalPaidMinor],
-                ['Your share of expenses', statement.totalShareMinor],
-                ['Payments made', statement.paymentsSentMinor],
-                ['Payments received', statement.paymentsReceivedMinor],
-                ['Sent, waiting to be confirmed', statement.sentWaitingMinor],
-                ['Sent to you, waiting for you to confirm', statement.receivedWaitingMinor],
-              ].map(([label, v]) => (
+                ['Paid for the group', statement.totalPaidMinor, 'plus'],
+                ['Your share of expenses', statement.totalShareMinor, 'minus'],
+                ['Payments made', statement.paymentsSentMinor, 'plus'],
+                ['Payments received', statement.paymentsReceivedMinor, 'minus'],
+                ['Sent, waiting to be confirmed', statement.sentWaitingMinor, 'plus'],
+                ['Sent to you, waiting for you to confirm', statement.receivedWaitingMinor, 'minus'],
+              ].map(([label, v, sign]) => (
                 <div key={label as string} className="flex justify-between gap-3 text-[var(--text-secondary)]">
-                  <dt>{label}</dt>
+                  <dt>
+                    <span className="sr-only">{sign} </span>
+                    {label}
+                  </dt>
                   <dd className="text-right tabular-nums">{money(v as number)}</dd>
                 </div>
               ))}

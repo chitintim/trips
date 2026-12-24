@@ -45,6 +45,8 @@ export interface StatementPaymentLine {
   amountMinor: number
   /** 'carryover' = a debt folded in from an earlier trip. */
   kind: 'payment' | 'carryover'
+  /** A carried line that went OUT of this trip. */
+  moved?: boolean
   note: string | null
 }
 
@@ -122,6 +124,7 @@ export function buildStatement(input: BuildStatementInput): Statement {
 
   const usable = partitionCarryovers(carryovers, baseCurrency, ids).usable
   const carry = new Set(usable.map((c) => `carryover:${c.id}`))
+  const away = new Set(usable.filter((c) => c.movedTo).map((c) => `carryover:${c.id}`))
   const counted = (usable.length > 0 ? [...settlements, ...carryoversToPseudoSettlements(usable)] : settlements).filter(
     (s) => s.status !== 'suggested' && s.status !== 'marked_paid' && (s.currency || baseCurrency) === baseCurrency
   )
@@ -130,7 +133,7 @@ export function buildStatement(input: BuildStatementInput): Statement {
   let received = 0
   for (const s of counted) {
     const amountMinor = toMinor(s.amount, baseCurrency)
-    const base = { id: s.id, date: s.settled_at ?? s.created_at ?? '', amountMinor, kind: (carry.has(s.id) ? 'carryover' : 'payment') as 'payment' | 'carryover', note: s.notes ?? null }
+    const base = { id: s.id, date: s.settled_at ?? s.created_at ?? '', amountMinor, kind: (carry.has(s.id) ? 'carryover' : 'payment') as 'payment' | 'carryover', note: s.notes ?? null, ...(away.has(s.id) ? { moved: true } : {}) }
     if (s.from_user_id === userId) {
       sent += amountMinor
       payments.push({ ...base, direction: 'sent', otherId: s.to_user_id, otherName: nameOf(s.to_user_id) })

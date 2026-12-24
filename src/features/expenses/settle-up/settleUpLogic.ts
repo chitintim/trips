@@ -8,6 +8,7 @@
  */
 import { minimizeTransactions, type Person, type Transaction } from '../../../lib/debtMinimization'
 import { fromMinorUnits, toMinorExact } from '../../../lib/money'
+import { settleUnavailable } from '../../../lib/money/settleSupport'
 
 /** Matches computeBalances' BALANCE_EPSILON_MINOR=1 threshold, currency-aware (0.01 for GBP/USD/EUR, 1 for JPY, 0.001 for BHD/KWD/JOD/OMR) -- see the doc comment on minimizeTransactions' `epsilon` param for why a hardcoded 0.01 was wrong. */
 export function balanceEpsilonMajor(currency: string): number {
@@ -191,6 +192,8 @@ export function mismatchesNow({ expenses, settlements, people, baseCurrency, car
   carryovers?: SettlementCarryover[]
   snapshot: unknown
 }): Map<string, number> {
+  // Stored amounts are two-decimal: in a three-decimal currency the difference is rounding, not a change (and there is no paying there).
+  if (settleUnavailable(baseCurrency)) return new Map()
   const stored = snapshot ? readLegacySnapshot(snapshot) : null
   const live = computeSuggestedPayments(expenses, settlements, people, baseCurrency, stored?.fewest ?? true, carryovers)
   const map = computePendingMismatches(settlements, live, baseCurrency)

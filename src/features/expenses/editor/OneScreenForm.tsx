@@ -11,6 +11,7 @@ import { isAmbiguous, readHeld, askedOf } from './heldMoney'
 import type { AnswerId, Question } from './readCurrency'
 import { FxCard } from './FxCard'
 import { everyoneGoing } from './whoWasThere'
+import { useHoldFocus } from '../lib/focus'
 import { MINUS_ON_NEW, type MoneyBack } from './moneyBack'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -29,6 +30,8 @@ export interface OneScreenFormProps {
   isSaving: boolean
   onSubmit: () => void
   onDelete?: () => void
+  /** A kept expense only: take it off this phone. */
+  onRemoveKept?: () => void
   timelineEvents: TimelineEvent[]
   tripStartDate: string
   tripEndDate: string
@@ -92,6 +95,7 @@ export interface OneScreenFormProps {
 export function OneScreenForm(props: OneScreenFormProps) {
   const { draft, onChange, participants, baseCurrency, today, isEdit, isSaving, onSubmit, onDelete, currentUserId } = props
   const formId = useId()
+  const holdFocus = useHoldFocus()
   const [touched, setTouched] = useState({ title: false, amount: false })
   const [open, setOpen] = useState<OpenLine>(null)
   const [refunding, setRefunding] = useState(false)
@@ -307,7 +311,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         </div>
       )}
 
-      <div className="-mx-4">
+      <div className="-mx-[16px]">
         {line(
           'payer',
           'people',
@@ -345,7 +349,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
             <div>
               <p className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">Who is it split between?</p>
               {props.goingIds && (
-                <div className="-mx-3 mb-2 flex flex-wrap gap-2">
+                <div className="-mx-[12px] mb-2 flex flex-wrap gap-2">
                   <Button type="button" variant="quiet" size="sm" onClick={() => onChange({ participantIds: everyoneGoing(props.goingIds!, draft.participantIds, participants.filter((p) => p.active !== false).map((p) => p.user_id)) })}>
                     Everyone going
                   </Button>
@@ -414,6 +418,11 @@ export function OneScreenForm(props: OneScreenFormProps) {
         {props.historySlot}
       </div>
 
+      {props.onRemoveKept && (
+        <Button type="button" variant="danger-quiet" fullWidth onClick={props.onRemoveKept} disabled={isSaving}>
+          Remove from this phone
+        </Button>
+      )}
       {isEdit && onDelete && (
         <Button type="button" variant="danger-quiet" fullWidth onClick={onDelete} disabled={isSaving} write>
           Delete
@@ -421,20 +430,20 @@ export function OneScreenForm(props: OneScreenFormProps) {
       )}
 
       <SheetFooter>
+        <div ref={holdFocus}>
         {props.notKept && (
           <p role="alert" className="mb-2 text-center text-body text-[var(--text-danger)]">
             This phone couldn't keep it. Write it down somewhere else.
           </p>
         )}
+        {/* Always here, so that the words are read out when they arrive. */}
+        <p id={`${formId}-no-answer`} role="status" className="mb-2 text-center text-body font-semibold text-[var(--text-primary)] empty:hidden">
+          {props.keep && !props.keep.offline ? 'No answer. Keep it on this phone?' : ''}
+        </p>
         {props.keep ? (
           // Nothing is queued: it is written down here, and the person adds it when there is signal.
           <div>
-            {!props.keep.offline && (
-              <p role="status" className="mb-2 text-center text-body font-semibold text-[var(--text-primary)]">
-                No answer. Keep it on this phone?
-              </p>
-            )}
-            <Button type="button" variant="primary" fullWidth missing={problem} onClick={props.keep.onKeep}>
+            <Button type="button" data-focus-next="" aria-describedby={props.keep.offline ? undefined : `${formId}-no-answer`} variant="primary" fullWidth missing={problem} onClick={props.keep.onKeep}>
               Keep on this phone
             </Button>
             {props.keep.offline ? (
@@ -468,6 +477,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
           </Button>
         )}
         {props.needsSignal && <p className="text-center text-meta text-[var(--text-muted)]">Needs signal</p>}
+        </div>
       </SheetFooter>
     </form>
   )

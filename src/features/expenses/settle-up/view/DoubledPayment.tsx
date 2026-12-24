@@ -1,4 +1,5 @@
 import { Button } from '../../../../components/ui'
+import { scrollBehaviour } from '../../lib/focus'
 
 export const DOUBLED_ROW = 'Two payments look the same. Sort that out first.'
 
@@ -7,7 +8,7 @@ export function DoubledPayment() {
   const look = () => {
     const notice = document.getElementById('duplicate-payments')
     notice?.focus({ preventScroll: true })
-    notice?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    notice?.scrollIntoView({ block: 'center', behavior: scrollBehaviour() })
   }
   return (
     <div className="space-y-1">

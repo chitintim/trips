@@ -26,6 +26,10 @@ import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyl
 import { newExpenseClientId } from './clientId'
 import { lastTime, namesList, notThereOn, leaveOutPatch } from './whoWasThere'
 import { keepExpense, removeKept } from '../lib/keptExpenses'
+import { keptWords } from '../quick-capture/keptWords'
+import { KEPT_BLOCKED } from '../quick-capture/keptBlocked'
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
+import { formatDay } from '../../../lib/time/format'
 import { useOnline } from '../../../lib/useOnline'
 import { fromNewAmount, moneyBack } from './moneyBack'
 import { answerWithin, isNoAnswer } from './noAnswer'
@@ -115,6 +119,8 @@ export interface ExpenseEditorWizardProps {
   initialParsedData?: ParsedReceiptData | null
   /** An expense kept on this phone, opened to check and add: it starts from this, under its own draft, and is saved under its own id. */
   kept?: ExpenseWizardDraft | null
+  /** "Remove from this phone", for a kept expense: the caller removes it and offers Undo. */
+  onRemoveKept?: () => void
 }
 
 /**
@@ -139,6 +145,7 @@ export function ExpenseEditorWizard({
   initialParsedReceipt = null,
   initialParsedData = null,
   kept = null,
+  onRemoveKept,
 }: ExpenseEditorWizardProps) {
   /**
    * The saved expense the form sits on: the copy it opened with, however the list behind it moves on, until somebody else's change is taken into the
@@ -1146,7 +1153,17 @@ export function ExpenseEditorWizard({
   const noItemsParsedNotice = !isEditMode && !!parsedReceipt && parsedReceipt.line_items.length === 0
 
   const closedAt = isEditMode ? receiptColumnsOf(editingExpense)?.claimsClosedAt ?? null : null
-  const screen = pickEditorScreen(isFrozen(trip), showItemized, !!closedAt)
+  // A kept expense is never offered to an archived trip either (the database refuses it).
+  const keptBlocked = kept ? tripWriteState(trip).moneyLocked : null
+  const screen = pickEditorScreen(isFrozen(trip) || keptBlocked === 'archived', showItemized, !!closedAt)
+  /** Its stored form goes with it; the caller takes the kept copy and offers Undo. */
+  const removeKeptHere =
+    kept && onRemoveKept
+      ? () => {
+          clearDraft()
+          onRemoveKept()
+        }
+      : undefined
 
   const itemWord = (n: number) => `${n} item${n === 1 ? '' : 's'}`
   const lineCount = (held: ItemizedDraft | undefined) => (hasItems(held) ? held.lineItems.length : 0)
@@ -1238,7 +1255,7 @@ export function ExpenseEditorWizard({
               </Chip>
             ))}
           </div>
-          <div className="-mx-4">{receiptSlot}</div>
+          <div className="-mx-[16px]">{receiptSlot}</div>
           <Button type="submit" variant="primary" fullWidth write isLoading={isSaving} missing={participants.length === 0 ? { text: NOBODY_CHOSEN } : draft.description.trim().length === 0 ? { text: 'Say what it was for', field: 'expense-title' } : null}>
             Save details
           </Button>
@@ -1253,9 +1270,27 @@ export function ExpenseEditorWizard({
   if (screen === 'frozen') {
     return (
       <Modal isOpen={isOpen} onClose={onClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
-        <Banner tone="warn" role="status">
-          {FROZEN_EXPENSES_MESSAGE}
-        </Banner>
+        {kept ? (
+          // What was written stays readable and removable, with no "Add": the trip takes nothing now.
+          <div className="space-y-4">
+            <Banner tone="warn" role="status">
+              {KEPT_BLOCKED[keptBlocked ?? 'frozen']}
+            </Banner>
+            <div>
+              <p className="break-words text-body font-medium text-[var(--text-primary)]">{draft.description}</p>
+              <p className="break-words text-meta text-[var(--text-secondary)]">{`${keptWords(draft, user?.id, nameOf)} · ${formatDay(draft.paymentDate)}`}</p>
+            </div>
+            {removeKeptHere && (
+              <Button type="button" variant="danger-quiet" fullWidth onClick={removeKeptHere}>
+                Remove from this phone
+              </Button>
+            )}
+          </div>
+        ) : (
+          <Banner tone="warn" role="status">
+            {FROZEN_EXPENSES_MESSAGE}
+          </Banner>
+        )}
       </Modal>
     )
   }
@@ -1551,6 +1586,7 @@ export function ExpenseEditorWizard({
         itemiseRow={receiptRead && !showChoice ? { label: choice.label, onClick: openItemized } : undefined}
         duplicateNote={duplicates.length > 0 ? `Possible duplicate: "${duplicates[0].expense.description}" on the same day for a similar amount.` : null}
         currentUserId={user?.id ?? ''}
+        onRemoveKept={removeKeptHere}
       />
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />

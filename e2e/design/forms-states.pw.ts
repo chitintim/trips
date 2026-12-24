@@ -155,7 +155,8 @@ for (const form of FORMS) {
     const button = scope.getByRole('button', { name: form.button }).last()
     const writes: string[] = []
     page.on('request', (r) => {
-      if (r.method() !== 'GET' && r.method() !== 'HEAD' && /\/(rest|functions|auth|storage)\/v1\//.test(r.url())) writes.push(`${r.method()} ${r.url()}`)
+      // my_dashboard is a read sent as a POST: a refresh of it in the background saves nothing.
+      if (r.method() !== 'GET' && r.method() !== 'HEAD' && /\/(rest|functions|auth|storage)\/v1\//.test(r.url()) && !r.url().endsWith('/rpc/my_dashboard')) writes.push(`${r.method()} ${r.url()}`)
     })
     await button.click()
     // The reason under the button is an alert now.

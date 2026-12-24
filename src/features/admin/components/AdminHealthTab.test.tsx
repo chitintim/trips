@@ -49,20 +49,24 @@ describe('AdminHealthTab', () => {
 })
 
 describe('AdminHealthTabLabel', () => {
-  it('shows a red dot when something needs you, an amber dot for a look, and nothing when all is well', async () => {
-    callRpc.mockResolvedValue(report('red', [card('a', 'A', 'red', 's', 't')]))
+  // 142, 5.2: words, not a dot. A dot said something was wrong without saying what.
+  it('says how many checks to look at, red or amber, and only "Health" when all is well', async () => {
+    callRpc.mockResolvedValue(report('red', [card('a', 'A', 'red', 's', 't'), card('b', 'B', 'amber', 's', 't'), card('c', 'C', 'green', 's', 't')]))
     const first = renderWithProviders(<AdminHealthTabLabel />)
-    await waitFor(() => expect(screen.getByLabelText('Needs attention')).toBeTruthy())
+    await waitFor(() => expect(first.container.textContent).toContain('2 to check'))
+    expect(first.container.querySelector('.text-\\[var\\(--text-danger\\)\\]')).toBeTruthy()
+    expect(screen.queryByRole('img')).toBeNull()
     first.unmount()
 
     callRpc.mockResolvedValue(report('amber', [card('a', 'A', 'amber', 's', 't')]))
     const second = renderWithProviders(<AdminHealthTabLabel />)
-    await waitFor(() => expect(screen.getByLabelText('Worth a look')).toBeTruthy())
+    await waitFor(() => expect(second.container.textContent).toContain('1 to check'))
+    expect(second.container.querySelector('.text-\\[var\\(--text-warn\\)\\]')).toBeTruthy()
     second.unmount()
 
     callRpc.mockResolvedValue(report('green', [card('a', 'A', 'green', 's', 't')]))
-    renderWithProviders(<AdminHealthTabLabel />)
+    const third = renderWithProviders(<AdminHealthTabLabel />)
     await waitFor(() => expect(callRpc).toHaveBeenCalledTimes(3))
-    expect(screen.queryByRole('img')).toBeNull()
+    expect(third.container.textContent).toBe('Health')
   })
 })

@@ -24,11 +24,10 @@ import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
 import {
-  computeSuggestedPayments,
   computeRemainingSuggestions,
   readLegacySnapshot,
   buildSnapshot,
-  computePendingMismatches,
+  mismatchesNow,
   findDuplicatePayments,
   unresolvedDuplicateGroups,
 } from './settleUpLogic'
@@ -237,22 +236,12 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     [expenses, settlements, people, trip.base_currency, isFrozen, carryovers]
   )
 
-  // Always computed (not gated by isFrozen, unlike `suggested` above) so a
-  // 'marked_paid' row can be compared against what balances look like RIGHT
-  // NOW, even while frozen -- expenses can still change pre-freeze and a
-  // stale mark-paid amount needs to be caught either way.
-  const liveSuggestedForComparison = useMemo(
-    () => computeSuggestedPayments(expenses, settlements, people, trip.base_currency, true, carryovers),
-    [expenses, settlements, people, trip.base_currency, carryovers]
-  )
-
-  // Pending (marked_paid) rows whose recorded amount no longer matches what
-  // the live balances would suggest today -- e.g. an expense was edited
-  // after the payer marked their payment paid. Never auto-corrected; just
+  // Pending (marked_paid) rows whose recorded amount no longer matches: unfrozen, what the live balances would suggest today
+  // (an expense was edited after the payer marked it paid); frozen, the list that was frozen. Never auto-corrected; just
   // surfaced so an organizer can review before the payee confirms.
   const pendingMismatchByPair = useMemo(
-    () => computePendingMismatches(settlements, liveSuggestedForComparison, trip.base_currency),
-    [settlements, liveSuggestedForComparison, trip.base_currency]
+    () => mismatchesNow({ expenses, settlements, people, baseCurrency: trip.base_currency, carryovers, snapshot: trip.settlement_snapshot }),
+    [expenses, settlements, people, trip.base_currency, carryovers, trip.settlement_snapshot]
   )
 
   const nameById = Object.fromEntries(people.map((p) => [p.userId, p.left ? `${p.name}${LEFT_TRIP_SUFFIX}` : p.name]))
@@ -430,7 +419,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       if (freezeListKey(toInsert, trip.base_currency) !== shown) return 'changed'
       const { balances } = computeBalances(expensesNow, freshSettlements, peopleNow.map((p) => p.userId), trip.base_currency, carryoversNow)
       const balancesMinor = new Map(balances.map((b) => [b.userId, b.netBalanceMinor]))
-      const snapshot = buildSnapshot(toInsert, peopleNow, balancesMinor, trip.base_currency)
+      const snapshot = buildSnapshot(toInsert, peopleNow, balancesMinor, trip.base_currency, fewest)
 
       // One atomic write (snapshot + replace the 'suggested' rows).
       const written = await freezeSettlements.mutateAsync({

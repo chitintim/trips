@@ -179,6 +179,28 @@ export function computePendingMismatches(
 }
 
 /**
+ * The waiting payments that no longer match what they are checked against (see computePendingMismatches). Unfrozen: fewest
+ * payments, today. Frozen: the list that was frozen, made the way the organiser chose (the snapshot says which); a payment
+ * that is one of the frozen rows is never a mismatch.
+ */
+export function mismatchesNow({ expenses, settlements, people, baseCurrency, carryovers = [], snapshot }: {
+  expenses: ExpenseWithDetails[]
+  settlements: Settlement[]
+  people: SettleUpPerson[]
+  baseCurrency: string
+  carryovers?: SettlementCarryover[]
+  snapshot: unknown
+}): Map<string, number> {
+  const stored = snapshot ? readLegacySnapshot(snapshot) : null
+  const live = computeSuggestedPayments(expenses, settlements, people, baseCurrency, stored?.fewest ?? true, carryovers)
+  const map = computePendingMismatches(settlements, live, baseCurrency)
+  for (const s of settlements) {
+    if (stored?.transactions.some((t) => t.from === s.from_user_id && t.to === s.to_user_id && Math.abs(t.amount - s.amount) <= balanceEpsilonMajor(s.currency ?? baseCurrency))) map.delete(s.id)
+  }
+  return map
+}
+
+/**
  * What is still left to pay: computeSuggestedPayments over the balances with
  * already-sent (marked_paid) base-currency payments counted. A pair that has
  * sent in full gets no suggestion, a partial payment shrinks it, and an
@@ -223,8 +245,9 @@ export function unresolvedDuplicateGroups(settlements: Settlement[], baseCurrenc
 }
 
 /** Builds a fresh SettlementSnapshot to write on freeze, from the current suggested payments. */
-export function buildSnapshot(transactions: Transaction[], people: SettleUpPerson[], balancesMinor: Map<string, number>, baseCurrency: string): SettlementSnapshot {
+export function buildSnapshot(transactions: Transaction[], people: SettleUpPerson[], balancesMinor: Map<string, number>, baseCurrency: string, fewest: boolean): SettlementSnapshot {
   return {
+    fewest,
     transactions: transactions.map((t) => ({
       from: t.from,
       to: t.to,

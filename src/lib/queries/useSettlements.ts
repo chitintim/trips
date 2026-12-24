@@ -25,6 +25,8 @@ export interface SettlementSnapshotTransaction {
 
 /** Shape of trips.settlement_snapshot as written by the freeze/finalize flow. */
 export interface SettlementSnapshot {
+  /** How the frozen list was made: fewest payments (the default, and what older snapshots are read as) or everyone paying back. */
+  fewest?: boolean
   transactions: SettlementSnapshotTransaction[]
   balances: Array<{ userId: string; name: string; netBalance: number }>
   created_at: string

@@ -10,7 +10,7 @@ import { KeptExpensesRow } from '../quick-capture/KeptExpensesRow'
 import { ADD_EXPENSE_LABEL } from '../quick-capture/addExpenseEntry'
 import { ExpenseDetailSheet } from '../expenses-tab/ExpenseDetailSheet'
 import { disputeSupported, isDisputed } from '../settle-up/paymentDispute'
-import { computePendingMismatches, computeRemainingSuggestions, computeSuggestedPayments } from '../settle-up/settleUpLogic'
+import { computeRemainingSuggestions, mismatchesNow } from '../settle-up/settleUpLogic'
 import { buildSettleUpPeople } from '../settle-up/settleUpPeople'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -112,8 +112,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const mismatches = useMemo(() => {
     if (toConfirm.length === 0 || !inputsSettled) return new Map<string, number>()
     const people = buildSettleUpPeople({ expenses, settlements, carryovers, baseCurrency: trip.base_currency, active: participants, all: allParticipants })
-    return computePendingMismatches(settlements, computeSuggestedPayments(expenses, settlements, people, trip.base_currency, true, carryovers), trip.base_currency)
-  }, [toConfirm.length, inputsSettled, expenses, settlements, carryovers, trip.base_currency, participants, allParticipants])
+    return mismatchesNow({ expenses, settlements, people, baseCurrency: trip.base_currency, carryovers, snapshot: trip.settlement_snapshot })
+  }, [toConfirm.length, inputsSettled, expenses, settlements, carryovers, trip.base_currency, participants, allParticipants, trip.settlement_snapshot])
 
   // "Did you pay?" says when what is suggested has changed since the pay button was tapped, as on Settle up (not once frozen).
   const suggestedNowMinor = isFrozen

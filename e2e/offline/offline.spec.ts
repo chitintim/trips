@@ -202,7 +202,11 @@ async function signOut(page: Page) {
   await page.goto('/')
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
+  // Sign-out ends by loading the sign-in page afresh (lib/signOut). The address reads /login before that, so wait for the new document,
+  // not for the address: anything read earlier can be cut off by the load.
+  const leftThePage = page.waitForEvent('load', { timeout: 20_000 })
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
+  await leftThePage
   await expect(page).toHaveURL(/\/login/, { timeout: 20_000 })
 }
 

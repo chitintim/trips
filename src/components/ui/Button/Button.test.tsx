@@ -44,6 +44,26 @@ describe('Button: double-submit guard', () => {
   })
 })
 
+describe('Button: busy', () => {
+  it('keeps the focus, and a tap on it neither runs nor submits its form a second time', () => {
+    const onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault())
+    const onClick = vi.fn()
+    render(
+      <form onSubmit={onSubmit}>
+        <Button type="submit" isLoading onClick={onClick}>
+          Save
+        </Button>
+      </form>,
+    )
+    const button = screen.getByRole('button')
+    button.focus()
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect([onSubmit.mock.calls.length, onClick.mock.calls.length]).toEqual([0, 0])
+    expect([button.hasAttribute('disabled'), button.getAttribute('aria-disabled'), document.activeElement === button]).toEqual([false, 'true', true])
+  })
+})
+
 describe('Button: size', () => {
   it('small buttons are 44 px high', () => {
     render(<Button size="sm">Small</Button>)

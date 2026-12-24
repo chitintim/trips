@@ -3,7 +3,7 @@
  * payment waiting in the other direction, and with one larger than the debt (review 115 section 1), for both people.
  * Trip cards carry counts, not amounts, so there is no figure on them to disagree.
  */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../support/test'
 import { sessionFor, type MockBackend } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
@@ -33,12 +33,38 @@ async function japow(page: Page, mock: MockBackend, who: keyof typeof P, when: '
   )
 }
 
+/** "How this adds up", read as printed: each sum's rows added and taken away with their own signs give its last row. Answers the last total. */
+async function printedSums(sum: Locator): Promise<{ label: string; amount: string }> {
+  const sums = await sum.locator('section ul').evaluateAll((lists) =>
+    lists.map((ul) =>
+      [...ul.children].map((li) => {
+        const cells = li.querySelectorAll(':scope > span')
+        return { label: cells[0]!.textContent ?? '', sign: (cells[1]!.textContent ?? '').trim(), amount: (cells[3]!.textContent ?? '').trim() }
+      })
+    )
+  )
+  expect(sums.length).toBeGreaterThan(0)
+  const pence = (amount: string) => Math.round(Number(amount.replace(/[^0-9.]/g, '')) * 100)
+  for (const rows of sums) {
+    const last = rows[rows.length - 1]!
+    const total = rows.slice(0, -1).reduce((t, r) => t + (r.sign === '\u2212' ? -pence(r.amount) : pence(r.amount)), 0)
+    expect(last.sign).toBe('=')
+    expect(total, JSON.stringify(rows)).toBe(pence(last.amount))
+  }
+  const rows = sums[sums.length - 1]!
+  return rows[rows.length - 1]!
+}
+
 async function moneySays(page: Page, headline: string, amount: string, settle: string) {
   await page.goto(`${J}/money`)
   await expect(page.getByRole('heading', { name: headline })).toBeVisible()
   await page.getByRole('button', { name: 'How this adds up' }).click()
   const sum = page.getByRole('dialog', { name: 'How this adds up' })
   await expect(sum).toContainText(amount)
+  const total = await printedSums(sum)
+  expect(total.amount).toBe(amount)
+  // the total is the headline's: the same side of the debt
+  expect(headline.startsWith('You owe') ? 'You owe' : headline.startsWith("You're owed") ? "You're owed" : 'More than you owed').toBe(total.label)
   await sum.getByRole('button', { name: 'Close' }).click()
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Settle up' })

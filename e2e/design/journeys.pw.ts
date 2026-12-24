@@ -157,7 +157,7 @@ const JOBS: Job[] = [
       const { page, mock } = w
       if (build === 'now') await w.tap('Take the place', button(page, 'Take the place'))
       else {
-        await w.tap("There's a place for you", button(page, /^There's a place for you on/))
+        await w.tap('A spot opened up', button(page, /^A spot opened up/))
         await w.tap('I’m in', button(dialog(page), /^I'm in/))
       }
       await w.tap('I understand', dialog(page).getByRole('checkbox', { name: /^I understand/ }))

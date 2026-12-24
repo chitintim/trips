@@ -53,8 +53,8 @@ export function confirmPaymentDescription(tripName: string, amount: number, curr
 }
 
 /** One line for payments that look like the same one, as the to-do asks it. */
-export function lookAlikePaymentDescription(tripName: string, amount: number, currency: string | null, payerName?: string | null): string {
-  return `${lookAlikePaymentTitle(payerName || 'someone', formatMoney(amount, currency || 'GBP'))} (${tripName})`
+export function lookAlikePaymentDescription(tripName: string, amount: number, currency: string | null, payerName?: string | null, count = 2): string {
+  return `${lookAlikePaymentTitle(payerName || 'someone', formatMoney(amount, currency || 'GBP'), count)} (${tripName})`
 }
 
 const plural = (n: number, one: string, many: string = `${one}s`) => `${n} ${n === 1 ? one : many}`

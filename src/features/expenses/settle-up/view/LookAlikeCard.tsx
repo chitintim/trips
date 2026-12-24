@@ -13,6 +13,7 @@ import { deviceZone, formatInstantDay } from '../../../../lib/time'
 import { fromMinorUnits, toMinorUnits } from '../../../../lib/money/minorUnits'
 import type { DuplicatePaymentGroup } from '../../../../lib/money/position'
 import { formatMoney } from '../../lib/formatMoney'
+import { countWord } from '../../../../lib/todos/copy'
 import { lookAlikeWrites, type LookAlikeAnswer } from '../confirmPayments'
 
 export interface LookAlikeCardProps {
@@ -79,7 +80,9 @@ export function LookAlikeCard({ tripId, group, payerName, receiverName, primary,
       <p className="break-words text-body font-semibold text-[var(--text-primary)]">
         {payerName} says they sent you <span className="whitespace-nowrap tabular-nums">{money(group.amount)}</span>, {n === 2 ? 'twice' : `${n} times`}
       </p>
-      {n === 2 && <p className="text-body text-[var(--text-secondary)]">The two look the same. Did you get one payment or two?</p>}
+      <p className="text-body text-[var(--text-secondary)]">
+        The {countWord(n)} look the same. Did you get one payment or {countWord(n)}?
+      </p>
       <ul className="space-y-1">
         {group.rows.map((r) => {
           const day = formatInstantDay(r.settled_at ?? r.created_at, deviceZone())

@@ -416,13 +416,15 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // confirm_payment: someone says they paid me. Not once I have said it hasn't arrived: I have answered,
   // the next step is the payer's.
   const toConfirm = new Set(settlements.filter((st) => st.to_user_id === userId && st.status === 'marked_paid' && !st.receipt_disputed_at).map((st) => st.id))
-  const confirm = (st: { id: string; from_user_id: string; amount: number; currency: string | null }, lookAlike: boolean) =>
+  const confirm = (st: { id: string; from_user_id: string; amount: number; currency: string | null }, lookAlikes = 0) =>
     out.push(
       finish(ctx, userId, {
         kind: 'confirm_payment',
         entityId: st.id,
-        title: (lookAlike ? lookAlikePaymentTitle : confirmPaymentTitle)(nameOf(ctx, st.from_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
-        ...(lookAlike ? { actionLabel: LOOK_ALIKE_LABEL } : {}),
+        title: lookAlikes
+          ? lookAlikePaymentTitle(nameOf(ctx, st.from_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency), lookAlikes)
+          : confirmPaymentTitle(nameOf(ctx, st.from_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
+        ...(lookAlikes ? { actionLabel: LOOK_ALIKE_LABEL } : {}),
         counterpartyId: st.from_user_id,
         due: null,
         link: DEEP_LINKS.payment(st.id),
@@ -434,9 +436,9 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
     const waiting = g.rows.filter((r) => toConfirm.has(r.id))
     if (waiting.length < 2) continue
     for (const r of waiting) grouped.add(r.id)
-    confirm(waiting[0]!, true)
+    confirm(waiting[0]!, g.rows.length)
   }
-  for (const st of settlements) if (toConfirm.has(st.id) && !grouped.has(st.id)) confirm(st, false)
+  for (const st of settlements) if (toConfirm.has(st.id) && !grouped.has(st.id)) confirm(st)
 
   // claim: itemised receipts I am on and have not claimed anything from. Not
   // while balances are frozen (claims are locked), and not without a usable

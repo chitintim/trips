@@ -61,12 +61,12 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
   const recorded = markedPaidIds.length > 0
     ? await readWithFallback<SettlementRow>(db, 'settlements', `${base}, receipt_disputed_at`, base, (q) => q.eq('trip_id', trip.id).in('status', ['marked_paid', 'confirmed']).order('id'))
     : []
-  const lookAlikes = new Map<string, string[]>() // the oldest waiting row -> every waiting row of its group
+  const lookAlikes = new Map<string, { waiting: string[]; count: number }>() // the oldest waiting row -> its group: the waiting rows and how many look the same
   const covered = new Set<string>()
   for (const g of findDuplicatePayments(recorded as unknown as Parameters<typeof findDuplicatePayments>[0], trip.base_currency ?? 'GBP')) {
     const waiting = g.rows.filter((r) => r.status === 'marked_paid' && !r.receipt_disputed_at).map((r) => r.id)
     if (waiting.length < 2) continue
-    lookAlikes.set(waiting[0]!, waiting)
+    lookAlikes.set(waiting[0]!, { waiting, count: g.rows.length })
     for (const id of waiting.slice(1)) covered.add(id)
   }
 
@@ -90,8 +90,8 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
       }))
     } else {
       const group = lookAlikes.get(s.id)
-      if ((group ?? [s.id]).some((id) => paidNoticeSentToday(notices, id, s.to_user_id, noticeSince))) continue
-      out.push(makeItem(trip, chase.userId, 'unconfirmed_settlement', 'settlement', s.id, (group ? lookAlikePaymentDescription : confirmPaymentDescription)(trip.name, s.amount, currency, nameById.get(s.from_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
+      if ((group?.waiting ?? [s.id]).some((id) => paidNoticeSentToday(notices, id, s.to_user_id, noticeSince))) continue
+      out.push(makeItem(trip, chase.userId, 'unconfirmed_settlement', 'settlement', s.id, group ? lookAlikePaymentDescription(trip.name, s.amount, currency, nameById.get(s.from_user_id), group.count) : confirmPaymentDescription(trip.name, s.amount, currency, nameById.get(s.from_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Confirm ${nameById.get(s.from_user_id) ?? 'the'} payment`,
       }))
     }

@@ -136,6 +136,9 @@ export function taskSubtitle(who: 'Everyone' | 'You', due: string | null, overdu
   return due ? `${who} · due ${formatDayMonth(due)}` : who
 }
 
+/** How many payments look the same, in words up to ten: "…or three?". */
+export const countWord = (n: number) => ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n - 2] ?? String(n)
+
 export const bringTitle = (item: string) => `🎒 Bring: ${item}`
 export const payTitle = (toName: string, amount: string) => `Pay ${toName} ${amount}`
 export const settleUpTitle = (amount: string) => `Settle up: you owe ${amount}`
@@ -152,7 +155,7 @@ export const FREEZE_BALANCES_SUBTITLE = 'The trip is over. Freeze balances so th
 export const respondPaymentTitle = (receiverName: string, amount: string) => `${receiverName} says your ${amount} hasn't arrived`
 export const confirmPaymentTitle = (fromName: string, amount: string) => `Did ${fromName}'s ${amount} arrive?`
 /** Two or more waiting payments that look like the same one: one to-do for the group. */
-export const lookAlikePaymentTitle = (fromName: string, amount: string) => `Did you get one ${amount} from ${fromName}, or two?`
+export const lookAlikePaymentTitle = (fromName: string, amount: string, count = 2) => `Did you get one ${amount} from ${fromName}, or ${countWord(count)}?`
 export const LOOK_ALIKE_LABEL = 'Look'
 /** Tells two otherwise identical payment lines apart ("Did Tim's £619.18 arrive? (12 Jun)"). */
 export const distinguishedTitle = (title: string, label: string) => `${title} (${label})`

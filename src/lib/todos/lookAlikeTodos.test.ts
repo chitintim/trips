@@ -21,6 +21,10 @@ describe('look-alike payments are one to-do', () => {
     expect(confirms(snap(rows)).map((t) => [t.entityId, t.title, t.actionLabel])).toEqual([['a', 'Did you get one £30.00 from Priya, or two?', 'Look']])
     expect(computeWaitingOn(snap(rows), NOW).byPerson.find((p) => p.userId === 'olivia')?.count).toBe(1)
   })
+  it('three or more: the question says how many, in words (147 HP 4)', () => {
+    expect(confirms(snap([pay('a', 0), pay('b', 1), pay('c', 2)]))[0]!.title).toBe('Did you get one £30.00 from Priya, or three?')
+    expect(confirms(snap(Array.from({ length: 11 }, (_, i) => pay(`p${i}`, i))))[0]!.title).toBe('Did you get one £30.00 from Priya, or 11?')
+  })
   it('a chain, each within a day of the one before, is one group', () => {
     expect(confirms(snap([pay('a', 0), pay('b', 23), pay('c', 46)]))).toHaveLength(1)
   })

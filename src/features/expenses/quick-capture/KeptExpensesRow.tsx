@@ -19,8 +19,8 @@ function KeptEditor({ trip, kept, userId, onClose, onRemove }: { trip: Trip; kep
 }
 
 /**
- * Everything kept, each with what it is and a way to remove it. Undo stays in the sheet for as long as it is open (a toast is out of the keyboard's
- * reach here, and gone in seconds).
+ * Everything kept, each with what it is and a way to remove it. Every removal keeps its own Undo in the sheet for as long as it is open (a toast is
+ * out of the keyboard's reach here, and gone in seconds).
  */
 function KeptList({
   trip,
@@ -35,10 +35,11 @@ function KeptList({
   trip: Trip
   userId: string
   kept: KeptExpense[]
-  removed: KeptExpense | null
+  /** Removed since the sheet opened, the latest first. */
+  removed: KeptExpense[]
   onOpen: (k: KeptExpense) => void
   onRemove: (k: KeptExpense) => void
-  onUndo: () => void
+  onUndo: (k: KeptExpense) => void
   onClose: () => void
 }) {
   const { data: everyone = [] } = useAllParticipants(trip.id)
@@ -51,8 +52,10 @@ function KeptList({
   // After "Remove" the row is gone: the focus goes to its Undo. After "Undo", to the row that came back.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      if (removed) undo.current?.querySelector('button')?.focus()
-      else if (undone.current) rows.current?.querySelector<HTMLElement>(`[data-kept="${undone.current}"] button`)?.focus()
+      const back = undone.current
+      undone.current = null
+      if (back) rows.current?.querySelector<HTMLElement>(`[data-kept="${back}"] button`)?.focus()
+      else undo.current?.querySelector('button')?.focus()
     })
     return () => cancelAnimationFrame(frame)
   }, [removed])
@@ -65,22 +68,26 @@ function KeptList({
         </Banner>
       )}
       <p role="status" className="text-body text-[var(--text-primary)]">
-        {removed ? `Removed “${removed.draft.description}” from this phone.` : ''}
+        {removed[0] ? `Removed “${removed[0].draft.description}” from this phone.` : ''}
       </p>
-      {removed && (
-        <div ref={undo} className="mb-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              undone.current = removed.clientId
-              onUndo()
-            }}
-          >
-            Undo
-          </Button>
-        </div>
-      )}
+      <div ref={undo} className="empty:hidden">
+        {removed.map((k, i) => (
+          <div key={k.clientId} className="mb-2">
+            {/* The latest is said by the line above; an earlier one is written out beside its own Undo. */}
+            {i > 0 && <p className="text-body text-[var(--text-primary)]">Removed “{k.draft.description}” from this phone.</p>}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                undone.current = k.clientId
+                onUndo(k)
+              }}
+            >
+              Undo
+            </Button>
+          </div>
+        ))}
+      </div>
       <ul ref={rows} className="-mx-[16px]">
         {kept.map((k) => (
           <li key={k.clientId} data-kept={k.clientId} className="row-line">
@@ -108,17 +115,17 @@ export function KeptExpensesRow({ trip }: { trip: Trip }) {
   const kept = useKeptExpenses(user?.id, trip.id)
   const [listing, setListing] = useState(false)
   const [opened, setOpened] = useState<KeptExpense | null>(null)
-  const [removed, setRemoved] = useState<KeptExpense | null>(null)
+  const [removed, setRemoved] = useState<KeptExpense[]>([])
   if (!user || (kept.length === 0 && !opened && !listing)) return null
   const blocked = tripWriteState(trip).moneyLocked
 
   const remove = (k: KeptExpense) => {
     removeKept(user.id, trip.id, k.clientId)
-    setRemoved(k)
+    setRemoved((before) => [k, ...before])
   }
   const closeList = () => {
     setListing(false)
-    setRemoved(null)
+    setRemoved([])
   }
 
   return (
@@ -150,9 +157,9 @@ export function KeptExpensesRow({ trip }: { trip: Trip }) {
             setOpened(k)
           }}
           onRemove={remove}
-          onUndo={() => {
-            if (removed) keepExpense(user.id, trip.id, removed.draft, removed.savedAt)
-            setRemoved(null)
+          onUndo={(k) => {
+            keepExpense(user.id, trip.id, k.draft, k.savedAt)
+            setRemoved((before) => before.filter((r) => r.clientId !== k.clientId))
           }}
           onClose={closeList}
         />

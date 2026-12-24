@@ -56,7 +56,7 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
         <label className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">
           Accessory (Optional)
         </label>
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(max(3.5rem,calc((100%-1.5rem)/4)),1fr))] gap-2">
           {AVATAR_ACCESSORIES.map((accessory) => (
             <button
               key={accessory.label}
@@ -84,7 +84,7 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
         <label className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">
           Background colour
         </label>
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(max(3.5rem,calc((100%-1.5rem)/4)),1fr))] gap-2">
           {AVATAR_BG_COLORS.map((color) => (
             <button
               key={color.value}

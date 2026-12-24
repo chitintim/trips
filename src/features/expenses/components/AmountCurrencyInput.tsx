@@ -74,7 +74,10 @@ export function AmountCurrencyInput({
   const own = useId()
   const asks = askId ?? own
   const readError = !parsed.ok && !parsed.empty && !twoWays ? parsed.reason : undefined
+  const currencyButton = useRef<HTMLButtonElement>(null)
   const pick = (code: string) => {
+    // The list closes over the choice that had the focus: back to the button that opened it.
+    currencyButton.current?.focus()
     onCurrencyChange(code)
     setPickerOpen(false)
     setQuery('')
@@ -82,8 +85,10 @@ export function AmountCurrencyInput({
 
   return (
     <div ref={containerRef} className="relative">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
+      {/* Where large text leaves the box too narrow for its figure, the currency goes under it. */}
+      <div className="@container">
+      <div className="flex items-start gap-2 @max-[15rem]:flex-col @max-[15rem]:items-stretch">
+        <div className="min-w-0 flex-1 @max-[15rem]:flex-none">
           <Input
             id={id}
             label={label}
@@ -109,6 +114,7 @@ export function AmountCurrencyInput({
         </div>
         {/* 26px: the label's line and its gap, so the button sits level with the field. */}
         <Button
+          ref={currencyButton}
           variant="secondary"
           size="sm"
           onClick={() => setPickerOpen((o) => !o)}
@@ -116,10 +122,11 @@ export function AmountCurrencyInput({
           aria-expanded={pickerOpen}
           aria-label={`Currency: ${currency}`}
           rightIcon={<Icon name="down" size={20} />}
-          className={`mt-[26px] shrink-0 ${large ? '!h-14' : ''}`}
+          className={`mt-[26px] shrink-0 @max-[15rem]:mt-0 @max-[15rem]:self-end ${large ? '!h-14' : ''}`}
         >
           {currency}
         </Button>
+      </div>
       </div>
 
       {twoWays && !noAsk && (

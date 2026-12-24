@@ -29,6 +29,8 @@ import { claimedByLine, keptPicks, OverTaken } from './claimKept'
 import { moneySpaceUrl, staysWithLine } from './claimDone'
 import { ClaimMatrix } from './ClaimMatrix'
 import { WhoHadWhat } from './WhoHadWhat'
+import { ClaimFoot } from './ClaimFoot'
+import { useStayPut } from '../../../components/ui/useStayPut'
 import { resyncSelections } from './claimSelections'
 import { LeftoversSheet } from './LeftoversSheet'
 import { ShareClaimLink } from './ShareClaimLink'
@@ -76,6 +78,11 @@ export function ClaimPage() {
   const [initialized, setInitialized] = useState(false)
   const [view, setView] = useState<View>(searchParams.get('assign') === '1' ? 'who' : 'mine')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
+  /** The reply as it stood when the viewer last answered or took it back, until the focus has been seen to. */
+  const answeredFrom = useRef<{ was: string | null } | null>(null)
+  // A line's buttons are swapped for others as picks change: the focus stays on the line.
+  const stayPut = useStayPut()
+  const stayInFoot = useStayPut()
   const [showLeftovers, setShowLeftovers] = useState(false)
   const [shareLineId, setShareLineId] = useState<string | null>(null)
   const [sharePick, setSharePick] = useState<string[]>([])
@@ -158,6 +165,23 @@ export function ClaimPage() {
   }, [initialized, draftKey, userId, changedLineIds, localSelections])
 
   useDocumentTitle(resolution && trip ? `${resolution.expense.vendor_name || resolution.expense.description} – ${trip.name}` : null)
+
+  // An answer replaces the button that gave it, or takes the whole card away ("I wasn't there"): the focus goes to what now stands for it,
+  // Undo where there is one, else the receipt's name.
+  const replyNow = responses.rows.find((r) => r.expense_id === resolution?.expense.id && r.user_id === userId)?.response ?? null
+  useEffect(() => {
+    const from = answeredFrom.current
+    if (!from || replyNow === from.was) return
+    answeredFrom.current = null
+    const active = document.activeElement
+    // Somebody who has moved on keeps their place.
+    if (active && active !== document.body && !active.closest('[data-pinned-foot], [data-reply]')) return
+    const to = document.querySelector<HTMLElement>('[data-reply] [data-focus-next]') ?? document.querySelector<HTMLElement>('[data-pinned-foot] button') ?? document.querySelector<HTMLElement>('h1')
+    if (!to) return
+    if (!to.matches('button') && !to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1')
+    to.focus({ preventScroll: true })
+    if (to.matches(':focus-visible')) to.scrollIntoView?.({ block: 'nearest' })
+  })
 
   // An error only when there is nothing to show (ruling 143, item 10); a link the server says is gone is an answer, not a failed refresh.
   const loaded = loadView(link)
@@ -402,7 +426,7 @@ export function ClaimPage() {
   const replyOpen = showReplyBar && tableSupport.canReply && !isPayer && !isFrozen && myResponse === null
 
   return (
-    <div className="min-h-screen bg-[var(--surface-page)] pb-32">
+    <div className="min-h-screen bg-[var(--surface-page)] pb-32 has-[[data-pinned-foot=unpinned]]:pb-4">
       <OfflineBanner />
       <div className="mx-auto max-w-lg space-y-4 px-4 py-4">
         <Button variant="quiet" onClick={() => navigate(moneySpaceUrl(resolution.tripId))} leftIcon={<Icon name="back" size={20} />} className="max-w-full text-left">
@@ -513,6 +537,7 @@ export function ClaimPage() {
                 footerSlot={footerSlot}
                 hideDone={isDirty}
                 tripZone={trip ? tripZone(trip) : null}
+                onAnswer={() => (answeredFrom.current = { was: myResponse })}
               />
             )}
 
@@ -539,7 +564,7 @@ export function ClaimPage() {
             )}
 
             <Card noPadding>
-              <ul id="claim-items" className="divide-y divide-[var(--border-subtle)]">
+              <ul id="claim-items" ref={stayPut} className="divide-y divide-[var(--border-subtle)]">
                 {lineItems.map((li) => {
                   const claimsForLine = claimsByLine.get(li.id) || []
                   const summary = summarizeLineClaims(li, claimsForLine, user?.id)
@@ -569,7 +594,7 @@ export function ClaimPage() {
                     !!sharePickProblem({ fullPower: false, me: user.id, pick: [...othersOnLine, user.id], existing: othersOnLine, lineSharedByAll: false, othersSplitUnequal: !lineIsEqualSplit(li, claimsForLine, currency) })
 
                   return (
-                    <li key={li.id} className="flex items-start gap-2 p-4">
+                    <li key={li.id} data-stay="" className="flex items-start gap-2 p-4">
                       {canStep && single && (
                         <span className="-ml-2 -mt-2 shrink-0">
                           <TickCircle checked={myQty > 0} label={`I had ${name}`} disabled={myQty === 0 && !canMore} onChange={(on) => updateQuantity(li.id, on ? 1 : 0)} />
@@ -615,7 +640,8 @@ export function ClaimPage() {
 
                         <div className="flex flex-wrap items-center gap-2 empty:hidden">
                           {canStep && !single && (
-                            <div className="flex items-center gap-2">
+                            // In pixels, not rem: the two buttons grow with the text, the space between them must not push "+" off the card.
+                            <div className="flex flex-wrap items-center gap-[8px]">
                               <button
                                 type="button"
                                 onClick={() => updateQuantity(li.id, Math.max(0, myQty - 1))}
@@ -625,7 +651,7 @@ export function ClaimPage() {
                               >
                                 −
                               </button>
-                              <span className="w-8 text-center text-body tabular-nums">{myQty}</span>
+                              <span className="min-w-[32px] text-center text-body tabular-nums">{myQty}</span>
                               <button
                                 type="button"
                                 onClick={() => updateQuantity(li.id, Math.min(Math.floor(maxQty + 0.005), myQty + 1))}
@@ -668,8 +694,8 @@ export function ClaimPage() {
             </Card>
 
             {!isReadOnly && (
-              <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] px-4 pt-3 pb-safe">
-                <div className="mx-auto flex max-w-lg items-center gap-3 pb-3">
+              <ClaimFoot className="pt-3">
+                <div ref={stayInFoot} data-stay="" className="mx-auto flex max-w-lg items-center gap-3 pb-3">
                   <div className="shrink-0">
                     <p className="text-meta text-[var(--text-muted)]">Your total</p>
                     <p className="text-body font-semibold tabular-nums text-[var(--text-primary)]">{formatMoneyMinor(myTotalMinor, currency)}</p>
@@ -691,7 +717,7 @@ export function ClaimPage() {
                     )}
                   </div>
                 </div>
-              </div>
+              </ClaimFoot>
             )}
           </>
         )}

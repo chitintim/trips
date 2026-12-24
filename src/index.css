@@ -612,6 +612,12 @@ body:has([aria-modal='true']) [data-page-banner] {
   visibility: hidden;
 }
 
+/* The focused control was under the message (ToastProvider): it goes to the top. Before the sheet's rules, which win. */
+body .toast-stack[data-raised] {
+  top: calc(env(safe-area-inset-top) + 4px);
+  bottom: auto;
+}
+
 /* Toasts sit at the bottom, above the tab bar (components/ui/Toast/toastLayout.ts). A sheet keeps its Save button down there, so while one is
    open they go to the top instead, under its title: the sheet keeps room for them there (--toast-room, Modal), so they lie over nothing to tap.
    Unlayered on purpose, so it wins over the utility classes. */

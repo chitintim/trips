@@ -64,11 +64,11 @@ export function CategoryDonutChart({ entries, currency, size = 160 }: CategoryDo
 
       <ul className="space-y-2">
         {entries.map((entry) => (
-          <li key={entry.category} className="flex items-center gap-2 text-meta">
+          <li key={entry.category} className="flex flex-wrap items-center gap-2 text-meta">
             <span data-category-dot={entry.category} aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: categoryColour(entry.category) }} />
-            <span className="min-w-0 flex-1 break-words text-[var(--text-primary)]">{categoryLabel(entry.category)}</span>
+            <span className="min-w-[5rem] flex-1 break-words text-[var(--text-primary)]">{categoryLabel(entry.category)}</span>
             <span className="tabular-nums text-[var(--text-muted)]">{Math.round(entry.percentOfMyTotal)}%</span>
-            <span className="text-right font-medium tabular-nums text-[var(--text-primary)]">{formatMoney(entry.myTotalMajor, currency)}</span>
+            <span className="ml-auto min-w-0 text-right font-medium tabular-nums text-[var(--text-primary)] [overflow-wrap:anywhere]">{formatMoney(entry.myTotalMajor, currency)}</span>
           </li>
         ))}
       </ul>

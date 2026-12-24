@@ -252,7 +252,8 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
             />
             <p className="text-body text-[var(--text-secondary)]">{SCAN_RECEIPT_CHOICE.hint}.</p>
             {!online && (
-              <p role="status" className="text-body text-[var(--text-primary)]">
+              // Not a live region: the sheet's own strip has just said "No signal", and one message about it is enough.
+              <p className="text-body text-[var(--text-primary)]">
                 Needs signal. What you typed is kept.
               </p>
             )}

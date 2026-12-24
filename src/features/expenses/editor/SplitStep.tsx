@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Chip, Input, Button, Icon, Row, UserAvatar } from '../../../components/ui'
+import { useStayPut } from '../../../components/ui/useStayPut'
 import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
 import { formatMoney } from '../lib/formatMoney'
 import { splitGap, draftAmountMajor } from './expenseFormLogic'
@@ -44,7 +45,7 @@ const SPLIT_MODE_OPTIONS: Array<{ value: SplitMode; label: string }> = [
 function SplitAmount({ label, currency, value, onChange }: { label: string; currency: string; value: string; onChange: (value: string) => void }) {
   const [left, setLeft] = useState(false)
   return (
-    <div className="ml-auto">
+    <div className="ml-auto max-w-full">
       <Input
         aria-label={label}
         inputMode="decimal"
@@ -52,7 +53,7 @@ function SplitAmount({ label, currency, value, onChange }: { label: string; curr
         onChange={(e) => onChange(e.target.value)}
         onFocus={() => setLeft(false)}
         onBlur={() => setLeft(true)}
-        className="!w-36"
+        className="!w-36 max-w-full"
         fullWidth={false}
         leftAddon={currency}
       />
@@ -81,6 +82,7 @@ export function SplitStep({
   onItemizedSwitchBlocked,
 }: SplitStepProps) {
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
+  const stayPut = useStayPut()
   const amountMajor = draftAmountMajor(draft)
   const locked = splitLocked(draft, existingItemizedInfo?.claimCount ?? 0)
 
@@ -183,11 +185,11 @@ export function SplitStep({
         <p className="text-meta text-[var(--text-muted)]">Weighted by nights present. Change the weights below if needed.</p>
       )}
 
-      <div id="expense-split-entries" className="space-y-2 rounded-control">
+      <div ref={stayPut} id="expense-split-entries" className="space-y-2 rounded-control">
         {activeParticipants.map((p) => {
           const computed = preview.find((s) => s.userId === p.user_id)
           return (
-            <div key={p.user_id} className="flex flex-wrap items-center gap-2">
+            <div key={p.user_id} data-stay="self" className="flex flex-wrap items-center gap-2">
               <UserAvatar avatarData={p.user} size="xs" alt="" />
               <span className="wrap-names text-body font-medium text-[var(--text-primary)]">
                 {p.user.full_name || 'Someone'}

@@ -91,13 +91,13 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
       <Card className="space-y-3">
         <div>
           <p className="text-meta text-[var(--text-muted)]"><MetaText parts={['Net balance', owed ? 'owed to you' : 'you owe']} /></p>
-          <p className={`text-title tabular-nums ${overview.netBalanceMajor > 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{money(Math.abs(overview.netBalanceMajor))}</p>
+          <p className={`break-words text-title tabular-nums ${overview.netBalanceMajor > 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{money(Math.abs(overview.netBalanceMajor))}</p>
         </div>
         <dl className="space-y-1 text-body">
           {figures.map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-3">
+            <div key={label} className="flex flex-wrap justify-between gap-x-3">
               <dt className="text-[var(--text-secondary)]">{label}</dt>
-              <dd className="text-right font-medium tabular-nums text-[var(--text-primary)]">{value}</dd>
+              <dd className="ml-auto min-w-0 text-right font-medium tabular-nums text-[var(--text-primary)] [overflow-wrap:anywhere]">{value}</dd>
             </div>
           ))}
         </dl>

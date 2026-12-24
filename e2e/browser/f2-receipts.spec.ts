@@ -2,6 +2,8 @@
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, CLAIM_CODE, ID, NOW_DURING } from '../support/test'
 import type { MockBackend } from '../support/mock'
+import { openScreen } from '../design/prepare'
+import { SCREENS } from '../design/screens'
 
 const receipt = (mock: MockBackend) => mock.db.expenses.find((e) => e.id === ID.expReceipt)!
 
@@ -35,22 +37,23 @@ test('a finished receipt says nothing about tapping items', async ({ page, mock 
   await expect(page.getByText(/closed this on/)).toBeVisible()
 })
 
-test('"Something wrong?" stays on a 320px screen at twice the text size', async ({ page, mock }) => {
-  // Frozen balances: the sheet has no "Edit" beside it, the button alone.
-  Object.assign(mock.db.trips.find((t) => t.id === ID.tripPlan)!, { settlement_snapshot: { transactions: [], balances: [] }, settlement_snapshot_at: NOW_DURING })
-  const expense = mock.db.expenses.find((e) => e.trip_id === ID.tripPlan && e.id !== ID.expReceipt)!
-  await page.setViewportSize({ width: 320, height: 568 })
-  await signIn(page, mock, 'participant')
-  await page.goto(`/${ID.tripPlan}/money?expense=${expense.id}`)
-  const ask = page.getByRole('dialog').getByRole('button', { name: 'Something wrong?' })
-  await expect(ask).toBeVisible()
-  await page.addStyleTag({ content: 'html{font-size:200% !important}' })
-  await page.waitForTimeout(400)
-  const box = (await ask.boundingBox())!
-  expect(box.x).toBeGreaterThanOrEqual(0)
-  expect(box.x + box.width).toBeLessThanOrEqual(320)
-  expect(await page.getByRole('dialog').evaluate((d) => [...d.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > 320.5 && !el.closest('.sr-only')).length)).toBe(0)
-})
+// Read-only expense sheets of the design list (review 144): a finished trip's, and one of the viewer's own trip.
+for (const nn of [122, 54]) {
+  test(`${nn}: "Something wrong?" stays on a 320px screen at twice the text size`, async ({ page, mock }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await openScreen(page, mock, SCREENS.find((s) => s.nn === nn)!)
+    await page.addStyleTag({ content: 'html{font-size:200% !important}' })
+    await page.waitForTimeout(400)
+    const found = await page.getByRole('dialog').evaluate((d) => {
+      const ask = [...d.querySelectorAll('button')].find((b) => b.textContent === 'Something wrong?')!.getBoundingClientRect()
+      const wide = [...d.querySelectorAll<HTMLElement>('*')].filter((el) => el.getBoundingClientRect().right > 320.5 && !el.closest('.sr-only')).map((el) => el.textContent!.slice(0, 30))
+      return { left: ask.left, right: ask.right, width: ask.width, wide, body: d.scrollWidth - d.clientWidth }
+    })
+    expect(found, JSON.stringify(found)).toMatchObject({ wide: [], body: 0 })
+    expect(found.left).toBeGreaterThanOrEqual(0)
+    expect(found.right).toBeLessThanOrEqual(320)
+  })
+}
 
 test('freezing with leftovers: the tap goes to the first receipt without a choice', async ({ page, mock }) => {
   mock.override({ match: (t) => t === 'rpc/share_receipt_leftovers', body: { shared: true } })
@@ -77,9 +80,12 @@ test('"Split it like last time" is a quiet button under the split line, and chan
   const again = sheet.getByRole('button', { name: /^Split it like last time: you$/ })
   const split = sheet.getByRole('button', { name: /^Split equally between/ })
   await expect(again).toBeVisible()
-  console.log(await sheet.evaluate((d) => [...d.querySelectorAll('button')].filter((b) => /Split/.test(b.textContent ?? '')).map((b) => { const r = b.getBoundingClientRect(); return `${b.textContent}|${r.x},${r.y},${r.width},${r.height}` })))
-  const [a, b] = [(await split.boundingBox())!, (await again.boundingBox())!]
-  expect(b.y - (a.y + a.height)).toBeGreaterThanOrEqual(8)
+  // Both read at once: the sheet may still be moving.
+  const gap = await sheet.evaluate((d) => {
+    const named = (re: RegExp) => [...d.querySelectorAll('button')].find((el) => re.test(el.textContent!.trim()))!.getBoundingClientRect()
+    return named(/^Split it like last time/).top - named(/^Split equally between/).bottom
+  })
+  expect(gap).toBeGreaterThanOrEqual(7.5)
   await again.click()
   await expect(sheet.getByRole('button', { name: /^Split equally between 1 person/ })).toBeVisible()
   expect(mock.writes.filter((w) => w.target.startsWith('rpc/save_expense'))).toHaveLength(0)

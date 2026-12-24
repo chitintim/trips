@@ -1,6 +1,7 @@
 /** The two parts of the join page that depend on the size of the window or of the words (142, 5.4). */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../components/ui'
+import { useClearOfFoot } from '../../components/ui/useClearOfFoot'
 import { maySitStuck } from '../../lib/stickiness'
 
 /**
@@ -10,10 +11,19 @@ import { maySitStuck } from '../../lib/stickiness'
 export function JoinFoot({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pinned, setPinned] = useState(true)
+  const [height, setHeight] = useState(0)
+  const [node, setNode] = useState<HTMLDivElement | null>(null)
+  // "Read more", and anything else above the foot, is never left under it when it takes the keyboard.
+  useClearOfFoot(pinned ? node : null, height)
   useEffect(() => {
     const foot = ref.current
     if (!foot) return
-    const measure = () => setPinned(maySitStuck(foot.getBoundingClientRect().height, 0, window.innerHeight))
+    setNode(foot)
+    const measure = () => {
+      const tall = foot.getBoundingClientRect().height
+      setHeight(tall)
+      setPinned(maySitStuck(tall, 0, window.innerHeight))
+    }
     measure()
     window.addEventListener('resize', measure)
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
@@ -59,15 +69,7 @@ export function OrganiserMessage({ from, message }: { from: string; message: str
         {message}
       </p>
       {long && (
-        <Button
-          type="button"
-          variant="quiet"
-          size="sm"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          // Reached by keyboard it can sit under the pinned foot: brought to the middle of the window (review 161).
-          onFocus={(e) => e.currentTarget.matches(':focus-visible') && e.currentTarget.scrollIntoView({ block: 'center' })}
-        >
+        <Button type="button" variant="quiet" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           Read more
         </Button>
       )}

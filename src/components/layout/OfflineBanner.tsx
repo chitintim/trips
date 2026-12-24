@@ -13,7 +13,7 @@ import { useSavedCopyAt } from '../../lib/offline/savedCopy'
  *   - Sign-in ended: the token could not be renewed. The page stays as it is; "Sign in again" opens the login page in a new tab so nothing typed is lost.
  *   - Slow: a request has been waiting a few seconds ("Still trying"); it gives up and says so after its time limit (src/lib/errors/fetchTimeout.ts).
  */
-export function OfflineBanner() {
+export function OfflineBanner({ keepRegion = false }: { /** The trip's frame and sheets: the live region stays while there is nothing to say. */ keepRegion?: boolean } = {}) {
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine)
   const net = useSyncExternalStore(networkStatus.subscribe, networkStatus.getSnapshot, networkStatus.getSnapshot)
 
@@ -31,6 +31,7 @@ export function OfflineBanner() {
   }, [])
 
   const text = bannerMessage({ offline: isOffline, sessionEnded: net.sessionEnded, slow: net.slow, savedAt })
+  if (!text && !keepRegion) return null
   const showSignIn = !isOffline && net.sessionEnded
 
   // The region is always there and its words change: one that arrives already filled may never be read out. Empty, it carries no role, so it is

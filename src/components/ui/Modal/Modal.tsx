@@ -363,7 +363,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
 
             {/* The page's banner is behind the sheet and inert, so the sheet says it too: offline, sign-in ended ("Sign in again"), still trying. */}
             <div className="shrink-0">
-              <OfflineBanner />
+              <OfflineBanner keepRegion />
             </div>
 
             <div className={`${unpinned ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto'} scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>

@@ -18,8 +18,12 @@ afterEach(() => {
 })
 
 describe('status regions', () => {
+  it('elsewhere the banner draws nothing until it has something to say', () => {
+    expect(render(<OfflineBanner />).container.childElementCount).toBe(0)
+  })
+
   it('the offline banner’s region is there before it has anything to say', () => {
-    const { container } = render(<OfflineBanner />)
+    const { container } = render(<OfflineBanner keepRegion />)
     const region = container.firstElementChild!
     expect(region.getAttribute('aria-live')).toBe('polite')
     expect(region.textContent).toBe('')

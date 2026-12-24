@@ -123,13 +123,23 @@ BEGIN
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''declined''))', v_trip, v_p));
     PERFORM pg_temp.rh_rec('4d.their_yes_stays', v_r ->> 'hint' = 'they_said_yes', coalesce(v_r ->> 'hint', 'it worked'));
 
-    -- review 117: an organiser's direct write is marked as theirs; a person's own "not going" is not written over with "going"
+    -- review 117 and round 3 M1: a person's own answer is theirs, directly, through another state, and after a reset; an organiser's direct write of an unanswered person is marked
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id = %L and user_id = %L', v_trip, v_p));
-    SELECT * INTO v_row FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_p;
-    PERFORM pg_temp.rh_rec('4e.direct_write_marked', (v_r ->> 'ok')::boolean AND v_row.reply_set_by = v_o, coalesce(v_r ->> 'hint', 'ok'));
+    PERFORM pg_temp.rh_rec('4e.direct_write_over_own_refused', v_r ->> 'hint' = 'they_said_yes', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
     v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.trip_participants set confirmation_status = ''declined'' where trip_id = %L and user_id = %L', v_trip, v_p));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''interested''))', v_trip, v_p));
+    PERFORM pg_temp.rh_rec('4f.their_no_is_not_softened', v_r ->> 'hint' = 'they_said_no', coalesce(v_r ->> 'hint', 'it worked'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_p));
-    PERFORM pg_temp.rh_rec('4f.their_no_stays', v_r ->> 'hint' = 'they_said_no', coalesce(v_r ->> 'hint', 'it worked'));
+    PERFORM pg_temp.rh_rec('4g.their_no_stays', v_r ->> 'hint' = 'they_said_no', coalesce(v_r ->> 'hint', 'it worked'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.reset_trip_confirmations(%L, true)', v_trip));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_p));
+    PERFORM pg_temp.rh_rec('4h.a_reset_does_not_open_it', v_r ->> 'hint' = 'they_answered'
+      AND (SELECT confirmation_status::text = 'pending' FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_p), coalesce(v_r ->> 'hint', 'it worked'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id = %L and user_id = %L', v_trip, v_q));
+    SELECT * INTO v_row FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_q;
+    PERFORM pg_temp.rh_rec('4i.direct_write_marked', (v_r ->> 'ok')::boolean AND v_row.reply_set_by = v_o, coalesce(v_r ->> 'hint', 'ok'));
+    PERFORM pg_temp.rh_rec('4j.memory_is_private', NOT has_table_privilege('authenticated', 'public.trip_own_replies', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.trip_own_replies', 'INSERT')
+      AND NOT has_function_privilege('authenticated', 'public.keep_own_reply()', 'EXECUTE'), 'database only');
     v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.trip_participants set confirmation_status = ''confirmed'' where trip_id = %L and user_id = %L', v_trip, v_p));
 
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_q));

@@ -56,8 +56,10 @@
   await join(ATT, old); await join(VICTIM, old)
   const spam = []
   for (let i = 0; i < 7; i++) spam.push(await mk(ATT))
-  const cutoff = (await own(`select clock_timestamp()::text t`))[0].t
-  await own(`select pg_sleep(0.05)`)
+  // the hotfix "went on" here: every row made so far is from before the cut-off (the one constant), every row made from now on is after it
+  const { HOTFIX_CUTOFF: cutoff, HOTFIX_RECORDED, HOTFIX_SET } = await import('../../lib/hotfixAt.mjs')
+  await own(`update trip_participants set created_at = timestamptz '${cutoff}' - interval '1 day'`)
+  await own(`update activity_feed set created_at = timestamptz '${cutoff}' - interval '1 day' where verb = 'participant_joined'`)
   // after the hotfix, before the batch: every way there is of dressing an added person up
   const forge = [
     ['only added', async () => ({ rows: [1] })],
@@ -77,16 +79,28 @@
   const made = await mk(MAKER_NEW)
   eq('r2 M2 set-up: a legitimate add after the hotfix', said(await add(ORG, made.id, ADDED_NEW).then(async x => x.e ? (await own(`insert into trip_participants(trip_id,user_id) values ($1,$2)`, [made.id, ADDED_NEW]), { rows: [] }) : x)), 'ok')
 
-  // the batch refuses to guess when the hotfix went on
+  // one cut-off and no other, and the hotfix on record (review 127, note 3)
   const sql = read('migrations/' + MIGC)
-  ok('r2 M2: without the time of the hotfix it refuses, loudly', /time the contact hotfix .* is not known/.test(await apply(sql) ?? ''))
-  ok('r2 M2: a time in the future is refused', /in the future/.test(await apply("SET LOCAL contacts.hotfix_applied_at = '2099-01-01';\n" + sql) ?? ''))
+  const given = v => apply(`SET LOCAL contacts.hotfix_applied_at = '${v}';\n` + sql)
+  await d.exec(HOTFIX_RECORDED)
+  for (const [label, attempt] of [['nothing given', () => apply(sql)], ['empty', () => given('')], ['1970', () => given('1970-01-01+00')], ['a second early', () => given('2026-12-24 02:40:33+00')],
+    ['a second late', () => given('2026-12-24 02:40:35+00')], ['no zone', () => given('2026-12-24 02:40:34')], ['the same moment in another zone', () => given('2026-12-24 10:40:34+08')], ['the future', () => given('2099-01-01+00')]]) {
+    ok(`r2 M2: ${label}: refused, loudly`, /cut-off must be stated exactly/.test(await attempt() ?? ''))
+  }
+  await own(`delete from supabase_migrations.schema_migrations where version = '20261223147000'`)
+  ok('r2 M2: the right time, but the hotfix not on record: refused', /not in supabase_migrations/.test(await given(cutoff) ?? ''))
   eq('r2 M2: and nothing was made', (await own(`select to_regclass('public.trip_joins') is null f`))[0].f, true)
-  const pre = async setting => { await reset(); await d.query(`select set_config('contacts.hotfix_applied_at', $1, false)`, [setting]); const rows = (await d.exec(read('rehearsal/' + MIGC.replace('.sql', '_preflight.sql')))).flatMap(r => r.rows ?? []); await d.query(`select set_config('contacts.hotfix_applied_at', '', false)`); await reset(); return rows[0] }
-  const noTime = await pre(''), withTime = await pre(cutoff)
-  eq('r2 M2: the pre-flight says when the time is missing', [noTime?.hotfix_time_known, withTime?.hotfix_time_known], [false, true])
-  eq('r2 M2: the batch applies, told the time', await apply(`SET LOCAL contacts.hotfix_applied_at = '${cutoff}';\n` + sql), null)
+  const pre = async () => { await reset(); const rows = (await d.exec(read('rehearsal/' + MIGC.replace('.sql', '_preflight.sql')))).flatMap(r => r.rows ?? []); await reset(); return rows[0] }
+  eq('r2 M2: the pre-flight says when the hotfix is not on record', (await pre())?.hotfix_recorded, false)
+  await d.exec(HOTFIX_RECORDED)
+  const withTime = await pre()
+  eq('r2 M2: the pre-flight with it on record', [withTime?.hotfix_recorded, new Date(withTime?.cutoff).toISOString()], [true, '2026-12-24T02:40:34.000Z'])
+  const sides = (await own(`select count(*) filter (where created_at < $1)::int b, count(*) filter (where created_at >= $1)::int a from trip_participants`, [cutoff]))[0]
+  eq('r2 M2: it counts the rows on each side of the cut-off', [Number(withTime?.participant_rows_before_cutoff), Number(withTime?.participant_rows_after_cutoff)], [sides.b, sides.a])
+  eq('r2 M2: the batch applies, told the constant', await apply(HOTFIX_SET + sql), null)
   eq('r2 M2: and applies again with nothing to tell', await apply(sql), null)
+  eq('r2 M2: after the cut-off, without an own action = what the pre-flight said', Number(withTime?.after_cutoff_without_own_action),
+    (await own(`select count(*)::int n from trip_participants p where p.created_at >= $1 and not exists (select 1 from trip_joins j where j.trip_id=p.trip_id and j.user_id=p.user_id)`, [cutoff]))[0].n)
 
   for (const [i, [label]] of forge.entries()) eq(`r2 M2: ${label}: not joined, nothing to read, held back`,
     [await joined(spam[i].id, VICTIM), await mails(ATT, spam[i].id, VICTIM), await held(spam[i].id, VICTIM)], [0, 0, true])
@@ -98,23 +112,12 @@
     [Number((await own(`select count(*)::int n from trip_participants where active and created_at < $1`, [cutoff]))[0].n) - 1,
       Number((await own(`select count(*)::int n from trip_participants p where p.active and not exists (select 1 from trip_joins j where j.trip_id=p.trip_id and j.user_id=p.user_id and j.ended_at is null)`))[0].n)])
 
-  // the other way the time is found: the column of the migration record
-  {
-    const w = await live.buildLiveDb()
-    const run = async s => { try { await w.db.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${s}\n;COMMIT;`); return null } catch (e) { await w.db.exec('ROLLBACK').catch(() => {}); return e.message } finally { await w.db.exec('RESET ROLE; SET search_path = public, extensions') } }
-    for (const f of live.migrations().filter(f => f.slice(0, 14) > live.LIVE_NEWEST && f < MIGC && !f.includes('lockdown'))) await run(read('migrations/' + f))
-    await w.db.exec(`create schema if not exists supabase_migrations; create table if not exists supabase_migrations.schema_migrations(version text primary key, name text);
-      alter table supabase_migrations.schema_migrations add column if not exists inserted_at timestamptz default now();
-      insert into supabase_migrations.schema_migrations(version,name) values ('20261223147000','contact_exposure_hotfix') on conflict (version) do nothing`)
-    eq('r2 M2: with the applied time recorded on the hotfix\'s row, nothing need be told', await run(sql), null)
-    await w.db.close?.()
-  }
   // the batch needs the hotfix
   {
     const w = await live.buildLiveDb()
     const run = async s => { try { await w.db.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${s}\n;COMMIT;`); return null } catch (e) { await w.db.exec('ROLLBACK').catch(() => {}); return e.message } finally { await w.db.exec('RESET ROLE; SET search_path = public, extensions') } }
     for (const f of live.migrations().filter(f => f.slice(0, 14) > live.LIVE_NEWEST && f < MIGC && !f.includes('lockdown') && !f.includes('hotfix'))) await run(read('migrations/' + f))
-    ok('r2 M2: it refuses on a database without the hotfix', /apply the hotfix/.test(await run("SET LOCAL contacts.hotfix_applied_at = '2026-01-01';\n" + sql) ?? ''))
+    ok('r2 M2: it refuses on a database without the hotfix', /apply the hotfix/.test(await run(HOTFIX_SET + sql) ?? ''))
     await w.db.close?.()
   }
 

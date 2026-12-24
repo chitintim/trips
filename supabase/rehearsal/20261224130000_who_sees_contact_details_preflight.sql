@@ -1,6 +1,8 @@
--- Read-only. Run before applying 20261224130000_who_sees_contact_details.sql (after 20261224120000 and the contact hotfix). Give it the time the hotfix went on, unless its
--- schema_migrations row records one:  SET contacts.hotfix_applied_at = '...';  in front of this statement. Expected: every boolean true. The rest are counts to TELL THE OWNER
+-- Read-only. Run before applying 20261224130000_who_sees_contact_details.sql (after 20261224120000 and the contact hotfix). Nothing to set: the cut-off is the documented
+-- constant 2026-12-24 02:40:34+00 (the apply itself must state it, see the migration). Expected: every boolean true, hotfix_recorded included. The rest are counts to TELL THE OWNER
 -- (no name, address or detail is read out):
+--   participant_rows_before_cutoff / participant_rows_after_cutoff     every participant row, removed and left included;
+--   after_cutoff_without_own_action                                    of the rows made after it, those with no invitation use and not the trip's maker (they count as added only);
 --   participants_active / participants_grandfathered   places on trips now, and those counted as joined because they were there before the hotfix;
 --   participants_made_after_hotfix                     places made since;
 --   participants_not_yet_joined                        of the active ones, those the migration leaves as "added by somebody else": until that person uses the trip's link or replies
@@ -10,8 +12,7 @@
 --   pairs_that_see_today / pairs_that_lose_sight       (viewer, owner of details) pairs: today everybody active on a shared trip can read the handles; how many of those stop.
 --   The free text and the email address stay readable from the users row until the last step (20261224190000).
 WITH cut AS (
-  SELECT coalesce((SELECT (to_jsonb(m) ->> 'inserted_at')::timestamptz FROM supabase_migrations.schema_migrations m WHERE m.version = '20261223147000'),
-                  nullif(current_setting('contacts.hotfix_applied_at', true), '')::timestamptz) AS at
+  SELECT timestamptz '2026-12-24 02:40:34+00' AS at
 ), before_hotfix AS (
   SELECT p.trip_id, p.user_id, p.active FROM public.trip_participants p, cut
    WHERE p.created_at < cut.at AND NOT EXISTS (
@@ -48,8 +49,11 @@ WITH cut AS (
     AND (me.role::text = 'organizer' OR t.confirmation_enabled IS NOT TRUE OR me.confirmation_status::text = 'confirmed')
 )
 SELECT
-  (SELECT at FROM cut) IS NOT NULL AS hotfix_time_known,
-  (SELECT at FROM cut) AS hotfix_applied_at,
+  EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations m WHERE m.version = '20261223147000') AS hotfix_recorded,
+  (SELECT at FROM cut) AS cutoff,
+  (SELECT count(*) FROM public.trip_participants p, cut WHERE p.created_at < cut.at) AS participant_rows_before_cutoff,
+  (SELECT count(*) FROM public.trip_participants p, cut WHERE p.created_at >= cut.at) AS participant_rows_after_cutoff,
+  (SELECT count(*) FROM public.trip_participants p, cut WHERE p.created_at >= cut.at AND NOT EXISTS (SELECT 1 FROM joined j WHERE j.trip_id = p.trip_id AND j.user_id = p.user_id)) AS after_cutoff_without_own_action,
   NOT has_table_privilege('authenticated', 'public.trip_participants', 'INSERT') AS hotfix_applied,
   (SELECT count(*) FROM (VALUES
       ('public.redeem_invitation(text)', 'fc69eb3e084b41a690ba8ee7d91be227'), ('public.list_addable_people(uuid)', 'f890d2fb8e6e90d7087f9fa656f1a343'),

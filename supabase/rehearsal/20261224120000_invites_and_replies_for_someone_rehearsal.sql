@@ -51,10 +51,14 @@ SET LOCAL statement_timeout = '60s';
 --    No other person's name, no email, no expense or balance, no code, no travel detail. The lock-out against guessing codes is unchanged (same calls, same order).
 --    The return type changes, so the function is dropped and created in this one transaction. An app that does not know the new columns ignores them.
 -- 2. set_reply_for(trip, person, status, note): an ACTIVE organiser (or site admin) records the reply somebody else gave them. confirmed / interested / declined only; the
---    capacity rule decides as for anybody (a full trip gives waitlist, the queue is not jumped, a live offer is taken). A "going" the person said themselves is never taken back.
+--    capacity rule decides as for anybody (a full trip gives waitlist, the queue is not jumped, a live offer is taken).
+--    AN ANSWER THE PERSON GAVE THEMSELF IS THEIRS (round 3 behaviour review, M1): trip_own_replies remembers it whatever later happens to the row (reset, removal, adding
+--    back). set_reply_for writes only for somebody who has never answered, or over a reply an organiser wrote that the person has not answered since (hints they_said_yes,
+--    they_said_no, they_answered). An organiser's direct table write of another answer, note or condition over it is refused the same way; clearing it back to "no reply"
+--    (reset, the waitlist when replies are switched off) and removal stay allowed. Only the person ends it, by setting their own reply back to "no reply".
 --    Recorded in trip_participants.reply_set_by / reply_set_at and in the activity log (rsvp_changed, actor = the organiser, metadata.for = the person). Nothing is emailed.
---    Security review 117: their own "not going" is never turned into "going" (hint they_said_no) and their note stays unless a new one is given (S2). An organiser's direct table write of
---    somebody else's reply is still allowed (old screens) but is marked as written down by them (S1). The tick for the invitation message is its organiser's standing choice and is
+--    Security review 117: an organiser's direct table write of somebody else's reply is still allowed where the person has no answer of their own (old screens) but is marked as
+--    written down by the organiser (S1); a note stays unless a new one is given (S2). The tick for the invitation message is its organiser's standing choice and is
 --    cleared when anybody else changes the words; only an organiser ticks it or switches "Are you coming?" (S4, note 1).
 -- 3. Only set_reply_for writes the two new columns: guard_participant_self_update refuses a direct change by ANY signed-in person, organisers and site admins included, BEFORE
 --    its organiser bypass. They are cleared when the person answers themself, and whenever the reply or the membership changes any other way.
@@ -192,6 +196,113 @@ CREATE TRIGGER zz_clear_participant_reply_mark
   FOR EACH ROW EXECUTE FUNCTION public.clear_participant_reply_mark();
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- 1b. A person's own answer is remembered, and nobody else writes over it (round 3 behaviour review, M1)
+-- ---------------------------------------------------------------------------------------------------------------------
+-- The row alone cannot say it: a reset, a removal or somebody else's write changes what it holds. One line per trip and person, written only by the trigger below.
+-- BACKFILL (first run only): every answer on a row now is taken as the person's own, because before this file nothing recorded who wrote it.
+DO $$
+BEGIN
+  IF to_regclass('public.trip_own_replies') IS NULL THEN
+    CREATE TABLE public.trip_own_replies (
+      trip_id     uuid        NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+      user_id     uuid        NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+      status      text        NOT NULL,
+      answered_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (trip_id, user_id)
+    );
+    INSERT INTO public.trip_own_replies (trip_id, user_id, status)
+    SELECT p.trip_id, p.user_id, p.confirmation_status::text FROM public.trip_participants p
+     WHERE (p.confirmation_status::text IN ('confirmed', 'interested', 'conditional', 'declined', 'waitlist') OR (p.confirmation_status::text = 'cancelled' AND p.left_at IS NOT NULL))
+       AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = p.user_id);
+  END IF;
+END
+$$;
+ALTER TABLE public.trip_own_replies ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.trip_own_replies FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.trip_own_replies TO service_role;
+CREATE INDEX IF NOT EXISTS trip_own_replies_user_idx ON public.trip_own_replies (user_id);
+COMMENT ON TABLE public.trip_own_replies IS 'The last reply a person gave THEMSELF on a trip. Nobody else may write over it. Written only by the database; no signed-in person reads or writes it.';
+SELECT public.attach_deleted_account_guards();
+
+-- p_own: what they said; p_now: what the row holds now (a reset leaves "no reply", and the words must not claim more than is shown)
+CREATE OR REPLACE FUNCTION public._refuse_own_reply(p_own text, p_now text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+BEGIN
+  IF p_own = 'confirmed' AND p_now = 'confirmed' THEN
+    RAISE EXCEPTION 'They said they are going themselves. Only they can change that.' USING ERRCODE = 'P0001', HINT = 'they_said_yes';
+  ELSIF p_own = 'declined' AND p_now = 'declined' THEN
+    RAISE EXCEPTION 'They said they are not going themselves. Ask them to change it.' USING ERRCODE = 'P0001', HINT = 'they_said_no';
+  END IF;
+  RAISE EXCEPTION 'They have answered this themselves before. Ask them to answer again.' USING ERRCODE = 'P0001', HINT = 'they_answered';
+END
+$$;
+REVOKE ALL ON FUNCTION public._refuse_own_reply(text, text) FROM PUBLIC, anon, authenticated;
+
+-- "zz_own": after the capacity rule (it sees what will be stored) and after zz_clear_participant_reply_mark. A system write (no sign-in) is not looked at.
+CREATE OR REPLACE FUNCTION public.keep_own_reply()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_new text := coalesce(NEW.confirmation_status::text, 'pending');
+  v_old text;
+  v_own text;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    v_old := coalesce(OLD.confirmation_status::text, 'pending');
+  END IF;
+
+  IF v_uid = NEW.user_id THEN
+    IF TG_OP = 'UPDATE' AND OLD.active IS NOT TRUE AND NEW.active IS TRUE THEN
+      -- coming back by their own hand ends "I left", and only that
+      DELETE FROM public.trip_own_replies r WHERE r.trip_id = NEW.trip_id AND r.user_id = NEW.user_id AND r.status = 'cancelled';
+    ELSIF v_new = 'pending' THEN
+      -- joining is not an answer; setting their own answer back to none ends it
+      IF TG_OP = 'UPDATE' AND NEW.active THEN
+        DELETE FROM public.trip_own_replies r WHERE r.trip_id = NEW.trip_id AND r.user_id = NEW.user_id;
+      END IF;
+    ELSE
+      INSERT INTO public.trip_own_replies (trip_id, user_id, status) VALUES (NEW.trip_id, NEW.user_id, v_new)
+      ON CONFLICT (trip_id, user_id) DO UPDATE SET status = excluded.status, answered_at = now();
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- somebody else is writing
+  SELECT r.status INTO v_own FROM public.trip_own_replies r WHERE r.trip_id = NEW.trip_id AND r.user_id = NEW.user_id;
+  IF v_own IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF v_new NOT IN ('pending', 'cancelled') THEN
+      PERFORM public._refuse_own_reply(v_own, 'pending');
+    END IF;
+  ELSIF (v_new <> v_old AND v_new NOT IN ('pending', 'cancelled'))
+     OR (NEW.confirmation_note IS NOT NULL AND NEW.confirmation_note IS DISTINCT FROM OLD.confirmation_note)
+     OR (NEW.conditional_type::text IS DISTINCT FROM OLD.conditional_type::text AND coalesce(NEW.conditional_type::text, 'none') <> 'none')
+     OR (NEW.conditional_date IS NOT NULL AND NEW.conditional_date IS DISTINCT FROM OLD.conditional_date)
+     OR (NEW.conditional_user_ids IS NOT NULL AND NEW.conditional_user_ids IS DISTINCT FROM OLD.conditional_user_ids) THEN
+    PERFORM public._refuse_own_reply(v_own, v_old);
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public.keep_own_reply() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS zz_own_reply ON public.trip_participants;
+CREATE TRIGGER zz_own_reply
+  BEFORE INSERT OR UPDATE OF confirmation_status, confirmation_note, conditional_type, conditional_date, conditional_user_ids, active ON public.trip_participants
+  FOR EACH ROW EXECUTE FUNCTION public.keep_own_reply();
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- 2. Writing down somebody else's reply
 -- ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.set_reply_for(p_trip_id uuid, p_user_id uuid, p_status text, p_note text DEFAULT NULL)
@@ -206,6 +317,7 @@ DECLARE
   v_part public.trip_participants%ROWTYPE;
   v_trip public.trips%ROWTYPE;
   v_old text;
+  v_own text;
   v_new text;
   v_may boolean;
   v_prev text := coalesce(current_setting('app.reply_for', true), '');
@@ -243,14 +355,13 @@ BEGIN
   END IF;
 
   v_old := coalesce(v_part.confirmation_status::text, 'pending');
-  -- their own "going" may already have money behind it: only they, or removing them, take it back
-  IF v_old = 'confirmed' AND v_part.reply_set_by IS NULL AND p_status <> 'confirmed' THEN
-    RAISE EXCEPTION 'They said they are going themselves. Only they can change that.' USING ERRCODE = 'P0001', HINT = 'they_said_yes';
-  END IF;
-
-  -- nor is their own "not going" turned into a place (and the costs that can follow) behind their back (review 117, S2)
-  IF v_old = 'declined' AND v_part.reply_set_by IS NULL AND p_status = 'confirmed' THEN
-    RAISE EXCEPTION 'They said they are not going themselves. Ask them to change it.' USING ERRCODE = 'P0001', HINT = 'they_said_no';
+  -- an answer the person gave themself is theirs, whatever happened to the row since (and a reply on the row that nobody is recorded as having written is taken as theirs)
+  SELECT r.status INTO v_own FROM public.trip_own_replies r WHERE r.trip_id = p_trip_id AND r.user_id = p_user_id;
+  IF v_own IS NOT NULL OR (v_part.reply_set_by IS NULL AND v_old NOT IN ('pending', 'cancelled')) THEN
+    IF p_status = v_old THEN
+      RETURN v_old;   -- nothing would change
+    END IF;
+    PERFORM public._refuse_own_reply(coalesce(v_own, v_old), v_old);
   END IF;
   -- and a note they wrote stays unless a new one is given
   IF v_note IS NULL AND v_part.reply_set_by IS NULL THEN
@@ -491,13 +602,23 @@ BEGIN
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''declined''))', v_trip, v_p));
     PERFORM pg_temp.rh_rec('4d.their_yes_stays', v_r ->> 'hint' = 'they_said_yes', coalesce(v_r ->> 'hint', 'it worked'));
 
-    -- review 117: an organiser's direct write is marked as theirs; a person's own "not going" is not written over with "going"
+    -- review 117 and round 3 M1: a person's own answer is theirs, directly, through another state, and after a reset; an organiser's direct write of an unanswered person is marked
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id = %L and user_id = %L', v_trip, v_p));
-    SELECT * INTO v_row FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_p;
-    PERFORM pg_temp.rh_rec('4e.direct_write_marked', (v_r ->> 'ok')::boolean AND v_row.reply_set_by = v_o, coalesce(v_r ->> 'hint', 'ok'));
+    PERFORM pg_temp.rh_rec('4e.direct_write_over_own_refused', v_r ->> 'hint' = 'they_said_yes', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
     v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.trip_participants set confirmation_status = ''declined'' where trip_id = %L and user_id = %L', v_trip, v_p));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''interested''))', v_trip, v_p));
+    PERFORM pg_temp.rh_rec('4f.their_no_is_not_softened', v_r ->> 'hint' = 'they_said_no', coalesce(v_r ->> 'hint', 'it worked'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_p));
-    PERFORM pg_temp.rh_rec('4f.their_no_stays', v_r ->> 'hint' = 'they_said_no', coalesce(v_r ->> 'hint', 'it worked'));
+    PERFORM pg_temp.rh_rec('4g.their_no_stays', v_r ->> 'hint' = 'they_said_no', coalesce(v_r ->> 'hint', 'it worked'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.reset_trip_confirmations(%L, true)', v_trip));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_p));
+    PERFORM pg_temp.rh_rec('4h.a_reset_does_not_open_it', v_r ->> 'hint' = 'they_answered'
+      AND (SELECT confirmation_status::text = 'pending' FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_p), coalesce(v_r ->> 'hint', 'it worked'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id = %L and user_id = %L', v_trip, v_q));
+    SELECT * INTO v_row FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_q;
+    PERFORM pg_temp.rh_rec('4i.direct_write_marked', (v_r ->> 'ok')::boolean AND v_row.reply_set_by = v_o, coalesce(v_r ->> 'hint', 'ok'));
+    PERFORM pg_temp.rh_rec('4j.memory_is_private', NOT has_table_privilege('authenticated', 'public.trip_own_replies', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.trip_own_replies', 'INSERT')
+      AND NOT has_function_privilege('authenticated', 'public.keep_own_reply()', 'EXECUTE'), 'database only');
     v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.trip_participants set confirmation_status = ''confirmed'' where trip_id = %L and user_id = %L', v_trip, v_p));
 
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_q));

@@ -41,7 +41,7 @@
     '20261224100000': rows => rows.filter(r => 'ok' in r).length === 3 && rows.filter(r => 'ok' in r).every(r => r.ok === true),
     '20261224110000': rows => ['table_free', 'lifecycle_applied', 'delete_trip_as_expected', 'file_lock_as_expected', 'bucket_private_and_limited', 'cron_present'].every(k => rows[0]?.[k] === true),
     '20261224120000': rows => ['preview_is_expected', 'guard_is_expected', 'columns_free', 'set_reply_for_free', 'trigger_name_free'].every(k => rows[0]?.[k] === true),
-    '20261224130000': rows => ['hotfix_time_known', 'hotfix_applied', 'replaced_functions_as_expected', 'handles_applied', 'policy_is_expected', 'functions_free', 'deleted_guard_present'].every(k => rows[0]?.[k] === true),
+    '20261224130000': rows => ['hotfix_recorded', 'hotfix_applied', 'replaced_functions_as_expected', 'handles_applied', 'policy_is_expected', 'functions_free', 'deleted_guard_present'].every(k => rows[0]?.[k] === true),
   }
   let state
   for (const lockdownFirst of [false, true]) {
@@ -49,7 +49,6 @@
     const w = await build()
     for (const f of third) if (lockdownFirst || f !== lockdown) eq(`${tag}: ${f} applies`, await w.apply(read('migrations/' + f)), null)
     const before = await catalogue(w.d)
-    await w.d.exec("SELECT set_config('contacts.hotfix_applied_at', now()::text, false)")   // the release sheet's line, for the pre-flight
     for (const f of fourth) {
       const rows = (await w.d.exec(read(fileFor(f, 'preflight')))).flatMap(r => r.rows ?? [])
       await w.reset()

@@ -117,7 +117,7 @@ test.describe('one filled button at most', () => {
     }
     await d.getByRole('button', { name: 'Split the total equally' }).click()
     await expect(d.locator('button[type="submit"]')).toHaveText(/^Add ¥/)
-    // Not complete, "Add" is in the soft tone and names what is missing; complete, it is filled.
+    // Not complete, "Add" is filled all the same and names what is missing.
     const title = d.getByRole('textbox', { name: 'What was it for?' })
     const was = await title.inputValue()
     await title.fill('')
@@ -137,6 +137,8 @@ test.describe('one filled button at most', () => {
     await d.getByRole('button', { name: /^Itemise · / }).click()
     await expect(d.getByRole('button', { name: 'Save, then who had what' })).toBeVisible()
     await page.mouse.move(0, 0)
-    await one(/^Save, then who had what/)
+    // Nobody is chosen yet, so it cannot be saved: what is `disabled` is grey, never a faded fill. The editor's package says why, through `blocked`.
+    await expect(d.getByRole('button', { name: 'Save, then who had what' })).toBeDisabled()
+    await one(null)
   })
 })

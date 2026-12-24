@@ -37,8 +37,8 @@ for (const nn of [191, 192, 212, 213, 214, 232, 243, 244, 245, 246, 247, 248]) {
   })
 }
 
-// Long sheets: a form, the assistant, the trip menu.
-for (const nn of [57, 77, 306]) {
+// Long sheets: a form, the profile, a sum.
+for (const nn of [57, 77, 111]) {
   test(`${nn}: a sheet opens at its top, and a line marks the edge once it is scrolled`, async ({ page, mock }) => {
     await page.setViewportSize({ width: 390, height: 560 })
     await openScreen(page, mock, screen(nn))

@@ -32,7 +32,10 @@ test('unticking everyone, the person who left included, turns Save off', async (
   await chip(page, 'Gina Going \\(left the trip\\)').click()
   await chip(page, 'Olive Organiser').click()
   await chip(page, 'Pat Participant').click()
-  await expect(saveItems(page)).toBeDisabled()
+  // Fixable here: filled, what is missing is named under it, and a tap saves nothing.
+  await expect(saveItems(page)).toHaveAttribute('data-incomplete', '')
+  await saveItems(page).click()
+  await expect(dialog(page).getByRole('alert').filter({ hasText: 'Choose at least one person.' })).toBeVisible()
   expect(mock.writesTo('rpc/reitemize_expense')).toHaveLength(0)
 })
 
@@ -84,6 +87,6 @@ test('removing the last line of a receipt with a tip says so instead of crashing
   await dialog(page).getByRole('button', { name: /Itemise · 1 item read/ }).click()
   await dialog(page).getByRole('button', { name: 'Remove line item' }).click()
   await expect(dialog(page).getByText('Add at least one item before you save.')).toBeVisible()
-  await expect(saveItems(page)).toBeDisabled()
+  await expect(saveItems(page)).toHaveAttribute('data-incomplete', '')
   expect(problems.pageErrors).toEqual([])
 })

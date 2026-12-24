@@ -103,3 +103,24 @@ describe('the app and the database on carried balances', () => {
     expect(frozen).toBeGreaterThan(50)
   }, 600_000)
 })
+
+/** EXPECTED TO FAIL until review/143 item 8 is done: the database takes the same phantom debt (its check is pair by pair too). Then `it`. */
+describe('a trip that is all square, at the database', () => {
+  it.fails("refuses a balance carried out of it", async () => {
+    const source = await seedTrip([BEN, CAT], { status: 'trip_completed', start: -20, end: -15, currency: 'GBP' })
+    const target = await seedTrip([BEN], { currency: 'GBP' })
+    await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1,$2,'participant'), ($3,$2,'organizer')`, [source, ANNA, target])
+    for (const [payer, owes] of [[ANNA, BEN], [BEN, CAT]]) {
+      const id = uuid()
+      await sb.admin(`insert into public.expenses(id, trip_id, paid_by, amount, currency, description, payment_date) values ($1,$2,$3,30,'GBP','r',$4)`, [id, source, payer, iso(-16)])
+      await sb.admin(`insert into public.expense_splits(expense_id, user_id, amount) values ($1,$2,30)`, [id, owes])
+    }
+    await sb.admin(`insert into public.settlements(trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by) values ($1,$2,$3,30,'GBP','confirmed',now(),$2)`, [source, CAT, ANNA])
+    const net = await sb.admin<{ net_minor: string }>(`select * from public.trip_ledger_minor($1)`, [source])
+    expect(net.every((r) => Number(r.net_minor) === 0)).toBe(true)
+    sb.signIn(ANNA)
+    const { error } = await sb.rpc('add_settlement_carryover', { p_trip_id: target, p_source_trip_id: source, p_from_user_id: BEN, p_to_user_id: ANNA, p_amount: 30, p_currency: 'GBP' })
+    sb.reset()
+    expect(error).not.toBeNull()
+  })
+})

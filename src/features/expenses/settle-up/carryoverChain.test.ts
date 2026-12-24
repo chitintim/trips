@@ -112,3 +112,26 @@ describe('debts carried between trips', () => {
     expect([offered(trips, carried, 0, 'GBP'), offered(trips, carried, 1, 'GBP')]).toEqual([0, 0])
   })
 })
+
+/**
+ * EXPECTED TO FAIL until review/143 item 8 is done (re-walk fault 2, review/140 B1): the offer is worked out pair by pair, so a trip settled by the
+ * fewest payments keeps a debt between two people who are square on it. When it passes, turn `it.fails` into `it`.
+ */
+describe('a trip that is all square', () => {
+  it.fails('offers nothing to carry, however it was settled', () => {
+    const expense = (id: string, payer: string, owes: string) =>
+      ({ id, trip_id: 't', paid_by: payer, amount: 30, currency: 'GBP', fx_rate: null, ai_parsed: false, status: null, line_items: [], claims: [], splits: [{ user_id: owes, amount: 30 }] }) as never
+    // Anna paid for Ben, Ben paid for Cat: Cat paying Anna settles everybody
+    const open = carryoverCandidateMinor({
+      expenses: [expense('1', 'anna', 'ben'), expense('2', 'ben', 'cat')],
+      settlements: [{ id: 's', trip_id: 't', from_user_id: 'cat', to_user_id: 'anna', amount: 30, currency: 'GBP', status: 'confirmed' }] as never,
+      carriedIn: [],
+      carriedOut: [],
+      participantIds: ['anna', 'ben', 'cat'],
+      baseCurrency: 'GBP',
+      currentUserId: 'anna',
+      otherUserId: 'ben',
+    })
+    expect(open).toBe(0)
+  })
+})

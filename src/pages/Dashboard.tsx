@@ -1,4 +1,6 @@
 // one-primary: "Your trips" holds the one; the header has only quiet controls
+import { useElementHeight, useWindowHeight } from '../lib/useElementHeight'
+import { stuckHeader } from '../lib/stickiness'
 import { Suspense, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -53,11 +55,17 @@ export function Dashboard() {
     }
   }
 
+  // Large text: the header is kept on screen only while it is a small share of the window (stickiness.ts).
+  const [headerRef, headerHeight] = useElementHeight()
+  const windowHeight = useWindowHeight()
+  const sticks = headerHeight === 0 || stuckHeader(headerHeight, windowHeight) > 0
+
   return (
     <div className="group/page min-h-screen bg-[var(--surface-page)]">
       <header
-        className={`sticky top-0 z-sticky border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out ${
-          scrollDirection === 'down' ? '-translate-y-full' : 'translate-y-0'
+        ref={headerRef}
+        className={`${sticks ? 'sticky top-0' : 'relative'} z-sticky border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out ${
+          sticks && scrollDirection === 'down' ? '-translate-y-full' : 'translate-y-0'
         }`}
       >
         <div className="mx-auto flex min-h-14 max-w-[44rem] flex-wrap items-center justify-between gap-x-3 px-4 pb-1 lg:group-has-[[data-two-columns]]/page:max-w-[65.5rem]">

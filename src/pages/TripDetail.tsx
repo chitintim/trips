@@ -26,7 +26,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queries/queryKeys'
 import { effectiveTripStage } from '../lib/tripStage'
 import { useElementHeight, useWindowHeight } from '../lib/useElementHeight'
-import { stuckHeader } from '../features/plan/lib/stickiness'
+import { stuckHeader } from '../lib/stickiness'
 import {
   planDeepLink,
   deepLinkMustWait,

@@ -22,11 +22,13 @@ export interface BottomNavItemProps extends ButtonHTMLAttributes<HTMLButtonEleme
 
 export type BottomNavAddProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
 
+// Everything in the bar is sized in px: the bar does not grow with the text (review 142, 4.2). 12 + 24 + 4 + 16 = 56px in its 64.
 const SLOT =
-  'relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-control text-label focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]'
+  'relative flex min-w-0 flex-col items-center justify-center gap-[4px] rounded-control focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]'
 
-/** A tab's word stops growing at what its fifth of a narrow phone can hold (large text), rather than running into the next one. */
-const LABEL_CAP = 'text-[length:min(0.75rem,3.6vw)] leading-4'
+/** The one place text stops growing: five words must share a narrow phone, and each page's heading repeats its word at full size. */
+const LABEL_CAP = 'whitespace-nowrap text-[length:min(0.75rem,3.6vw,14px)] leading-[16px]'
+const ICON_BOX = 'inline-flex h-[24px] w-[36px] items-center justify-center rounded-full'
 
 // ============================================================================
 // COMPONENT
@@ -40,7 +42,7 @@ const BottomNavRoot = forwardRef<HTMLElement, BottomNavProps>(({ children, class
     className={`fixed inset-x-0 bottom-0 z-sticky h-[calc(var(--nav-h)+env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] pb-safe md:hidden ${className}`.trim()}
     {...props}
   >
-    <div className="grid h-full grid-cols-5 gap-2 px-2 pt-3">{children}</div>
+    <div className="grid h-full grid-cols-5 gap-[8px] px-[8px] pt-[12px]">{children}</div>
   </nav>
 ))
 BottomNavRoot.displayName = 'BottomNav'
@@ -54,15 +56,15 @@ const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
       aria-current={isActive ? 'page' : undefined}
       {...props}
     >
-      <span data-nav-icon="" className={`inline-flex h-6 w-9 items-center justify-center rounded-full ${isActive ? 'bg-[var(--action-soft)] text-[var(--text-action)]' : ''}`}>
+      <span data-nav-icon="" className={`${ICON_BOX} ${isActive ? 'bg-[var(--action-soft)] text-[var(--text-action)]' : ''}`}>
         {icon}
       </span>
       {!!count && (
-        <span aria-hidden="true" data-count="" className={`absolute left-[calc(50%+6px)] top-1 h-5 min-w-5 rounded-full px-1 text-center text-label font-semibold leading-5 ${countTone(overdue)}`}>
+        <span aria-hidden="true" data-count="" className={`absolute left-[calc(50%+6px)] top-[4px] h-[20px] min-w-[20px] rounded-full px-[4px] text-center text-[length:min(0.75rem,12px)] font-semibold leading-[20px] ${countTone(overdue)}`}>
           {countText(count)}
         </span>
       )}
-      <span className={LABEL_CAP}>{label}</span>
+      <span data-nav-label="" className={LABEL_CAP}>{label}</span>
     </button>
   )
 )
@@ -71,10 +73,10 @@ BottomNavItem.displayName = 'BottomNav.Item'
 /** The middle slot: always "Add", always the same sheet. It opens without signal too: the sheet says which rows need it. */
 const BottomNavAdd = forwardRef<HTMLButtonElement, BottomNavAddProps>(({ className = '', ...props }, ref) => (
   <button ref={ref} type="button" data-add="" aria-haspopup="dialog" className={`${SLOT} font-medium text-[var(--text-secondary)] ${className}`.trim()} {...props}>
-    <span aria-hidden="true" data-nav-icon="" className="inline-flex h-6 w-9 items-center justify-center rounded-full border border-[var(--border-control)]">
+    <span aria-hidden="true" data-nav-icon="" className={`${ICON_BOX} border border-[var(--border-control)]`}>
       <Icon name="add" size={20} />
     </span>
-    <span className={LABEL_CAP}>Add</span>
+    <span data-nav-label="" className={LABEL_CAP}>Add</span>
   </button>
 ))
 BottomNavAdd.displayName = 'BottomNav.Add'

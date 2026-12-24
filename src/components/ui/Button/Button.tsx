@@ -224,7 +224,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       press-scale
       focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]
       disabled:cursor-not-allowed ${isLoading ? 'cursor-not-allowed' : ''}
-      select-none
+      select-none max-w-full whitespace-normal
       ${fullWidth ? 'w-full' : ''}
     `
 

@@ -46,7 +46,7 @@ export function SegmentedControl<T extends string = string>({
     <div
       role="tablist"
       onKeyDown={onTablistKeyDown}
-      className={`inline-flex max-w-full flex-nowrap items-stretch gap-1 rounded-control bg-[var(--surface-sunken)] p-1 ${fullWidth ? 'w-full' : ''} ${className}`.trim()}
+      className={`inline-flex max-w-full flex-wrap items-stretch gap-1 rounded-control bg-[var(--surface-sunken)] p-1 ${fullWidth ? 'w-full' : ''} ${className}`.trim()}
       {...props}
     >
       {options.map((option) => {
@@ -61,9 +61,7 @@ export function SegmentedControl<T extends string = string>({
             tabIndex={isActive ? 0 : -1}
             disabled={option.disabled}
             onClick={() => onChange(option.value)}
-            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-control px-2 text-meta transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)] ${
-              fullWidth ? 'flex-auto' : ''
-            } ${
+            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-control px-2 text-meta transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)] flex-auto ${
               isActive
                 ? 'bg-[var(--segment-on)] font-semibold text-[var(--text-primary)] shadow-[inset_0_0_0_1.5px_var(--segment-ring)]'
                 : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

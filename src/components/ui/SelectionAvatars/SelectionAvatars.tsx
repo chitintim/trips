@@ -1,3 +1,5 @@
+import { useElementHeight, useWindowHeight } from '../../../lib/useElementHeight'
+import { maySitStuck } from '../../../lib/stickiness'
 import { deviceZone, formatDate, todayInZone } from '../../../lib/time'
 import { HTMLAttributes, useState, useRef, useEffect, useLayoutEffect, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
@@ -98,6 +100,8 @@ export function SelectionAvatars({
   ...props
 }: SelectionAvatarsProps) {
   const [showPopover, setShowPopover] = useState(false)
+    const [headRef, headHeight] = useElementHeight()
+    const windowHeight = useWindowHeight()
   const [popoverStyle, setPopoverStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' })
   const popoverRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -275,7 +279,7 @@ export function SelectionAvatars({
           style={popoverStyle}
         >
           {/* Header */}
-          <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-sheet)] py-2 pl-4 pr-2">
+          <div ref={headRef} className={`${maySitStuck(headHeight, 0, windowHeight) ? 'sticky' : 'relative'} top-0 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-sheet)] py-2 pl-4 pr-2`}>
             <h3 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">
               Who {entityLabel} ({selections.length})
             </h3>

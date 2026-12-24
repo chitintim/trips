@@ -95,6 +95,22 @@ test('somebody else freezes in the same moment: the second is told that theirs w
   expect(freezes(mock)).toHaveLength(1)
 })
 
+test('somebody else freezes just after: theirs stands, and the first is not told their own list is frozen', async ({ page, mock }) => {
+  const theirs = { settlement_snapshot: { transactions: [], balances: [], created_at: '2026-01-01T00:00:00.000Z' }, settlement_snapshot_by: ID.pat, settlement_snapshot_at: new Date().toISOString() }
+  mock.override({
+    match: (t) => t === 'rpc/freeze_settlements',
+    get body() {
+      Object.assign(mock.db.trips.find((t) => t.id === ID.tripPlan)!, theirs)
+      return { inserted: 2, deleted_suggested: 0, skipped_duplicates: 0 }
+    },
+  })
+  await open(page, mock, 'organiser')
+  await openStep(page)
+  await step(page).getByRole('button', { name: 'Freeze balances' }).click()
+  await expect(page.getByText('Pat froze the balances just after you. Their list is the one that stands.')).toBeVisible()
+  await expect(page.getByText('Balances frozen. Suggested payments created.')).toHaveCount(0)
+})
+
 test('the list changes while the step is open: the new list is shown before anything is frozen', async ({ page, mock }) => {
   answerFreeze(mock)
   await open(page, mock, 'organiser')

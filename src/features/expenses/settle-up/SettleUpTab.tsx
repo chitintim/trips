@@ -436,7 +436,16 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         queryClient.refetchQueries({ queryKey: queryKeys.tripDetail(trip.id), exact: true }),
       ])
       setFreezeStepOpen(false)
-      // It replaced more (or fewer) proposals than were there a moment ago: somebody else froze in between.
+      // The trip as read after the write says whose freeze stands: ours carries the time written into our snapshot.
+      const stored = queryClient.getQueryData<Trip>(queryKeys.tripDetail(trip.id))
+      const standing = stored?.settlement_snapshot as { created_at?: string } | null | undefined
+      if (standing?.created_at && standing.created_at !== snapshot.created_at) {
+        const by = stored?.settlement_snapshot_by
+        showToast({ type: 'info', message: `${by ? shortNameOf(by) : 'Somebody else'} froze the balances just after you. Their list is the one that stands.` })
+        return
+      }
+      // It replaced more (or fewer) proposals than were there a moment ago: somebody else froze just before. (The function returns
+      // nothing that names the freeze it replaced, so one that replaced the same number is not noticed.)
       showToast(
         written.deletedSuggested !== freshSettlements.filter((s) => s.status === 'suggested').length
           ? { type: 'info', message: 'Somebody else froze the balances just before you. Your choice replaced theirs.' }

@@ -108,15 +108,29 @@ test('somebody who changes from going to not sure loses the code at the next ref
   await expect(p.getByText('4471#')).toHaveCount(0)
 })
 
+/** Everything in the saved copies, as text. */
+const savedOnPhone = () =>
+  new Promise<string>((resolve) => {
+    const open = indexedDB.open('trips-saved', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('copies')
+    open.onsuccess = () => {
+      const all = open.result.transaction('copies').objectStore('copies').getAll()
+      all.onsuccess = () => {
+        open.result.close()
+        resolve(JSON.stringify(all.result))
+      }
+    }
+  })
+
 test('closed and opened again without signal, somebody going still has the code and the address', async ({ page, mock }) => {
+  test.setTimeout(90_000)
   const p = await sessionPage(page, mock, P.priya, 'before', undefined, DAY_MINUS_7)
   give(mock, [CODE])
   await p.goto(J)
   await loaded(p)
   await expect(essentials(p)).toContainText('4471#')
-  // The copy is written a moment after the data arrives.
-  await p.clock.runFor(5_000)
-  await p.waitForTimeout(2_000)
+  // The copy is written a moment after the data arrives: wait until the code is in it.
+  await expect.poll(() => p.evaluate(savedOnPhone), { timeout: 45_000 }).toContain('4471#')
   await p.route(`${SUPABASE_URL}/**`, (route) => route.abort())
   await p.addInitScript(() => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false, configurable: true }))
   await p.goto(J)

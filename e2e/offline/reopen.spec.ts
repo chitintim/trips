@@ -133,11 +133,10 @@ for (const { name, expired } of SIGN_INS) {
     test(`reopened after a minute ${how}, ${name}: the header, the banner with its time and Your trips stay @X5`, async ({ context, page, servers }) => {
       test.setTimeout(200_000)
       await openedThenOffline(context, page, servers, way)
-      const trip = await reopen(context, `/${ID.tripPlan}`, way)
+      // Both at once: the wait for the refresh to give up is the long part.
+      const [trip, list] = await Promise.all([reopen(context, `/${ID.tripPlan}`, way), reopen(context, '/', way)])
       await expect(trip.getByText(banner(way)).first()).toBeVisible()
       await expect(trip.getByRole('heading', { level: 1 })).toContainText('Alpine Planning')
-      await trip.close()
-      const list = await reopen(context, '/', way)
       await stays(list, way, ['Alpine Planning'])
     })
   }

@@ -3,11 +3,12 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { reportError } from '../lib/reportError'
 import { readPendingSignup, reconcilePendingSignup } from '../features/auth/lib/finalizeSignup'
+import { HadAccount } from '../features/auth/HadAccount'
 import { hadAccount } from '../features/auth/lib/verifySignup'
 import { isExpiredLinkHash } from '../features/auth/lib/postLoginRedirect'
 import { Button, Icon, Skeleton } from './ui'
 
-type Status = 'idle' | 'processing' | 'error'
+type Status = 'idle' | 'processing' | 'error' | 'had-account'
 
 /**
  * Component that detects auth callbacks from email links and redirects appropriately
@@ -25,6 +26,8 @@ export function AuthCallback() {
   const navigate = useNavigate()
   const location = useLocation()
   const [status, setStatus] = useState<Status>('idle')
+  // Where "Open the trip" goes, for somebody who turned out to have an account already.
+  const [hadAccountTrip, setHadAccountTrip] = useState<string | null>(null)
 
   useEffect(() => {
     if (!location.hash) {
@@ -94,6 +97,13 @@ export function AuthCallback() {
           // Read before reconciling: a successful finish clears it.
           const pendingTrip = readPendingSignup()?.tripId
           const finished = !!signedIn && (await reconcilePendingSignup(signedIn.id, signedIn.email, undefined, undefined, hadAccount(signedIn)))
+          if (finished && hadAccount(signedIn)) {
+            // Told what was and was not changed before going on (review 143 item 17). Even if the client has meanwhile taken the tokens out
+            // of the address (which runs this effect again): this component stays mounted, and the news is still owed.
+            setHadAccountTrip(pendingTrip ?? null)
+            setStatus('had-account')
+            return
+          }
           if (finished) {
             // Straight into the trip they were invited to, as the in-page sign-up does.
             if (pendingTrip) next = `/${pendingTrip}`
@@ -159,6 +169,14 @@ export function AuthCallback() {
   }, [location.hash, location.pathname, navigate])
 
   if (status === 'idle') return null
+
+  if (status === 'had-account') {
+    return (
+      <div className="fixed inset-0 z-modal overflow-y-auto bg-[var(--surface-page)]">
+        <HadAccount tripId={hadAccountTrip} onOpen={() => navigate(hadAccountTrip ? `/${hadAccountTrip}` : '/', { replace: true })} />
+      </div>
+    )
+  }
 
   if (status === 'error') {
     return (

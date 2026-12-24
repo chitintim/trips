@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 import { expect, ID, signIn, test } from '../support/test'
 import { moveDate } from '../support/clock'
 import { SUPABASE_URL } from '../support/env'
-import type { MockBackend } from '../support/mock'
+import { sessionFor, type MockBackend } from '../support/mock'
 
 const down = (mock: MockBackend, target: string) => mock.override({ match: (t) => t === target, status: 500, body: { message: 'down' } })
 
@@ -155,13 +155,12 @@ test.describe('signing up from a trip link', () => {
       const me = mock.user()
       mock.override({ match: (t, _m, body) => t === 'functions/invite-signup' && (body as { action?: string }).action === 'check', body: { status: 'valid', invitation_id: 'inv-1', trip_id: ID.tripPlan } })
       mock.override({ match: (t, _m, body) => t === 'functions/invite-signup' && (body as { action?: string }).action === 'signup', body: { status: 'verify', email_sent: true, invitation_id: 'inv-1', trip_id: ID.tripPlan } })
-      const { sessionFor } = await import('../support/mock')
       const session = sessionFor(me)
       Object.assign(session.user, { email_confirmed_at: c.confirmedAt(), last_sign_in_at: when(0) })
       mock.override({ match: (t) => t === 'auth/v1/verify', body: session })
       mock.override({ match: (t) => t === 'rpc/join_trip_via_link', body: { trip_id: ID.tripPlan } })
-      mock.override({ match: (t) => t === 'auth/v1/resend', body: {} })
-      mock.override({ match: (t) => t === 'auth/v1/otp', body: {} })
+      const kept = { full_name: me.full_name, first_name: me.first_name, avatar_url: me.avatar_url, avatar_data: me.avatar_data }
+      const changes = accountChanges(page)
       await page.goto('/signup?code=LINKCODE1')
       await page.getByRole('textbox', { name: 'Email' }).fill(me.email)
       await page.getByRole('textbox', { name: 'First name' }).fill('Typed')
@@ -173,28 +172,56 @@ test.describe('signing up from a trip link', () => {
       await expect(page.getByText(`Sent to ${me.email}.`)).toBeVisible()
       await page.getByRole('textbox', { name: '6-digit code' }).fill('123456')
       await page.getByRole('button', { name: 'Verify and create my account' }).click()
-      if (!c.existing) await page.getByRole('button', { name: /Go to|Let|Continue|trip/i }).first().click()
+      if (c.existing) await expect(page.getByText(HAD_ACCOUNT)).toBeVisible()
+      await page.getByRole('button', { name: c.existing ? 'Open the trip' : /Continue|trip|Let/i }).first().click()
       await expect(page).toHaveURL(new RegExp(`/${ID.tripPlan}`))
       await expect.poll(() => mock.writesTo('rpc/join_trip_via_link').length).toBe(1)
-      const changed = mock.writes.filter((w) => w.target === 'rest/users' || (w.target === 'auth/v1/user' && w.method === 'PUT'))
-      if (c.existing) expect(changed, 'the account they already had is left as it was').toEqual([])
-      else expect(changed.length).toBeGreaterThan(0)
+      if (c.existing) {
+        expect(changes, 'no password and no profile write for the account they already had').toEqual([])
+        expect(mock.db.users.find((u) => u.id === ID.nora)).toMatchObject(kept)
+      } else {
+        expect(changes).toEqual(expect.arrayContaining(['PUT /auth/v1/user', 'PATCH /rest/v1/users']))
+        await expect(page.getByText(HAD_ACCOUNT)).toHaveCount(0)
+      }
     })
   }
 
-  test('"Send the code again" sends to a new address and to one that has an account alike', async ({ page, mock }) => {
+  test('the emailed link tells somebody who had an account the same, and changes nothing on it', async ({ page, mock }) => {
+    mock.currentUserId = ID.nora
+    const me = mock.user()
+    const session = sessionFor(me)
+    Object.assign(session.user, { email_confirmed_at: when(30 * 24 * HOUR), last_sign_in_at: when(0) })
+    mock.override({ match: (t, method) => t === 'auth/v1/user' && method === 'GET', body: session.user })
+    mock.override({ match: (t) => t === 'rpc/join_trip_via_link', body: { trip_id: ID.tripPlan } })
+    await page.addInitScript(
+      (pending) => {
+        if (!window.sessionStorage.getItem('seeded')) window.localStorage.setItem('trips:pending-signup', pending)
+        window.sessionStorage.setItem('seeded', '1')
+      },
+      JSON.stringify({ invitationId: 'inv-1', code: 'LINKCODE1', email: me.email, tripId: ID.tripPlan, firstName: 'Typed', lastName: 'Name', avatarData: null })
+    )
+    const changes = accountChanges(page)
+    await page.goto(`/#access_token=${session.access_token}&refresh_token=${session.refresh_token}&expires_in=3600&token_type=bearer&type=magiclink`)
+    await expect(page.getByText(HAD_ACCOUNT)).toBeVisible()
+    await page.getByRole('button', { name: 'Open the trip' }).click()
+    await expect(page).toHaveURL(new RegExp(`/${ID.tripPlan}`))
+    expect(changes).toEqual([])
+  })
+
+  test('"Send the code again" asks invite-signup again, which sends to an address that has an account too', async ({ page, mock }) => {
     mock.override({ match: (t, _m, body) => t === 'functions/invite-signup' && (body as { action?: string }).action === 'check', body: { status: 'valid', invitation_id: 'inv-1', trip_id: ID.tripPlan } })
     mock.override({ match: (t, _m, body) => t === 'functions/invite-signup' && (body as { action?: string }).action === 'signup', body: { status: 'verify', email_sent: true, invitation_id: 'inv-1', trip_id: ID.tripPlan } })
-    const sent: string[] = []
+    const sent: Array<Record<string, unknown>> = []
+    const direct: string[] = []
     page.on('request', (r) => {
       const path = new URL(r.url()).pathname
-      if (r.url().startsWith(SUPABASE_URL) && r.method() === 'POST' && /\/auth\/v1\/(resend|otp)$/.test(path)) sent.push(path.split('/').pop()!)
+      if (!r.url().startsWith(SUPABASE_URL) || r.method() !== 'POST') return
+      if (path.endsWith('/functions/v1/invite-signup') && r.postDataJSON().action === 'signup') sent.push(r.postDataJSON())
+      if (/\/auth\/v1\/(resend|otp)$/.test(path)) direct.push(path)
     })
-    mock.override({ match: (t) => t === 'auth/v1/resend', body: {} })
-    mock.override({ match: (t) => t === 'auth/v1/otp', status: 422, body: { code: 'otp_disabled', msg: 'Signups not allowed for otp' } })
     await page.clock.install()
     await page.goto('/signup?code=LINKCODE1')
-    await page.getByRole('textbox', { name: 'Email' }).fill('new@example.test')
+    await page.getByRole('textbox', { name: 'Email' }).fill('olive@example.test')
     await page.getByRole('textbox', { name: 'First name' }).fill('Typed')
     await page.getByRole('textbox', { name: 'Last name' }).fill('Name')
     await page.getByRole('button', { name: 'Send my code' }).click()
@@ -202,9 +229,23 @@ test.describe('signing up from a trip link', () => {
     for (let i = 0; i < 61; i++) await page.clock.fastForward(1_000)
     await page.getByRole('button', { name: 'Send the code again', exact: true }).click()
     await expect(page.getByText('We’ve sent you a new code.')).toBeVisible()
-    await expect.poll(() => sent.sort()).toEqual(['otp', 'resend'])
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toEqual(sent[0])
+    expect(direct).toEqual([])
   })
 })
+
+const HAD_ACCOUNT = "You already had an account, so you're signed in to it. Your password and name haven't changed."
+
+/** Calls that would change the account: its sign-in (password) or its profile row. */
+function accountChanges(page: Page) {
+  const changes: string[] = []
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname
+    if (r.url().startsWith(SUPABASE_URL) && ['PUT', 'PATCH', 'POST', 'DELETE'].includes(r.method()) && /\/(auth\/v1\/user|rest\/v1\/users|storage\/v1\/object\/.*)$/.test(path)) changes.push(`${r.method()} ${path}`)
+  })
+  return changes
+}
 
 test.describe('sign-in forms', () => {
   test('no password box has placeholder dots', async ({ page }) => {

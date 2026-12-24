@@ -15,6 +15,7 @@ import { processAndUploadAvatar } from '../../lib/avatarUpload'
 import { type AvatarIconName } from '../../components/ui/Avatar'
 import { AvatarData, AnyAvatarData } from '../../types'
 import { AuthLayout } from './AuthLayout'
+import { HadAccount } from './HadAccount'
 import { INLINE_LINK } from './linkStyles'
 import { validateEmail, validatePassword, validateRequired } from './lib/validation'
 import { finalizeSignup, storePendingSignup, clearPendingSignup } from './lib/finalizeSignup'
@@ -29,7 +30,7 @@ import { completeSignupVerification, hadAccount } from './lib/verifySignup'
 import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { reportError } from '../../lib/reportError'
 
-type Step = 'checking' | 'invitation' | 'details' | 'otp-verify' | 'welcome'
+type Step = 'checking' | 'invitation' | 'details' | 'otp-verify' | 'welcome' | 'had-account'
 type AvatarTab = 'photo' | 'icons' | 'emoji'
 
 // Matches ProfileModal's DEFAULT_ICON (same default icon/color for both
@@ -263,7 +264,7 @@ export function Signup() {
   const finalizeAccount = async (userId: string) => {
     if (!invitation) return
 
-    // Somebody who already had an account keeps their name, picture and password: only the invitation is accepted, and they land on the trip.
+    // Somebody who already had an account keeps their name, picture and password: only the invitation is accepted, and they are told so.
     if (existingAccount.current) {
       const result = await finalizeSignup({ userId, code: invitationCode.trim(), profileUpdate: null })
       if (!result.ok) {
@@ -271,9 +272,10 @@ export function Signup() {
         setOtpError(`${result.errors.join(' ')} Your account was created — tap Try again to finish setting it up.`)
         return
       }
+      setFinalizeRetryUserId(null)
       clearPendingSignup()
       clearSignupDraft()
-      navigate(invitation.trip_id ? `/${invitation.trip_id}` : '/', { replace: true })
+      setStep('had-account')
       return
     }
 
@@ -452,27 +454,24 @@ export function Signup() {
   }
 
   /**
-   * A new address is sent its confirmation code again; an address that already has an account gets nothing from that, and is sent the ordinary
-   * sign-in code instead. Both are asked for every time, so that neither the screen nor the calls tell the two apart (review 143 item 17).
-   * Returns what went wrong when no code can have gone.
+   * The same request as the first one: the server sends a new address its confirmation code and an address that already has an account the
+   * sign-in code, and answers both alike (review 143 item 17). Supabase's own resend sends nothing to a confirmed account.
    */
-  const resendCode = async (address: string) => {
-    const confirmation = await supabase.auth.resend({ type: 'signup', email: address })
-    const signIn = await supabase.auth.signInWithOtp({ email: address, options: { shouldCreateUser: false } })
-    if (!signIn.error) return null
-    // "Signups not allowed": there is no confirmed account here, so the confirmation above was the one that counts.
-    if (confirmation.error) return confirmation.error
-    return /signups not allowed/i.test(signIn.error.message) ? null : signIn.error
-  }
-
   const handleResendCode = async () => {
     if (resendWait > 0) return
     setOtpError(null)
     setOtpNotice(null)
     setLoading(true)
     try {
-      const error = await resendCode(email.trim())
-      if (error) setOtpError(resendErrorMessage(error.message))
+      const result = await requestInviteSignup({
+        code: invitationCode.trim(),
+        email: email.trim(),
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        avatarData: avatarMetadataForSignup() ?? null,
+      })
+      if (!result.ok) setOtpError(signupErrorMessage(result.code))
+      else if (!result.emailSent) setOtpError(resendErrorMessage(undefined))
       else setOtpNotice('We’ve sent you a new code.')
       setResendWait(RESEND_COOLDOWN_SECONDS)
     } catch {
@@ -525,6 +524,10 @@ export function Signup() {
     } finally {
       setLoading(false)
     }
+  }
+
+  if (step === 'had-account') {
+    return <HadAccount tripId={invitation?.trip_id} onOpen={() => navigate(invitation?.trip_id ? `/${invitation.trip_id}` : '/', { replace: true })} />
   }
 
   if (step === 'welcome') {

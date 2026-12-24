@@ -130,11 +130,9 @@ test('the box that makes a trip public says what that shows', async ({ page, moc
 
 test('dates not decided: the reply sheet says so instead of the placeholder dates', async ({ page, mock }) => {
   trip(mock).chase_settings = { dates_pending: true }
-  Object.assign(member(mock, ID.nora), { confirmation_status: 'pending' })
-  await signIn(page, mock, 'nora')
+  await signIn(page, mock, 'participant')
   await page.goto(`${T}/people`)
-  await page.getByTestId('people-reply').getByRole('button', { name: /not sure/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: /^Change my reply/ }).click()
   await expect(page.getByRole('dialog').getByText(/Alpine Planning\. The dates aren't decided yet, so you can change your reply once they are\./)).toBeVisible()
 })
 
@@ -155,7 +153,7 @@ test('moved dates: one sheet says nobody has been told, with no toast over it', 
 })
 
 test('"Admin" with something wrong carries a shape of 20px, not a dot', async ({ page, mock }) => {
-  await signIn(page, mock, 'admin')
+  await signIn(page, mock)
   await page.goto('/')
   const icon = page.getByRole('link', { name: 'Admin, something needs a look' }).locator('svg')
   await expect(icon).toBeVisible()

@@ -74,7 +74,7 @@ export interface MissingField {
   /** "Add an amount." */
   text: string
   /** The id of the field to move to. */
-  field?: string
+  field: string
 }
 
 // ============================================================================

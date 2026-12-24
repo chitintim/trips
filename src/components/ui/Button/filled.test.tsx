@@ -5,7 +5,7 @@ import { Button } from './Button'
 
 describe('a main button while something is missing (143 item 1)', () => {
   it('is filled exactly as when complete, and says so only to tests', () => {
-    const { rerender } = render(<Button missing={{ text: 'Add an amount.' }}>Add expense</Button>)
+    const { rerender } = render(<Button missing={{ text: 'Add an amount.', field: 'amount' }}>Add expense</Button>)
     const button = screen.getByRole('button')
     const before = button.className
     expect(button.getAttribute('data-incomplete')).toBe('')
@@ -19,7 +19,7 @@ describe('a main button while something is missing (143 item 1)', () => {
   })
 
   it('the line is secondary at rest; a tap turns it red with an icon', () => {
-    render(<Button missing={{ text: 'Add an amount.' }}>Add expense</Button>)
+    render(<Button missing={{ text: 'Add an amount.', field: 'amount' }}>Add expense</Button>)
     const line = screen.getByText('Add an amount.')
     expect(line.className).toContain('text-[var(--text-secondary)]')
     expect(screen.queryByRole('alert')).toBeNull()

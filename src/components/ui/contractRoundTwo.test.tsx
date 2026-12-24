@@ -6,7 +6,7 @@ import { linkName } from '../../lib/readableTitle'
 
 describe('a main button while something is missing', () => {
   it('is filled, not disabled, and the same once complete; it stays the same element', () => {
-    const { rerender } = render(<Button missing={{ text: 'Add an amount.' }}>Add expense</Button>)
+    const { rerender } = render(<Button missing={{ text: 'Add an amount.', field: 'amount' }}>Add expense</Button>)
     const button = screen.getByRole('button') as HTMLButtonElement
     expect(button.hasAttribute('data-incomplete')).toBe(true)
     expect(button.className).toContain('bg-[var(--action)]')

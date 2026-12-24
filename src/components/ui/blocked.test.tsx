@@ -27,7 +27,7 @@ describe('a blocked button (142, 2)', () => {
     const onClick = vi.fn()
     const open = vi.fn()
     render(
-      <Button variant="danger-quiet" missing={{ text: 'Pick one.' }} blocked={{ text: 'They still owe £40.00.', action: { label: 'Open Settle up', onClick: open } }} onClick={onClick}>
+      <Button variant="danger-quiet" missing={{ text: 'Pick one.', field: 'pick' }} blocked={{ text: 'They still owe £40.00.', action: { label: 'Open Settle up', onClick: open } }} onClick={onClick}>
         Remove from trip
       </Button>,
     )

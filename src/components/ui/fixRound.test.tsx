@@ -21,7 +21,7 @@ describe('Button missing', () => {
 
   it('something missing, then nothing: the line says it, turns into an alert on a tap, and the button keeps its place and focus', () => {
     const onClick = vi.fn()
-    const form = (missing: { text: string; field?: string } | null) => (
+    const form = (missing: { text: string; field: string } | null) => (
       <>
         <input id="amount" />
         <Button missing={missing} onClick={onClick}>Save</Button>

@@ -89,7 +89,7 @@ describe('Button type', () => {
 })
 
 describe('Button: a disabled or offline button is not drawn like one that is only waiting to be filled in', () => {
-  const missing = { text: 'Add a title.' }
+  const missing = { text: 'Add a title.', field: 'title' }
 
   it('incomplete: filled, with the line', () => {
     render(<Button missing={missing}>Save</Button>)

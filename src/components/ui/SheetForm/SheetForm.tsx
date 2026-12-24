@@ -11,7 +11,7 @@ export interface SheetFormProps {
   submitLabel: string
   /** Shows the spinner on the main button and keeps double taps out. */
   pending?: boolean
-  /** What still has to be filled in: the button stays solid, and tapping it says so and moves to the field (see Button). */
+  /** What still has to be filled in: the button stays filled, and tapping it says so and moves to the field (see Button). */
   missing?: MissingField | null
   /** Only for "not possible now" (offline, balances frozen). For an incomplete form use `missing`. */
   submitDisabled?: boolean

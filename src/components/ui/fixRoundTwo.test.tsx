@@ -79,7 +79,7 @@ describe('a number box holding something that is not a number', () => {
     const box = screen.getByLabelText('Nights')
     type(box, '', true)
     const button = screen.getByRole('button', { name: 'Save' })
-    expect(button.hasAttribute('data-tonal')).toBe(true)
+    expect(button.hasAttribute('data-incomplete')).toBe(true)
     fireEvent.click(button)
     fireEvent.submit(box.closest('form')!)
     expect(save).not.toHaveBeenCalled()

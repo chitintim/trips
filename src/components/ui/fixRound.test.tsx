@@ -31,7 +31,7 @@ describe('Button missing', () => {
     const button = screen.getByRole('button', { name: 'Save' })
     const note = () => document.getElementById(button.getAttribute('aria-describedby')!)!
     expect(note().textContent).toBe('Add an amount.')
-    expect(note().className).toContain('--text-muted')
+    expect(note().className).toContain('--text-secondary')
     expect(note().className).toContain('min-h-5')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(button.className).not.toContain('disabled:opacity')

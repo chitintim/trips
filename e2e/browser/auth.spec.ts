@@ -87,8 +87,8 @@ test('a realtime socket that cannot connect does not break the page', async ({ p
 })
 
 /**
- * Sign-in, sign-up and reset are the documented exception to "a main button is tonal while something is missing": they keep a
- * filled button while empty, because a password manager can fill the boxes without the page hearing of it.
+ * Sign-in, sign-up and reset give their button no "missing" line: a password manager can fill the boxes without the page hearing
+ * of it, so they say what is missing only after a submit.
  */
 const autofill = (page: Page, name: string, value: string, events: string[]) =>
   page.locator(`input[name="${name}"]`).evaluate(
@@ -112,7 +112,7 @@ for (const events of [[], ['change']]) {
   })
 }
 
-const filled = (button: Locator) => expect(button).not.toHaveAttribute('data-tonal')
+const filled = (button: Locator) => expect(button).not.toHaveAttribute('data-incomplete')
 
 test('sign-in while empty: a filled button, and a tap says what is missing and moves to it', async ({ page }) => {
   await page.goto('/login')

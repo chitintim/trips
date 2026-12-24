@@ -5,17 +5,16 @@ import { Button, DataList, Modal, SheetDone, SheetForm } from '.'
 import { linkName } from '../../lib/readableTitle'
 
 describe('a main button while something is missing', () => {
-  it('is tonal, not filled and not disabled, and filled once complete; it stays the same element', () => {
+  it('is filled, not disabled, and the same once complete; it stays the same element', () => {
     const { rerender } = render(<Button missing={{ text: 'Add an amount.' }}>Add expense</Button>)
     const button = screen.getByRole('button') as HTMLButtonElement
-    expect(button.hasAttribute('data-tonal')).toBe(true)
-    expect(button.className).toContain('bg-[var(--action-soft)]')
-    expect(button.className).not.toContain('bg-[var(--action)]')
+    expect(button.hasAttribute('data-incomplete')).toBe(true)
+    expect(button.className).toContain('bg-[var(--action)]')
     expect(button.disabled).toBe(false)
     expect(screen.getByText('Add an amount.')).toBeTruthy()
     rerender(<Button missing={null}>Add expense</Button>)
     expect(screen.getByRole('button')).toBe(button)
-    expect(button.hasAttribute('data-tonal')).toBe(false)
+    expect(button.hasAttribute('data-incomplete')).toBe(false)
     expect(button.className).toContain('bg-[var(--action)]')
   })
 })

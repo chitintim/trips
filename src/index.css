@@ -627,3 +627,9 @@ body:has([aria-modal='true']) .toast-stack {
   border-top-width: 0;
   border-bottom-width: 0;
 }
+
+/* A group a main button sent the person to (Button's `missing`): a text box says it with aria-invalid, a group with an outline. */
+[data-missing] {
+  outline: 2px solid var(--danger);
+  outline-offset: 4px;
+}

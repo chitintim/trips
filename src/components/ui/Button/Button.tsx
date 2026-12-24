@@ -1,5 +1,7 @@
 import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useId, useRef, useState } from 'react'
 import { useOnline } from '../../../lib/useOnline'
+import { Icon } from '../Icon'
+import { focusThing, isField } from '../focusThing'
 
 // ============================================================================
 // TYPES
@@ -7,8 +9,8 @@ import { useOnline } from '../../../lib/useOnline'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /**
-   * - primary: filled. At most one on a screen or sheet, named for what it does.
-   *   While something is `missing` it is drawn tonal instead (soft teal, teal outline and words): a tap still says what is missing. It is filled once complete.
+   * - primary: filled, always: complete or not. At most one on a screen or sheet, named for what it does.
+   *   What is `missing` is named under it, and a tap goes there.
    * - secondary: outlined. The alternative.
    * - quiet: teal text, no box. "See all 12", "Change the rate".
    * - danger: filled red. Only the last step of "Are you sure?".
@@ -49,7 +51,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
   /**
    * What still has to be filled in. The button keeps its full colour; tapping it does not call `onClick` but says `text` under the button and moves to the
-   * field with id `field`. Use this instead of `disabled` whenever the person can put it right; keep `disabled` for "not possible now" (offline, saving).
+   * field (or group) with id `field`. Use this whenever the person can put it right on this screen.
    *
    * Passing the prop at all (also `null`) keeps a line's space under the button, so nothing jumps when the form becomes complete. Pass `null`, never
    * `undefined`, for "nothing missing": leaving the prop out draws a bare button, and switching between the two would remount it.
@@ -135,6 +137,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     useEffect(() => {
       const field = markedField ? document.getElementById(markedField) : null
       if (!field) return
+      // A group of choices cannot be "invalid": it gets an outline (index.css) instead.
+      const group = !isField(field)
+      if (group) field.setAttribute('data-missing', '')
       const ids = () => (field.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id && id !== noteId)
       field.setAttribute('aria-describedby', [...ids(), noteId].join(' '))
       // The line is showing as an error, so the field says it is wrong too.
@@ -143,6 +148,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       return () => {
         // The shared fields draw their own error under `<id>-error`: while that shows, the field stays marked.
         if (entry) field.setAttribute('aria-invalid', String(!!document.getElementById(`${markedField}-error`)))
+        if (group) field.removeAttribute('data-missing')
         const rest = ids().join(' ')
         if (rest) field.setAttribute('aria-describedby', rest)
         else field.removeAttribute('aria-describedby')
@@ -156,7 +162,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       if (missing) {
         e.preventDefault() // a submit button must not submit either
         setShowMissing(true)
-        if (missing.field) document.getElementById(missing.field)?.focus()
+        if (missing.field) focusThing(document.getElementById(missing.field), { block: 'center' })
         return
       }
       if (busyRef.current) {
@@ -185,7 +191,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       transition-colors duration-150
       press-scale
       focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]
-      disabled:cursor-not-allowed ${missing && !disabled ? '' : 'disabled:opacity-50'} ${offline || isLoading ? 'cursor-not-allowed opacity-50' : ''}
+      disabled:cursor-not-allowed ${disabled ? 'disabled:opacity-50' : ''} ${offline || isLoading ? 'cursor-not-allowed opacity-50' : ''}
       select-none
       ${fullWidth ? 'w-full' : ''}
     `
@@ -205,16 +211,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       'danger-quiet': 'text-[var(--text-danger)] hover:bg-[var(--surface-danger-soft)] active:bg-[var(--surface-danger-soft)]',
     }
 
-    // Not ready is said by the look as well as by the line under it: never grey, never faded, still a button.
-    // A button that cannot be used at all (`disabled`) is a different thing and looks it: faded, with no outline and no line.
-    const tonal = resolvedVariant === 'primary' && !!missing && !unusable
-    const look = tonal
-      ? 'border border-[var(--action)] bg-[var(--action-soft)] text-[var(--text-action)] hover:border-[var(--action-pressed)] active:border-[var(--action-pressed)]'
-      : variantStyles[resolvedVariant]
     const buttonClasses = `
       ${baseStyles}
       ${sizeStyles[size]}
-      ${look}
+      ${variantStyles[resolvedVariant]}
       ${className}
     `.trim().replace(/\s+/g, ' ')
 
@@ -225,7 +225,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         type="button"
         disabled={isDisabled}
         aria-busy={showSpinner || undefined}
-        data-tonal={tonal ? '' : undefined}
+        data-incomplete={missing && !unusable ? '' : undefined}
         data-write={write ? '' : undefined}
         aria-disabled={offline || isLoading || undefined}
         className={buttonClasses}
@@ -277,9 +277,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <span className={`inline-flex min-w-0 flex-col gap-1 ${fullWidth ? 'w-full' : ''}`}>
         {button}
-        <span id={noteId} className={`block min-h-5 text-center text-meta text-pretty ${showMissing && missing ? 'text-[var(--text-danger)]' : 'text-[var(--text-muted)]'}`}>
-          {/* A new element on the tap, so that it is read out. */}
-          {missing && !unusable && (showMissing ? <span role="alert">{missing.text}</span> : missing.text)}
+        <span id={noteId} className={`block min-h-5 text-center text-meta text-pretty ${showMissing && missing ? 'text-[var(--text-danger)]' : 'text-[var(--text-secondary)]'}`}>
+          {/* A new element on the tap, so that it is read out. Red only after a tap. */}
+          {missing && !unusable && (showMissing ? (
+            <span role="alert" className="inline-flex items-start justify-center gap-1">
+              <Icon name="error" size={20} />
+              <span>{missing.text}</span>
+            </span>
+          ) : missing.text)}
         </span>
       </span>
     )

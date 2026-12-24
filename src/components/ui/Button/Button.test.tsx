@@ -91,9 +91,9 @@ describe('Button type', () => {
 describe('Button: a disabled or offline button is not drawn like one that is only waiting to be filled in', () => {
   const missing = { text: 'Add a title.' }
 
-  it('incomplete: the soft look and the line', () => {
+  it('incomplete: filled, with the line', () => {
     render(<Button missing={missing}>Save</Button>)
-    expect(screen.getByRole('button').hasAttribute('data-tonal')).toBe(true)
+    expect(screen.getByRole('button').hasAttribute('data-incomplete')).toBe(true)
     expect(screen.getByText('Add a title.')).toBeTruthy()
   })
 
@@ -104,7 +104,7 @@ describe('Button: a disabled or offline button is not drawn like one that is onl
       </Button>
     )
     const button = screen.getByRole('button')
-    expect(button.hasAttribute('data-tonal')).toBe(false)
+    expect(button.hasAttribute('data-incomplete')).toBe(false)
     expect(button.className).toContain('disabled:opacity-50')
     expect(button.className).not.toContain('border-[var(--action)]')
     expect(screen.queryByText('Add a title.')).toBeNull()

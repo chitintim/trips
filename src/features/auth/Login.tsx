@@ -1,8 +1,7 @@
 // one-primary: one form is shown at a time
 //
-// The documented exception to "a main button is tonal while something is missing": sign-in, sign-up and reset keep a filled
-// button while empty, because a password manager can fill the boxes without the page hearing of it. A submit reads the boxes
-// (lib/filledValue), says what is missing under the first such box and moves there.
+// Sign-in, sign-up and reset give their button no `missing` line: a password manager can fill the boxes without the page
+// hearing of it. A submit reads the boxes (lib/filledValue), says what is missing under the first such box and moves there.
 import { useState, useEffect, FormEvent } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'

@@ -95,7 +95,6 @@ test('"Split it like last time" is a quiet button under the split line, and chan
   await page.getByRole('button', { name: /^Add expense/ }).first().click()
   const sheet = page.getByRole('dialog').last()
   const again = sheet.getByRole('button', { name: /^Split it like last time: you$/ })
-  const split = sheet.getByRole('button', { name: /^Split equally between/ })
   await expect(again).toBeVisible()
   // Both read at once: the sheet may still be moving.
   const gap = await sheet.evaluate((d) => {

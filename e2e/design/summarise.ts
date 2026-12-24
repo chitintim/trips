@@ -2,6 +2,7 @@
 /** After the run: index.json for the shots, and one summary across every screen's measurements. */
 import fs from 'node:fs'
 import path from 'node:path'
+import { folderProblems, listProblems, readIndex } from './folder'
 import { MEASUREMENTS, SHOTS, TRIP_SET } from './out'
 // @ts-expect-error -- a plain script with no types
 import { rolesAndStates } from './check.mjs'
@@ -27,18 +28,18 @@ const notes = (run: string) => `# Before you look
 - Links show the live address. The map pictures and receipts are drawings made for this run.
 `
 
-export default function summarise() {
-  const parts = path.join(SHOTS, '.index')
-  if (!fs.existsSync(parts)) return
-  const index = fs.readdirSync(parts).sort().flatMap((f) => JSON.parse(fs.readFileSync(path.join(parts, f), 'utf8')))
-  index.sort((a: any, b: any) => a.file.localeCompare(b.file))
+export default async function summarise() {
+  if (!fs.existsSync(path.join(SHOTS, '.index'))) return
+  const index = readIndex(SHOTS)
   fs.writeFileSync(path.join(SHOTS, TRIP_SET ? `index-${TRIP_SET}.json` : 'index.json'), JSON.stringify(index, null, 2))
-  fs.rmSync(parts, { recursive: true, force: true })
   if (TRIP_SET) return
+  const problems = folderProblems(SHOTS, index)
+  // Only a full run can be asked for every screen. (Imported here: screens.ts brings the whole test harness with it.)
+  if (!process.env.DESIGN_PARTIAL) problems.push(...listProblems((await import('./screens')).SCREENS, index))
   fs.writeFileSync(path.join(SHOTS, 'READ-ME-FIRST.md'), notes(new Date().toISOString().slice(0, 10)))
 
   const files = fs.readdirSync(MEASUREMENTS).filter((f) => f.endsWith('.json')).sort()
-  if (files.length === 0) return
+  if (files.length === 0) return fail(problems)
   const all = files.map((f) => ({ name: f.replace('.json', ''), ...JSON.parse(fs.readFileSync(path.join(MEASUREMENTS, f), 'utf8')) }))
   const maps = () => new Map<string, { n: number; screens: Set<string> }>()
   const type = maps()
@@ -109,6 +110,11 @@ export default function summarise() {
     '',
   ]
   fs.writeFileSync(path.join(MEASUREMENTS, '_summary.md'), out.join('\n\n'))
+  fail(problems)
+}
+
+function fail(problems: string[]) {
+  if (problems.length) throw new Error(`The capture folder is not what it should be (${problems.length}):\n${problems.slice(0, 40).join('\n')}`)
 }
 
 function round1(n: number) {

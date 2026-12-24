@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test'
 import { sessionFor, type MockBackend } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
+import { expect } from '../support/test'
 import { D, NOW, NOW_DURING, P, at, dashboardFor, makeDesignDb } from '../support/fixtures/design/db'
 import { VIEWER_ID, type Screen } from './screens'
 import { TRIP_SET } from './out'
@@ -188,9 +189,34 @@ export async function openScreen(page: Page, mock: MockBackend, screen: Screen, 
   }
   await screen.act?.(ctx)
   if (!screen.busy) await page.waitForLoadState('networkidle')
-  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  if (!screen.busy) await page.evaluate(() => document.fonts.ready.then(() => undefined))
   await page.waitForTimeout(500)
   // Some cards arrive after the network first goes quiet: wait for the loading rows to go and the mock to have answered.
   if (!screen.busy) await settled(page, mock, `${screen.nn} ${screen.screen} ${screen.state} (${screen.viewer})`)
+  await wordsAreThere(page, screen)
   return steps
+}
+
+/** What can be read on the top layer: the last sheet if there is one, else the page, with what is typed into its boxes, and any toast. */
+export function readable(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const top = ([...document.querySelectorAll<HTMLElement>('[role="dialog"]')].pop() ?? document.body) as HTMLElement
+    const said = [...document.querySelectorAll<HTMLElement>('[data-sonner-toast], [role="status"], [role="alert"]')].filter((el) => !top.contains(el) && el.getClientRects().length > 0)
+    const boxes = [...top.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input:not([type="hidden"]), textarea, select')].filter((el) => el.getClientRects().length > 0).map((el) => el.value)
+    // A pop-up is put at the end of the page, outside the app and outside any sheet.
+    const popped = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el.id !== 'root' && el !== top && !el.contains(top) && !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName) && el.getClientRects().length > 0)
+    return [top.innerText, ...said.map((el) => el.innerText), ...popped.map((el) => el.innerText), ...boxes].join('\n').replace(/[ \t\u00a0]+/g, ' ')
+  })
+}
+
+const has = (text: string, word: string | RegExp) => (typeof word === 'string' ? text.replace(/\s+/g, ' ').includes(word.replace(/\s+/g, ' ')) : word.test(text))
+
+/** The words of wanted.ts, before any picture: all of those that must be there, and none of those that must not. */
+async function wordsAreThere(page: Page, screen: Screen) {
+  const label = `${screen.nn} ${screen.screen} ${screen.state}`
+  for (const word of screen.words ?? []) await expect.poll(async () => has(await readable(page), word) || (await readable(page)).slice(0, 1500), { message: `${label}: "${word}" must be readable`, timeout: 7000 }).toBe(true)
+  if (screen.absent?.length) {
+    const text = await readable(page)
+    expect(screen.absent.filter((word) => has(text, word)).map(String), `${label}: must not be said`).toEqual([])
+  }
 }

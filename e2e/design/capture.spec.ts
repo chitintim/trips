@@ -10,10 +10,11 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../support/test'
 import { SCREENS, type Screen } from './screens'
-import { openScreen } from './prepare'
+import { openScreen, readable } from './prepare'
+import { forget } from './folder'
 import { filledSweep, judged, measure, measureEnds } from './measure'
 import { emptyPictures, LIVE_HOST, scrollSheet, sheetBehind, sheetOverflow, showLiveHost } from './pictures'
-import { BOTH_SETS_SCREENS, MEASUREMENTS, SHOTS, TRIP_SET, TRIP_SET_SCREENS } from './out'
+import { BOTH_SETS_SCREENS, MEASUREMENTS, TEXT, SHOTS, TRIP_SET, TRIP_SET_SCREENS } from './out'
 
 /** What the page shows at the moment of a picture: loading rows or words still there, and the sheets open (top one last), by name. */
 const atShot = (page: Page) =>
@@ -54,8 +55,12 @@ for (const { screen, set } of JOBS) {
     const steps = await openScreen(page, mock, screen, set)
     if (set) expect(await page.locator('html').getAttribute('data-trip-set')).toBe(set)
 
+    // The words on the screen beside the pictures, for whoever cannot look at them.
+    if (project === 'iphone-light' && !set) fs.writeFileSync(path.join(TEXT, `${id}--${screen.viewer}.txt`), `${screen.url}\n\n${await readable(page)}\n`)
+
     const base = `${id}--${screen.viewer}--${profile}-${scheme}${set ? `--${set}` : ''}`
     const entries: any[] = []
+    if (!narrow) forget(SHOTS, base)
     const viewport = page.viewportSize()!
     const shoot = async (kind: 'viewport' | 'full' | 'end') => {
       const file = `${base}${kind === 'viewport' ? '' : `--${kind}`}.png`
@@ -85,7 +90,7 @@ for (const { screen, set } of JOBS) {
     }
     if (screen.reachable) await page.evaluate(scrollSheet, false)
     // Signing out of the admin screens is in words and on the first screen.
-    if (screen.screen === 'admin') await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeInViewport()
+    if (screen.screen === 'admin' && !screen.state.endsWith('not-available')) await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeInViewport()
     // The numbers come first: the pictures change the address a link shows. The extra colour pictures have none of their own.
     if (!set || TRIP_SET) {
       const data = { ...(await page.evaluate(measure)) } as any

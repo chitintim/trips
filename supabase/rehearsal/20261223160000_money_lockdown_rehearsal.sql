@@ -69,7 +69,8 @@ SET LOCAL statement_timeout = '120s';
 --                         expenses.updated_at in the same transaction (claims, "That's everything" answers, shared or cleared leftovers ...), so the version check sees it.
 --   DELETED ACCOUNTS are not this file's job: 20261223120000_data_rights guards the money tables themselves (users.deleted_at), so every function here and every direct write is covered. Without
 --                         that file no account can be deleted.
---   record_payment        REPLACED (live body + one argument, p_ask_duplicate, default false): when true and the same payment was recorded in the last 10 minutes it writes NOTHING and refuses
+--   record_payment        REPLACED (live body + one argument, p_ask_duplicate, default false; it and add_settlement_carryover refuse a three-decimal trip currency,
+--                         hint three_decimal_base): when true and the same payment was recorded in the last 10 minutes it writes NOTHING and refuses
 --                         with hint possible_duplicate (the screen then asks). Left out, as by a tab open on today's front end, it behaves as before. The 9-argument signature is dropped.
 --   client_direct_writes  now also counts direct writes to expenses, expense_allocation_links, settlements and settlement_carryovers (part B's gate reads it).
 --
@@ -1383,6 +1384,9 @@ BEGIN
   IF NOT (coalesce(public.is_trip_organizer(p_trip_id, v_uid), false) AND coalesce(public.can_view_trip(p_source_trip_id, v_uid), false)) THEN
     RAISE EXCEPTION 'Only an organiser of this trip can bring a balance over from another trip.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
+  IF EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND public.currency_exponent(t.base_currency) > 2) THEN
+    RAISE EXCEPTION 'A balance can''t be brought into a trip whose currency has three decimals: payments are kept with two.' USING ERRCODE = '22023', HINT = 'three_decimal_base';
+  END IF;
   IF p_amount IS NULL OR p_amount <= 0 OR p_amount >= 100000000 OR round(p_amount, 2) <> p_amount OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$' THEN
     RAISE EXCEPTION 'That amount is not valid.' USING ERRCODE = '22023', HINT = 'bad_amount';
   END IF;
@@ -1457,6 +1461,10 @@ BEGIN
 
   IF NOT coalesce(public.is_trip_participant(p_trip_id, v_uid), false) THEN
     RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'not_member';
+  END IF;
+  -- settlements.amount keeps two decimals, so a currency with three would be stored other than shown (20261224140000 keeps trips out of those currencies)
+  IF v_exp > 2 THEN
+    RAISE EXCEPTION 'Payments can''t be written down on a trip in %: it has three decimals and payments are kept with two. Change the trip''s currency first.', v_base USING ERRCODE = '22023', HINT = 'three_decimal_base';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = CASE WHEN v_uid = v_from THEN v_to ELSE v_from END) THEN
     RAISE EXCEPTION 'That person is not on this trip' USING ERRCODE = '22023', HINT = 'not_member';
@@ -1753,7 +1761,7 @@ BEGIN
   FOR i IN 1..5 LOOP
     INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_trip, v_ids[i], (CASE WHEN i = 1 THEN 'organizer' ELSE 'participant' END)::public.participant_role);
   END LOOP;
-  INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_src, v_ids[1], 'participant');
+  INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_src, v_ids[1], 'organizer');   -- the carrier runs the source trip too (20261224140000 holds anybody else to what is owed there)
   UPDATE public.trip_participants SET confirmation_status = 'declined' WHERE trip_id = v_trip AND user_id = v_ids[4];
   UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND user_id = v_ids[5];
   PERFORM pg_temp.rh_rec('setup', true);

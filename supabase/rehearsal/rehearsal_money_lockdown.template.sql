@@ -68,7 +68,7 @@ BEGIN
   FOR i IN 1..5 LOOP
     INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_trip, v_ids[i], (CASE WHEN i = 1 THEN 'organizer' ELSE 'participant' END)::public.participant_role);
   END LOOP;
-  INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_src, v_ids[1], 'participant');
+  INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_src, v_ids[1], 'organizer');   -- the carrier runs the source trip too (20261224140000 holds anybody else to what is owed there)
   UPDATE public.trip_participants SET confirmation_status = 'declined' WHERE trip_id = v_trip AND user_id = v_ids[4];
   UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND user_id = v_ids[5];
   PERFORM pg_temp.rh_rec('setup', true);

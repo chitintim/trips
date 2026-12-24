@@ -60,7 +60,8 @@ SET LOCAL statement_timeout = '60s';
 --      owes and its receiver is still owed there, or removed. The to-do, the attention list and the payment reminder all read those rows. The trip stays frozen. Where that
 --      would leave somebody there owed, and somebody else owing, with nothing listed between them, a payment between the two is listed instead. Changing the list
 --      takes somebody who organises the source trip (hint not_allowed). If it still would not cover everybody it did, the line is refused (hint carry_breaks_list).
---   4. The error log stores no invite code: "/join/<code>" in a report's address, message or stack loses the code (security review 127, note 7).
+--   4. The error log stores no invite or receipt claim code: "/join/<code>" and "/claim/<code>" in a report's address, message or stack lose the code (security
+--      review 127, note 7; 160, note 3).
 --
 -- DEPENDS ON: 20261221130000 (the ledger) and 20261223150000 (add_settlement_carryover). NOT on the money lockdown: before or after it.
 -- REPLACES, from its only definition: trip_ledger_minor(uuid) (20261221130000, md5 of prosrc 472a844a4933ded13c9348733ca0d4dd).
@@ -575,7 +576,7 @@ DROP TRIGGER IF EXISTS a_deleted_money_caller ON public.settlements;
 CREATE TRIGGER a_deleted_money_caller BEFORE INSERT ON public.settlements FOR EACH ROW EXECUTE FUNCTION public.guard_deleted_money_caller();
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- 4. No invite code in the error log
+-- 4. No invite code and no claim code in the error log
 -- ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.scrub_client_error()
 RETURNS trigger
@@ -583,9 +584,9 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  NEW.url := regexp_replace(NEW.url, '(/join/)[^/?#[:space:]:)]+', '\1<code>', 'g');
-  NEW.message := regexp_replace(NEW.message, '(/join/)[^/?#[:space:]:)]+', '\1<code>', 'g');
-  NEW.stack := regexp_replace(NEW.stack, '(/join/)[^/?#[:space:]:)]+', '\1<code>', 'g');
+  NEW.url := regexp_replace(NEW.url, '(/(join|claim)/)[^/?#[:space:]:)]+', '\1<code>', 'g');
+  NEW.message := regexp_replace(NEW.message, '(/(join|claim)/)[^/?#[:space:]:)]+', '\1<code>', 'g');
+  NEW.stack := regexp_replace(NEW.stack, '(/(join|claim)/)[^/?#[:space:]:)]+', '\1<code>', 'g');
   RETURN NEW;
 END
 $$;

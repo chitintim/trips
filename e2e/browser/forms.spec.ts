@@ -235,17 +235,17 @@ for (const sheet of SHEETS) {
   }
 }
 
-test('the save button is tonal while something is missing, and filled once it is all there', async ({ page }) => {
+test('the save button says it is incomplete while something is missing, and filled once it is all there', async ({ page }) => {
   await page.goto(`${T}/money`)
   await openAddExpense(page)
   const save = dialog(page).locator('button[type="submit"]')
-  await expect(save).toHaveAttribute('data-tonal', '')
+  await expect(save).toHaveAttribute('data-incomplete', '')
   await expect(save).toBeEnabled()
   await expect.poll(() => background(save)).toBe(await token(page, '--action-soft'))
   await page.getByRole('textbox', { name: 'Amount' }).fill('12,50')
-  await expect(save).toHaveAttribute('data-tonal', '')
+  await expect(save).toHaveAttribute('data-incomplete', '')
   await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
-  await expect(save).not.toHaveAttribute('data-tonal')
+  await expect(save).not.toHaveAttribute('data-incomplete')
   // The pointer is elsewhere, so this is the resting colour and not the pressed one.
   await page.mouse.move(0, 0)
   await expect.poll(() => background(save)).toBe(await token(page, '--action'))

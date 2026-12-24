@@ -26,9 +26,9 @@ async function reload(page: Page) {
 }
 const refresh = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
-/** The filled or tonal buttons on screen. */
+/** The filled buttons on screen. */
 const mains = (page: Page) =>
-  page.locator('button:visible').evaluateAll((all) => all.filter((b) => b.className.includes('bg-[var(--action)]') || b.hasAttribute('data-tonal')).map((b) => (b.textContent ?? '').trim()))
+  page.locator('button:visible').evaluateAll((all) => all.filter((b) => b.className.includes('bg-[var(--action)]')).map((b) => (b.textContent ?? '').trim()))
 
 async function fits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
@@ -57,7 +57,7 @@ test('picks not yet saved come back after a reload, and are forgotten once saved
   await reload(page)
   await expect(page.getByText(KEPT)).toBeVisible()
   await expect(page.getByText('You: 1/2')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Save my items' })).not.toHaveAttribute('data-tonal', '')
+  await expect(page.getByRole('button', { name: 'Save my items' })).not.toHaveAttribute('data-incomplete', '')
   await fitsEverywhere(page)
 
   claim(mock, ID.pat, 'Yakitori', 1, 10)
@@ -80,7 +80,7 @@ test('a kept pick for an item that has gone is dropped, and the page says so', a
   await expect(page.getByText('You: 1/2')).toHaveCount(1)
 })
 
-test('one filled or tonal button, at the top and at the end, at 390 and 320', async ({ page, mock }) => {
+test('one filled button, at the top and at the end, at 390 and 320', async ({ page, mock }) => {
   sendToTable(mock)
   await signIn(page, mock, 'participant')
   await page.goto(`/claim/${CLAIM_CODE}`)

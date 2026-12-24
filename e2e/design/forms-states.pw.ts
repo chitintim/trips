@@ -1,12 +1,8 @@
 /**
- * Every form of the capture list that opens with something still to be filled in: its main button is tonal (a red outline for what cannot be undone), the
- * line saying what is missing is there before any tap, and once it is filled in the same button is filled.
+ * Every form of the capture list that opens with something still to be filled in (142, 1.5): its main button is filled exactly as when complete (a red
+ * outline for what cannot be undone), the line saying what is missing is there before any tap, and a tap goes to what is missing without saving.
  *
- * THE EXCEPTION: sign-in, sign-up and reset keep a filled button while empty. A password manager fills them without telling the page, and a button
- * that waits for the page to know would refuse the first tap. Their rule (filled, and a submit moves to the first box missing) is asserted in
- * e2e/browser/auth.spec.ts.
- *
- * The soft (tonal) look is measured here too, in light and dark.
+ * Sign-in, sign-up and reset give their button no line, because a password manager fills the boxes without telling the page (e2e/browser/auth.spec.ts).
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../support/test'
@@ -71,13 +67,13 @@ const paint = (el: Element) => {
     return getComputedStyle(probe).backgroundColor
   }
   const colour = getComputedStyle(el).backgroundColor
-  const out = colour === of('--action') ? 'filled' : colour === of('--danger') ? 'red' : el.hasAttribute('data-tonal') ? 'tonal' : 'outlined'
+  const out = colour === of('--action') ? 'filled' : colour === of('--danger') ? 'red' : 'outlined'
   probe.remove()
   return out
 }
 
-/** WCAG contrast of the soft button's words on its tint and of its outline and tint against what is behind it. */
-const softContrast = (el: Element) => {
+/** The button's look and the line under it, with WCAG contrasts against what is really behind each. */
+const look = (el: Element) => {
   const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
   const lum = (colour: string) => {
     ctx.fillStyle = colour
@@ -89,43 +85,89 @@ const softContrast = (el: Element) => {
     const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m)
     return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100
   }
-  let behind = el.parentElement
-  while (behind && getComputedStyle(behind).backgroundColor === 'rgba(0, 0, 0, 0)') behind = behind.parentElement
+  const behindOf = (node: Element) => {
+    let behind = node.parentElement
+    while (behind && getComputedStyle(behind).backgroundColor === 'rgba(0, 0, 0, 0)') behind = behind.parentElement
+    return getComputedStyle(behind ?? document.body).backgroundColor
+  }
   const s = getComputedStyle(el)
-  const under = getComputedStyle(behind ?? document.body).backgroundColor
-  return { words: ratio(s.color, s.backgroundColor), outline: ratio(s.borderTopColor, under), tint: ratio(s.backgroundColor, under), border: s.borderTopWidth, opacity: s.opacity }
+  const line = (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)).find((n) => n?.textContent)
+  return {
+    same: [s.backgroundColor, s.color, `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, s.opacity],
+    fill: ratio(s.backgroundColor, behindOf(el)),
+    words: ratio(s.color, s.backgroundColor),
+    opacity: s.opacity,
+    line: line ? { contrast: ratio(getComputedStyle(line).color, behindOf(line)), gap: Math.round(line.getBoundingClientRect().top - el.getBoundingClientRect().bottom) } : null,
+  }
 }
 
+/** Buttons that are soft teal and are not a chosen thing: none may be. */
+const softButtons = () => {
+  const probe = document.body.appendChild(document.createElement('i'))
+  probe.style.backgroundColor = 'var(--action-soft)'
+  const soft = getComputedStyle(probe).backgroundColor
+  probe.remove()
+  return [...document.querySelectorAll('button')]
+    .filter((b) => !b.matches('.chip, [role="tab"], [role="radio"], [role="checkbox"], [role="option"], [aria-pressed], [aria-current]') && !b.closest('[role="radiogroup"], .rounded-card.outline'))
+    .filter((b) => b.hasAttribute('data-tonal') || getComputedStyle(b).backgroundColor === soft)
+    .map((b) => (b.textContent ?? '').trim())
+}
+
+const scoped = async (page: Page) => ((await page.getByRole('dialog').count()) > 0 ? top(page) : page.locator('body'))
+
 for (const scheme of ['light', 'dark'] as const) {
-  for (const form of FORMS.filter((f) => !f.danger)) {
-    test(`${form.nn} ${scheme}: the soft button reads, and is not mistaken for a disabled one`, async ({ page, mock }, info) => {
+  for (const form of FORMS) {
+    test(`${form.nn} ${scheme}: filled while incomplete exactly as when complete, with what is missing under it`, async ({ page, mock }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await openScreen(page, mock, SCREENS.find((s) => s.nn === form.nn)!)
-      const button = ((await page.getByRole('dialog').count()) > 0 ? top(page) : page.locator('body')).getByRole('button', { name: form.button }).last()
-      await expect.poll(() => button.evaluate(paint)).toBe('tonal')
-      const seen = await button.evaluate(softContrast)
-      info.annotations.push({ type: 'soft', description: JSON.stringify(seen) })
-      // AA for the words with room to spare; the outline is what tells the control from its background (3:1 for a control's edge).
-      expect(seen.words).toBeGreaterThanOrEqual(5.5)
-      expect(seen.outline).toBeGreaterThanOrEqual(3)
-      // More than colour sets it apart from a disabled control, which is faded and has no outline and no line.
-      expect(seen.border).toBe('1px')
-      expect(seen.opacity).toBe('1')
+      const scope = await scoped(page)
+      const button = scope.getByRole('button', { name: form.button }).last()
+      await expect.poll(() => button.evaluate(paint)).toBe(form.danger ? 'outlined' : 'filled')
+      await expect(scope.getByText(form.line).first()).toBeVisible()
+      if (form.danger) await expect(top(page).getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+      expect(await page.evaluate(softButtons)).toEqual([])
+      const before = await button.evaluate(look)
       await expect(button).toBeEnabled()
+      expect(before.opacity).toBe('1')
+      if (!form.danger) {
+        expect(before.fill).toBeGreaterThanOrEqual(4.5)
+        expect(before.words).toBeGreaterThanOrEqual(4.5)
+      }
+      expect(before.line!.contrast).toBeGreaterThanOrEqual(4.5)
+      expect(before.line!.gap).toBeLessThanOrEqual(8)
+
+      await form.complete(page)
+      await expect.poll(() => button.evaluate((el) => `${el.textContent} | ${el.parentElement!.textContent}`)).not.toContain(form.line)
+      await expect.poll(() => button.evaluate(paint)).toBe(form.danger ? 'red' : 'filled')
+      if (!form.danger) {
+        await page.mouse.move(0, 0)
+        await expect.poll(async () => (await button.evaluate(look)).same).toEqual(before.same)
+      }
     })
   }
 }
 
 for (const form of FORMS) {
-  test(`${form.nn}: tonal with what is missing, then filled`, async ({ page, mock }) => {
+  test(`${form.nn}: a tap while incomplete saves nothing and goes to what is missing`, async ({ page, mock }) => {
     await openScreen(page, mock, SCREENS.find((s) => s.nn === form.nn)!)
-    const inSheet = (await page.getByRole('dialog').count()) > 0
-    const button = (inSheet ? top(page) : page.locator('body')).getByRole('button', { name: form.button }).last()
-    await expect.poll(() => button.evaluate(paint)).toBe(form.danger ? 'outlined' : 'tonal')
-    await expect((inSheet ? top(page) : page.locator('body')).getByText(form.line).first()).toBeVisible()
-    if (form.danger) await expect(top(page).getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
-    await form.complete(page)
-    await expect.poll(() => button.evaluate((el) => `${el.textContent} | ${el.parentElement!.textContent}`)).not.toContain(form.line)
-    await expect.poll(() => button.evaluate(paint)).toBe(form.danger ? 'red' : 'filled')
+    const scope = await scoped(page)
+    const button = scope.getByRole('button', { name: form.button }).last()
+    const writes: string[] = []
+    page.on('request', (r) => {
+      if (r.method() !== 'GET' && r.method() !== 'HEAD' && /\/(rest|functions|auth|storage)\/v1\//.test(r.url())) writes.push(`${r.method()} ${r.url()}`)
+    })
+    await button.click()
+    const alert = scope.getByRole('alert').filter({ hasText: form.line })
+    await expect(alert).toHaveCount(1)
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const at = document.activeElement as HTMLElement
+          const r = at.getBoundingClientRect()
+          return at.matches('input, select, textarea, button, [role="radio"], [role="checkbox"]') && !at.matches('[type="submit"]') && r.top >= 0 && r.bottom <= window.innerHeight
+        })
+      )
+      .toBe(true)
+    expect(writes).toEqual([])
   })
 }

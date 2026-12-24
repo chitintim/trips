@@ -99,12 +99,12 @@ const screens: Array<[string, Who, string, (page: Page) => Promise<void>, Extra?
     },
   ],
   [
-    'a form with something missing (tonal button)',
+    'a form with something missing (incomplete)',
     'organiser',
     `${T}/money`,
     async (p) => {
       await openAddExpense(p)
-      await expect(dialog(p).locator('button[type="submit"][data-tonal]')).toBeEnabled()
+      await expect(dialog(p).locator('button[type="submit"][data-incomplete]')).toBeEnabled()
     },
   ],
   [

@@ -533,7 +533,7 @@ const yen = () =>
 const readsYen = (mock: MockBackend) => mock.override({ match: (t) => t === 'functions/parse-receipt', body: { success: true, data: yen() }, times: 1 })
 const itemise = (page: Page) => editor(page).getByRole('button', { name: /^Itemise ·/ })
 
-/** The buttons in the open sheet that stand out: filled, or tonal. */
+/** The buttons in the open sheet that stand out: filled. */
 const mainButtons = (page: Page) =>
   editor(page).evaluate((d) => {
     const probe = document.createElement('i')
@@ -542,7 +542,7 @@ const mainButtons = (page: Page) =>
     const action = getComputedStyle(probe).backgroundColor
     probe.remove()
     return [...d.querySelectorAll('button')]
-      .filter((b) => !b.hasAttribute('aria-pressed') && (getComputedStyle(b).backgroundColor === action || b.hasAttribute('data-tonal')))
+      .filter((b) => !b.hasAttribute('aria-pressed') && (getComputedStyle(b).backgroundColor === action))
       .map((b) => (b.textContent ?? '').trim())
   })
 
@@ -597,8 +597,8 @@ for (const [choice, currency, shown] of [
     await editor(page).getByRole('button', { name: /^GBP/ }).last().click()
     const question = editor(page).getByText('The receipt was read as ¥2,000. You chose pounds.')
     await expect(question).toBeVisible()
-    // While it stands the main action is tonal, says why, and goes to the question instead of opening or saving anything.
-    await expect(itemise(page)).toHaveAttribute('data-tonal', '')
+    // While it stands the main action is incomplete, says why, and goes to the question instead of opening or saving anything.
+    await expect(itemise(page)).toHaveAttribute('data-incomplete', '')
     await expect.poll(() => mainButtons(page)).toEqual([expect.stringMatching(/Itemise/)])
     await itemise(page).click()
     await expect(editor(page).getByRole('alert').filter({ hasText: 'Answer the question above first.' })).toBeVisible()

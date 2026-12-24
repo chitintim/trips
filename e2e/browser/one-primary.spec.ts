@@ -121,12 +121,12 @@ test.describe('one filled button at most', () => {
     const title = d.getByRole('textbox', { name: 'What was it for?' })
     const was = await title.inputValue()
     await title.fill('')
-    await expect(d.locator('button[type="submit"]')).toHaveAttribute('data-tonal', '')
+    await expect(d.locator('button[type="submit"]')).toHaveAttribute('data-incomplete', '')
     await title.fill(was)
-    await expect(d.locator('button[type="submit"]')).not.toHaveAttribute('data-tonal', '')
+    await expect(d.locator('button[type="submit"]')).not.toHaveAttribute('data-incomplete', '')
     await page.mouse.move(0, 0)
     await one(/^Add ¥/)
-    // The currency question: its answers are equal and unfilled; "Add" waits, tonal.
+    // The currency question: its answers are equal and unfilled; "Add" waits, incomplete.
     await d.getByRole('button', { name: /^Currency: JPY/ }).click()
     await d.getByRole('textbox', { name: 'Search currency' }).fill('GBP')
     await d.getByRole('button', { name: /^GBP/ }).last().click()

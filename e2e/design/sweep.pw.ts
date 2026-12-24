@@ -27,13 +27,13 @@ export const CASES: Array<{ name: string; fails: boolean; html: string }> = [
   { name: 'one scrolled out of view', fails: true, html: sheet('<button class="f">Itemise</button><div style="height:900px"></div><button class="f">Save</button>') },
   { name: 'one scrolled out of view on a page', fails: true, html: '<button class="f">One</button><div style="height:2000px"></div><button class="f">Two</button>' },
   { name: 'one filled by a child', fails: true, html: sheet('<a href="#x" style="padding:0"><span class="f" style="display:block;height:44px;padding:0 16px">Open</span></a>', '<button class="f">Save</button>') },
-  { name: 'one filled and one tonal', fails: true, html: sheet('<button class="f">Itemise</button>', '<button class="t" data-tonal="">Add</button>') },
+  { name: 'a complete one and an incomplete one', fails: true, html: sheet('<button class="f">Itemise</button>', '<button class="f" data-incomplete="">Add</button>') },
   { name: 'red and teal together', fails: true, html: sheet('<button class="red">Delete</button>', '<button class="f">Save</button>') },
   { name: 'a pressed colour counts', fails: true, html: '<button style="background:var(--action-pressed)">Held</button><a href="#x" class="f">Go</a>' },
   { name: 'a bar over the sheet, not part of it', fails: true, html: `${sheet('', '<button class="f">Save</button>')}<div style="position:fixed;top:0;left:0"><button class="f">Undo</button></div>` },
   { name: 'filled on the page under a sheet', fails: false, html: `<button class="f">Add expense</button>${sheet('', '<button class="f">Save</button>')}` },
   { name: 'a chosen chip', fails: false, html: sheet('<button class="f" aria-pressed="true">Food</button><button class="f" role="tab" aria-selected="true">Days</button>', '<button class="f">Save</button>') },
-  { name: 'tonal alone', fails: false, html: sheet('', '<button class="t" data-tonal="">Add</button>') },
+  { name: 'incomplete alone', fails: false, html: sheet('', '<button class="f" data-incomplete="">Add</button>') },
   { name: 'a small filled disc inside a button', fails: false, html: '<button class="f">Save</button><button style="width:80px"><span class="f" style="display:inline-block;width:28px;height:28px"></span></button>' },
 ]
 

@@ -98,7 +98,7 @@ test('no reply to give: the payer keeps "Save my items" with its missing line', 
   await signIn(page, mock, 'organiser')
   await page.goto(`/claim/${CLAIM_CODE}`)
   await expect(page.getByRole('button', { name: 'Save my items' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Save my items' })).toHaveAttribute('data-tonal', '')
+  await expect(page.getByRole('button', { name: 'Save my items' })).toHaveAttribute('data-incomplete', '')
   await expect.poll(() => filled(page)).toEqual([])
   await page.getByRole('button', { name: 'Save my items' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'Tap the items you had first.' })).toBeVisible()

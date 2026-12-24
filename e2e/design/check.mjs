@@ -47,7 +47,7 @@ export function exclusions(screens) {
 
 /**
  * The buttons of all the screens by what they are (measure.ts, `buttonRoles`): how many roles, and for each role and state how many looks it was drawn
- * in. "filled: tonal" and "chip: on" are states of "filled" and "chip"; the red strengths are states of "red".
+ * in. "chip: on" is a state of "chip"; the red strengths are states of "red".
  */
 export function rolesAndStates(screens) {
   const states = new Map()
@@ -96,7 +96,7 @@ export function check(screens, narrow = []) {
   else skipped.push('long text under 16px')
   if (has('filledButtons')) {
     const rows = screens.filter((s) => s.filledButtons.length > 1).map((s) => [s.name, `${s.filledButtons.length}: ${short(s.filledButtons.join(', '))}`])
-    if (rows.length) fail('filled-buttons', `filled or tonal buttons in the top layer: more than one on ${rows.length} screens (target 0 or 1), first ${rows[0][0]} (${rows[0][1]})`, rows)
+    if (rows.length) fail('filled-buttons', `filled buttons in the top layer: more than one on ${rows.length} screens (target 0 or 1), first ${rows[0][0]} (${rows[0][1]})`, rows)
   } else skipped.push('filled buttons per screen')
   atMost('button-looks', 'button looks', union((s) => Object.keys(s.buttonVariants).map((k) => k.split(' | ').slice(0, 4).join(' | '))), 8)
   none('small-targets', 'targets under 44 x 44', screens, small, (t) => `${t.label} ${t.w}x${t.h}`, ` of ${total(screens, (s) => s.interactive)}`)

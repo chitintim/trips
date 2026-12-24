@@ -106,8 +106,8 @@ test('answer all: Next says what is missing, Skip moves on, and the buttons stay
   await expect(flow.getByText('Question 1 of 3')).toBeVisible()
   const next = flow.getByRole('button', { name: 'Next', exact: true })
   await expect(next).toBeEnabled()
-  // While something is missing the button is tonal, not filled.
-  await expect(next).toHaveAttribute('data-tonal', /.*/)
+  // While something is missing the button is incomplete (and still filled).
+  await expect(next).toHaveAttribute('data-incomplete', /.*/)
   await expect.poll(() => filled(flow)).toEqual([])
   await next.click()
   await expect(flow.getByRole('alert')).toContainText('first, or skip.')

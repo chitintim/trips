@@ -345,7 +345,6 @@ export function measure() {
     const role = el.getAttribute('role')
     const on = ['aria-selected', 'aria-pressed', 'aria-checked'].some((a) => el.getAttribute(a) === 'true')
     const words = (el.innerText ?? '').replace(/\s+/g, ' ').trim()
-    if (el.hasAttribute('data-tonal')) return 'filled: tonal'
     if (el.getAttribute('aria-current') && el.getAttribute('aria-current') !== 'false') return 'current page'
     // Admin's tabs are chips below 768px and an underlined strip from there; every other tab list is a segmented control.
     if (role === 'tab' && el.closest('[data-wrap]')) return on ? 'chip: on' : 'chip'
@@ -650,8 +649,8 @@ export async function measureEnds() {
 
 export interface PaintedButton {
   label: string
-  /** 'filled': painted with --action, --action-pressed or --danger. 'tonal': a main button while something is missing, which is not filled. */
-  kind: 'filled' | 'tonal'
+  /** Painted with --action, --action-pressed or --danger. A main button is filled whether or not something is missing. */
+  kind: 'filled'
   /** 'page', or the name of the sheet it is in. */
   layer: string
   /** It can be tapped without closing anything: it is in the top sheet, or drawn over it. */
@@ -660,7 +659,7 @@ export interface PaintedButton {
 }
 
 /**
- * Runs inside the page: every filled and every tonal button in the whole document (sheets, portals, pinned bars, scrolled-away parts), judged by what is
+ * Runs inside the page: every filled button in the whole document (sheets, portals, pinned bars, scrolled-away parts), judged by what is
  * painted. Class names are not read. Chosen things (tabs, chips, segments, tick boxes) are not buttons of this kind. Must be self-contained.
  */
 export function filledSweep(): PaintedButton[] {
@@ -712,12 +711,12 @@ export function filledSweep(): PaintedButton[] {
         const covered = Math.max(0, Math.min(r.right, box.right) - Math.max(r.left, box.left)) * Math.max(0, Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top))
         return covered >= 0.8 * box.width * box.height
       })
-    if (!filled && !el.hasAttribute('data-tonal')) continue
+    if (!filled) continue
     const sheet = sheets.find((d) => d.contains(el))
     const inView = hit(el)
     found.push({
       label: (el.getAttribute('aria-label') || el.innerText || (el as HTMLInputElement).value || el.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 40),
-      kind: filled ? 'filled' : 'tonal',
+      kind: 'filled',
       layer: sheet ? name(sheet).trim() : 'page',
       // Under a sheet the page is inert and covered. What is in no sheet and can still be hit (a toast, a bar) is on top with it.
       top: !topSheet || sheet === topSheet || (!sheet && !el.closest('[inert]') && inView),
@@ -727,5 +726,5 @@ export function filledSweep(): PaintedButton[] {
   return found
 }
 
-/** The main actions of the top layer, filled and tonal together: a screen may have one. */
-export const judged = (found: PaintedButton[]) => found.filter((b) => b.top).map((b) => (b.kind === 'tonal' ? `${b.label} (tonal)` : b.label))
+/** The main actions of the top layer: a screen may have one. */
+export const judged = (found: PaintedButton[]) => found.filter((b) => b.top).map((b) => b.label)

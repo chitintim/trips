@@ -345,6 +345,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       <div
         ref={rootRef}
         data-modal-root=""
+        data-unpinned={unpinned ? '' : undefined}
         className="fixed inset-x-0 top-0 z-modal overflow-y-auto bg-[var(--surface-overlay)] animate-[fable-fade-in_0.15s_ease-out]"
         style={{ bottom: keyboardInset }}
         onClick={handleBackdropClick}

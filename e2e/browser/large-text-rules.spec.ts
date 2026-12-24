@@ -84,6 +84,8 @@ const wordFaults = (page: Page) =>
       if (own.split(/\s+/).length >= 4) {
         let box: HTMLElement = el
         while (getComputedStyle(box).display === 'inline' && box.parentElement) box = box.parentElement
+        // A button's words have the whole button's room.
+        box = el.closest<HTMLElement>('button, a[href]') ?? box
         const range = document.createRange()
         range.selectNodeContents(box)
         const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useState, ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Toast, ToastProps } from './Toast'
 import { TOAST_CONTAINER_CLASSES } from './toastLayout'
@@ -63,6 +63,73 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return () => {
       observer?.disconnect()
       style.removeProperty('--toast-room')
+    }
+  }, [stack, shown, toasts])
+
+  /** Whether the last thing the person used was the keyboard. */
+  const keyboard = useRef(false)
+  useEffect(() => {
+    const key = () => (keyboard.current = true)
+    const pointer = () => (keyboard.current = false)
+    document.addEventListener('keydown', key, true)
+    document.addEventListener('pointerdown', pointer, true)
+    return () => {
+      document.removeEventListener('keydown', key, true)
+      document.removeEventListener('pointerdown', pointer, true)
+    }
+  }, [])
+
+  // A message at the foot of the page must not lie over the control that has the keyboard: then it goes to the top instead (index.css).
+  // A sheet places its own (--sheet-head-bottom).
+  useLayoutEffect(() => {
+    if (!stack || !shown) return
+    let frame = 0
+    const covered = () => {
+      const el = document.activeElement
+      // For a keyboard only: nothing moves for a finger or a mouse. A sheet places its own messages.
+      if (!keyboard.current || !(el instanceof HTMLElement) || el === document.body || stack.contains(el) || document.querySelector('[aria-modal="true"]')) return 0
+      try {
+        if (!el.matches(':focus-visible')) return 0
+      } catch {
+        return 0
+      }
+      const a = el.getBoundingClientRect()
+      const b = stack.getBoundingClientRect()
+      return a.right > b.left && a.left < b.right ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) : 0
+    }
+    const place = (event?: Event) => {
+      cancelAnimationFrame(frame)
+      // Not while the person scrolls: the page is theirs then, and only the message moves.
+      const mayScroll = event?.type !== 'scroll'
+      frame = requestAnimationFrame(() => {
+        stack.removeAttribute('data-raised')
+        if (mayScroll && covered()) {
+          const a = (document.activeElement as HTMLElement).getBoundingClientRect()
+          const free = stack.getBoundingClientRect().top - 8
+          if (a.height <= free) window.scrollBy?.(0, a.bottom - free)
+        }
+        const low = covered()
+        if (!low) return
+        stack.setAttribute('data-raised', '')
+        // Too tall a control to clear either way: stay where it covers less.
+        if (covered() >= low) stack.removeAttribute('data-raised')
+      })
+    }
+    place()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => place())
+    observer?.observe(stack)
+    document.addEventListener('focusin', place)
+    document.addEventListener('pointerdown', place, true)
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+      document.removeEventListener('focusin', place)
+      document.removeEventListener('pointerdown', place, true)
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+      stack.removeAttribute('data-raised')
     }
   }, [stack, shown, toasts])
 

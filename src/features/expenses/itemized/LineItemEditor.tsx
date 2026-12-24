@@ -1,4 +1,5 @@
 import { Input, Button, Badge, Icon, IconButton } from '../../../components/ui'
+import { useStayPut } from '../../../components/ui/useStayPut'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { currencyWords } from '../editor/readCurrency'
 import { WhichAmount } from '../editor/WhichAmount'
@@ -39,11 +40,13 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
 
   const itemsTotalMinor = draftItemSubtotalsMinor(draft).reduce((sum, v) => sum + v, 0)
   const removed = draft.removed?.[draft.removed.length - 1]
+  // A reading picked takes its two buttons away: the focus stays on that line.
+  const stayPut = useStayPut()
 
   return (
-    <div className="space-y-3">
+    <div ref={stayPut} className="space-y-3">
       {draft.lineItems.map((line) => (
-        <div key={line.lineNumber} className="border-b border-[var(--border-subtle)] pb-3 space-y-2">
+        <div key={line.lineNumber} data-stay="" className="border-b border-[var(--border-subtle)] pb-3 space-y-2">
           <div className="flex items-start gap-2">
             <Input
               value={line.nameOriginal}
@@ -65,7 +68,7 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
             />
           )}
 
-          <div className="grid grid-cols-3 gap-2 items-start">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))] gap-2 items-start">
             <Input
               label="Qty"
               inputMode="decimal"

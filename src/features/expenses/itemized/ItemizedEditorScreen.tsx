@@ -4,6 +4,7 @@ import { fromMinorUnits } from '../../../lib/money'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
+import { focusOn } from '../lib/focus'
 import { onTrip, nobodyChosen, NOBODY_CHOSEN } from '../editor/people'
 import { LineItemEditor } from './LineItemEditor'
 import { AdjustmentsPanel } from './AdjustmentsPanel'
@@ -144,6 +145,11 @@ export function ItemizedEditorScreen({
   const elsewhere = participants.length === 0 ? NOBODY_CHOSEN : !missing ? (headerProblems[0] ?? null) : null
   const cannotSave = missing?.text ?? elsewhere
 
+  /** The difference is taken up and its banner goes, with the button: the focus goes to the panel that now holds it. */
+  const closeGap = (next: ItemizedDraft) => {
+    focusOn(document.getElementById(panelId))
+    onChange(next)
+  }
   const goEditItems = () => {
     setTab('items')
     // Wait a tick so the items panel is mounted, then land on the first item.
@@ -248,12 +254,12 @@ export function ItemizedEditorScreen({
           <p className="font-medium">{mismatch.message}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {mismatch.kind === 'short' && (
-              <Button size="sm" variant="secondary" onClick={() => onChange(addGapAsService(draft))}>
+              <Button size="sm" variant="secondary" onClick={() => closeGap(addGapAsService(draft))}>
                 Add {mismatch.deltaText} as service
               </Button>
             )}
             {mismatch.kind === 'over' && (
-              <Button size="sm" variant="secondary" onClick={() => onChange(addGapAsDiscount(draft))}>
+              <Button size="sm" variant="secondary" onClick={() => closeGap(addGapAsDiscount(draft))}>
                 Add {mismatch.deltaText} discount
               </Button>
             )}

@@ -22,6 +22,8 @@ import { leftoverFollowUp } from './leftoverReshare'
 import { LEAVE_IT_FOR_NOW, SORT_OUT_THE_REST, canEditItems, editExpenseUrl, staysWithLine, unassignedPrompt } from './claimDone'
 import { SendToTableSheet } from './SendToTableSheet'
 import { ReceiptTableStatus } from './ReceiptTableStatus'
+import { ClaimFoot } from './ClaimFoot'
+import { useStayPut } from '../../../components/ui/useStayPut'
 import { countToTell, receiptTableSupport, summarizeReplies } from './receiptTable'
 import type { ClaimRow, LineRow } from './claimMath'
 
@@ -137,6 +139,8 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
   const [undoStack, setUndoStack] = useState<Array<{ lineId: string; prev: Assign | undefined }>>([])
   const [assignee, setAssignee] = useState<string | null>(null)
   // The line whose "Start again" is waiting for a yes (it would replace what people entered themselves).
+  // "Start again", "Keep" and "Replace" take each other's place: the focus stays on their line.
+  const stayPut = useStayPut()
   const [confirmReset, setConfirmReset] = useState<string | null>(null)
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -378,7 +382,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
   const assigneeLabel = assignee ? labelOf(assignee) : null
 
   return (
-    <div className="space-y-4 pb-48">
+    <div className="space-y-4 pb-48 has-[[data-pinned-foot=unpinned]]:pb-0">
       {/* One summary: what is left, what each person has so far, where the replies are, and the link. */}
       <Card className="space-y-4">
         <div className="space-y-1">
@@ -462,7 +466,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
       )}
 
       <Card noPadding>
-        <ul className="divide-y divide-[var(--border-subtle)]">
+        <ul ref={stayPut} className="divide-y divide-[var(--border-subtle)]">
           {lineItems.map((li) => {
             const sv = serverLines.get(li.id)
             const cur = effective(li.id)
@@ -470,7 +474,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
             const sharedCount = cur === 'all' ? people.length : cur.length
             const custom = local[li.id] === undefined ? sv?.custom : null
             return (
-              <li key={li.id} className="space-y-2 p-4">
+              <li key={li.id} data-stay="" className="space-y-2 p-4">
                 <button
                   type="button"
                   disabled={disabled || !assignee || !!custom}
@@ -542,7 +546,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
         </ul>
       </Card>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] px-4 pt-2 pb-safe">
+      <ClaimFoot className="pt-2">
         <div className="mx-auto max-w-lg space-y-2 pb-3">
           <SaveStatus status={status} pending={dirtyLineIds.length} errorMsg={errorMsg} onRetry={() => void flush()} />
           <div className="flex flex-wrap items-center gap-2">
@@ -556,7 +560,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
             </Button>
           </div>
         </div>
-      </div>
+      </ClaimFoot>
 
       {support.canSend && (
         <SendToTableSheet

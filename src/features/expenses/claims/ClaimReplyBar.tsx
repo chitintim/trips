@@ -39,6 +39,8 @@ export interface ClaimReplyBarProps {
   hideDone?: boolean
   /** The trip's clock, so the reply-by time can name it when it differs from the phone's. */
   tripZone?: string | null
+  /** An answer is being given or taken back: the button tapped is about to be replaced. */
+  onAnswer?: () => void
 }
 
 /**
@@ -46,12 +48,13 @@ export interface ClaimReplyBarProps {
  * with Undo. Your own item changes keep your reply; if SOMEONE ELSE changes your items the database deletes it (the screen refetches and shows
  * whatever the server says). The payer is done by definition when they send the receipt, so they get no "That's everything".
  */
-export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, isPayer, hasOwnItems, putDownLine, canReply, deadlinePassed = false, frozen, payerName, canReopen = false, primary = false, saveFirst, saving = false, footerSlot, hideDone = false, tripZone }: ClaimReplyBarProps) {
+export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, isPayer, hasOwnItems, putDownLine, canReply, deadlinePassed = false, frozen, payerName, canReopen = false, primary = false, saveFirst, saving = false, footerSlot, hideDone = false, tripZone, onAnswer }: ClaimReplyBarProps) {
   const { showToast } = useToast()
   const reply = useReplyToReceipt(tripId)
   const closed = !!columns.claimsClosedAt
   const busy = reply.isPending || saving
   const set = async (value: 'done' | 'not_there' | null) => {
+    onAnswer?.()
     try {
       await reply.mutateAsync({ expenseId, userId, response: value, deadline: columns.claimDeadline })
     } catch (err) {
@@ -99,7 +102,7 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
   return (
     <>
       {card && (
-        <Card className="space-y-3">
+        <Card className="space-y-3" data-reply="">
           {putDownLine && <p className="text-body font-medium text-[var(--text-primary)]">{putDownLine}</p>}
           {rule ? (
             <SharingRule deadline={columns.claimDeadline as string} tripZone={tripZone} />
@@ -122,13 +125,13 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
                 <>
                   {!inFoot && doneButton}
                   {!hasOwnItems && (
-                    <Button variant="secondary" onClick={() => set('not_there')} isLoading={reply.isPending && reply.variables?.response === 'not_there'} disabled={busy}>
+                    <Button variant="secondary" data-focus-next="" onClick={() => set('not_there')} isLoading={reply.isPending && reply.variables?.response === 'not_there'} disabled={busy}>
                       I wasn't there
                     </Button>
                   )}
                 </>
               ) : (
-                <Button variant="secondary" onClick={() => set(null)} isLoading={reply.isPending}>
+                <Button variant="secondary" data-focus-next="" onClick={() => set(null)} isLoading={reply.isPending}>
                   Undo
                 </Button>
               )}

@@ -29,6 +29,7 @@ export function FxCard({ draft, onChange, baseCurrency, later, stored, today }: 
   const [autoRate, setAutoRate] = useState<number | null>(sameCurrency ? 1 : null)
   const [loadingRate, setLoadingRate] = useState(!sameCurrency)
   const [changing, setChanging] = useState(false)
+  const [byKeyboard, setByKeyboard] = useState(false)
 
   useEffect(() => {
     if (sameCurrency) {
@@ -80,7 +81,15 @@ export function FxCard({ draft, onChange, baseCurrency, later, stored, today }: 
             {draft.fxRateOverride ? ' (your rate)' : ''}
           </p>
           {!showOverride && (
-            <Button variant="quiet" size="sm" onClick={() => setChanging(true)}>
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={(e) => {
+                // By keyboard the focus goes into the box that takes this button's place. A finger is not given a keyboard it did not ask for.
+                setByKeyboard(e.currentTarget.matches(':focus-visible'))
+                setChanging(true)
+              }}
+            >
               Change the rate
             </Button>
           )}
@@ -102,6 +111,7 @@ export function FxCard({ draft, onChange, baseCurrency, later, stored, today }: 
           onChange={(e) => onChange({ fxRateOverride: e.target.value || null })}
           error={overrideParse && !overrideParse.ok && !overrideParse.empty ? overrideParse.reason : undefined}
           helperText="Use this if your card statement shows a different rate from ours."
+          autoFocus={byKeyboard}
         />
       )}
     </div>

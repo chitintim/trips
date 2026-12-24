@@ -11,6 +11,8 @@ import { isAmbiguous, readHeld, askedOf } from './heldMoney'
 import type { AnswerId, Question } from './readCurrency'
 import { FxCard } from './FxCard'
 import { everyoneGoing } from './whoWasThere'
+import { focusThing } from '../../../components/ui/focusThing'
+import { useStayPut } from '../../../components/ui/useStayPut'
 import { useHoldFocus } from '../lib/focus'
 import { MINUS_ON_NEW, type MoneyBack } from './moneyBack'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
@@ -147,6 +149,16 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const notLoaded = props.peopleLoaded === false ? { text: NOBODY_CHOSEN } : null
   const splitProblem = errors.split ?? errors.people
 
+  /** The focus goes to a line's own row: what was tapped is about to go (a choice made, a button that has done its job). */
+  const focusLine = (key: Exclude<OpenLine, null>) => focusThing(document.getElementById(`${formId}-${key}`)?.querySelector('button'))
+  /** A choice made closes its line, and the focus goes back to the row that opened it. */
+  const closeLine = (key: Exclude<OpenLine, null>) => {
+    focusLine(key)
+    setOpen(null)
+  }
+  // A choice about the amount (which currency, which reading) takes its own buttons away: the focus stays with the amount.
+  const stayPut = useStayPut()
+
   const line = (key: Exclude<OpenLine, null>, icon: IconName, value: string, body: ReactNode, meta?: string) => (
     <div id={`${formId}-${key}`} className="row-line">
       <Row
@@ -169,7 +181,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
   /** The amount's two readings are on the screen: they say what is wrong, so the box does not repeat it. */
   const asking = !props.currencyQuestion && !lockNote && (isAmbiguous(readHeld(draft.amount, draft.currency)) || !!askedOf(draft.amount, draft.money, draft.currency))
   const amountBlock = (
-    <div className="space-y-2">
+    <div ref={stayPut} data-stay="" className="space-y-2">
       <AmountCurrencyInput
         id="expense-amount"
         large
@@ -188,7 +200,12 @@ export function OneScreenForm(props: OneScreenFormProps) {
       {!lockNote && !!props.currencyChips?.length && (
         <div className="flex flex-wrap justify-end gap-2">
           {props.currencyChips.map((code) => (
-            <Chip key={code} aria-label={`Use ${code}`} aria-pressed={undefined} onClick={() => onChange({ currency: code })}>
+            <Chip
+              key={code}
+              aria-label={`Use ${code}`}
+              aria-pressed={undefined}
+              onClick={() => onChange({ currency: code })}
+            >
               {code}
             </Chip>
           ))}
@@ -244,7 +261,14 @@ export function OneScreenForm(props: OneScreenFormProps) {
       {splitProblem && open !== 'split' && (
         <p className="text-meta text-[var(--text-danger)]" role="alert">
           {splitProblem}{' '}
-          <button type="button" className="min-h-11 underline" onClick={() => setOpen('split')}>
+          <button
+            type="button"
+            className="min-h-11 underline"
+            onClick={() => {
+              focusLine('split')
+              setOpen('split')
+            }}
+          >
             Fix it
           </button>
         </p>
@@ -301,10 +325,26 @@ export function OneScreenForm(props: OneScreenFormProps) {
           role="status"
           action={
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="secondary" size="sm" onClick={props.awayNote.onLeaveOut}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  focusLine('split')
+                  props.awayNote!.onLeaveOut()
+                }}
+              >
                 {props.awayNote.button}
               </Button>
-              <Button type="button" variant="quiet" size="sm" onClick={props.awayNote.onKeep}>
+              <Button
+                type="button"
+                variant="quiet"
+                size="sm"
+                onClick={() => {
+                  focusLine('split')
+                  props.awayNote!.onKeep()
+                }}
+              >
                 They were part of it
               </Button>
             </div>
@@ -330,7 +370,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
                 disabled={!!props.moneyLockedNote}
                 onClick={() => {
                   onChange({ paidBy: p.user_id })
-                  setOpen(null)
+                  closeLine('payer')
                 }}
                 className={`flex min-h-11 items-center gap-2 pl-2 pr-3 py-1 rounded-full border text-body disabled:opacity-60 ${
                   draft.paidBy === p.user_id ? 'border-[var(--action)] bg-[var(--action-soft)]' : 'border-[var(--border-default)]'
@@ -387,7 +427,12 @@ export function OneScreenForm(props: OneScreenFormProps) {
         {props.lastTime && (
           // 8px under the split it would replace.
           <div className="mt-2 px-4 pb-2">
-            <Button type="button" variant="quiet" size="sm" className="-ml-3 max-w-full text-left" leftIcon={<Icon name="swap" size={20} />} onClick={props.lastTime.onUse}>
+            <Button type="button" variant="quiet" size="sm" className="-ml-3 max-w-full text-left" leftIcon={<Icon name="swap" size={20} />}
+              onClick={() => {
+                focusLine('split')
+                props.lastTime!.onUse()
+              }}
+            >
               <span className="min-w-0 break-words">Split it like last time: {props.lastTime.label}</span>
             </Button>
           </div>
@@ -416,7 +461,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
                 onClick={() => {
                   setCategoryPicked(true)
                   onChange({ category: c })
-                  setOpen(null)
+                  closeLine('category')
                 }}
               >
                 {categoryLabel(c)}
@@ -473,7 +518,12 @@ export function OneScreenForm(props: OneScreenFormProps) {
             <p id={`${formId}-items`} className="mb-4 mt-1 text-center text-meta text-[var(--text-muted)]">
               Opens the items for you to check and save. Then everyone picks what they had.
             </p>
-            <Button type="button" variant="secondary" fullWidth aria-describedby={`${formId}-total`} onClick={props.choice.onJustSplit}>
+            <Button type="button" variant="secondary" fullWidth aria-describedby={`${formId}-total`}
+              onClick={() => {
+                focusLine('split')
+                props.choice!.onJustSplit()
+              }}
+            >
               {draft.splitMode === 'equal' ? 'Split the total equally' : 'Just split the total'}
             </Button>
             <p id={`${formId}-total`} className="mt-1 text-center text-meta text-[var(--text-muted)]">

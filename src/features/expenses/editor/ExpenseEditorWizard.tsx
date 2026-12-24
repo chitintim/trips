@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Modal, Banner, Button, Chip, ConfirmDiscardSheet, Icon, IconButton, Input, Row, useToast } from '../../../components/ui'
+import { useStayPut } from '../../../components/ui/useStayPut'
 import { ReceiptScanContext } from '../quick-capture/receiptScanContext'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -1191,8 +1192,10 @@ export function ExpenseEditorWizard({
   const typedItems = !isEditMode && draft.items?.fromScan === false && hasItems(draft.items)
 
   const pickInput = useRef<HTMLInputElement>(null)
+  // Removing or replacing a receipt swaps its row for another: the focus stays there.
+  const stayPut = useStayPut()
   const receiptSlot = (
-    <div>
+    <div ref={stayPut} data-stay="">
       <input
         ref={pickInput}
         type="file"

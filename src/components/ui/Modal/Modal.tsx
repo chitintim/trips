@@ -258,6 +258,18 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       return () => restoreFocus(chain)
     }, [isOpen])
 
+    // Another step with another title: where the control that led there went with the old step, the focus is on the new title, which says it.
+    const shownTitle = useRef(title)
+    useEffect(() => {
+      if (shownTitle.current === title) return
+      shownTitle.current = title
+      const panel = modalRef.current
+      if (!isOpen || !panel || !isTopModal(uid)) return
+      const active = document.activeElement
+      if (active && active !== panel && panel.contains(active) && !active.matches('[data-sheet-body]')) return
+      titleRef.current?.focus({ preventScroll: true })
+    }, [title, isOpen, uid])
+
     const keyboardInset = useKeyboardInset(isOpen)
 
     // A SheetForm inside draws its button in the footer; the footer's line and padding appear while something is in it.

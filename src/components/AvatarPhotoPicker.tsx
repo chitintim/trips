@@ -57,7 +57,7 @@ export function AvatarPhotoPicker({ currentUrl, onFileReady, disabled }: AvatarP
   return (
     <div className="space-y-4">
       <div className="flex justify-center">
-        <div className="w-24 h-24 rounded-full overflow-hidden bg-[var(--surface-sunken)] flex items-center justify-center">
+        <div className="w-24 aspect-square max-w-full rounded-full overflow-hidden bg-[var(--surface-sunken)] flex items-center justify-center">
           {displayUrl ? (
             <img src={displayUrl} alt="Avatar preview" className="w-full h-full object-cover" />
           ) : (

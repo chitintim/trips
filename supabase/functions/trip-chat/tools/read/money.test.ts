@@ -35,8 +35,8 @@ Deno.test("get_my_money on the fixture trip: Tim's marked-paid 5.00 is not in th
   const ctx = makeCtx(baseDb(), 'tim')
   const r = await getMyMoneyTool.run({}, ctx)
   const c = r.content as Any
-  assert(c.payments.some((p: Any) => p.state.startsWith('Sent, waiting')))
-  assert(c.payments.some((p: Any) => p.state.startsWith('Suggested')))
+  assert(c.payments.some((p: Any) => p.state === 'not confirmed yet'))
+  assert(c.payments.some((p: Any) => p.state === 'to pay'))
   const line = await computeMyMoneyLine(makeCtx(baseDb(), 'sam'))
   assert(line && line.length > 0)
 })
@@ -74,23 +74,26 @@ function headline(viewer: 'sam' | 'olivia', settlements: Any[], expenses: Any[] 
 
 const CASES: Array<[string, Any[], Any[], Any[], Any[]?]> = [
   ['waiting, part paid', [sent('sam', 'olivia', 60)],
-    ['owe', 40, 'You owe £40.00', '£60.00 sent, waiting for Olivia to confirm'], ['owed', 40, "You're owed £40.00", '£60.00 more is waiting for you to confirm.']],
+    ['owe', 40, 'You owe £40.00', "That's the £100.00 you owed, less £60.00 you sent Olivia. Olivia hasn't confirmed the £60.00 yet. £40.00 is what's left once they do."],
+    ['owed', 40, "You're owed £40.00", "That's the £100.00 you were owed, less £60.00 Sam says they sent you. If it arrived, £40.00 is left to come. If it didn't, you're owed £100.00 again once Sam takes it back."]],
   ['waiting, paid in full', [sent('sam', 'olivia', 100)],
-    ['sent_waiting', 100, '£100.00 sent, waiting for Olivia to confirm', null], ['confirm_receipt', 100, "Sam says they've paid you £100.00 — confirm receipt", null]],
+    ['sent_waiting', 100, '£100.00 sent, waiting for Olivia to confirm', "That's everything you owed."],
+    ['confirm_receipt', 100, 'Sam says they sent you £100.00', "That's everything you were owed."]],
   ['waiting, sent the other way', [sent('olivia', 'sam', 40)],
-    ['owe', 140, 'You owe £140.00', "Olivia says they've paid you £40.00, and that is in this figure. Confirm it first."],
-    ['owed', 140, "You're owed £140.00", '£40.00 of this is money you sent Sam, waiting for them to confirm']],
+    ['owe', 140, 'You owe £140.00', "That's the £100.00 you owed, plus £40.00 Olivia says they sent you, which you'd be paying back. If it arrived, you owe £140.00. If it didn't, you owe £100.00 once Olivia takes it back."],
+    ['owed', 140, "You're owed £140.00", "That's the £100.00 you were owed, plus £40.00 you sent Sam, which they'd be paying back. Sam hasn't confirmed the £40.00 yet. If you didn't send it, take it back in Settle up and you're owed £100.00."]],
   ['waiting, more than the debt', [sent('sam', 'olivia', 150)],
-    ['overpaid', 50, "You've sent £50.00 more than you owe", '£150.00 sent, waiting for Olivia to confirm'],
-    ['owe', 50, 'You owe £50.00', "Sam says they've paid you £150.00, more than they owed. Confirm it first."]],
+    ['overpaid', 50, "You've sent £50.00 more than you owe", 'You owed £100.00 and sent Olivia £150.00. The £50.00 is owed back to you once Olivia confirms the payment arrived.'],
+    ['owe', 50, 'You owe £50.00', "You were owed £100.00 and Sam says they sent you £150.00, so £50.00 would go back. If it arrived, you owe £50.00 back. If it didn't, you're owed £100.00 again once Sam takes it back. Nothing to pay back until you've confirmed it."]],
   ['waiting, no debt', [sent('sam', 'olivia', 40)],
-    ['overpaid', 40, "You've sent £40.00 more than you owe", '£40.00 sent, waiting for Olivia to confirm'],
-    ['owe', 40, 'You owe £40.00', "Sam says they've paid you £40.00, more than they owed. Confirm it first."], []],
+    ['overpaid', 40, "You've sent £40.00 more than you owe", "You didn't owe anything and sent Olivia £40.00. It's owed back to you once Olivia confirms it arrived."],
+    ['owe', 40, 'You owe £40.00', "You were all square and Sam says they sent you £40.00, so that would go back. If it arrived, you owe £40.00. If it didn't, you're all square again once Sam takes it back. Nothing to pay back until you've confirmed it."], []],
   ['disputed, part', [sent('sam', 'olivia', 40, { receipt_disputed_at: '2026-08-03T00:00:00Z' })],
-    ['owe', 60, 'You owe £60.00', 'Olivia says £40.00 hasn\'t arrived'], ['owed', 60, "You're owed £60.00", "You said £40.00 from Sam hasn't arrived. It is still counted as sent."]],
+    ['owe', 60, 'You owe £60.00', "That's the £100.00 you owed, less £40.00 you sent Olivia. Olivia says it hasn't arrived. It still counts for now, so nobody asks you for it twice. If you didn't send it, take it back in Settle up and you owe £100.00."],
+    ['owed', 60, "You're owed £60.00", "That's the £100.00 you were owed, less £40.00 you said hasn't arrived. It still counts until Sam answers. If they take it back, you're owed £100.00."]],
   ['looks recorded twice', [sent('sam', 'olivia', 100), sent('sam', 'olivia', 100)],
-    ['sent_waiting', 100, '£100.00 sent, waiting for Olivia to confirm', 'Two payments of £100.00 to Olivia look like the same one, so one is counted.'],
-    ['confirm_receipt', 100, "Sam says they've paid you £100.00 — confirm receipt", 'Two payments of £100.00 from Sam look like the same one, so one is counted.']],
+    ['sent_waiting', 100, '£100.00 sent, waiting for Olivia to confirm', "That's everything you owed. Two payments of £100.00 look the same, so it's counted once until that's sorted out."],
+    ['confirm_receipt', 100, 'Sam says they sent you £100.00', "That's everything you were owed. Two payments of £100.00 look the same, so it's counted once until that's sorted out."]],
 ]
 
 Deno.test('the headline says the ruled figure for every case of review 115 section 1.2', () => {
@@ -103,7 +106,28 @@ Deno.test('the headline says the ruled figure for every case of review 115 secti
 Deno.test('a disputed payment that turns the debt round: the receiver who owes is told not to pay that part yet', () => {
   const h = headline('olivia', [sent('sam', 'olivia', 150, { receipt_disputed_at: '2026-08-03T00:00:00Z' })])
   assertEquals(h.slice(0, 3), ['owe', 50, 'You owe £50.00'])
-  assertEquals(h[3], "This includes £150.00 you said hasn't arrived. Wait for Sam before you pay that part.")
+  assertEquals(h[3], "You were owed £100.00 and Sam says they sent you £150.00, so £50.00 would go back. It still counts until Sam answers. If they take it back, you're owed £100.00.")
+})
+
+Deno.test('141 section 7, the reverse case: asked "what do I owe?", both are told the two worked sentences', () => {
+  const data = { trip: { base_currency: 'GBP' }, participants: [{ user_id: 'p' }, { user_id: 'o' }], carryovers: [], settlements: [sent('o', 'p', 40)],
+    expenses: [{ ...DEBT_EXPENSE, paid_by: 'o', splits: [{ user_id: 'p', amount: 100 }, { user_id: 'o', amount: 100 }] }] } as unknown as SnapshotData
+  const roster = [{ userId: 'p', name: 'Priya Raman' }, { userId: 'o', name: 'Olivia Harrington' }] as Any
+  const asked = (userId: string) => {
+    const h = myMoneyHeadline(computeMoney(data), { userId, roster })
+    return `${h.text}. ${h.note}`
+  }
+  assertEquals(asked('p'), "You owe £140.00. That's the £100.00 you owed, plus £40.00 Olivia says they sent you, which you'd be paying back. If it arrived, you owe £140.00. If it didn't, you owe £100.00 once Olivia takes it back.")
+  assertEquals(asked('o'), "You're owed £140.00. That's the £100.00 you were owed, plus £40.00 you sent Priya, which they'd be paying back. Priya hasn't confirmed the £40.00 yet. If you didn't send it, take it back in Settle up and you're owed £100.00.")
+})
+
+Deno.test('"how this adds up" is printed as the app prints it, each row with its sign', async () => {
+  const db = baseDb()
+  const c = (await getMyMoneyTool.run({}, makeCtx(db, 'tim'))).content as Any
+  assert(c.how_it_adds_up.includes("With what's not confirmed yet"), JSON.stringify(c.how_it_adds_up))
+  assert(c.how_it_adds_up.some((r: string) => r.startsWith('= ')))
+  assert(c.how_it_adds_up.every((r: string) => r === "With what's not confirmed yet" || /: (¥|£)/.test(r)))
+  assertEquals(c.counted_once, undefined)
 })
 
 Deno.test('get_balances, the per-person figures and the to-dos agree with the headline: sent but unconfirmed counts', async () => {
@@ -121,8 +145,7 @@ Deno.test('get_balances, the per-person figures and the to-dos agree with the he
   assert(!/NOT in the balance|not yet confirmed, are not counted/.test(getBalancesTool.description + getMyMoneyTool.description))
 })
 
-Deno.test('the words beside the figure read as the app says them: parts apart, one sentence for what has not arrived', () => {
+Deno.test('the words beside the figure read as the app says them: several waiting payments, what has not arrived said once', () => {
   const no = { receipt_disputed_at: '2026-08-03T00:00:00Z' }
-  assertEquals(headline('sam', [sent('sam', 'olivia', 20), sent('sam', 'olivia', 40, no)])[3], "£20.00 sent, waiting for Olivia to confirm · Olivia says £40.00 hasn't arrived")
-  assertEquals(headline('sam', [sent('sam', 'olivia', 10, no), sent('sam', 'olivia', 30, no)])[3], "Olivia says £40.00 hasn't arrived")
+  assertEquals(headline('sam', [sent('sam', 'olivia', 20), sent('sam', 'olivia', 40, no)])[3], "Before these, you owed £100.00. You sent Olivia £20.00, not confirmed yet. You sent Olivia £40.00, not confirmed yet. Olivia says it hasn't arrived. How this adds up shows the sum.")
 })

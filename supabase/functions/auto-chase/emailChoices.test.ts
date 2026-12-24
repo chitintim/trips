@@ -246,6 +246,6 @@ Deno.test('subject: at most 60 characters, the trip\'s name cut at a word, and n
 })
 
 Deno.test('the one button goes to the first thing', () => {
-  assertEquals(digestLead([item('unclaimed_items'), item('pending_rsvp', { day: '2026-12-25' })], TODAY).button, { label: "Say if you're coming", url: 'https://trips.example/pending_rsvp' })
+  assertEquals(digestLead([item('unclaimed_items'), item('pending_rsvp', { day: '2026-12-25' })], TODAY).button, { label: 'Open Trips to reply', url: 'https://trips.example/pending_rsvp' })
 })
 

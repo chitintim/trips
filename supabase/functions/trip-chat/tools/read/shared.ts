@@ -189,12 +189,12 @@ export function bookingStatusWords(status: string | null | undefined): string {
 }
 
 const SETTLEMENT_STATUS_WORDS: Record<string, string> = {
-  suggested: 'Suggested, not paid yet',
-  marked_paid: 'Sent, waiting for the receiver to confirm',
-  confirmed: 'Paid and confirmed',
+  suggested: 'to pay',
+  marked_paid: 'not confirmed yet',
+  confirmed: 'received',
 }
 export function settlementStatusWords(status: string | null | undefined): string {
-  return SETTLEMENT_STATUS_WORDS[status ?? 'confirmed'] ?? 'Paid and confirmed'
+  return SETTLEMENT_STATUS_WORDS[status ?? 'confirmed'] ?? 'received'
 }
 
 const SPLIT_WORDS: Record<string, string> = {

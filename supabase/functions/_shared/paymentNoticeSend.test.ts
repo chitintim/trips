@@ -127,7 +127,7 @@ Deno.test('paid notice: sends once to the receiver with a token link, writes ded
   assertEquals(r, { sent: true, reason: null })
   assertEquals(sent.length, 1)
   assertEquals(sent[0].toEmail, 'r@x.co')
-  assertEquals(sent[0].subject, 'Salim paid you £105.11 — Japow')
+  assertEquals(sent[0].subject, 'Did £105.11 from Salim arrive? (Japow)')
   assert(/confirm-payment#t=[A-Za-z0-9_-]{43}&a=yes/.test(sent[0].text))
   assert(/confirm-payment#t=[A-Za-z0-9_-]{43}&a=no/.test(sent[0].text))
   assert(sent[0].html!.includes('Bank &lt;transfer&gt;'))
@@ -159,7 +159,7 @@ Deno.test('paid notice: recorded by an organiser says so', async () => {
   const { client } = fakeAdmin(base())
   const { sender, sent } = fakeSender()
   await sendPaidNotice(client, sender, { ...OPTS, actorId: 'org' })
-  assert(sent[0].text.includes('Olive recorded that Salim paid you £105.11 for Japow.'))
+  assert(sent[0].text.includes('Olive wrote down that Salim sent you £105.11 for Japow.'))
 })
 
 Deno.test('paid notice: gates send nothing and leave no dedupe row', async () => {
@@ -324,7 +324,7 @@ Deno.test('disputed notice: payer is told once, only while the payment is still 
   const r = await sendDisputedNotice(a.client, s.sender, OPTS)
   assertEquals(r, { sent: true, reason: null })
   assertEquals(s.sent[0].toEmail, 'p@x.co')
-  assertEquals(s.sent[0].subject, "Tim says they haven't received your £105.11 yet")
+  assertEquals(s.sent[0].subject, "Your £105.11 hasn't reached Tim yet")
   assertEquals(a.tables.notifications[0].dedupe_key, 'notice:disputed:s1:payer:1')
   assertEquals(a.tables.notifications[0].kind, 'payment_disputed_notice')
   assertEquals((await sendDisputedNotice(a.client, s.sender, OPTS)).reason, 'already_sent')
@@ -493,7 +493,7 @@ Deno.test('re-ask: only while marked paid AND disputed; new token; two buttons; 
   assertEquals(r, { sent: true, reason: null })
   const mail = s.sent.at(-1)!
   assertEquals(mail.toEmail, 'r@x.co')
-  assertEquals(mail.subject, "Salim says they've sent £105.11 — can you check again?")
+  assertEquals(mail.subject, "Salim says they did send £105.11. Could you check again?")
   assert(/a=yes/.test(mail.text) && /a=no/.test(mail.text))
   const key = a.tables.notifications.find((n) => n.kind === 'payment_reask_notice')!
   assertEquals(key.dedupe_key, 'notice:paid:s1:recv:2')

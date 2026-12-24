@@ -115,7 +115,7 @@ describe('Japow: upcoming trip, RSVP pending, question with no deadline', () => 
     const t = computeTodos(s, 'sam', NOW)
     expect(t.map((x) => x.entityId)).toEqual(['late', 'soon', 'none'])
     expect(t[0].overdue).toBe(true)
-    expect(t[0].subtitle).toContain('deadline passed')
+    expect(t[0].subtitle).toContain('answers were due Tue 10 Nov')
     expect(t[1].subtitle).toBe('Group choice · 0 of 3 answered · answer by Fri')
   })
 
@@ -206,7 +206,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
     expect(computeTodos(marked, 'sam', NOW)).toEqual([])
     const tim = computeTodos(marked, 'tim', NOW)
     expect(tim.map((t) => t.kind)).toEqual(['confirm_payment'])
-    expect(tim[0].title).toBe('Confirm Sam paid you £4,698.61')
+    expect(tim[0].title).toBe("Did Sam's £4,698.61 arrive?")
     expect(tim[0].link).toBe('?open=payment:st2')
   })
 
@@ -225,15 +225,15 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
       expect(wo.byPerson.find((p) => p.userId === 'sam')?.todos.map((t) => t.kind)).toEqual(['respond_payment'])
       expect(wo.byPerson.find((p) => p.userId === 'tim')).toBeUndefined()
     })
-    it('D6: a flag older than 3 days shows how long it has waited (Waiting on); a fresh one does not', () => {
+    it('T12: the title never counts the days, however old the flag is', () => {
       const day = 86_400_000
       const ago = (days: number) => new Date(NOW.getTime() - days * day).toISOString()
       const title = (flag: string) => computeTodos(mk([row({ receipt_disputed_at: flag })]), 'sam', NOW)[0].title
-      expect(title(ago(4.2))).toBe("Tim says your £4,698.61 hasn't arrived — 4 days")
-      expect(title(ago(3.5))).toBe("Tim says your £4,698.61 hasn't arrived — 3 days")
+      expect(title(ago(4.2))).toBe("Tim says your £4,698.61 hasn't arrived")
+      expect(title(ago(3.5))).toBe("Tim says your £4,698.61 hasn't arrived")
       expect(title(ago(2.9))).toBe("Tim says your £4,698.61 hasn't arrived")
       const wo = computeWaitingOn(mk([row({ receipt_disputed_at: ago(10) })]), NOW)
-      expect(wo.byPerson.find((p) => p.userId === 'sam')?.todos[0].title).toContain('— 10 days')
+      expect(wo.byPerson.find((p) => p.userId === 'sam')?.todos[0].title).toBe("Tim says your £4,698.61 hasn't arrived")
     })
     it('once the payer asks again (flag cleared) the receiver is asked again and the payer is not', () => {
       const s = mk([row({ receipt_disputed_at: null })])
@@ -276,7 +276,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
       allParticipants: [...sicily.participants, person('ex', 'Alex', { active: false })],
       settlements: [{ id: 'st9', from_user_id: 'chai', to_user_id: 'ex', amount: 20, currency: 'GBP', status: 'suggested' }],
     })
-    expect(computeTodos(gone, 'chai', NOW)[0].title).toBe('Pay Alex £20')
+    expect(computeTodos(gone, 'chai', NOW)[0].title).toBe('Pay Alex £20.00')
   })
 
   it('never frozen: the participant has NO to-do (an info line instead), the organiser gets ONE freeze to-do', () => {
@@ -285,7 +285,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
     expect(computeTodos(unfrozen, 'chai', NOW)).toEqual([])
     const info = computeInfo(unfrozen, 'sam', NOW)
     expect(info).toHaveLength(1)
-    expect(info[0].text).toBe('You owe £4,698.61. Pay any time, or once the organiser freezes balances.')
+    expect(info[0].text).toBe('You owe £4,698.61. You can pay now, and if expenses change later, only the difference is left.')
     expect(computeInfo(sicily, 'sam', NOW)).toEqual([]) // frozen: it is a real Pay to-do instead
     expect(computeInfo(unfrozen, 'tim', NOW)).toEqual([]) // owes nothing
     const tim = computeTodos(unfrozen, 'tim', NOW)
@@ -295,7 +295,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
     const wo = computeWaitingOn(unfrozen, NOW)
     expect(wo.byPerson.map((p) => p.userId)).toEqual(['tim'])
     expect(wo.byItem).toHaveLength(1)
-    expect(wo.byItem[0]).toMatchObject({ id: 'org_setup:' + unfrozen.trip.id + ':freeze', detail: '3 people still owe money', userIds: ['tim'] })
+    expect(wo.byItem[0]).toMatchObject({ id: 'org_setup:' + unfrozen.trip.id + ':freeze', detail: '3 people have something to pay', userIds: ['tim'] })
     // nobody owes anything: no freeze to-do
     expect(computeTodos(snap({ ...unfrozen, balances: { tim: 0, sam: 0 } }), 'tim', NOW)).toEqual([])
     // a non-organiser never gets it
@@ -314,7 +314,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
     const wo = computeWaitingOn(mk([['s1', 'a'], ['s2', 'b'], ['s3', 'c']]), NOW)
     const items = wo.byItem.filter((i) => i.kind === 'confirm_payment')
     expect(items).toHaveLength(1)
-    expect(items[0]).toMatchObject({ title: 'Confirm payment from Tim', detail: '3 payments to confirm' })
+    expect(items[0]).toMatchObject({ title: "Did Tim's payment arrive?", detail: '3 payments to confirm' })
     expect(items[0].userIds.sort()).toEqual(['a', 'b', 'c'])
     expect(items[0].todoIds.a).toBe('confirm_payment:s1')
     // each receiver still has exactly their own to-do (counts unchanged)
@@ -322,14 +322,14 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
     // a single payment keeps its own descriptive row
     const single = computeWaitingOn(mk([['s1', 'a']]), NOW).byItem.filter((i) => i.kind === 'confirm_payment')
     expect(single).toHaveLength(1)
-    expect(single[0].title).toBe('Confirm Tim paid you £619.18')
+    expect(single[0].title).toBe("Did Tim's £619.18 arrive?")
   })
 
   it('an upcoming trip with the same actions would owe them (control)', () => {
     const upcoming = snap({ ...sicily, trip: { ...sicily.trip, status: 'booking_details', start_date: '2027-06-01', end_date: '2027-06-08' } })
     const t = computeTodos(upcoming, 'sam', NOW).find((x) => x.kind === 'task')
     expect(t?.overdue).toBe(true)
-    expect(t?.subtitle).toMatch(/^Everyone · overdue by \d+ days$/)
+    expect(t?.subtitle).toMatch(/^Everyone · was due \d+ [A-Z][a-z]{2}$/)
   })
 })
 
@@ -423,7 +423,7 @@ describe('claim, travel, waitlist, scope', () => {
     const s = snap({ expenses: [receipt] })
     const sam = computeTodos(s, 'sam', NOW)
     expect(sam.map((t) => t.kind)).toEqual(['claim'])
-    expect(sam[0].title).toBe('Say what you had on Dinner at Kumo (£86)')
+    expect(sam[0].title).toBe('What did you have on Dinner at Kumo? (£86.00)')
     expect(sam[0].link).toBe('?open=claim:e1')
     expect(kinds(s, 'chai')).toEqual(['rsvp'])
     expect(kinds(s, 'tim')).not.toContain('claim')
@@ -592,7 +592,7 @@ describe('organiser kinds', () => {
       votes: [{ option_id: 'q-a', user_id: 'sam' }],
     })
     const t = computeTodos(s, 'tim', NOW).filter((x) => x.kind === 'org_decide')
-    expect(t[0].title).toBe('Decide: Where are we staying? (deadline passed, 1 of 3 answered)')
+    expect(t[0].title).toBe('Decide: Where are we staying? (1 of 3 have answered)')
     expect(t[0].overdue).toBe(true)
   })
 
@@ -856,11 +856,11 @@ describe('computeWaitingOn', () => {
 
 describe('copy helpers', () => {
   it('formats money, closes labels and answer-all', () => {
-    expect(formatMoney(120, 'GBP')).toBe('£120')
+    expect(formatMoney(120, 'GBP')).toBe('£120.00')
     expect(formatMoney(4698.61, 'GBP')).toBe('£4,698.61')
     expect(closesLabel(new Date(Date.UTC(2026, 10, 20, 12)).toISOString(), NOW)).toBe('answer by Fri')
     expect(closesLabel(new Date(Date.UTC(2026, 11, 25, 12)).toISOString(), NOW)).toBe('answer by Fri 25 Dec')
-    expect(closesLabel(new Date(Date.UTC(2026, 10, 1)).toISOString(), NOW)).toBe('deadline passed')
+    expect(closesLabel(new Date(Date.UTC(2026, 10, 1)).toISOString(), NOW)).toBe('answers were due Sun 1 Nov')
     expect(answerAllLabel(3)).toBe('Answer all (3) · about 2 min →')
     expect(DEEP_LINKS.todos()).toBe('?open=todos')
     expect(DEEP_LINKS.answerAll()).toBe('?open=answer-all')

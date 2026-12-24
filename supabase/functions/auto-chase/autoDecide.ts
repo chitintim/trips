@@ -260,8 +260,8 @@ export interface DecisionOption {
 /** Plain-text price line from stored option fields ("£120 per person", "£480 in total"); null when there is none to state. */
 export function decisionPriceLine(o: Pick<DecisionOption, 'price' | 'currency' | 'price_type'>): string | null {
   if (o.price == null || !(o.price > 0)) return null
-  if (o.price_type === 'per_person_fixed') return `${formatMoney(o.price, o.currency)} per person`
-  if (o.price_type === 'total_split') return `${formatMoney(o.price, o.currency)} in total`
+  if (o.price_type === 'per_person_fixed') return `${formatMoney(o.price, o.currency || 'GBP')} per person`
+  if (o.price_type === 'total_split') return `${formatMoney(o.price, o.currency || 'GBP')} in total`
   return null // tiered pricing has no single honest figure
 }
 

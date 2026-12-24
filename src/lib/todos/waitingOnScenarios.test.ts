@@ -57,7 +57,7 @@ describe('finished trip, balances not frozen (Japan 2026)', () => {
     const item = w.byItem.filter((i) => i.kind === 'org_setup')
     expect(item).toHaveLength(1)
     expect(item[0].userIds).toEqual(['tim'])
-    expect(item[0].detail).toBe("8 people still owe money")
+    expect(item[0].detail).toBe("8 people have something to pay")
     expect(item[0].unblocks).toBe(8)
   })
 
@@ -84,19 +84,19 @@ describe('identical payments are told apart (Sailing Sicily)', () => {
   const titles = (s: TripSnapshot) => computeTodos(s, 'chris', NOW).filter((t) => t.kind === 'confirm_payment').map((t) => t.title)
 
   it('leaves a single payment alone', () => {
-    expect(titles(snap({ ...frozen, participants: crew, settlements: [paid('p1')] }))).toEqual(['Confirm tim paid you £619.18'])
+    expect(titles(snap({ ...frozen, participants: crew, settlements: [paid('p1')] }))).toEqual(["Did tim's £619.18 arrive?"])
   })
 
-  it('adds the paid date when two rows read the same', () => {
-    const t = titles(
-      snap({ ...frozen, participants: crew, settlements: [paid('p1', { settled_at: new Date(Date.UTC(2026, 5, 12, 12)).toISOString() }), paid('p2', { settled_at: new Date(Date.UTC(2026, 5, 20, 12)).toISOString() })] })
-    )
-    expect(t).toEqual(['Confirm tim paid you £619.18 (12 Jun)', 'Confirm tim paid you £619.18 (20 Jun)'])
+  const on = (day: number) => new Date(Date.UTC(2026, 5, day, 12)).toISOString()
+
+  it('adds the paid date when two rows read the same (days apart, so two payments)', () => {
+    const t = titles(snap({ ...frozen, participants: crew, settlements: [paid('p1', { created_at: on(12), settled_at: on(12) }), paid('p2', { created_at: on(20), settled_at: on(20) })] }))
+    expect(t).toEqual(["Did tim's £619.18 arrive? (12 Jun)", "Did tim's £619.18 arrive? (20 Jun)"])
   })
 
   it('numbers them when nothing else tells them apart, and never prints the same line twice', () => {
-    const t = titles(snap({ ...frozen, participants: crew, settlements: [paid('p1'), paid('p2')] }))
-    expect(t).toEqual(['Confirm tim paid you £619.18 (1 of 2)', 'Confirm tim paid you £619.18 (2 of 2)'])
+    const t = titles(snap({ ...frozen, participants: crew, settlements: [paid('p1', { created_at: on(12), settled_at: on(20) }), paid('p2', { created_at: on(20), settled_at: on(20) })] }))
+    expect(t).toEqual(["Did tim's £619.18 arrive? (20 Jun, 1 of 2)", "Did tim's £619.18 arrive? (20 Jun, 2 of 2)"])
     expect(new Set(t).size).toBe(2)
   })
 
@@ -148,7 +148,7 @@ describe('finished trip, balances not frozen (Meribel): one organiser, ten parti
     const items = computeWaitingOn(s, NOW).byItem.filter((i) => i.kind === 'org_setup')
     expect(items).toHaveLength(1)
     expect(items[0].userIds).toEqual(['tim'])
-    expect(items[0].detail).toBe("10 people still owe money")
+    expect(items[0].detail).toBe("10 people have something to pay")
   })
 
   it('an inactive organiser does not hold it; the trip creator does even without the organiser role', () => {

@@ -111,3 +111,12 @@ Deno.test('every blocker type has a rule: accepted when the thing is waiting on 
     assertEquals((await ask(t, table[t].ok, null)).detail.length >= 0, true, `${t} without an id`)
   }
 })
+
+Deno.test('a private title is not sent to the model: a question or a receipt about a personal detail', async () => {
+  for (const title of ['Send me your passport number', 'Gate code 4471', 'Wi-Fi password']) {
+    const poll = await ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: TRIP, title, status: 'in_progress', vote_deadline: '2026-12-05' }) }))
+    const receipt = await ask('unclaimed_items', reader({ expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: title, amount: 80, currency: 'EUR', status: 'unallocated' }) }))
+    for (const d of [poll, receipt]) assertEquals(d.detail, 'They have something left on their list.')
+  }
+})
+

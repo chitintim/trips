@@ -459,8 +459,8 @@ export interface ResultEmailInput {
   leftoverMinor: number
   totalMinor: number
   appUrl: string
-  /** The recipient had said "That's everything": then they got their part of what was left over after everyone else's even shares. */
-  recipientConfirmed?: boolean
+  /** Who paid: they closed it early, and they are who to ask. */
+  payerName: string
   /** The receipt was closed before its deadline (the payer shared the rest early). */
   closedEarly?: boolean
 }
@@ -473,20 +473,20 @@ export function closedEarly(deadlineIso: string | null | undefined, closedIso: s
 }
 
 export function resultEmailSubject(i: Pick<ResultEmailInput, 'receiptTitle' | 'tripName' | 'currency' | 'leftoverMinor'>): string {
-  return oneLine(`${money(i.leftoverMinor, i.currency)} of unclaimed items on ${i.receiptTitle} was added to you — ${i.tripName}`)
+  return oneLine(`${money(i.leftoverMinor, i.currency)} from ${i.receiptTitle} was added to your part (${i.tripName})`)
 }
 
 export function renderResultEmail(i: ResultEmailInput): RenderedNotice {
-  const lead = `${i.closedEarly ? 'The rest was shared early' : 'The deadline passed'} — ${money(i.leftoverMinor, i.currency)} of unclaimed items from ${i.receiptTitle} was added to your share (now ${money(i.totalMinor, i.currency)}).`
-  const why = i.recipientConfirmed
-    ? "What was left after everyone's even shares was shared by everyone, including people who had said 'That's everything'."
-    : "It was shared between people who had not said 'That's everything', never more than an even share each."
-  const how = `${why} You can change your items in the app until balances are frozen.`
+  const shared = i.closedEarly
+    ? `${i.payerName} shared out the items nobody picked on ${i.receiptTitle}.`
+    : `Nobody picked some of the items on ${i.receiptTitle}, so they were shared out.`
+  const lead = `${shared} ${money(i.leftoverMinor, i.currency)} was added to your part, which is now ${money(i.totalMinor, i.currency)}.`
+  const how = `If that's not right, you can still change what you had, or ask ${i.payerName}.`
   const body = `
     <p style="margin:0 0 12px;font-size:15px;color:${INK};">Hi ${escapeHtml(i.recipientFirstName)},</p>
     <p style="margin:0 0 8px;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>
     <p style="margin:0;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(how)}</p>`
-  const footerLine = `You're getting this because unclaimed items on ${i.receiptTitle} (${i.tripName}) were shared. ${OFF_LINE}`
+  const footerLine = `You're getting this because items on ${i.receiptTitle} (${i.tripName}) were shared out. ${OFF_LINE}`
   const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: 'Open the receipt', ctaUrl: i.appUrl, footerLine, footer: i.footer })
   const text = [`Hi ${i.recipientFirstName},`, '', lead, how, '', `Open the receipt: ${i.appUrl}`, '', footerText(footerLine, i.footer)].join('\n')
   return { subject: resultEmailSubject(i), html, text }

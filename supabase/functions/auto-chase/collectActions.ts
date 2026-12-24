@@ -27,7 +27,7 @@ export function dueDateLabel(dueDate: string, deadlineKind: 'fixed' | 'before_tr
 }
 
 export function stageChipTone(stage: ActionReminderStage | null): StatusChipTone {
-  if (stage === 'overdue') return 'overdue'
+  // a date that has gone by is named, in the same neutral colour as one still to come
   if (stage === 'd1') return 'due-soon'
   return 'upcoming'
 }

@@ -5,8 +5,9 @@
  * mirror of the client's), over the SAME id set Settle up uses: the ledger plus
  * the payments still waiting to be confirmed, in both directions (review 115
  * section 1). Suggested settlements are NOT paid. The ledger parts (paid,
- * share, received payments) come from `computeBalances`. The headline wording
- * follows review 115 section 1.2; see `myMoneyHeadline` for what is left out.
+ * share, received payments) come from `computeBalances`. Every word about where
+ * the person stands (headline, why, what next, the rows of the sum) comes from
+ * `positionWords` (_shared/money/positionWords.ts, a mirror of the app's).
  */
 import type { ToolCtx, ToolModule } from '../types.ts'
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../../_shared/money/balances.ts'
 import { fromMinorUnits, toMinorExact, toMinorUnits } from '../../../_shared/money/minorUnits.ts'
 import { countWaiting, findDuplicatePayments, positions } from '../../../_shared/money/position.ts'
+import { confirmWords, positionSums, positionWords, shareNoteWords, type LookAlike, type PositionWordsInput, type Waiting } from '../../../_shared/money/positionWords.ts'
 import type { ExpenseWithDetails, Settlement } from '../../../_shared/money/balanceTypes.ts'
 import type { SnapshotData } from '../../../_shared/todos/snapshot.ts'
 import { S, dateWords, failed, loadData, moneyExact, nameOf, personName, readTool, settlementStatusWords, z } from './shared.ts'
@@ -107,6 +109,7 @@ export interface MyMoneyHeadline {
   /** Major units in the headline. */
   amount: number
   text: string
+  /** Why the figure is what it is, what to do next, and for a payment waiting for this person what each answer would leave: one paragraph, or null. */
   note: string | null
   ledgerKind: 'owe' | 'owed' | 'settled'
   ledgerAmount: number
@@ -119,27 +122,32 @@ export interface MyMoneyHeadline {
   waitingFor: string[]
   /** Marked-paid money in another currency: not in any figure above (no exchange rate in the ledger). */
   excludedForeign: number
+  /** What the words were made from: the rows of the sum use the same figures. */
+  words: PositionWordsInput
 }
 
-function nameList(names: string[]): string {
-  const unique = [...new Set(names)]
-  if (unique.length === 0) return 'them'
-  if (unique.length === 1) return unique[0]
-  if (unique.length === 2) return `${unique[0]} and ${unique[1]}`
-  return `${unique[0]}, ${unique[1]} and ${unique.length - 2} other${unique.length - 2 === 1 ? '' : 's'}`
+/** First name; the full name only where two people on the trip share it. */
+function firstNames(roster: ToolCtx['roster']): (id: string) => string {
+  const full = new Map(roster.map((p) => [p.userId, p.name?.trim() ?? '']))
+  const first = (n: string) => n.split(/\s+/)[0] ?? ''
+  return (id) => {
+    const name = full.get(id)
+    if (!name) return 'someone'
+    const shared = [...full.values()].filter((n) => first(n).toLowerCase() === first(name).toLowerCase()).length > 1
+    return shared ? name : first(name)
+  }
 }
 
 /**
- * The headline for one person, by review 115 section 1.2: the figure is their
- * position, the status of a payment only changes the words beside it. Left out
- * on purpose (the full UI covers them): foreign-currency marked-paid money
- * (counted in `excludedForeign`) and the frozen "balances changed" warning.
+ * Where one person stands, in the app's own words: the figure is their position,
+ * the status of a payment only changes the words beside it. Left out on purpose
+ * (the full UI covers them): foreign-currency marked-paid money (counted in
+ * `excludedForeign`) and the frozen "balances changed" warning.
  */
 export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId' | 'roster'>): MyMoneyHeadline {
   const { base, result, data } = m
-  const money = (v: number) => moneyExact(v, base)
   const major = (minor: number) => fromMinorUnits(minor, base)
-  const nameFor = (id: string) => ctx.roster.find((p) => p.userId === id)?.name?.trim() || 'someone'
+  const nameFor = firstNames(ctx.roster)
   const mine = result.balances.find((b) => b.userId === ctx.userId)
   const net = mine?.netBalanceMinor ?? 0
   const { youOwe, owedToYou } = splitOwedAmounts(net, base)
@@ -153,88 +161,98 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
   const sentRows = data.settlements.filter((s) => s.from_user_id === ctx.userId && counted.has(s.id))
   const receivedRows = data.settlements.filter((s) => s.to_user_id === ctx.userId && counted.has(s.id))
   const sum = (list: Settlement[]) => list.reduce((acc, s) => acc + toMinorUnits(s.amount, base), 0)
-  const disputed = (list: Settlement[]) => list.filter((s) => !!s.receipt_disputed_at)
-  const plain = (list: Settlement[]) => list.filter((s) => !s.receipt_disputed_at)
-  const to = (list: Settlement[]) => nameList(list.map((s) => nameFor(s.to_user_id)))
-  const from = (list: Settlement[]) => nameList(list.map((s) => nameFor(s.from_user_id)))
-  const says = (list: Settlement[]) => (new Set(list.map((s) => s.from_user_id)).size > 1 ? 'say' : 'says')
-  const paidYou = (list: Settlement[]) => `${from(list)} ${says(list)} they've paid you ${money(major(sum(list)))}`
-
-  const sentWaiting = major(sum(sentRows))
-  const receivedWaiting = major(sum(receivedRows))
-  const excludedForeign = data.settlements.filter((s) => s.status === 'marked_paid' && !inBase(s) && (s.from_user_id === ctx.userId || s.to_user_id === ctx.userId)).length
-  const waitingFor = sentRows.map((s) => nameFor(s.to_user_id))
 
   const usable = partitionCarryovers(data.carryovers, base, m.ledgerIds).usable
   const carryCredit = usable.filter((c) => c.to_user_id === ctx.userId).reduce((a, c) => a + toMinorUnits(c.amount, base), 0)
   const carryDebt = usable.filter((c) => c.from_user_id === ctx.userId).reduce((a, c) => a + toMinorUnits(c.amount, base), 0)
-  const sentConfirmed = major((mine?.settlementsPaidMinor ?? 0) - carryCredit)
-  const receivedConfirmed = major((mine?.settlementsReceivedMinor ?? 0) - carryDebt)
 
-  const sentSentence = (list: Settlement[]) => `${money(major(sum(list)))} sent, waiting for ${to(list)} to confirm`
-  // One sentence for every payment of mine that has not arrived, as the app says it (moneyEquation).
-  const lost = disputed(sentRows)
-  const notArrived = lost.length > 0 && `${to(lost)} ${new Set(lost.map((s) => s.to_user_id)).size > 1 ? 'say' : 'says'} ${money(major(sum(lost)))} hasn't arrived`
-  const lookAlike = findDuplicatePayments(data.settlements, base)
+  const waiting: Waiting[] = [...sentRows, ...receivedRows].map((s) => {
+    const sent = s.from_user_id === ctx.userId
+    const personId = sent ? s.to_user_id : s.from_user_id
+    return { direction: sent ? 'sent' : 'received', personId, name: nameFor(personId), minor: toMinorUnits(s.amount, base), disputed: !!s.receipt_disputed_at }
+  })
+  const lookAlikes: LookAlike[] = findDuplicatePayments(data.settlements, base)
     .filter((g) => (g.from === ctx.userId || g.to === ctx.userId) && g.currency === base && g.rows.some((r) => r.status === 'marked_paid'))
-    .map((g) => `${g.rows.length === 2 ? 'Two' : g.rows.length} payments of ${money(g.amount)} ${g.from === ctx.userId ? `to ${nameFor(g.to)}` : `from ${nameFor(g.from)}`} look like the same one, so one is counted.`)
-  // A part that does not end a sentence is set apart from the next with " · ".
-  const join = (...parts: Array<string | false | null | undefined>) =>
-    parts.filter((p): p is string => !!p).reduce<string | null>((out, p) => (out === null ? p : `${out}${out.endsWith('.') ? ' ' : ' · '}${p}`), null)
+    .map((g) => ({
+      direction: g.from === ctx.userId ? 'sent' : 'received',
+      name: nameFor(g.from === ctx.userId ? g.to : g.from),
+      minor: toMinorUnits(g.amount, base),
+      count: g.rows.length,
+    }))
+  // without the waiting payments, so that what is printed adds up to the figure
+  const ledgerMinor = position - sum(sentRows) + sum(receivedRows)
+  const words: PositionWordsInput = { currency: base, ledgerMinor, positionMinor: position, waiting, lookAlikes }
+  const said = positionWords(words)
 
-  let kind: HeadlineKind
-  let amount: number
-  let text: string
-  let note: string | null
-  if (position > 0 && net <= 0 && sentRows.length > 0) {
-    kind = 'overpaid'
-    amount = major(position)
-    text = `You've sent ${money(amount)} more than you owe`
-    note = join(plain(sentRows).length > 0 && sentSentence(plain(sentRows)), notArrived, ...lookAlike)
-  } else if (position < 0) {
-    kind = 'owe'
-    amount = major(-position)
-    text = `You owe ${money(amount)}`
-    const theirs = plain(receivedRows)
-    const flagged = disputed(receivedRows)
-    note = join(
-      plain(sentRows).length > 0 && sentSentence(plain(sentRows)),
-      notArrived,
-      theirs.length > 0 && `${paidYou(theirs)}, ${net >= 0 ? 'more than they owed' : 'and that is in this figure'}. Confirm it first.`,
-      flagged.length > 0 && `This includes ${money(major(sum(flagged)))} you said hasn't arrived. Wait for ${from(flagged)} before you pay that part.`,
-      ...lookAlike,
-    )
-  } else if (position > 0) {
-    kind = 'owed'
-    amount = major(position)
-    text = `You're owed ${money(amount)}`
-    const theirs = plain(receivedRows)
-    const flagged = disputed(receivedRows)
-    note = join(
-      plain(sentRows).length > 0 && `${money(major(sum(plain(sentRows))))} of this is money you sent ${to(plain(sentRows))}, waiting for them to confirm`,
-      notArrived,
-      theirs.length > 0 && `${money(major(sum(theirs)))} more is waiting for you to confirm.`,
-      flagged.length > 0 && `You said ${money(major(sum(flagged)))} from ${from(flagged)} hasn't arrived. It is still counted as sent.`,
-      ...lookAlike,
-    )
-  } else if (sentRows.length > 0) {
-    kind = 'sent_waiting'
-    amount = sentWaiting
-    text = sentSentence(sentRows)
-    note = join(notArrived, receivedRows.length > 0 && `${paidYou(receivedRows)} — confirm receipt`, ...lookAlike)
-  } else if (receivedRows.length > 0) {
-    kind = 'confirm_receipt'
-    amount = receivedWaiting
-    text = `${paidYou(receivedRows)} — confirm receipt`
-    note = join(...lookAlike)
-  } else {
-    kind = 'settled'
-    amount = 0
-    text = 'All square'
-    note = join(...lookAlike)
+  // The one payment waiting for this person has its own card in the app: what each answer to it would leave (M20 to M24).
+  const only = waiting.length === 1 && lookAlikes.length === 0 && waiting[0]!.direction === 'received' && !waiting[0]!.disputed ? waiting[0]! : null
+  const card = only
+    ? confirmWords({ sender: only.name, currency: base, paymentMinor: only.minor, beforeMinor: position + only.minor, nowMinor: position, expectedNothing: false, canDispute: true }).outcome
+    : null
+
+  const kind: HeadlineKind =
+    position > 0 && ledgerMinor <= 0 && sentRows.length > 0 ? 'overpaid'
+    : position < 0 ? 'owe'
+    : position > 0 ? 'owed'
+    : sentRows.length > 0 ? 'sent_waiting'
+    : receivedRows.length > 0 ? 'confirm_receipt'
+    : 'settled'
+  const amount = major(kind === 'sent_waiting' ? sum(sentRows) : kind === 'confirm_receipt' ? sum(receivedRows) : Math.abs(position))
+
+  return {
+    kind,
+    amount,
+    text: said.headline,
+    note: [said.why, said.next, card].filter(Boolean).join(' ') || null,
+    ledgerKind,
+    ledgerAmount,
+    paid: major(mine?.totalPaidMinor ?? 0),
+    share: major(mine?.totalOwedMinor ?? 0),
+    sentConfirmed: major((mine?.settlementsPaidMinor ?? 0) - carryCredit),
+    receivedConfirmed: major((mine?.settlementsReceivedMinor ?? 0) - carryDebt),
+    sentWaiting: major(sum(sentRows)),
+    receivedWaiting: major(sum(receivedRows)),
+    waitingFor: sentRows.map((s) => nameFor(s.to_user_id)),
+    excludedForeign: data.settlements.filter((s) => s.status === 'marked_paid' && !inBase(s) && (s.from_user_id === ctx.userId || s.to_user_id === ctx.userId)).length,
+    words,
   }
+}
 
-  return { kind, amount, text, note, ledgerKind, ledgerAmount, paid: major(mine?.totalPaidMinor ?? 0), share: major(mine?.totalOwedMinor ?? 0), sentConfirmed, receivedConfirmed, sentWaiting, receivedWaiting, waitingFor, excludedForeign }
+/** The names of the trips money was carried to or from, as far as this person may read them. */
+async function tripNames(ctx: ToolCtx, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map()
+  const { data } = await ctx.client.from('trips').select('id, name').in('id', ids)
+  return new Map(((data ?? []) as Array<{ id: string; name: string }>).map((t) => [t.id, t.name]))
+}
+
+/** "How this adds up", as the app prints it: one sum, or two when something is waiting. */
+async function sumLines(ctx: ToolCtx, m: MoneyComputation, h: MyMoneyHeadline): Promise<string[]> {
+  const { base, data } = m
+  const nameFor = firstNames(ctx.roster)
+  const mine = m.result.balances.find((b) => b.userId === ctx.userId)
+  const usable = partitionCarryovers(data.carryovers, base, m.ledgerIds).usable.filter((c) => c.from_user_id === ctx.userId || c.to_user_id === ctx.userId)
+  const tripOf = (c: (typeof usable)[number]) => (c as { movedTo?: string }).movedTo ?? (c as { source_trip_id?: string }).source_trip_id ?? ''
+  const names = await tripNames(ctx, [...new Set(usable.map(tripOf).filter(Boolean))])
+  const items = m.result.unclaimedReceipts.filter((r) => r.paidBy === ctx.userId).reduce((a, r) => a + r.unclaimedMinor, 0)
+  const sections = positionSums({
+    ...h.words,
+    paidMinor: mine?.totalPaidMinor ?? 0,
+    shareMinor: mine?.totalOwedMinor ?? 0,
+    paidBackMinor: toMinorUnits(h.sentConfirmed, base),
+    receivedBackMinor: toMinorUnits(h.receivedConfirmed, base),
+    shareNote: items > 0 ? shareNoteWords(base, items, mine?.pendingUnclaimedMinor ?? 0) : undefined,
+    carried: usable.map((c, i) => ({
+      id: String(i),
+      trip: names.get(tripOf(c)) ?? 'another trip',
+      person: nameFor(c.from_user_id === ctx.userId ? c.to_user_id : c.from_user_id),
+      minor: (c.from_user_id === ctx.userId ? -1 : 1) * toMinorUnits(c.amount, base),
+      moved: !!(c as { movedTo?: string }).movedTo,
+    })),
+  })
+  return sections.flatMap((section) => [
+    ...(section.heading ? [section.heading] : []),
+    ...section.rows.map((r) => `${r.sign ? `${r.sign} ` : ''}${r.label}: ${r.amount}${r.note ? ` (${r.note})` : ''}`),
+  ])
 }
 
 /** Short plain-words money line for the per-turn digest, e.g. "You owe £12.50 overall". null on any failure. Never throws. */
@@ -254,7 +272,7 @@ export async function computeMyMoneyLine(ctx: ToolCtx): Promise<string | null> {
 // Shared bits of money output
 // ---------------------------------------------------------------------------
 
-const FROZEN_NOTE = 'Balances are frozen: expenses are locked and the payments to make have been suggested. Suggested payments are not paid until the payer marks them paid and the receiver confirms.'
+const FROZEN_NOTE = "Balances are frozen: nobody can add or change an expense, and who pays whom is listed in Settle up. A listed payment isn't paid until the payer says they sent it and the other person confirms."
 
 function frozen(data: SnapshotData): boolean {
   return data.trip.settlement_snapshot != null
@@ -289,15 +307,7 @@ export const getMyMoneyTool: ToolModule = readTool({
     const h = myMoneyHeadline(m, ctx)
     const base = m.base
     const money = (v: number) => moneyExact(v, base)
-    const rows: string[] = []
-    if (h.paid > 0 || h.share > 0 || h.sentConfirmed > 0 || h.receivedConfirmed > 0) {
-      rows.push(`You paid for the group: ${money(h.paid)}`)
-      rows.push(`Your share of everything: ${money(h.share)}`)
-      if (h.sentConfirmed > 0) rows.push(`Payments you sent (confirmed): ${money(h.sentConfirmed)}`)
-      if (h.receivedConfirmed > 0) rows.push(`Payments you received (confirmed): ${money(h.receivedConfirmed)}`)
-    }
-    if (h.sentWaiting > 0) rows.push(`Payments you sent, waiting to be confirmed (counted): ${money(h.sentWaiting)}`)
-    if (h.receivedWaiting > 0) rows.push(`Payments sent to you, waiting for you to confirm (counted): ${money(h.receivedWaiting)}`)
+    const rows = await sumLines(ctx, m, h)
     // Frozen and square (a few pence of old rounding): pair figures within the same tolerance are not listed.
     const pairTolerance = frozen(data) && h.kind === 'settled' ? frozenDriftToleranceMinor(data.expenses, ctx.userId, base) : 0
     const perPerson = pairwiseBreakdown(data.expenses, mergeSettlements({ ...data, settlements: countWaiting(data.settlements, base) }, m), m.ledgerIds, ctx.userId, base).filter((p) => Math.abs(p.netMinor) > pairTolerance).map((p) =>
@@ -309,7 +319,7 @@ export const getMyMoneyTool: ToolModule = readTool({
         payment: s.from_user_id === ctx.userId ? `You to ${personName(ctx, s.to_user_id)}` : `${personName(ctx, s.from_user_id)} to you`,
         amount: moneyExact(s.amount, s.currency || base),
         state: settlementStatusWords(s.status),
-        ...(s.status === 'marked_paid' && s.receipt_disputed_at ? { note: 'The receiver says it has not arrived yet.' } : {}),
+        ...(s.status === 'marked_paid' && s.receipt_disputed_at ? { note: `${firstNames(ctx.roster)(s.to_user_id)} says it hasn't arrived.` } : {}),
       }))
     // Headline and the "how it adds up" lines are never cut; the lists after them are listed row by row within the budget.
     return {
@@ -317,7 +327,6 @@ export const getMyMoneyTool: ToolModule = readTool({
         {
           headline: h.text,
           ...(h.note ? { also: h.note } : {}),
-          ...(findDuplicatePayments(data.settlements, base).some((g) => g.from === ctx.userId || g.to === ctx.userId) ? { counted_once: 'A payment that looks recorded twice is counted once.' } : {}),
           currency: base,
           how_it_adds_up: rows,
           ...(h.excludedForeign > 0 ? { not_counted: `${h.excludedForeign} payment(s) in another currency are not included in these figures.` } : {}),

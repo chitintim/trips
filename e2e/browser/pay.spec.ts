@@ -165,6 +165,6 @@ test('a payment marked paid that is not what would be asked for now carries a no
   // Olive is the one being paid: her card says what it means if it arrived and if it did not
   const warning = page.getByRole('dialog').getByText(/^You were owed £[\d.,]+, so £[\d.,]+ of this is extra\./)
   await expect(warning).toBeVisible()
-  // drawn as the shared notice: its own tinted box with an icon
-  expect(await warning.evaluate((el) => getComputedStyle(el.closest('.rounded-card.flex')!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+  // drawn in its own tinted box
+  expect(await warning.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
 })

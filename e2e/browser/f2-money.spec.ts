@@ -185,6 +185,8 @@ test('the payee and the amount stay in view while "I\'ve paid this" is', async (
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Settle up' })
   const paid = sheet.getByRole('button', { name: "I've paid this" })
+  // the ways to pay arrive after the row: wait, or what was scrolled to moves
+  await expect(sheet.getByRole('link', { name: /with Monzo/ })).toBeVisible()
   await paid.evaluate((el) => el.scrollIntoView({ block: 'end' }))
   await expect(paid).toBeInViewport()
   const payee = sheet.locator('[data-payee]').first()

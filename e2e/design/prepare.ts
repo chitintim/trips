@@ -155,7 +155,7 @@ function receiptPeek() {
   return {
     state: 'ok',
     receipt: {
-      expense: { id: D.expPendingClaim, trip_id: D.japow, trip_name: 'Japow 2027', title: 'Lunch at the summit hut', currency: 'JPY', payer_first_name: 'Marcus' },
+      expense: { id: D.expPendingClaim, trip_id: D.japow, trip_name: 'Japow 2027', trip_time_zone: 'Asia/Tokyo', title: 'Lunch at the summit hut', currency: 'JPY', payer_first_name: 'Marcus' },
       me: { first_name: 'Priya', is_payer: false },
       on_receipt: true,
       response: null,

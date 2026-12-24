@@ -66,13 +66,27 @@ export function sheetBehind(): number {
 export function wordsInWindow(): string {
   const W = window.innerWidth
   const H = window.innerHeight
+  // A control that takes no taps (`pointer-events: none`) is looked through by elementFromPoint: give it its taps back while looking.
+  const seeThrough: HTMLElement[] = []
+  for (const el of document.body.querySelectorAll<HTMLElement>('*')) {
+    if (getComputedStyle(el).pointerEvents === 'none' && el.textContent?.trim() && !el.closest('[data-sonner-toaster]')) {
+      seeThrough.push(el)
+      el.dataset.wasPointer = el.style.pointerEvents
+      el.style.pointerEvents = 'auto'
+    }
+  }
   const clear = (el: Element, box: DOMRect) => {
     const x = box.left + box.width / 2
     const y = box.top + box.height / 2
     if (box.width < 1 || box.height < 1 || x < 0 || y < 0 || x > W || y > H) return false
-    const on = document.elementFromPoint(x, y)
-    // A control that takes no taps (`pointer-events: none`) is looked through by elementFromPoint: then what is on top holds it.
-    return !!on && (el.contains(on) || on.contains(el))
+    // Down the pile at that point. A control stretched over a title paints nothing, so it hides nothing; a bar or a sheet does.
+    for (const on of document.elementsFromPoint(x, y)) {
+      if (el.contains(on) || on.contains(el)) return true
+      const s = getComputedStyle(on)
+      const paints = s.backgroundImage !== 'none' || !/rgba\(.*, 0\)|transparent/.test(s.backgroundColor) || /^(IMG|SVG|CANVAS|VIDEO|INPUT|TEXTAREA|SELECT)$/i.test(on.tagName) || [...on.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())
+      if (paints) return false
+    }
+    return false
   }
   const out: string[] = []
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
@@ -80,7 +94,9 @@ export function wordsInWindow(): string {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const el = n.parentElement
     const text = n.textContent ?? ''
-    if (!el || !text.trim() || el.closest('.sr-only, script, style') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+    // Words for a screen reader only are in a box of one pixel. (A skip link shown on focus keeps the class and gets a real box.)
+    const hidden = el?.closest('.sr-only')
+    if (!el || !text.trim() || el.closest('script, style') || (hidden && hidden.getBoundingClientRect().width <= 1) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
     const seen: string[] = []
     for (const m of text.matchAll(/\S+/g)) {
       range.setStart(n, m.index)
@@ -93,15 +109,20 @@ export function wordsInWindow(): string {
   for (const box of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input:not([type="hidden"]), textarea, select')) {
     if (box.value && clear(box, box.getBoundingClientRect())) out.push(box.value)
   }
+  for (const el of seeThrough) {
+    el.style.pointerEvents = el.dataset.wasPointer ?? ''
+    delete el.dataset.wasPointer
+  }
   return out.join(' ').replace(/[\s\u00a0]+/g, ' ')
 }
 
-export const holds = (text: string, word: string | RegExp) =>
-  typeof word === 'string' ? text.toLowerCase().includes(word.replace(/[\s\u00a0]+/g, ' ').toLowerCase()) : word.test(text)
+/** A sentence is often written in several pieces ("≈", "£92.00"), so spaces are not compared. */
+const tight = (s: string) => s.replace(/[\s\u00a0]+/g, '').replace(/’/g, "'").toLowerCase()
+export const holds = (text: string, word: string | RegExp) => (typeof word === 'string' ? tight(text).includes(tight(word)) : word.test(text.replace(/’/g, "'")))
 
 /** Brings the smallest element that says these words to the middle of the window (and of its sheet). False when nothing says them. */
 export function bringIntoView([source, flags, plain]: [string | null, string, string | null]): boolean {
-  const flat = (s: string) => s.replace(/[\s\u00a0]+/g, ' ')
+  const flat = (s: string) => s.replace(/[\s\u00a0]+/g, ' ').replace(/’/g, "'")
   const test = source === null ? (s: string) => flat(s).toLowerCase().includes(flat(plain!).toLowerCase()) : (s: string) => new RegExp(source, flags).test(flat(s))
   const top = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].pop() ?? document.body
   for (const root of [top, document.body]) {
@@ -109,6 +130,22 @@ export function bringIntoView([source, flags, plain]: [string | null, string, st
     const smallest = all.find((el) => !all.some((other) => other !== el && el.contains(other)))
     if (smallest) {
       smallest.scrollIntoView({ block: 'center' })
+      // Words at the end of a long paragraph: bring the words themselves to the middle, not the paragraph.
+      if (smallest.getBoundingClientRect().height > window.innerHeight / 3) {
+        const range = document.createRange()
+        const nodes = document.createTreeWalker(smallest, NodeFilter.SHOW_TEXT)
+        let said = ''
+        for (let n = nodes.nextNode(); n; n = nodes.nextNode()) {
+          said += n.textContent
+          if (!test(said)) continue
+          range.selectNodeContents(n)
+          const box = [...range.getClientRects()].pop()
+          let scroller: HTMLElement | null = smallest
+          while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement
+          if (box) (scroller ?? window).scrollBy(0, box.top - window.innerHeight / 2)
+          break
+        }
+      }
       return true
     }
   }

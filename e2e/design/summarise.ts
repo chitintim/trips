@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { folderProblems, listProblems, readIndex, samePictures } from './folder'
-import { MEASUREMENTS, SHOTS, TRIP_SET } from './out'
+import { MEASUREMENTS, OUT, SHOTS, TRIP_SET } from './out'
 // @ts-expect-error -- a plain script with no types
 import { rolesAndStates } from './check.mjs'
 
@@ -39,6 +39,8 @@ export default async function summarise() {
     const { SCREENS } = await import('./screens')
     problems.push(...listProblems(SCREENS, index))
     problems.push(...samePictures(SCREENS, index, (file) => fs.readFileSync(path.join(SHOTS, file))))
+    // The lists for the people who look, when every profile was run.
+    if (index.some((e) => e.profile === 'large')) problems.push(...(await import('./lists')).writeLists(OUT, SCREENS, index, process.env.DESIGN_PREVIOUS))
   }
   fs.writeFileSync(path.join(SHOTS, 'READ-ME-FIRST.md'), notes(new Date().toISOString().slice(0, 10)))
 

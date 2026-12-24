@@ -77,7 +77,7 @@ export const SHOWS: Readonly<Record<number, Words>> = {
   77: ['Emails and reminders'],
   78: ['Ask anything about Japow 2027'],
   79: ['When do we get picked up from Narita'],
-  80: ['Bring cash'],
+  80: ['Latest note', 'All notes'],
   81: ['Write a message first.'],
   82: ['Reminders are off'],
   83: ['Free cancellation until'],
@@ -111,8 +111,8 @@ export const SHOWS: Readonly<Record<number, Words>> = {
   116: ['This will reset 11 replies'],
   117: ['All emails from Trips'],
   118: [/Done|Added/],
-  119: [/Couldn.t|didn.t/],
-  120: [/Dismissed|Not done|Cancelled/],
+  119: ["It couldn't be added."],
+  120: ['Not now. Nothing was changed.'],
   121: ['Got it'],
   122: ['Rifugio lunches','Paid by you'],
   123: ['You owe','Expenses'],
@@ -143,4 +143,6 @@ export const SHOWS: Readonly<Record<number, Words>> = {
 }
 
 /** Entries of wanted.ts, by id, where the words asked of them are not the words that prove the state. */
-export const SHOWN: Readonly<Record<string, Words>> = {}
+export const SHOWN: Readonly<Record<string, Words>> = {
+  'join-places-reply-by-message': ['2 places left', 'Reply by', 'From Olivia'],
+}

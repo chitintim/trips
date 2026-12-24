@@ -19,13 +19,23 @@ export async function picturesProve(page: Page, screen: Screen, id: string, shoo
   }
   await look()
   if (!missing.length) return
-  const first = missing[0]
-  const sought: [string | null, string, string | null] = typeof first === 'string' ? [null, '', first] : [first.source, first.flags, null]
-  const found = await page.evaluate(bringIntoView, sought)
-  if (found) {
+  // One `--at-` picture: scroll to whichever missing words bring the most of the rest into the window with them.
+  let found = false
+  let best: { sought: [string | null, string, string | null]; left: number } | null = null
+  for (const word of missing) {
+    const sought: [string | null, string, string | null] = typeof word === 'string' ? [null, '', word] : [word.source, word.flags, null]
+    if (!(await page.evaluate(bringIntoView, sought))) continue
+    await page.waitForTimeout(200)
+    const seen = await page.evaluate(wordsInWindow)
+    const left = missing.filter((w) => !holds(seen, w)).length
+    if (!best || left < best.left) best = { sought, left }
+    if (!left) break
+  }
+  if (best) {
+    found = await page.evaluate(bringIntoView, best.sought)
     await page.waitForTimeout(300)
     await shootAt()
     await look()
   }
-  if (missing.length) throw new Error(`${id}: in neither picture: ${missing.map((w) => `"${String(w)}"`).join(', ')}`)
+  if (missing.length) throw new Error(`${id}: in neither picture: ${missing.map((w) => `"${String(w)}"`).join(', ')}\nLast window (found: ${found}): ${(await page.evaluate(wordsInWindow)).slice(0, 700)}`)
 }

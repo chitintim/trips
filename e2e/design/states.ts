@@ -1194,7 +1194,13 @@ const ROUND_TWO: Record<string, Step> = {
   'three-money-olivia': { before: hardMoney('three') },
   'three-settle-up-olivia': { before: hardMoney('three'), act: settleUp },
   'three-today-olivia': { before: hardMoney('three') },
-  'three-settle-up-marcus': { before: hardMoney('three'), act: settleUp },
+  'three-settle-up-marcus': {
+    before: hardMoney('three'),
+    act: async (c) => {
+      await tap(c, 'Settle up', c.page.getByRole('button', { name: /^(Open Settle up|Settle up$)/ }))
+      await sheet(c)
+    },
+  },
   'nodebt-money-priya': { before: noDebt },
   'nodebt-money-olivia': { before: noDebt },
   'nodebt-sum-priya': { before: noDebt, act: (c) => open(c, /How this adds up/) },
@@ -1227,13 +1233,14 @@ const ROUND_TWO: Record<string, Step> = {
   'undecided-people': { before: ({ mock }) => datesAsked(mock.db) },
   'undecided-join': { before: ({ mock }) => preview(mock, { dates_pending: true }) },
   'undecided-reply': { before: ({ mock }) => datesAsked(mock.db), act: sheet },
+  'receipt-link-deadline': { act: async (c) => { await onPage(c, 'How sharing works'); await into(c, /your time \(/) } },
   'offline-saved-people': { act: async (c) => { await see(c, 'Priya'); await reopen(c, { clockOn: A_MINUTE_ON }); await see(c, /saved copy/) } },
   'join-long-folded-664': { before: longPreview },
   'join-long-folded-568': { before: longPreview },
   'join-long-open-844': { before: longPreview, act: readMore },
   'join-long-open-664': { before: longPreview, act: readMore },
   'join-long-open-568': { before: longPreview, act: readMore },
-  'travel-you-arrive': { before: ({ mock }) => void travel(mock.db, P.priya, '2027-01-23', '09:15:00') },
+  'travel-you-arrive': { before: ({ mock }) => void (japow(mock.db).status = 'booked_awaiting_departure', travel(mock.db, P.priya, '2027-01-23', '09:15:00')) },
   'travel-before-moved-start': { before: ({ mock }) => void travel(mock.db, P.priya, '2027-01-09', '09:15:00') },
   'message-remind-private': { before: shareSheetBefore(), act: (c) => remind(c, 'Priya') },
   'message-group-private': {
@@ -1245,7 +1252,7 @@ const ROUND_TWO: Record<string, Step> = {
     },
   },
   'people-sheet-owes': { act: (c) => person(c, 'Priya') },
-  'organise-finished-to-pay': { act: async (c) => { await sheet(c); await into(c, /something to pay/) } },
+  'organise-finished-to-pay': { act: async (c) => { await consoleView(c, /By item/); await into(c, /something to pay/) } },
   'profile-emails-no-trips': { before: ({ mock }) => missing(mock, 'get_my_profile'), act: sheet },
   'admin-one-to-check': {
     before: ({ mock }) => reply(mock, 'rpc/admin_health', { generated_at: at(0), checks: [{ key: 'emails', title: 'Email delivery', status: 'amber', summary: '2 emails bounced in the last 7 days.', todo: 'Check the address on the profile.', details: {} }, { key: 'storage', title: 'Receipt storage', status: 'green', summary: '38 MB of 1 GB used.', todo: 'Nothing to do.', details: {} }] }),
@@ -1279,13 +1286,13 @@ const ROUND_TWO: Record<string, Step> = {
   'ask-reply-so-far': {
     before: ({ mock }) => {
       japow(mock.db).capacity_limit = 12
-      askCard(mock.db, P.nora, 'rsvp', { answer: 'in', status: 'confirmed', user_id: P.nora, note: null }, { previous_status: 'pending' })
+      askCard(mock.db, P.nora, 'rsvp', { answer: 'maybe', status: 'interested', user_id: P.nora, note: null }, { previous_status: 'pending' })
     },
     act: openAsk,
   },
   'claim-closed-early': { before: ({ mock }) => void Object.assign(mock.db.expenses.find((e) => e.id === D.expPendingClaim)!, { claims_closed_at: at(-0.1) }) },
   'money-part-picked': { before: withService, act: async (c) => { await openDays(c); await into(c, /of ¥[\d,]+ picked/) } },
-  'money-read-part-picked': { before: withService, act: async (c) => { await openExpense(c, 'Lunch at the summit hut'); await into(c, 'Service or rounding, on no item') } },
+  'money-read-part-picked': { before: withService, act: async (c) => { await sheet(c); await into(c, 'Service or rounding, on no item') } },
   'form-trip-date': { act: async (c) => { await add(c) } },
   'form-save-failed': {
     before: async ({ page }) => { await page.route('**/rest/v1/rpc/save_expense', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'Something in this expense was refused.' }) })) },
@@ -1303,18 +1310,24 @@ const ROUND_TWO: Record<string, Step> = {
   },
   'form-tapped-incomplete': { act: async (c) => { await add(c); c.steps.push('tap the filled button with nothing typed'); await submit(c).click(); await c.page.waitForTimeout(600) } },
   'note-server-failure': {
-    before: async ({ page }) => { await page.route('**/rest/v1/trip_announcements*', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' }) : route.fallback())) },
-    act: async (c) => { await postNote(c, 'Bring cash for the small places.'); await see(c, /our side, not you/) },
+    before: async ({ page }) => { await page.route('**/rest/v1/trip_notes*', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'XX000', message: 'internal error' }) }) : route.fallback())) },
+    act: async (c) => { await postNote(c, 'Bring cash for the small places.'); await see(c, "Couldn't post note") },
+  },
+  'confirm-server-failure': {
+    before: ({ mock }) => reply(mock, 'rpc/set_payment_status', { code: 'XX000', message: 'internal server error' }, 500),
+    act: async (c) => {
+      await onPage(c, 'Confirm received')
+      await see(c, /Couldn.t confirm payment/)
+    },
   },
   'good-to-have-320': { before: ({ mock }) => codes(mock), act: essentialsCard },
   'todos-was-due': { act: async (c) => { await sheet(c); await into(c, /Was due/) } },
   'decided-lost': {
     before: ({ mock }) => {
       const [first, second] = mock.db.options.filter((o) => o.section_id === D.qPass)
-      Object.assign(mock.db.planning_sections.find((s) => s.id === D.qPass)!, { status: 'completed' })
-      first.status = 'selected'
+      Object.assign(mock.db.planning_sections.find((s) => s.id === D.qPass)!, { status: 'completed', voting_method: 'single', allow_multiple_selections: false })
       mock.db.option_votes = mock.db.option_votes.filter((v) => v.option_id !== first.id && v.option_id !== second.id)
-      mock.db.option_votes.push({ id: uid(620), option_id: second.id, user_id: P.priya, rank: null, created_at: at(-10) })
+      for (const [i, user_id, option_id] of [[0, P.olivia, first.id], [1, P.marcus, first.id], [2, P.alex, first.id], [3, P.priya, second.id]] as const) mock.db.option_votes.push({ id: uid(620 + i), option_id, user_id, rank: null, created_at: at(-10) })
     },
     act: async (c) => see(c, /The group chose/),
   },

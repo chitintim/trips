@@ -360,7 +360,7 @@ function fixRoundTwo(): Wanted[] {
     w('undecided-money', 'participant', `${J}/money`, 'the dates are being asked', ['Dates not decided'], src),
     w('undecided-people', 'participant', `${J}/people`, 'the dates are being asked', ['Dates not decided'], src),
     w('undecided-join', 'anonymous', '/join/LINKCODE1', 'the dates are being asked', ['Dates not decided yet'], src),
-    w('undecided-reply', 'participant', `${J}?open=rsvp`, 'the dates are being asked, a reply to change', ["The dates aren't decided yet"], src),
+    w('undecided-reply', 'newcomer', `${J}?open=rsvp`, 'the dates are being asked, a reply to change', ["The dates aren't decided yet"], src),
     // A saved copy, five tabs, reopened after more than a minute.
     w('offline-saved-people', 'participant', `${J}/people`, 'opened once, then no signal', ['No signal. This is your saved copy from 09:12.'], src, { db: 'during', now: '2027-01-25T09:12:00.000Z' }),
     // The join page with a long message.
@@ -385,20 +385,21 @@ function fixRoundTwo(): Wanted[] {
     w('unsubscribe-one-trip', 'anonymous', '/unsubscribe#t=design-token-unsubscribe', 'the link for one trip', ['Stop reminders about'], src),
     // The assistant.
     w('ask-what-you-had', 'participant', J, 'the assistant proposes what Priya had', ['What you had', 'Put you down for'], src),
-    w('ask-reply-so-far', 'newcomer', J, 'the assistant proposes "I\'m in", a limit on places', ['Your reply so far', 'If the places fill up'], src, { otherPlaces: true }),
+    w('ask-reply-so-far', 'newcomer', J, 'the assistant proposes "not sure yet", a limit on places', ['Your reply so far', 'If the places fill up'], src, { otherPlaces: true }),
     // Receipts.
     w('claim-closed-early', 'participant', '/claim/JAPOWDINE', 'the payer closed it before the reply-by time', ['closed this on'], src),
     w('money-part-picked', 'participant', `${J}/money`, 'a receipt with service, picked in part', [/of ¥[\d,]+ picked/], src),
-    w('money-read-part-picked', 'participant', `${J}/money`, 'that receipt opened', ['Service or rounding, on no item'], src),
+    w('money-read-part-picked', 'participant', `${J}/money?expense=00000000-0000-4000-8000-000000000402`, 'that receipt opened', ['Service or rounding, on no item'], src),
     // The form.
     w('form-trip-date', 'participant', `${J}/money`, 'the phone is in Los Angeles, a day behind the trip', ['Add expense'], src, { now: '2027-01-07T20:00:00.000Z', zone: 'America/Los_Angeles' }),
     w('form-save-failed', 'organiser', `${J}/money`, 'the server refuses the save', ["Couldn't save the expense"], src),
     w('form-scrolled-40', 'organiser', `${J}/money`, 'the form, its sheet scrolled by 40px', ['Amount'], src, { keepScroll: true, viewport: { width: 390, height: 664 } }),
     w('form-tapped-incomplete', 'organiser', `${J}/money`, 'the filled button tapped with nothing typed', ['Enter an amount'], src, { keepScroll: true }),
-    w('note-server-failure', 'organiser', J, 'the server fails while a note is posted', ["it's our side, not you"], src),
+    w('note-server-failure', 'organiser', J, 'the server fails while a note is posted', ["Couldn't post note"], src),
     // Short and large.
     w('good-to-have-320', 'participant', J, 'under way, two codes, a small phone', ['Good to have'], src, { db: 'during', viewport: { width: 320, height: 568 } }),
     w('todos-was-due', 'participant', `${J}?open=todos-all`, 'every to-do, some past their date', ['Was due'], src, { now: '2027-01-15T09:30:00.000Z' }),
+    w('confirm-server-failure', 'organiser', `${J}/money`, 'the server fails while a payment is confirmed', ["it's our side, not you"], src),
     w('decided-lost', 'participant', `${J}?open=question:${'00000000-0000-4000-8000-000000000302'}`, 'the group chose what Priya had not picked', ['The group chose'], src),
   ]
 }

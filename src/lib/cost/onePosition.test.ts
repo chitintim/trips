@@ -1,6 +1,6 @@
 /**
- * One figure on every screen (review 115 section 1.8). For every person on every made-up trip, unfrozen and frozen both ways, ten places
- * that say what somebody owes or is owed must give the same signed number. Words are read back as printed.
+ * One figure on every screen (review 115 section 1.8). For every person on every made-up trip, unfrozen and frozen both ways, every place
+ * that says what somebody owes or is owed must give the same signed number. Words are read back as printed.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { explainMoneyPosition, type MoneyEquation } from './moneyEquation'
@@ -10,6 +10,8 @@ import { buildMoneyPositionView, visiblePairRows } from '../../features/expenses
 import { positionSentence } from '../../features/expenses/money-space/positionSentence'
 import { computeRemainingSuggestions } from '../../features/expenses/settle-up/settleUpLogic'
 import { buildSettleUpPeople } from '../../features/expenses/settle-up/settleUpPeople'
+import { payLine } from '../../features/today/lib/costSoFar'
+import { evaluateRemovalGuard } from '../../features/people/lib/removalGuard'
 import { buildStatement } from '../../features/expenses/settle-up/statement/buildStatement'
 import { buildStatementCsv } from '../../features/expenses/settle-up/statement/statementCsv'
 import { computePersonalOverview } from '../../features/expenses/my-spending/personalAnalytics'
@@ -133,6 +135,23 @@ async function check(currency: string, variant: Variant, assistant: Assistant, f
 
       const statement = buildStatement({ userId: me, expenses, settlements: rows, carryovers, participantIds: activeIds, baseCurrency: currency, nameOf: (x) => NAMES[x], frozen })
       same('7 statement', statement.headlineNetMinor)
+
+      // The freeze step's list, whichever way the organiser chooses (and, for "What you would pay without that", paying each other back).
+      if (!frozen) {
+        for (const fewest of [true, false]) {
+          const list = computeRemainingSuggestions(expenses, rows, people, currency, fewest, carryovers)
+          same(`11 freeze step, fewest=${fewest}`, list.reduce((s, t) => s + (t.to === me ? 1 : t.from === me ? -1 : 0) * toMinorUnits(t.amount, currency), 0))
+        }
+      }
+
+      // Today's line under "what this trip costs you".
+      const line12 = payLine({ position: { kind: eq.headline.kind, view: { headline: eq2.headline, square: eq2.square }, hasExpenses: expenses.length > 0 }, frozen, organisers: ['Olivia'], viewerOrganises: false })
+      if ((eq.headline.kind === 'owe' || eq.headline.kind === 'owed') && !eq2.square) {
+        same('12 Today pay line', said(eq.headline.kind, values(line12.text.split('.').slice(0, currency === 'JPY' ? 1 : 2).join('.'), currency)[0]))
+      }
+
+      // Remove a person, the person sheet and "You currently owe".
+      same('13 removal guard', evaluateRemovalGuard({ userId: me, expenses, settlements: rows, carryovers, activeUserIds: activeIds, baseCurrency: currency, frozen }).netBalanceMinor ?? NaN)
       const csv = buildStatementCsv(statement, { tripName: 'Trip', personName: NAMES[me] })
       const line = csv.split('\n').find((l) => l.startsWith('"Net, with payments waiting'))
       same('7 statement CSV', line ? toMinorUnits(Number(line.slice(line.lastIndexOf(',') + 1).replace("'", '')), currency) : NaN)

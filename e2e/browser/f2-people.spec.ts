@@ -114,6 +114,7 @@ test('they accept while the organiser is in that step: nothing is taken back', a
   Object.assign(member(mock, ID.wanda), { confirmation_status: 'confirmed', waitlist_offer_expires_at: null })
   await step.getByRole('button', { name: 'Take it back' }).click()
   await expect(step).toHaveCount(0)
+  await expect(page.getByText("They've just taken the place, so there's nothing to take back.")).toHaveCount(1)
   expect(mock.writesTo('rpc/withdraw_waitlist_offer')).toHaveLength(0)
 })
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { displayNames } from '../../expenses/claims/claimNames'
@@ -45,6 +45,16 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
   const firsts = displayNames(participants.map((p) => ({ id: p.user_id, fullName: displayName(p) })))
   const shortName = (p: ParticipantWithUser) => firsts.get(p.user_id)?.label ?? displayName(p)
 
+  // They answered "yes" while the step was open (the list was read again under it): say why it closed (round 2 ruling).
+  const taken = !!askingAbout && participants.some((p) => p.user_id === askingAbout && p.confirmation_status === 'confirmed')
+  const closeAsTaken = useCallback(() => {
+    setAskingAbout(null)
+    showToast({ type: 'info', message: "They've just taken the place, so there's nothing to take back." })
+  }, [showToast])
+  useEffect(() => {
+    if (taken) closeAsTaken()
+  }, [taken, closeAsTaken])
+
   const queryClient = useQueryClient()
   const takeBack = async (p: ParticipantWithUser) => {
     // Read again first: they may have answered since this list was read.
@@ -53,7 +63,8 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
       const fresh = queryClient.getQueryData<ParticipantWithUser[]>(queryKeys.participants(tripId))?.find((x) => x.user_id === p.user_id)
       const ends = fresh?.waitlist_offer_expires_at
       if (fresh && !(fresh.confirmation_status === 'waitlist' && ends && new Date(ends).getTime() > Date.now())) {
-        setAskingAbout(null)
+        // somebody who took the place is told about above, once; an offer that simply ran out just closes
+        if (fresh.confirmation_status !== 'confirmed') setAskingAbout(null)
         return
       }
     }

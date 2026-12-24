@@ -13,6 +13,10 @@ vi.mock('../../../lib/queries/useTrip', () => ({
   useTrip: () => ({ data: { id: 't1', time_zone: 'Asia/Hong_Kong' } }),
   useAllParticipants: () => ({ data: [{ user_id: 'u1', user: { full_name: 'Sam Lee', email: 's@x.com', avatar_url: null, avatar_data: null } }], isLoading: false }),
 }))
+vi.mock('../../../lib/queries/useTripContacts', () => ({
+  useTripEmails: () => ({ available: false, emailOf: () => null, hasJoined: () => true }),
+  useUnplacedPeople: () => ({ available: false, ids: new Set<string>(), give: vi.fn() }),
+}))
 vi.mock('../lib/useEmailLog', () => ({ EMAIL_LOG_PAGE: 200, useEmailLog: () => emailRows() }))
 
 import { RemindersOffCard } from './RemindersOffCard'

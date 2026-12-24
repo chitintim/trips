@@ -1,13 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- loosely typed test data */
 /** Who has not joined or has no place, replying for somebody, what was sent, the trip card, "Tell the group" and the waitlist's buttons. */
-import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { APP_URL } from '../support/env'
 import type { MockBackend } from '../support/mock'
 import { test, expect, signIn, ID, day } from '../support/test'
 
 /** True only until the hooks over get_trip_emails and get_unplaced_people are built: while they are a stub, nothing they feed is drawn. */
-const NO_CONTACTS = readFileSync('src/lib/queries/useTripContacts.ts', 'utf8').includes('STUB (contract')
 
 const T = `/${ID.tripPlan}`
 const sheet = (page: Page) => page.getByRole('dialog').last()
@@ -39,7 +37,6 @@ test('a member sees none of it and never asks for an address', async ({ page, mo
 })
 
 test('somebody who has not joined: the list, their sheet and the trip link to send', async ({ page, mock }) => {
-  test.skip(NO_CONTACTS, 'needs useTripEmails')
   mock.notJoined.add(ID.nora)
   link(mock)
   await withShareSheet(page)
@@ -61,7 +58,6 @@ test('somebody who has not joined: the list, their sheet and the trip link to se
 })
 
 test('with no live link, or one another organiser just switched off, "Send the trip link" leads to the invite panel', async ({ page, mock }) => {
-  test.skip(NO_CONTACTS, 'needs useTripEmails')
   mock.notJoined.add(ID.nora)
   link(mock)
   await signIn(page, mock)
@@ -74,7 +70,6 @@ test('with no live link, or one another organiser just switched off, "Send the t
 })
 
 test('an address is drawn beside a name only when two people share it, and in the person’s sheet', async ({ page, mock }) => {
-  test.skip(NO_CONTACTS, 'needs useTripEmails')
   Object.assign(user(mock, ID.gina), { full_name: user(mock, ID.pat).full_name })
   await signIn(page, mock)
   await page.goto(`${T}/people`)
@@ -86,7 +81,6 @@ test('an address is drawn beside a name only when two people share it, and in th
 })
 
 test('give them a place: nothing by opening the sheet; a second organiser hears that it is done', async ({ page, mock }) => {
-  test.skip(NO_CONTACTS, 'needs useUnplacedPeople')
   mock.unplaced.add(ID.gina)
   // The other organiser got there first: the database answers false and nothing is left to give.
   mock.override({
@@ -111,7 +105,6 @@ test('give them a place: nothing by opening the sheet; a second organiser hears 
 })
 
 test('waiting on somebody who has not joined: said where "Reminded" was, and the message to everybody still names them', async ({ page, mock }) => {
-  test.skip(NO_CONTACTS, 'needs useTripEmails')
   mock.notJoined.add(ID.nora)
   await signIn(page, mock)
   await page.goto(`${T}?tab=console`)
@@ -124,7 +117,6 @@ test('waiting on somebody who has not joined: said where "Reminded" was, and the
 })
 
 test('adding somebody says to send them the link', async ({ page, mock }) => {
-  test.skip(NO_CONTACTS, 'needs useTripEmails')
   mock.override({ match: (t) => t === 'rpc/list_addable_people', body: [{ id: 'u-new', full_name: 'Rosa Lind', first_name: 'Rosa', last_name: 'Lind', avatar_url: null, avatar_data: null, was_removed: false }] })
   mock.override({ match: (t) => t === 'rpc/add_trip_participant', status: 204 })
   await signIn(page, mock)

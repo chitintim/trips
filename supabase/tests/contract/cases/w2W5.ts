@@ -14,7 +14,6 @@ import { ANNA, BEN, ORG, iso, one, sb, seedTrip } from '../world'
 import { mutate, queryClient, render, refused } from '../harness'
 
 /** True only until the hook over grant_trip_place is built. */
-const NO_CONTACTS = fs.readFileSync(path.join(ROOT, 'src/lib/queries/useTripContacts.ts'), 'utf8').includes('STUB (contract')
 
 const member = (t: string, u: string) => one<{ p: Record<string, unknown> }>(`select to_jsonb(p) as p from public.trip_participants p where trip_id = $1 and user_id = $2`, [t, u]).then((r) => r.p)
 
@@ -40,7 +39,7 @@ describe('the reply sheet, "Give them a place" and the box on the invitation', (
     expect(await member(t, ANNA)).toMatchObject({ confirmation_status: 'declined', reply_set_by: null })
   })
 
-  it.skipIf(NO_CONTACTS)('grant_trip_place gives a place to somebody who said yes after replies closed, and a second go is not an error', async () => {
+  it('grant_trip_place gives a place to somebody who said yes after replies closed, and a second go is not an error', async () => {
     const t = await seedTrip([ANNA])
     await sb.admin(`update public.trips set confirmation_enabled = true, confirmation_deadline = $2 where id = $1`, [t, `${iso(-2)}T23:00:00Z`])
     sb.signIn(ANNA)

@@ -147,7 +147,7 @@ describe('Are you coming?', () => {
   it('says truthfully that a full trip means the waitlist, with what saying yes commits to', () => {
     const t = text('rsvp', params, full())
     expect(t).toContain('The trip is full — you’ll join the waitlist.')
-    expect(t).toContain('non-refundable')
+    expect(t).toContain("You stay responsible for your share of what's booked for you")
     expect(text('rsvp', params, live({ participants: participants({ confirmation_status: 'pending' }) }))).not.toContain('waitlist')
     expect(text('rsvp', { ...params, answer: 'out', status: 'cancelled' }, live())).toContain('cancels your place')
   })

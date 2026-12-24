@@ -26,6 +26,9 @@ const NEVER: QueryKey[] = [
   ['applyDeadlinePreview', 'e1'], ['mayChangeExpenseMoney', 'e1', ME], ['leaveCheck', T], ['deleteCheck', T], ['profile-zone', ME], ['profile-mutes', ME],
   ['account-deletion-state', ME], ['account-deletion-check'], ['test-accounts'], ['calendar-links'], ['setTripChat'], ['fx-latest'],
   ['email-choices', ME], ['group-update', T],
+  // Addresses, payees and people, however the key is put together: never written to the phone.
+  ['trip', T, 'emails'], ['trip', T, 'contacts'], ['trip', T, 'payees'], ['trip', T, 'payees', ME], ['trip', T, 'people'], ['trip', T, 'unplaced'],
+  ['currentUser', ME, 'payees'], ['currentUser', ME, 'emails'],
 ]
 
 describe('what may be kept on the device', () => {

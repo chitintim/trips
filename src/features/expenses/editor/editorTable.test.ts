@@ -87,6 +87,8 @@ interface World {
   /** "This was already added as …" is up: what was just sent. */
   asked?: StoredExpense
   frozen?: boolean
+  /** The phone has no signal: the screen offers nothing that sends. */
+  offline?: boolean
 }
 
 const BLANK = (): ExpenseWizardDraft => ({ ...emptyWizardDraft({ today: '2026-03-01', baseCurrency: 'GBP', currentUserId: 'u1', allParticipantIds: ['u1', 'u2'] }), clientId: 'id-0' })
@@ -597,7 +599,11 @@ const EVENTS: Record<string, Apply> = {
     // Who was at the meal is part of the stored form.
     return { ...w, state: { draft, session }, mine: stored && w.mine.atMeal ? { atMeal: w.mine.atMeal } : {}, ids: w.ids + 1 }
   },
-  save: (w) => (w.done ? null : save(w)),
+  // Signal comes and goes under the open form. Neither is anything the person did.
+  signalLost: (w) => (w.done || w.offline ? null : { ...run(w, { type: 'signalLost' }), offline: true }),
+  signalBack: (w) => (w.done || !w.offline ? null : { ...run(w, { type: 'signalBack' }), offline: false }),
+  // Without signal the form keeps the expense or says "Needs signal": nothing is sent.
+  save: (w) => (w.done || w.offline ? null : save(w)),
 }
 
 // ---------------------------------------------------------------------------
@@ -616,6 +622,12 @@ function check(before: World, after: World, name: string) {
   const { draft, session } = after.state
   const was = draftOf(before)
   const attached = session.picked ?? draft.receiptPath
+
+  // Signal lost or back changes no amount, currency or split, nothing that is stored or saved, and sends nothing.
+  if (name === 'signalLost' || name === 'signalBack') {
+    expect(after.state, 'the signal changed the form').toEqual(before.state)
+    expect([after.stored, after.server, after.kept, after.done, after.mine], 'the signal stored, sent or kept something').toEqual([before.stored, before.server, before.kept, before.done, before.mine])
+  }
 
   // Every state can be drawn: the items screen's sums never throw.
   const drawn = itemsOf(after)

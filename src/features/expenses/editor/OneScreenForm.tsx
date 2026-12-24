@@ -345,7 +345,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
             <div>
               <p className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">Who is it split between?</p>
               {props.goingIds && (
-                <div className="-mx-3 mb-2 flex flex-wrap">
+                <div className="-mx-3 mb-2 flex flex-wrap gap-2">
                   <Button type="button" variant="quiet" size="sm" onClick={() => onChange({ participantIds: everyoneGoing(props.goingIds!, draft.participantIds, participants.filter((p) => p.active !== false).map((p) => p.user_id)) })}>
                     Everyone going
                   </Button>

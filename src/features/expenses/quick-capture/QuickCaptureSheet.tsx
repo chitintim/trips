@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, Button, Spinner, Banner, Icon } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { uploadReceipt, ReceiptUploadError, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
+import { useOnline } from '../../../lib/useOnline'
 import { parseReceipt, describeScanFailure, isReceiptScanCancelled, RECEIPT_SCAN_TIMEOUT_MS } from '../../../lib/receiptParsing'
 import { LazyExpenseEditor } from '../editor/LazyExpenseEditor'
 import { addExpenseBlockedMessage, ADD_EXPENSE_LABEL, SCAN_RECEIPT_CHOICE } from './addExpenseEntry'
@@ -11,6 +12,8 @@ import {
   timedOut, cancel, retry, enterManually, failureActions, readingSubstage, showsEditor, READING_COPY,
   type QuickCaptureState,
   chooseAgain,
+  NO_SIGNAL_READ,
+  NO_SIGNAL_UPLOAD,
   originalAttached,
   startAttachOriginal,
 } from './quickCaptureState'
@@ -115,7 +118,8 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     } catch (err) {
       // A user cancel or our own timeout is already reflected in state.
       if (isReceiptScanCancelled(err)) return
-      update((s) => parseFailed(s, runId, describeScanFailure(err)))
+      const failure = describeScanFailure(err)
+      update((s) => parseFailed(s, runId, navigator.onLine ? failure : { ...failure, message: NO_SIGNAL_READ, retryable: true }))
     } finally {
       if (abortRef.current === controller) {
         clearRunTimers()
@@ -145,7 +149,9 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     } catch (err) {
       const retryable = err instanceof ReceiptUploadError ? err.retryable : true
       const message = err instanceof ReceiptUploadError ? err.message : "We couldn't upload the photo. Check your connection and try again."
-      update((s) => uploadFailed(s, runId, { message, retryable, keepOriginal: err instanceof ReceiptUploadError && err.canKeepOriginal }))
+      // With no signal, that is what stopped it, whatever the upload said.
+      const lost = !navigator.onLine
+      update((s) => uploadFailed(s, runId, { message: lost ? NO_SIGNAL_UPLOAD : message, retryable: lost || retryable, keepOriginal: !lost && err instanceof ReceiptUploadError && err.canKeepOriginal }))
     }
   }
 
@@ -207,6 +213,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
   }
 
   const blockedMessage = addExpenseBlockedMessage(trip)
+  const online = useOnline()
 
   const substage = readingSubstage(state, parseElapsedMs)
   const actions = failureActions(state)
@@ -244,13 +251,18 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
               onChange={onInputChange}
             />
             <p className="text-body text-[var(--text-secondary)]">{SCAN_RECEIPT_CHOICE.hint}.</p>
-            <Button fullWidth data-autofocus onClick={() => pick(cameraInputRef)} leftIcon={<Icon name="camera" />}>
+            {!online && (
+              <p role="status" className="text-body text-[var(--text-primary)]">
+                Needs signal. What you typed is kept.
+              </p>
+            )}
+            <Button fullWidth write data-autofocus onClick={() => pick(cameraInputRef)} leftIcon={<Icon name="camera" />}>
               Take a photo
             </Button>
-            <Button variant="secondary" fullWidth onClick={() => pick(libraryInputRef)} leftIcon={<Icon name="image" />}>
+            <Button variant="secondary" fullWidth write onClick={() => pick(libraryInputRef)} leftIcon={<Icon name="image" />}>
               Choose a photo or PDF
             </Button>
-            <Button variant="quiet" fullWidth onClick={() => pick(libraryInputRef, true)}>
+            <Button variant="quiet" fullWidth write onClick={() => pick(libraryInputRef, true)}>
               Just attach it
             </Button>
           </div>
@@ -278,7 +290,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
             <Banner tone="warn" role="alert">{state.failure.message}</Banner>
             <div className="space-y-2">
               {actions.retry && (
-                <Button fullWidth data-autofocus onClick={handleRetry}>
+                <Button fullWidth write data-autofocus onClick={handleRetry}>
                   Try again
                 </Button>
               )}

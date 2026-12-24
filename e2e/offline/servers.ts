@@ -23,6 +23,10 @@ export class Servers {
   build: 'first' | 'second' = 'first'
   /** Served in place of a file of the build (the off switch). */
   override: Record<string, string> = {}
+  /** Answered with a 500, once each (a fetch the worker makes half way through keeping the app). */
+  failOnce = new Set<string>()
+  /** Every path asked of the app's server. */
+  served: string[] = []
   mock = new MockBackend()
   private app: Server | null = null
   private api: Server | null = null
@@ -50,6 +54,8 @@ export class Servers {
   private serveApp(req: IncomingMessage, res: ServerResponse) {
     if (this.mode === 'silent') return
     const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x.invalid').pathname)
+    this.served.push(path)
+    if (this.failOnce.delete(path)) return void res.writeHead(500).end()
     const root = resolve(process.cwd(), buildDir(this.build))
     let file = join(root, path === '/' ? 'index.html' : path)
     let status = 200

@@ -385,7 +385,7 @@ export class MockBackend {
       }
       if (override.status !== undefined || override.body !== undefined) {
         if (method !== 'GET' && method !== 'HEAD') this.writes.push({ method, target, body })
-        return this.json(route, override.body ?? {}, override.status ?? 200)
+        return this.json(route, override.body === undefined ? {} : override.body, override.status ?? 200)
       }
     }
 

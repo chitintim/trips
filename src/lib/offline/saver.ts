@@ -5,7 +5,7 @@
 import type { QueryCacheNotifyEvent, QueryClient } from '@tanstack/react-query'
 import { savedCopyAt } from './savedCopy'
 import { buildCopy } from './record'
-import { dropCopy, savedTripIds, writeCopy } from './store'
+import { dropCodes, dropCopy, savedTripIds, writeCopy } from './store'
 
 export const SETTLE_MS = 2_000
 export const MIN_BETWEEN_MS = 30_000
@@ -30,7 +30,8 @@ export function dropWhenLost(event: QueryCacheNotifyEvent, userId: string): void
   }
   if (action.type !== 'success' || action.manual) return
   const data = event.query.state.data
-  if (key[0] === 'trip' && key[2] === 'participants' && key.length === 3 && Array.isArray(data)) {
+  if (key[0] === 'trip' && key[2] === 'essentials' && data === null) void dropCodes(userId, key[1] as string)
+  else if (key[0] === 'trip' && key[2] === 'participants' && key.length === 3 && Array.isArray(data)) {
     if (!(data as Member[]).some((p) => p.user_id === userId)) void dropCopy(userId, key[1] as string)
   } else if (key[0] === 'trips' && key.length === 1 && Array.isArray(data)) {
     const mine = new Set((data as { id: string; is_member?: boolean }[]).filter((t) => t.is_member !== false).map((t) => t.id))

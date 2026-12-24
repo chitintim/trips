@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** The receipt scan through the real form: what a scan brings goes when the receipt goes, and the items' currency is what is saved. */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui'
@@ -11,6 +11,7 @@ import { parseReceipt, type ParsedReceiptData } from '../../../lib/receiptParsin
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
 import { newItemisedWrite } from './testWrites'
+import { preloadExpenseEditor } from './loadExpenseEditor'
 
 const writes = vi.hoisted(() => ({ itemised: vi.fn(async () => ({ id: 'e9', code: 'c', description: 'x' })), plain: vi.fn(async () => ({ id: 'e9', description: 'x' })) }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
@@ -110,6 +111,9 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
+
+// The form is a chunk of its own: here before any test opens it.
+beforeAll(() => preloadExpenseEditor())
 
 describe('forgetting a scan (N1)', () => {
   const scanned = async () => {

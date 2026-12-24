@@ -6,9 +6,11 @@
 //    to /trips/share, which reads and clears it (src/pages/SharePage.tsx).
 //
 // 2. The app opens with no signal. It keeps the FILES of the app (never data: that is src/lib/offline, which knows who is signed in).
-//    - The page sends {type: 'KEEP_APP', build} after a trip has been open a few idle seconds. The worker fills the cache
-//      trips-app-<build> from offline-files.json and stores index.html LAST: a cache without index.html is not complete and is never used.
-//      Older complete caches are deleted, keeping the one before.
+//    - The page sends {type: 'KEEP_APP', build} after a trip has been open a few idle seconds, and again until the answer (on the port sent
+//      with it) says that this build is complete. The worker fills the cache trips-app-<build> from offline-files.json and stores index.html
+//      LAST: a cache without index.html is not complete and is never used. What the cache already holds is not fetched again, so a worker that
+//      was stopped half way carries on, and a file the phone has since dropped is put back. Older complete caches are deleted, keeping the
+//      one before.
 //    - Pages: network first. Only when the network fails, or has not answered after 4 seconds, index.html from the newest complete cache.
 //      Any answer from the server, a 404 included, is passed on as it is (deep links depend on 404.html). So an online start always gets the
 //      newest version.
@@ -51,7 +53,10 @@ self.addEventListener('install', (event) => {
 // The page's Reload button (src/lib/appUpdate.ts) sends this if a worker is ever left waiting.
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
-  if (event.data && event.data.type === 'KEEP_APP') event.waitUntil(keepApp(event.data.build).catch((err) => console.warn('[sw] could not keep the app', err)))
+  if (event.data && event.data.type === 'KEEP_APP') {
+    const port = event.ports && event.ports[0]
+    event.waitUntil(keepOnce(event.data.build).then((result) => port && port.postMessage(result)))
+  }
 })
 
 self.addEventListener('activate', (event) => {
@@ -199,30 +204,59 @@ async function copyOf(res, extra) {
   return new Response(await res.blob(), { status: 200, headers })
 }
 
-async function keepApp(build) {
-  const list = await readFilesList()
-  if (!list) return
-  if (list.off) return deleteAppCaches()
-  // A newer deploy came in between: its own page asks for it.
-  if (list.build !== build || !list.entry) return
+/** One run per build at a time: a page that asks again while one is under way is answered by it. */
+const runs = new Map()
 
-  const name = APP_PREFIX + build
-  const cache = await caches.open(name)
-  if (!(await keptPageIn(name))) {
-    const queue = list.files.slice()
-    const worker = async () => {
-      for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
-        const path = BASE_PATH + file
-        const hashed = path.startsWith(ASSETS_PATH)
-        if (hashed && (await cache.match(path, { ignoreVary: true }))) continue
-        const before = hashed ? await caches.match(path, { ignoreVary: true }) : undefined
-        const res = before || (await fetch(path, hashed ? {} : { cache: 'reload' }))
-        if (!res.ok) throw new Error('could not fetch ' + path)
-        await cache.put(path, await copyOf(res))
-      }
-    }
-    await Promise.all([worker(), worker(), worker(), worker()])
+function keepOnce(build) {
+  let run = runs.get(build)
+  if (!run) {
+    run = keepAndSay(build).finally(() => runs.delete(build))
+    runs.set(build, run)
   }
+  return run
+}
+
+/** The answer the page gets: {type: 'KEPT', build, complete, off?}. */
+async function keepAndSay(build) {
+  const said = { type: 'KEPT', build, complete: false }
+  const list = await readFilesList()
+  try {
+    if (list && list.off) {
+      await deleteAppCaches()
+      return { ...said, off: true }
+    }
+    // A newer deploy came in between: its own page asks for it.
+    if (list && list.build === build && list.entry) await keepApp(list)
+  } catch (err) {
+    console.warn('[sw] could not keep the app', err)
+  }
+  return { ...said, complete: await holds(APP_PREFIX + build, list && list.build === build ? list.files : []).catch(() => false) }
+}
+
+/** The page, its entry file and every listed file are there. */
+async function holds(name, files) {
+  if (!(await keptPageIn(name))) return false
+  for (const file of files) if (!(await kept(name, BASE_PATH + file))) return false
+  return true
+}
+
+async function keepApp(list) {
+  const name = APP_PREFIX + list.build
+  const cache = await caches.open(name)
+  const queue = list.files.slice()
+  const worker = async () => {
+    for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+      const path = BASE_PATH + file
+      const hashed = path.startsWith(ASSETS_PATH)
+      // This cache is this build's alone, so what it holds is not fetched again.
+      if (await cache.match(path, { ignoreVary: true })) continue
+      const before = hashed ? await caches.match(path, { ignoreVary: true }) : undefined
+      const res = before || (await fetch(path, hashed ? {} : { cache: 'reload' }))
+      if (!res.ok) throw new Error('could not fetch ' + path)
+      await cache.put(path, await copyOf(res))
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker()])
 
   const res = await fetch(INDEX_PATH, { cache: 'reload' })
   if (!res.ok) throw new Error('could not fetch the page')

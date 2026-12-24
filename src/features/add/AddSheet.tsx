@@ -1,6 +1,9 @@
 import { Icon, Modal, Row } from '../../components/ui'
+import { useEffect } from 'react'
 import { useOnline } from '../../lib/useOnline'
+import { preloadExpenseEditor } from '../expenses/editor/loadExpenseEditor'
 import type { AddSheetItem, AddSheetKey } from './lib/addSheetItems'
+import { usePreloadExpenseForm } from './lib/preloadForm'
 
 export interface AddSheetProps {
   isOpen: boolean
@@ -14,6 +17,11 @@ export interface AddSheetProps {
 export function AddSheet({ isOpen, onClose, items, onPick }: AddSheetProps) {
   // Without signal an expense can still be written down (the form keeps it); everything else waits.
   const online = useOnline()
+  // Mounted with the trip page, so this is also where the expense form is fetched ahead of being asked for.
+  usePreloadExpenseForm()
+  useEffect(() => {
+    if (isOpen && items.some((item) => item.key === 'expense')) void preloadExpenseEditor()
+  }, [isOpen, items])
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Add">
       <div className="-mx-4">
@@ -22,7 +30,7 @@ export function AddSheet({ isOpen, onClose, items, onPick }: AddSheetProps) {
             key={item.key}
             leading={<Icon name={item.icon} />}
             title={item.title}
-            meta={online || item.key === 'expense' ? item.hint : 'Needs signal'}
+            meta={online ? item.hint : item.key === 'expense' ? 'Kept on this phone until you add it' : 'Needs signal'}
             write={item.key !== 'expense'}
             onClick={() => {
               onClose()

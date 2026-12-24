@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Modal, Select, useToast } from '../../../components/ui'
+import { Button, CheckGroup, CheckRow, Modal, Select, useToast } from '../../../components/ui'
 import { useLeftoversPreview, useShareLeftovers } from '../../../lib/queries/useExpenses'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import type { ReceiptClaimStatus } from '../lib/balances'
@@ -27,6 +27,7 @@ import {
   type ServerReceiptReport,
 } from './unclaimedReceipts'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { loadView } from '../../../lib/queries/loadView'
 
 export interface ReceiptCandidate {
   userId: string
@@ -56,9 +57,12 @@ interface Props {
 
 /** Previews what "Share between everyone" would do for one receipt (nothing is written). Not shown while the dialog is closed. */
 function EveryonePreview({ receipt, nameOf }: { receipt: ReceiptClaimStatus; nameOf: (id: string) => string }) {
-  const { data, isLoading, isError } = useLeftoversPreview({ expenseId: receipt.expenseId, mode: 'everyone', currency: receipt.currency })
-  if (isLoading) return <p className="pl-8 text-meta text-[var(--text-muted)]">Working out the split…</p>
-  if (isError || !data || data.shares.length === 0) return null
+  const preview = useLeftoversPreview({ expenseId: receipt.expenseId, mode: 'everyone', currency: receipt.currency })
+  const view = loadView(preview)
+  if (view === 'loading') return <p className="pl-8 text-meta text-[var(--text-muted)]">Working out the split…</p>
+  // A preview read before stays shown when the refresh of it fails.
+  const data = view === 'ready' ? preview.data : null
+  if (!data || data.shares.length === 0) return null
   const parts = data.shares.filter((s) => s.amountMinor > 0).map((s) => `${nameOf(s.userId)} ${formatMoneyMinor(s.amountMinor, receipt.currency)}`)
   if (parts.length === 0) return null
   return <p className="pl-8 text-meta text-[var(--text-muted)]">Would add: {parts.join(' · ')}</p>
@@ -129,12 +133,12 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
               {serverReport.items.map((it) => (
                 <li key={it.id} className="rounded-control border border-[var(--border-subtle)] p-3 text-body text-[var(--text-primary)]">
                   {it.description}
-                  {it.amountMinor != null && it.amountMinor > 0 ? ` — ${formatMoneyMinor(it.amountMinor, currencyOf?.(it.id) ?? 'GBP')} ${over ? 'too much claimed' : 'not claimed'}` : ''}
+                  {it.amountMinor != null && it.amountMinor > 0 ? `: ${formatMoneyMinor(it.amountMinor, currencyOf?.(it.id) ?? 'GBP')} ${over ? 'too much picked' : 'not picked yet'}` : ''}
                 </li>
               ))}
             </ul>
           )}
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
             <Button variant="secondary" onClick={onClose}>
               Close
             </Button>
@@ -158,6 +162,7 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
     )
   }
 
+  const firstOpen = receipts.find((r) => !choiceIsComplete(choices[r.expenseId]))
   const everyoneChoice: LeftoverChoice = { mode: 'everyone' }
   const payerChoice: LeftoverChoice = { mode: 'payer' }
   const busy = running
@@ -213,27 +218,16 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
               <li key={r.expenseId} className="rounded-control border border-[var(--border-subtle)] p-3 space-y-2">
                 <p className="text-body font-medium text-[var(--text-primary)]">{notClaimedLine(r)}</p>
                 <p className="text-meta text-[var(--text-muted)]">Paid by {payerName}</p>
-                <fieldset disabled={busy} className="space-y-2">
-                  <legend className="sr-only">What happens to the rest of {r.description}</legend>
-                  <label className="flex min-h-11 items-center gap-2 text-body text-[var(--text-primary)]">
-                    <input type="radio" name={name} className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={choice?.mode === 'everyone'} onChange={() => setChoice(r.expenseId, everyoneChoice)} />
-                    <span>{CHOICE_EVERYONE_RECOMMENDED}</span>
-                  </label>
+                <CheckGroup id={name} legend={<span className="sr-only">What happens to the rest of {r.description}</span>}>
+                  <CheckRow type="radio" name={name} disabled={busy} checked={choice?.mode === 'everyone'} onChange={() => setChoice(r.expenseId, everyoneChoice)} title={CHOICE_EVERYONE_RECOMMENDED} />
                   {/* Shown straight away, so the default path can be read before anything is picked. */}
                   <EveryonePreview receipt={r} nameOf={nameOf} />
-                  <label className="flex min-h-11 items-center gap-2 text-body text-[var(--text-primary)]">
-                    <input
-                      type="radio"
-                      name={name}
-                      className="h-6 w-6 shrink-0 accent-[var(--action)]"
-                      checked={choice?.mode === 'person'}
-                      onChange={() => setChoice(r.expenseId, { mode: 'person', userId: choice?.mode === 'person' ? choice.userId : undefined })}
-                    />
-                    <span>{CHOICE_PERSON}</span>
-                  </label>
+                  <CheckRow type="radio" name={name} disabled={busy} checked={choice?.mode === 'person'} onChange={() => setChoice(r.expenseId, { mode: 'person', userId: choice?.mode === 'person' ? choice.userId : undefined })} title={CHOICE_PERSON} />
                   {choice?.mode === 'person' && (
                     <div className="pl-8">
                       <Select
+                        id={`${name}-person`}
+                        disabled={busy}
                         aria-label={`Who gets the rest of ${r.description}`}
                         value={choice.userId ?? ''}
                         onChange={(e) => setChoice(r.expenseId, { mode: 'person', userId: e.target.value || undefined })}
@@ -242,11 +236,8 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
                       />
                     </div>
                   )}
-                  <label className="flex min-h-11 items-center gap-2 text-body text-[var(--text-primary)]">
-                    <input type="radio" name={name} className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={choice?.mode === 'payer'} onChange={() => setChoice(r.expenseId, payerChoice)} />
-                    <span>{coverChoiceLabel(viewerId, r.paidBy, payerName)}</span>
-                  </label>
-                </fieldset>
+                  <CheckRow type="radio" name={name} disabled={busy} checked={choice?.mode === 'payer'} onChange={() => setChoice(r.expenseId, payerChoice)} title={coverChoiceLabel(viewerId, r.paidBy, payerName)} />
+                </CheckGroup>
                 {failures[r.expenseId] && (
                   <p className="text-meta text-[var(--text-danger)]" role="alert">
                     Couldn&apos;t share this one: {failures[r.expenseId]}
@@ -257,7 +248,7 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
           })}
         </ul>
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             Not now
           </Button>
@@ -266,7 +257,8 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
             onClick={apply}
             isLoading={busy}
             disabled={busy}
-            missing={plan.missing.length > 0 || !receipts.every((r) => choiceIsComplete(choices[r.expenseId])) ? { text: 'Choose what happens to the rest of each receipt.' } : null}
+            // A tap goes to the first receipt without a choice.
+            missing={firstOpen ? { text: 'Choose what happens to the rest of each receipt.', field: choices[firstOpen.expenseId]?.mode === 'person' ? `choice-${firstOpen.expenseId}-person` : `choice-${firstOpen.expenseId}` } : null}
           >
             {APPLY_AND_FREEZE}
           </Button>

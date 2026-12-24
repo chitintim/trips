@@ -255,7 +255,7 @@ export function sharePickProblem(args: {
   const adding = sameSet(picked, [...existing, me])
   const removing = onLine.has(me) && !picked.has(me) && sameSet(picked, others)
   if (!adding && !removing) return 'You can add yourself to this item or take yourself off it. The payer or an organiser can change who else is on it.'
-  if (others.length > 0 && othersSplitUnequal) return 'Someone claimed part of this item on their own. The payer or an organiser can change it.'
+  if (others.length > 0 && othersSplitUnequal) return 'Someone picked part of this item on their own. The payer or an organiser can change it.'
   return null
 }
 

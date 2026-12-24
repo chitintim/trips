@@ -95,28 +95,20 @@ const listNames = (names: string[]) =>
   names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
 /**
- * The confirm text. `names` are the people whose claims go.
- *  - Default ("changed items" scope): "2 people's claims will be cleared: Sam and Alex."
- *  - `all`: used when the database function is not there yet, so EVERY claim on
- *    the receipt is cleared, not just those on changed items.
+ * The confirm text. `names` are the people who have to pick again.
+ *  - Default ("changed items" scope): the items that did not change stay as picked.
+ *  - `all`: used when the database function is not there yet, so EVERY pick on
+ *    the receipt goes, not just those on changed items.
  */
 export function clearedClaimsWarningText(
   names: string[],
   opts: { all?: boolean; claimCount?: number; leftoversCleared?: boolean; reconfirmCount?: number } = {}
 ): string {
   const n = names.length
-  const who = n === 1 ? "1 person's claim" : `${n} people's claims`
   const parts: string[] = []
-  if (n === 0 && !opts.all) {
-    // Nobody's items go; only the people who already said "That's everything" are affected.
-  } else if (opts.all) {
-    const claims = opts.claimCount ?? n
-    parts.push(`All claims on this receipt will be cleared: ${claims === 1 ? '1 claim' : `${claims} claims`} from ${listNames(names)}.`)
-    parts.push('They will need to choose their items again.')
-  } else {
-    parts.push(`${who} will be cleared: ${listNames(names)}.`)
-    parts.push('Claims on items you did not change are kept.')
-  }
+  // With no names, only the people who already said "That's everything" are affected.
+  if (n > 0) parts.push(`${listNames(names)} will have to pick what they had again.`)
+  if (n > 0 && !opts.all) parts.push("Items you didn't change stay as people picked them.")
   const r = opts.reconfirmCount ?? 0
   if (r > 0) parts.push(`${r} ${r === 1 ? 'person who said' : 'people who said'} "That's everything" will be asked to check again.`)
   if (opts.leftoversCleared) parts.push('Shared leftovers are reset too.')

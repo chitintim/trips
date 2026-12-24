@@ -63,6 +63,8 @@ export function mergeScanIntoDraft(input: {
     fxRateOverride: currency === current.currency ? current.fxRateOverride : blank.fxRateOverride,
     paymentDate: changed.has('date') || !parsed.receipt_date ? current.paymentDate : parsed.receipt_date,
     category: changed.has('category') || !category ? current.category : category,
+    // A day read off the receipt is that receipt's: it does not move with the clock.
+    ...(!changed.has('date') && parsed.receipt_date && { followsToday: undefined }),
   }
   const values: ReceiptOffer['values'] = {}
   if (total !== null && differs(draft, total, parsed.currency || draft.currency)) Object.assign(values, { amount: total, currency: parsed.currency || draft.currency })

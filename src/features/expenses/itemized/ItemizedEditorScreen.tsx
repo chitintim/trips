@@ -1,4 +1,3 @@
-import { useOnline } from '../../../lib/useOnline'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Banner, Button, Icon, Modal, SegmentedControl, SheetFooter, useToast } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
@@ -15,7 +14,7 @@ import { reitemizeErrorMessage } from '../editor/reitemizeRun'
 import { CANNOT_CHECK } from '../editor/freshReceipt'
 import { OwedList, type Owed } from '../editor/OwedList'
 import { owedTitle } from '../editor/owedWords'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { saveFailureWords } from '../editor/saveFailureWords'
 
 export type { ItemizedSaveLine } from './itemizedState'
 
@@ -108,7 +107,6 @@ export function ItemizedEditorScreen({
   headerProblems = [],
 }: ItemizedEditorScreenProps) {
   const { showToast } = useToast()
-  const online = useOnline()
   const [tab, setTab] = useState<'items' | 'adjustments'>('items')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
   const [pendingClear, setPendingClear] = useState<ClearClaimsPreview | null>(null)
@@ -133,6 +131,18 @@ export function ItemizedEditorScreen({
   const unreadable = adjustmentProblems(draft)
   const hasProblems = problems.length > 0 || unreadable.length > 0 || headerProblems.length > 0 || zeroTotal || noLines
   const hasClaimData = existingLineItems !== undefined && existingLineItems.length > 0
+
+  // Why it cannot be saved, in the words already on the screen. What can be put right here is `missing` (a tap goes to it); the rest is `blocked`.
+  const itemsProblem = noLines
+    ? 'Add at least one item before you save.'
+    : zeroTotal
+      ? (bigDiscount ?? ZERO_TOTAL_MESSAGE)
+      : problems.length > 0
+        ? 'Fix the items marked above to save.'
+        : (unreadable[0] ?? null)
+  const missing = participants.length === 0 ? null : noOneChosen ? { text: NOBODY_CHOSEN, field: 'itemized-who' } : itemsProblem ? { text: itemsProblem, field: panelId } : null
+  const elsewhere = participants.length === 0 ? NOBODY_CHOSEN : !missing ? (headerProblems[0] ?? null) : null
+  const cannotSave = missing?.text ?? elsewhere
 
   const goEditItems = () => {
     setTab('items')
@@ -163,7 +173,7 @@ export function ItemizedEditorScreen({
     try {
       await fn()
     } catch (err) {
-      setSaveError(err instanceof Error && err.message ? friendlyMessage(err) : "We couldn't save this receipt. Try again.")
+      setSaveError(saveFailureWords(err))
     }
   }
 
@@ -272,32 +282,22 @@ export function ItemizedEditorScreen({
           Who was at this meal?
         </h3>
         <p className="text-meta text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
-        <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
+        <div id="itemized-who" className="rounded-control">
+          <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
+        </div>
         {leftNote}
-        {noOneChosen && (
-          <p id="itemized-who-error" role="alert" className="text-meta text-[var(--text-danger)]">
-            {NOBODY_CHOSEN}
-          </p>
-        )}
       </section>
 
       {claimDeadlineSlot != null && <div data-slot="claim-deadline">{claimDeadlineSlot}</div>}
 
-      {problems.length > 0 && (
-        <p role="alert" className="text-meta text-[var(--text-danger)]">
-          Fix the items marked above to save.
-        </p>
-      )}
-      {(zeroTotal || noLines) && (
-        <p role="alert" className="text-meta text-[var(--text-danger)]">
-          {noLines ? 'Add at least one item before you save.' : (bigDiscount ?? ZERO_TOTAL_MESSAGE)}
-        </p>
-      )}
-      {[...unreadable, ...headerProblems].map((m) => (
-        <p key={m} role="alert" className="text-meta text-[var(--text-danger)]">
-          {m}
-        </p>
-      ))}
+      {/* The first reason is written once, under the button; any others are listed here. */}
+      {[...unreadable, ...headerProblems]
+        .filter((m) => m !== cannotSave)
+        .map((m) => (
+          <p key={m} role="alert" className="text-meta text-[var(--text-danger)]">
+            {m}
+          </p>
+        ))}
       {saveError && (
         <p role="alert" className="text-body text-[var(--text-danger)]">
           {saveError}
@@ -316,14 +316,13 @@ export function ItemizedEditorScreen({
               write
               onClick={() => void handleSaveClick()}
               isLoading={isSaving || checking}
-              disabled={noOneChosen || hasProblems}
-              aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
+              blocked={elsewhere ? { text: elsewhere } : null}
+              missing={missing}
             >
               Save, then who had what
             </Button>
           </div>
         </div>
-        {!online && <p className="text-center text-meta text-[var(--text-muted)]">Needs signal</p>}
       </SheetFooter>
 
       {showReceiptLightbox && receiptPath && (
@@ -333,7 +332,7 @@ export function ItemizedEditorScreen({
       <Modal
         isOpen={pendingClear !== null}
         onClose={() => setPendingClear(null)}
-        title={pendingClear?.all ? 'Clear all claims?' : onlyMoneyMoves ? owedTitle(pendingClear?.owed ?? { money: true }) : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'}
+        title={pendingClear?.all ? 'Ask everybody to pick again?' : onlyMoneyMoves ? owedTitle(pendingClear?.owed ?? { money: true }) : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Ask some people to pick again?'}
         size="sm"
         showCloseButton={false}
         closeOnBackdropClick={false}
@@ -348,7 +347,7 @@ export function ItemizedEditorScreen({
                 void guarded(runSave)
               }}
             >
-              {pendingClear?.all ? 'Clear all claims and save' : quiet ? 'Save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
+              {pendingClear?.all ? 'Save, and they pick again' : quiet ? 'Save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Save, and they pick again'}
             </Button>
             <Button variant="ghost" fullWidth onClick={() => setPendingClear(null)}>
               Keep editing

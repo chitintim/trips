@@ -38,11 +38,11 @@ export function ShareClaimLink({ code, title }: { code: string; title: string })
       <div className="flex flex-wrap gap-2">
         {canShare && (
           <Button variant="secondary" size="sm" onClick={share}>
-            Share claim link
+            Share the link
           </Button>
         )}
         <Button variant={canShare ? 'quiet' : 'secondary'} size="sm" onClick={copy}>
-          {canShare ? 'Copy link' : 'Share claim link (copy)'}
+          {canShare ? 'Copy link' : 'Copy the link'}
         </Button>
       </div>
       {shown && <p className="text-meta break-all select-all text-[var(--text-secondary)]">{url}</p>}

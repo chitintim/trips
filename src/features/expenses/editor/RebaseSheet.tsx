@@ -43,12 +43,6 @@ export function RebaseSheet({ result, by, choices, onChoose, onApply, onClose }:
       }
     />
   )
-  /** A choice still to be made: go to it. */
-  const toFirst = () => {
-    const first = document.querySelector<HTMLElement>(`[data-conflict="${open[0]?.id}"] button`)
-    first?.scrollIntoView({ block: 'center' })
-    first?.focus()
-  }
   return (
     <Modal
       isOpen
@@ -58,15 +52,23 @@ export function RebaseSheet({ result, by, choices, onChoose, onApply, onClose }:
       showCloseButton={false}
       closeOnBackdropClick={false}
       footer={
-        <div className="flex flex-col gap-1">
-          <div onClickCapture={() => open.length > 0 && toFirst()}>
-            <Button type="button" variant="primary" fullWidth {...(open.length ? { missing: { text: '' } } : {})} aria-describedby={`${ids}-next`} onClick={onApply}>
-              Update my form
-            </Button>
-          </div>
-          <p id={`${ids}-next`} className="text-center text-meta text-[var(--text-secondary)]">
-            {open.length === 0 ? 'Then check it and save.' : open.length === 1 ? 'Make the choice above first.' : `${open.length} choices still to make.`}
-          </p>
+        <div className="flex flex-col gap-2">
+          {/* Not complete is fixable here: filled, and the tap goes to the first choice still open. */}
+          <Button
+            type="button"
+            variant="primary"
+            fullWidth
+            missing={open.length === 0 ? null : { text: open.length === 1 ? 'Make the choice above first.' : `${open.length} choices still to make.`, field: `${ids}-group-${open[0].id}` }}
+            aria-describedby={open.length === 0 ? `${ids}-next` : undefined}
+            onClick={onApply}
+          >
+            Update my form
+          </Button>
+          {open.length === 0 && (
+            <p id={`${ids}-next`} className="text-center text-meta text-[var(--text-secondary)]">
+              Then check it and save.
+            </p>
+          )}
           <Button type="button" variant="ghost" fullWidth aria-describedby={`${ids}-stays ${ids}-leave`} onClick={onClose}>
             Keep my form as it is
           </Button>
@@ -85,7 +87,7 @@ export function RebaseSheet({ result, by, choices, onChoose, onApply, onClose }:
           <p className="text-body text-[var(--text-secondary)]">Nothing is saved until you save the form.</p>
         </div>
         {result.conflicts.map((c) => (
-          <div key={c.id} role="radiogroup" aria-labelledby={`${ids}-${c.id}`} data-conflict={c.id} className="space-y-2">
+          <div key={c.id} id={`${ids}-group-${c.id}`} role="radiogroup" aria-labelledby={`${ids}-${c.id}`} data-conflict={c.id} className="space-y-2 rounded-control">
             <p id={`${ids}-${c.id}`} className="text-body font-semibold text-[var(--text-primary)]">
               You both changed {c.thing}. Which one do you want?
             </p>

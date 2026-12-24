@@ -85,7 +85,7 @@ describe('statement hand cases', () => {
     expect(csv).toContain(`'+Ann`)
     expect(csv).toContain('"Trip, ""one"""')
     expect(csv).toContain('30.00,15.00')
-    expect(csv).toContain('negative = you owe)",15.00')
+    expect(csv).toContain('Total with the unconfirmed payments (minus means you owe),15.00')
   })
   it('uses the currency decimals', () => {
     expect(minorToDecimal(5000, 'JPY')).toBe('5000')

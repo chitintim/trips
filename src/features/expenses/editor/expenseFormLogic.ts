@@ -7,7 +7,7 @@ import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney a
 import { formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { minorIn, heldOf, askedOf, isAmbiguous } from './heldMoney'
-import { getCurrencyExponent } from '../../../lib/money'
+import { thirdDecimalMessage } from './thirdDecimal'
 import { validateSplitSum, hasUnreadableEntry } from './computeSplits'
 import type { ExpenseWizardDraft } from './wizardState'
 import { headerTextProblems, itemsAsk } from '../itemized/itemizedState'
@@ -52,8 +52,7 @@ export function draftAmountMajor(draft: Pick<ExpenseWizardDraft, 'amount' | 'cur
 /** What the database will not hold: two decimals at most, and under 100,000,000 (see save_expense). */
 function unsavableAmount(amountMajor: number, currency: string): string | null {
   if (amountMajor >= 100_000_000) return 'Enter an amount under 100,000,000.'
-  if (getCurrencyExponent(currency) > 2 && Math.abs(amountMajor * 100 - Math.round(amountMajor * 100)) > 1e-6) return `${currency} amounts can be saved with at most 2 decimal places.`
-  return null
+  return thirdDecimalMessage(toMinorUnits(amountMajor, currency), currency)
 }
 
 /** How far a custom or percent split is from the total: "¥400 still to share out", "¥400 too much". */
@@ -124,7 +123,7 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   return { errors, canSubmit: !hard.some(Boolean) && !!draft.paidBy }
 }
 
-/** "Add £60 · £6.67 each" for equal splits, "Add £60" otherwise; edits say "Save changes". */
+/** "Add £60 · £10 each" for equal splits ("£6.66 or £6.67 each" where the shares differ), "Add £60" otherwise; edits say "Save changes". */
 export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): string {
   const amountMajor = draftAmountMajor(draft)
   if (isEdit) return amountMajor > 0 ? `Save changes · ${formatHeadline(amountMajor, draft.currency)}` : 'Save changes'
@@ -133,7 +132,9 @@ export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): 
   if (draft.splitMode === 'equal' && draft.participantIds.length > 1) {
     const minor = toMinorUnits(amountMajor, draft.currency)
     const parts = largestRemainderDistribute(minor, draft.participantIds.map(() => 1))
-    return `Add ${total} · ${formatHeadline(fromMinorUnits(Math.max(...parts), draft.currency), draft.currency)} each`
+    const share = (part: number) => formatHeadline(fromMinorUnits(part, draft.currency), draft.currency)
+    const [low, high] = [Math.min(...parts), Math.max(...parts)]
+    return `Add ${total} · ${low === high ? share(high) : `${share(low)} or ${share(high)}`} each`
   }
   return `Add ${total}`
 }

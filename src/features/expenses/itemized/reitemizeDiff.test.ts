@@ -77,12 +77,12 @@ describe('diffReitemise (the database function\'s "unchanged" rule)', () => {
 
 describe('clearedClaimsWarningText', () => {
   it('names the people', () => {
-    expect(clearedClaimsWarningText(['Sam'])).toBe("1 person's claim will be cleared: Sam. Claims on items you did not change are kept.")
-    expect(clearedClaimsWarningText(['Sam', 'Alex', 'Jo'])).toContain("3 people's claims will be cleared: Sam, Alex and Jo.")
+    expect(clearedClaimsWarningText(['Sam'])).toBe("Sam will have to pick what they had again. Items you didn't change stay as people picked them.")
+    expect(clearedClaimsWarningText(['Sam', 'Alex', 'Jo'])).toContain('Sam, Alex and Jo will have to pick what they had again.')
   })
   it('says ALL claims go when the database function is missing', () => {
     const t = clearedClaimsWarningText(['Sam', 'Alex'], { all: true, claimCount: 5 })
-    expect(t).toContain('All claims on this receipt will be cleared: 5 claims from Sam and Alex.')
+    expect(t).toContain('Sam and Alex will have to pick what they had again.')
     expect(t).not.toContain('did not change')
   })
   it('mentions leftovers', () => {

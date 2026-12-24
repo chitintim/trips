@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, Input, Skeleton } from '../../../components/ui'
 import { fetchRate } from '../../../lib/fx'
-import { todayLocal } from '../../../lib/localDate'
 import { formatMoney } from '../lib/formatMoney'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import type { ExpenseWizardDraft } from './wizardState'
@@ -15,6 +14,8 @@ export interface FxCardProps {
   later?: boolean
   /** The rate a saved expense was stored with. */
   stored?: { currency: string; date: string; amount: number; rate: number | null }
+  /** Today on the trip's calendar: the latest day a rate is asked for. */
+  today: string
 }
 
 /**
@@ -22,7 +23,7 @@ export interface FxCardProps {
  * the trip's: rate at the payment date, and "Change the rate" for a manual
  * override that writes rate_source='manual'.
  */
-export function FxCard({ draft, onChange, baseCurrency, later, stored }: FxCardProps) {
+export function FxCard({ draft, onChange, baseCurrency, later, stored, today }: FxCardProps) {
   const amountMajor = draftAmountMajor(draft)
   const sameCurrency = draft.currency === baseCurrency
   const [autoRate, setAutoRate] = useState<number | null>(sameCurrency ? 1 : null)
@@ -37,7 +38,6 @@ export function FxCard({ draft, onChange, baseCurrency, later, stored }: FxCardP
     }
     let cancelled = false
     setLoadingRate(true)
-    const today = todayLocal()
     fetchRate(draft.paymentDate, draft.currency, baseCurrency, today)
       .then((result) => {
         if (!cancelled) {
@@ -54,7 +54,7 @@ export function FxCard({ draft, onChange, baseCurrency, later, stored }: FxCardP
     return () => {
       cancelled = true
     }
-  }, [draft.currency, draft.paymentDate, baseCurrency, sameCurrency])
+  }, [draft.currency, draft.paymentDate, baseCurrency, sameCurrency, today])
 
   const overrideParse = draft.fxRateOverride ? parseDecimalInput(draft.fxRateOverride, { maxDecimals: 8 }) : null
   const overrideRate = overrideParse?.ok && overrideParse.value > 0 ? overrideParse.value : null
@@ -64,7 +64,7 @@ export function FxCard({ draft, onChange, baseCurrency, later, stored }: FxCardP
   const baseCurrencyAmount = effectiveRate != null ? amountMajor * effectiveRate : null
 
   if (sameCurrency) return null
-  if (later) return <p className="text-meta text-[var(--text-secondary)]">The rate is set when you add it.</p>
+  if (later) return <p className="text-meta text-[var(--text-secondary)]">We'll look up the exchange rate when you add it to the trip.</p>
 
   const showOverride = changing || !!draft.fxRateOverride || (effectiveRate == null && !loadingRate)
 

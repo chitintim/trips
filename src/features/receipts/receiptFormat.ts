@@ -29,7 +29,7 @@ export function formatDeadlineDay(iso: string, localZone?: string): string {
 
 /** The one rule sentence people are told up front (proposal 2d). */
 export const LEFTOVER_RULE =
-  "After that, anything nobody has claimed is split between the people who haven't tapped \"That's everything\" (never more than an even share each), and the rest is shared by everyone."
+  "After that, anything nobody has picked is split between the people who haven't tapped \"That's everything\" (never more than an even share each), and the rest is shared by everyone."
 
 export type DeadlineChoice = 'tomorrow' | 'three_days' | 'week' | 'custom'
 

@@ -137,8 +137,6 @@ test.describe('one filled button at most', () => {
     await d.getByRole('button', { name: /^Itemise · / }).click()
     await expect(d.getByRole('button', { name: 'Save, then who had what' })).toBeVisible()
     await page.mouse.move(0, 0)
-    // Nobody is chosen yet, so it cannot be saved: what is `disabled` is grey, never a faded fill. The editor's package says why, through `blocked`.
-    await expect(d.getByRole('button', { name: 'Save, then who had what' })).toBeDisabled()
-    await one(null)
+    await one(/^Save, then who had what/)
   })
 })

@@ -63,8 +63,8 @@ export function changedSince(opened: Snapshot, now: Snapshot | null, me: string,
     if (d < 0) less.add(key.split('|')[0])
   }
   const others = (ids: Iterable<string>) => [...ids].filter((id) => id !== me)
-  for (const id of others(more)) notices.push(`${nameOf(id)} claimed an item while you were editing.`)
-  for (const id of others([...less].filter((x) => !more.has(x)))) notices.push(`${nameOf(id)} took a claim off while you were editing.`)
+  for (const id of others(more)) notices.push(`${nameOf(id)} picked an item while you were editing.`)
+  for (const id of others([...less].filter((x) => !more.has(x)))) notices.push(`${nameOf(id)} took an item off while you were editing.`)
   const sum = (s: Snapshot) => JSON.stringify([...held(s, spare)].filter(([, v]) => v > 0).sort())
   if (sum(opened) !== sum(now)) notices.push('The leftovers were shared out again while you were editing.')
   for (const id of others(now.done.filter((x) => !opened.done.includes(x)))) notices.push(`${nameOf(id)} said "That's everything" while you were editing.`)

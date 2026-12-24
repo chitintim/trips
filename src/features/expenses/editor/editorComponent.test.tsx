@@ -220,7 +220,7 @@ describe('faults found in review', () => {
     await click(/^Itemise · /)
     await click('Remove line item')
     expect(screen.getByRole('button', { name: 'Save, then who had what' })).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Save, then who had what' }).matches('[data-incomplete], [data-blocked]')).toBe(true)
   })
 
   it('after "keep the numbers", the next question does not say the receipt was read that way', async () => {
@@ -348,8 +348,8 @@ describe('what the component saves, path by path', () => {
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3100')
     await click('Save, then who had what')
     expect(writes.reitemise).not.toHaveBeenCalled()
-    expect(screen.getByText(/1 person's claim will be cleared: Sam/)).toBeTruthy()
-    await click('Clear those claims and save')
+    expect(screen.getByText(/Sam will have to pick what they had again/)).toBeTruthy()
+    await click('Save, and they pick again')
     expect(writes.reitemise).toHaveBeenCalledTimes(1)
     expect(writes.send).toHaveBeenCalledWith({ expenseId: 'e1', resendUserIds: ['u2'] })
   })
@@ -407,7 +407,7 @@ describe('children with state of their own', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
     await settle()
     await type(screen.getByRole('textbox', { name: 'Tip' }), '-5')
-    expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Save, then who had what' }).matches('[data-incomplete], [data-blocked]')).toBe(true)
     fireEvent.click(screen.getByRole('tab', { name: 'Line items' }))
     await settle()
     fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
@@ -498,7 +498,7 @@ describe('second review: each of the six', () => {
     await click('Back')
     await openSplit()
     expect((screen.getByRole('button', { name: /Weight by nights/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText('People have claimed items, so this stays split by its items.')).toBeTruthy()
+    expect(screen.getByText('People have picked items, so this stays split by its items.')).toBeTruthy()
   })
 
   it('an item removed in yen cannot be put back into a form in pounds', async () => {
@@ -569,7 +569,7 @@ describe('third review', () => {
     await click('Back')
     await pickCurrency('GBP', 'JPY')
     await chooseItemised()
-    expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Save, then who had what' }).matches('[data-incomplete], [data-blocked]')).toBe(true)
     expect(screen.getByRole('group', { name: 'Which line total did you mean for Udon?' })).toBeTruthy()
     await click(/^¥12,505/)
     expect((screen.getByRole('textbox', { name: 'Line total' }) as HTMLInputElement).value).toBe('12505')
@@ -620,7 +620,7 @@ describe('third review', () => {
     await type(screen.getByRole('textbox', { name: 'Discount' }), '5')
     await type(screen.getByRole('textbox', { name: 'Rounding' }), '-3.34')
     expect(screen.getByText("A discount can't be bigger than the items it applies to.")).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Save, then who had what' }).matches('[data-incomplete], [data-blocked]')).toBe(true)
   })
 })
 
@@ -654,7 +654,7 @@ describe('fourth review: who is charged', () => {
     editor()
     await settle()
     await chooseItemised()
-    expect(items().disabled).toBe(true)
+    expect(items().matches('[data-incomplete], [data-blocked]')).toBe(true)
     expect(screen.getByText('Choose at least one person.')).toBeTruthy()
     expect(writes.itemised).not.toHaveBeenCalled()
   })
@@ -765,7 +765,7 @@ describe('fifth review: what cannot be kept is said', () => {
     expect(screen.getByText(/Unticking them moves their share of anything shared to the others\./)).toBeTruthy()
     await click(/^Sam/)
     expect(screen.getByText(/Former member is no longer in this trip's records\. Untick them to save\./)).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Save, then who had what' }).matches('[data-incomplete], [data-blocked]')).toBe(true)
     await click(/Former member/)
     await click('Save, then who had what')
     expect(writes.reitemise.mock.calls[0][0].expense.participant_ids).toEqual(['u1', 'u2'])
@@ -809,7 +809,7 @@ describe('sixth review', () => {
     editor({ editingExpense: savedDinner() })
     server.now = { expense: { claims: [claim('u2', 3000)] } }
     await tip()
-    expect(screen.getByText('Sam claimed an item while you were editing.')).toBeTruthy()
+    expect(screen.getByText('Sam picked an item while you were editing.')).toBeTruthy()
     expect(owedRows()).toContain('Sam was ¥3,000, now ¥3,300')
     expect(writes.reitemise).not.toHaveBeenCalled()
     await click('Save anyway')
@@ -1195,7 +1195,7 @@ describe('ninth review', () => {
   }
 
   it.each([
-    ['a claim', { expense: { claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1, amount_owed: 3000 }], updated_at: 'z' } }, /Sam claimed an item/],
+    ['a claim', { expense: { claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1, amount_owed: 3000 }], updated_at: 'z' } }, /Sam picked an item/],
     ['an edit', { expense: { description: 'Lunch', updated_at: 'z' } }, /What it was for: was "Dinner", now "Lunch"\./],
   ])('deleting after %s by somebody else says so and asks again', async (_what, change, words) => {
     editor({ editingExpense: savedDinner() })

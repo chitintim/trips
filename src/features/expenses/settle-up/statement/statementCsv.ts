@@ -1,6 +1,7 @@
 import { getCurrencyExponent } from '../../../../lib/money/currencyExponent'
 import type { Statement, StatementExpenseLine } from './buildStatement'
 import { formatMoney, formatMoneyMinor } from '../../../../lib/money/format'
+import { sumRows, type SumLine, type SumRow } from '../../../../lib/money/positionWords'
 
 /** One CSV cell. Text starting with = + - @ tab or CR is read as a formula by spreadsheets, so it gets a leading apostrophe. */
 function cell(value: string | number | null | undefined): string {
@@ -11,7 +12,32 @@ function cell(value: string | number | null | undefined): string {
 /** Why a waiting payment is not in the figure ('' when it is). */
 export function notCounted(p: { counted: boolean; currency: string }, baseCurrency: string): string {
   if (p.counted) return ''
-  return p.currency === baseCurrency ? 'not counted: looks recorded twice' : 'not counted: different currency'
+  return p.currency === baseCurrency ? 'not counted, looks the same as another one' : 'not counted, another currency'
+}
+
+/** The figures of "Adding it up", each with its words; `other` is the person's first name on somebody else's statement. Signed: above 0 = in their favour. */
+function totals(statement: Statement, other: string | null): SumLine[] {
+  const carried = (moved: boolean, direction: 'sent' | 'received') =>
+    statement.payments.filter((p) => p.kind === 'carryover' && !!p.moved === moved && p.direction === direction).reduce((s, p) => s + p.amountMinor, 0)
+  const carriedNet = (moved: boolean) => carried(moved, 'sent') - carried(moved, 'received')
+  const all = (direction: 'sent' | 'received') => carried(false, direction) + carried(true, direction)
+  return [
+    { key: 'paid', label: other ? 'Paid for the group' : 'You paid for the group', minor: statement.totalPaidMinor },
+    { key: 'share', label: other ? 'Their share of everything' : 'Your share of everything', minor: -statement.totalShareMinor },
+    { key: 'sent', label: other ? 'Paid back' : "You've paid back", minor: statement.paymentsSentMinor - all('sent') },
+    { key: 'received', label: other ? 'Paid back to them' : 'Paid back to you', minor: -(statement.paymentsReceivedMinor - all('received')) },
+    { key: 'from', label: 'From another trip', minor: carriedNet(false) },
+    { key: 'moved', label: 'Now on another trip', minor: carriedNet(true) },
+    { key: 'sentWaiting', label: other ? 'Sent, not confirmed yet' : 'You sent, not confirmed yet', minor: statement.sentWaitingMinor },
+    { key: 'receivedWaiting', label: other ? 'Sent to them, not confirmed yet' : 'Sent to you, not confirmed yet', minor: -statement.receivedWaitingMinor },
+  ]
+}
+
+/** "Adding it up": the printed rows, the last of them where the person stands (the same figure as Money's). */
+export function statementRows(statement: Statement, other: string | null): SumRow[] {
+  const net = statement.headlineNetMinor
+  const label = net < 0 ? (other ? `${other} owes` : 'You owe') : net > 0 ? (other ? `${other} is owed` : "You're owed") : 'All square'
+  return sumRows(totals(statement, other), { label, minor: net }, statement.currency)
 }
 
 const row = (v: Array<string | number | null | undefined>) => v.map(cell).join(',')
@@ -31,7 +57,11 @@ export function conversionLine(e: Pick<StatementExpenseLine, 'converted'>, baseC
   return c ? `${formatMoney(c.amount, c.currency, { mode: 'exact' })} at ${Number(c.rate.toPrecision(6))} = ${formatMoneyMinor(c.baseMinor, baseCurrency)}` : ''
 }
 
-export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string }): string {
+/** Which way round each total is written in the CSV. */
+const CSV_SIGN: Record<string, 1 | -1> = { paid: 1, share: -1, sent: 1, received: -1, from: 1, moved: 1, sentWaiting: 1, receivedWaiting: -1 }
+const ALWAYS = new Set(['paid', 'share', 'sent', 'received'])
+
+export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string; /** Their first name, on somebody else's. */ other?: string | null }): string {
   const c = statement.currency
   const m = (n: number) => minorToDecimal(n, c)
   const out: string[] = [
@@ -50,25 +80,25 @@ export function buildStatementCsv(statement: Statement, meta: { tripName: string
   }
   out.push('', row(['Payments']), row(['Date', 'Direction', 'With', 'Amount', 'Kind', 'Note']))
   for (const p of statement.payments) {
-    out.push(row([p.date, p.direction === 'sent' ? 'You paid' : 'You received', p.otherName, m(p.amountMinor), p.kind === 'carryover' ? (p.moved ? 'Moved to another trip' : 'Carried over') : 'Payment', p.note]))
+    out.push(row([p.date, p.direction === 'sent' ? 'You paid' : 'You received', p.otherName, m(p.amountMinor), p.kind === 'carryover' ? (p.moved ? 'Now on another trip' : 'From another trip') : 'Payment', p.note]))
   }
   if (statement.waitingForConfirmation.length > 0) {
-    out.push('', row(['Waiting to be confirmed (counted above)']), row(['Date', 'Direction', 'With', 'Amount', 'Note']))
+    out.push('', row(['Not confirmed yet, and already in the total']), row(['Date', 'Direction', 'With', 'Amount', 'Note']))
     for (const p of statement.waitingForConfirmation) {
       out.push(row([p.date, p.direction === 'sent' ? 'You paid' : 'You received', p.otherName, minorToDecimal(p.amountMinor, p.currency), notCounted(p, c)]))
     }
   }
+  const lines = totals(statement, meta.other ?? null)
+  const confirmed = lines.filter((l) => !l.key.endsWith('Waiting'))
+  const waiting = lines.filter((l) => l.key.endsWith('Waiting'))
   out.push(
     '',
     row(['Totals']),
-    row(['You paid for expenses', m(statement.totalPaidMinor)]),
-    row(['Your share of expenses', m(statement.totalShareMinor)]),
-    row(['Payments you made', m(statement.paymentsSentMinor)]),
-    row(['Payments you received', m(statement.paymentsReceivedMinor)]),
-    row(['Net, received payments only', m(statement.netMinor)]),
-    row(['Sent, waiting to be confirmed', m(statement.sentWaitingMinor)]),
-    row(['Sent to you, waiting for you to confirm', m(statement.receivedWaitingMinor)]),
-    row(['Net, with payments waiting (positive = you are owed, negative = you owe)', m(statement.headlineNetMinor)])
+    // The same labels as the sheet, with the signed numbers the CSV has always had (share and money received are positive).
+    ...confirmed.filter((l) => l.minor !== 0 || ALWAYS.has(l.key)).map((l) => row([l.label, m(CSV_SIGN[l.key] * l.minor)])),
+    row(['Total without the unconfirmed payments (minus means you owe)', m(statement.netMinor)]),
+    ...waiting.map((l) => row([l.label, m(CSV_SIGN[l.key] * l.minor)])),
+    row(['Total with the unconfirmed payments (minus means you owe)', m(statement.headlineNetMinor)])
   )
   return out.join('\n')
 }

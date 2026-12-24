@@ -188,6 +188,8 @@ export interface CreateExpenseFormValues {
   baseCurrency: string
   /** The id this expense will have. Keep it across a retry (the form keeps it in its draft) so one tap, retried, is one expense. */
   clientId?: string
+  /** Today on the trip's calendar, for the exchange rate. */
+  today?: string
 }
 
 /**
@@ -205,6 +207,7 @@ export async function createExpenseWithSplits(tripId: string, values: CreateExpe
     baseCurrency,
     paymentDate: draft.paymentDate,
     manualRate: manual.ok && manual.value > 0 ? manual.value : null,
+    today: values.today,
   })
   if (fx.lookupFailed) throw new FxLookupError()
   const splits = buildSplitRows(draft, amountMajor, fx, baseCurrency)

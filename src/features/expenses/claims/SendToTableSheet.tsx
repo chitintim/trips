@@ -66,7 +66,7 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
                 {failedLine(outcome.failed)}
               </p>
             )}
-            <div className="flex gap-2 justify-end">
+            <div className="flex flex-wrap gap-2 justify-end">
               {outcome.failed > 0 && (
                 <Button variant="secondary" onClick={submit} isLoading={send.isPending}>
                   Try again
@@ -132,7 +132,7 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
               </p>
             )}
 
-            <div className="flex gap-2 justify-end">
+            <div className="flex flex-wrap gap-2 justify-end">
               <Button variant="quiet" onClick={close}>
                 Not now
               </Button>

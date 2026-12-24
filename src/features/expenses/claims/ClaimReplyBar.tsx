@@ -23,8 +23,10 @@ export interface ClaimReplyBarProps {
   /** The reply-by time has gone: show the answer read-only, like the public page. */
   deadlinePassed?: boolean
   frozen: boolean
-  /** The payer's first name, for the "ask <payer> to change that first" message. */
+  /** The payer's first name, for the "ask <payer> to change that first" message; left out when you paid. */
   payerName?: string
+  /** You paid or organise, so you can reopen a finished receipt yourself. */
+  canReopen?: boolean
   /** "That's everything" is the filled button: a reply is open and nothing is waiting to be saved. */
   primary?: boolean
   /** Given while there are unsaved items: "That's everything" saves them first and sends nothing if that fails. */
@@ -44,7 +46,7 @@ export interface ClaimReplyBarProps {
  * with Undo. Your own item changes keep your reply; if SOMEONE ELSE changes your items the database deletes it (the screen refetches and shows
  * whatever the server says). The payer is done by definition when they send the receipt, so they get no "That's everything".
  */
-export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, isPayer, hasOwnItems, putDownLine, canReply, deadlinePassed = false, frozen, payerName, primary = false, saveFirst, saving = false, footerSlot, hideDone = false, tripZone }: ClaimReplyBarProps) {
+export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, isPayer, hasOwnItems, putDownLine, canReply, deadlinePassed = false, frozen, payerName, canReopen = false, primary = false, saveFirst, saving = false, footerSlot, hideDone = false, tripZone }: ClaimReplyBarProps) {
   const { showToast } = useToast()
   const reply = useReplyToReceipt(tripId)
   const closed = !!columns.claimsClosedAt
@@ -53,7 +55,7 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
     try {
       await reply.mutateAsync({ expenseId, userId, response: value, deadline: columns.claimDeadline })
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save your answer", description: describeTableError(err, undefined, payerName) })
+      showToast({ type: 'error', message: "Couldn't save your answer", description: describeTableError(err, undefined, payerName, canReopen ? undefined : payerName) })
     }
   }
 
@@ -63,16 +65,20 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
   }
 
   if (closed) {
+    const closedAt = columns.claimsClosedAt as string
+    const day = formatDeadlineDay(closedAt)
+    // Closed by hand before the reply-by time: who closed it is who to ask. No "Reply by" on a closed receipt.
+    const early = !!columns.claimDeadline && new Date(closedAt).getTime() < new Date(columns.claimDeadline).getTime()
     return (
       <Card>
-        <p className="text-body text-[var(--text-primary)]">Replies closed on {formatDeadlineDay(columns.claimsClosedAt as string)}.</p>
+        <p className="text-body text-[var(--text-primary)]">{early && payerName ? `${payerName} closed this on ${day}. If something's wrong, ask ${payerName}.` : `This closed on ${day}.`}</p>
       </Card>
     )
   }
   if (deadlinePassed) {
     return (
       <Card className="space-y-1">
-        <p className="text-body text-[var(--text-primary)]">The time to reply has passed. Anything nobody has claimed is shared out soon.</p>
+        <p className="text-body text-[var(--text-primary)]">The reply-by time has gone. Anything nobody has picked is shared out soon.</p>
         {response === 'done' && <p className="text-meta text-[var(--text-muted)]">You said that's everything.</p>}
         {response === 'not_there' && <p className="text-meta text-[var(--text-muted)]">You said you weren't there.</p>}
       </Card>

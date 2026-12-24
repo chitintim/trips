@@ -393,7 +393,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
             <p className="text-meta text-[var(--text-secondary)]">{staysWithLine(labelOfUser(expense.paid_by, people, participants), !!user && user.id === expense.paid_by)}</p>
           )}
           {frozen && <p className="text-meta text-[var(--text-secondary)]">Balances are frozen, so this can't be changed. An organiser can unfreeze them.</p>}
-          {closed && !frozen && <p className="text-meta text-[var(--text-secondary)]">This receipt's claims are closed, so nothing here can be changed. Tap Reopen below to change it.</p>}
+          {closed && !frozen && <p className="text-meta text-[var(--text-secondary)]">This receipt is finished. Reopen it to change anything.</p>}
         </div>
 
         <ul className="grid grid-cols-1 gap-x-4 gap-y-1 min-[360px]:grid-cols-2" aria-label="So far">
@@ -433,7 +433,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
           <Button variant="secondary" onClick={() => void editItems()}>
             Edit items
           </Button>
-          <p className="mt-1 text-meta text-[var(--text-muted)]">Change names, prices or tax. Claims on items you don't change are kept.</p>
+          <p className="mt-1 text-meta text-[var(--text-muted)]">Change names, prices or tax. Items you didn't change stay as people picked them.</p>
         </div>
       )}
 
@@ -494,10 +494,10 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
                 </button>
 
                 {custom ? (
-                  <div className="space-y-1">
+                  <div className="space-y-2">
                     <p className="text-meta text-[var(--text-secondary)]">{confirmReset === li.id ? `${REPLACES_OWN_ENTRIES_WARNING} Start again?` : `Split unevenly: ${custom}`}</p>
                     {confirmReset === li.id ? (
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <Button variant="secondary" size="sm" onClick={() => setConfirmReset(null)}>
                           Keep
                         </Button>
@@ -543,9 +543,9 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
       </Card>
 
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] px-4 pt-2 pb-safe">
-        <div className="mx-auto max-w-lg space-y-1 pb-3">
+        <div className="mx-auto max-w-lg space-y-2 pb-3">
           <SaveStatus status={status} pending={dirtyLineIds.length} errorMsg={errorMsg} onRetry={() => void flush()} />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {undoStack.length > 0 && !disabled && (
               <Button variant="quiet" onClick={undo}>
                 Undo
@@ -629,7 +629,7 @@ function SaveStatus({ status, pending, errorMsg, onRetry }: { status: string; pe
 
 function PersonChip({ pressed, onClick, label, disabled, wide, title, children }: { pressed: boolean; onClick: () => void; label: string; title?: string; disabled?: boolean; wide?: boolean; children: ReactNode }) {
   return (
-    <Chip selected={pressed} onClick={onClick} disabled={disabled} aria-label={label} title={title} className={`min-h-11 max-w-full break-words text-left ${wide ? 'border-dashed' : ''}`}>
+    <Chip mark selected={pressed} onClick={onClick} disabled={disabled} aria-label={label} title={title} className={`min-h-11 max-w-full break-words text-left ${wide ? 'border-dashed' : ''}`}>
       {children}
     </Chip>
   )

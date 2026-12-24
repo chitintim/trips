@@ -177,7 +177,7 @@ describe('buildExpenseMetaSentence', () => {
     expect(s).toBe("Sarah paid · you're not in this")
   })
 
-  it('itemized: tagged-but-unclaimed viewer reads as "you haven\'t claimed yet", not "not in this"', () => {
+  it('itemized: tagged-but-unclaimed viewer is asked what they had, not told "not in this"', () => {
     const s = buildExpenseMetaSentence({
       payerName: 'Sarah',
       payerId: 'sarah',
@@ -186,10 +186,10 @@ describe('buildExpenseMetaSentence', () => {
       isItemized: true,
       taggedUserIds: ['you', 'bob'],
     })
-    expect(s).toBe("Sarah paid · you haven't claimed yet")
+    expect(s).toBe('Sarah paid · what did you have?')
   })
 
-  it('itemized: nobody has claimed anything yet reads as "not claimed yet"', () => {
+  it('itemized: nobody has claimed anything yet reads as "nobody has picked yet"', () => {
     const s = buildExpenseMetaSentence({
       payerName: 'Sarah',
       payerId: 'sarah',
@@ -198,7 +198,7 @@ describe('buildExpenseMetaSentence', () => {
       isItemized: true,
       taggedUserIds: ['bob'], // viewer isn't even tagged
     })
-    expect(s).toBe('Sarah paid · not claimed yet')
+    expect(s).toBe('Sarah paid · nobody has picked yet')
   })
 
   it('itemized: a truly uninvolved viewer (not tagged, others have claimed) still reads as "not in this"', () => {

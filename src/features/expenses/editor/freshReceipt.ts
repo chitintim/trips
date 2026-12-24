@@ -8,7 +8,7 @@ export const CANNOT_CHECK = "We couldn't check what this changes for others. Che
 
 export async function readFresh(expenseId: string, tripId: string): Promise<Snapshot | null> {
   const [expense, people, responses] = await Promise.all([
-    supabase.from('expenses').select('*, splits:expense_splits (*), line_items:expense_line_items (*), claims:expense_item_claims (*)').eq('id', expenseId).maybeSingle(),
+    supabase.from('expenses').select('*, splits:expense_splits (*), line_items:expense_line_items (*), claims:expense_item_claims (*)').eq('id', expenseId).maybeSingle(), // copy-ok: table names, not words
     supabase.from('trip_participants').select('user_id, active, confirmation_status, user:user_id (deleted_at)').eq('trip_id', tripId),
     supabase.from('expense_claim_responses').select('user_id, response').eq('expense_id', expenseId),
   ])

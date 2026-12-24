@@ -21,11 +21,11 @@ export interface ClaimMatrixProps {
 function sourceInfo(row: ClaimRow, people: ReceiptPerson[], participants: ParticipantWithUser[]): { mark: string; words: string } {
   switch (row.source) {
     case 'on_behalf':
-      return { mark: '*', words: row.created_by && row.created_by !== row.user_id ? `put down by ${labelOfUser(row.created_by, people, participants)}` : 'claimed by themselves' }
+      return { mark: '*', words: row.created_by && row.created_by !== row.user_id ? `put down by ${labelOfUser(row.created_by, people, participants)}` : 'picked it themselves' }
     case 'shared':
       return { mark: '÷', words: 'shared' }
     default:
-      return { mark: '', words: 'claimed by themselves' }
+      return { mark: '', words: 'picked it themselves' }
   }
 }
 
@@ -51,7 +51,7 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
         compact
         icon={<Icon name="receipt" />}
         title="No one is on this expense yet"
-        description="Add people to the expense itself before claims can be matched against them."
+        description="Add people to the expense first."
       />
     )
   }

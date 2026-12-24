@@ -15,26 +15,26 @@ import type { LeftoverMode } from '../../../lib/queries/useExpenses'
 export const UNCLAIMED_HINT = 'unclaimed_receipts'
 export const OVERCLAIMED_HINT = 'overclaimed_receipts'
 
-export const FREEZE_DIALOG_TITLE = "Some receipts aren't fully claimed"
-export const FREEZE_DIALOG_INTRO = "Whatever isn't claimed has to belong to someone before balances are frozen."
-export const NOTICE_TITLE = 'Receipts with items nobody has claimed'
-export const NOTICE_MANAGER_LIVE = "Until they're shared, the payer is counted as owing that money. Ask people to claim, or share what's left before freezing."
-export const NOTICE_PAYER_LIVE = "Until it's shared, it's counted as yours."
+export const FREEZE_DIALOG_TITLE = "Some items haven't been picked"
+export const FREEZE_DIALOG_INTRO = 'Somebody has to pay for these before you freeze. Who should it be?'
+export const NOTICE_TITLE = 'Items nobody has picked'
+export const NOTICE_MANAGER_LIVE = "They count as the payer's until somebody picks them. Ask around, or share them out."
+export const NOTICE_PAYER_LIVE = 'It counts as yours until somebody picks it.'
 export const CHOICE_EVERYONE = 'Share between everyone on the receipt'
 export const CHOICE_EVERYONE_RECOMMENDED = `${CHOICE_EVERYONE} (recommended)`
-export const CHOICE_PERSON = 'Assign to someone…'
-export const CHOICE_PAYER_SELF = "I'll cover it"
+export const CHOICE_PERSON = 'One person pays for it'
+export const CHOICE_PAYER_SELF = "I'll pay for it myself"
 export const APPLY_TO_ALL = 'Apply to all receipts'
-export const APPLY_AND_FREEZE = 'Share leftovers and continue'
-export const SERVER_REPORT_UNCLAIMED_TITLE = 'Some receipts still have leftovers'
-export const SERVER_REPORT_OVERCLAIMED_TITLE = 'Some receipts have more claimed than they are worth'
-export const SERVER_REPORT_UNCLAIMED_INTRO = "This screen may be out of date. Refresh to load the latest claims, then try again."
-export const SERVER_REPORT_OVERCLAIMED_INTRO = 'On these receipts an item has more claimed than it costs, so people would be charged too much. Open each receipt, fix who had what (or share the leftovers again), then refresh and try again.'
-export const SERVER_REFUSED_NOTE = "Balances weren't frozen, because some receipts still have leftovers."
+export const APPLY_AND_FREEZE = 'Share it out, then freeze'
+export const SERVER_REPORT_UNCLAIMED_TITLE = "Some items still haven't been picked"
+export const SERVER_REPORT_OVERCLAIMED_TITLE = 'Some items are picked more than once'
+export const SERVER_REPORT_UNCLAIMED_INTRO = 'This may be out of date. Refresh, then try again.'
+export const SERVER_REPORT_OVERCLAIMED_INTRO = 'On these receipts, people have picked more of an item than there was, so somebody would pay too much. Open each one, put it right, then refresh.'
+export const SERVER_REFUSED_NOTE = "Not frozen yet: some items still haven't been picked."
 
-/** "Dinner at X — €48.00 not claimed". */
+/** "Dinner at X: €48.00 not picked yet". */
 export function notClaimedLine(r: Pick<ReceiptClaimStatus, 'description' | 'unclaimedOwnMinor' | 'currency'>): string {
-  return `${r.description} — ${formatMoneyMinor(r.unclaimedOwnMinor, r.currency)} not claimed`
+  return `${r.description}: ${formatMoneyMinor(r.unclaimedOwnMinor, r.currency)} not picked yet`
 }
 
 /**
@@ -154,7 +154,7 @@ export function summariseApplication(outcome: ApplyOutcome, total: number): { to
   return { tone: 'warning', message: `Shared ${outcome.done.length} of ${countOf(total, 'receipt')} — ${outcome.failed.length} ${outcome.failed.length === 1 ? 'needs' : 'need'} another look` }
 }
 
-/** Labels for the third choice: the payer says "I'll cover it", a manager acting for them says "<Name> covers it". */
+/** Labels for the third choice: the payer says "I'll pay for it myself", a manager acting for them says "<Name> pays for it". */
 export function coverChoiceLabel(viewerId: string | undefined, payerId: string, payerName: string): string {
-  return viewerId === payerId ? CHOICE_PAYER_SELF : `${payerName} covers it`
+  return viewerId === payerId ? CHOICE_PAYER_SELF : `${payerName} pays for it`
 }

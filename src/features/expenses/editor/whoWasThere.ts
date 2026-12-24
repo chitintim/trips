@@ -36,8 +36,8 @@ const NAMES_TOO_LONG = 120
 const joined = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
 
 /** "You, Jun, Elif and Tom"; a long list is "You, Jun, Elif and 5 more" (the split itself shows everybody). */
-export function namesList(ids: string[], me: string, nameOf: (id: string) => string): string {
-  const words = [...ids].sort((a, b) => Number(b === me) - Number(a === me)).map((id) => (id === me ? 'You' : nameOf(id)))
+export function namesList(ids: string[], me: string, nameOf: (id: string) => string, mine = 'You'): string {
+  const words = [...ids].sort((a, b) => Number(b === me) - Number(a === me)).map((id) => (id === me ? mine : nameOf(id)))
   let said = joined(words)
   for (let shown = 3; said.length >= NAMES_TOO_LONG && shown > 0; shown--) {
     if (shown < words.length - 1) said = joined([...words.slice(0, shown), `${words.length - shown} more`])
@@ -45,26 +45,40 @@ export function namesList(ids: string[], me: string, nameOf: (id: string) => str
   return said
 }
 
+/** Who is asking about whom, and about which trip. */
+export interface AskedAbout {
+  /** The person filling in the form: never asked about themselves. */
+  me: string
+  /** Never asked about: they paid. */
+  payer: string
+  /** Who has already been asked about on this form. */
+  answered?: string[]
+  start: string | null
+  end: string | null
+  /** The trip's dates are still being chosen: nobody's travel can be read against them. */
+  undecided: boolean
+}
+
 /**
  * Somebody ticked who, by their own travel details, was not there on the day, and has not been asked about.
- * Money paid before the trip starts (`tripStart`) is for things bought ahead: nobody is asked about it.
+ * Only for money spent ON the trip: anything paid before it (a deposit) or after it is for everybody, and so is a trip with no dates yet.
  */
-export function notThereOn(
-  events: TimelineEvent[],
-  date: string,
-  ticked: string[],
-  answered: string[] = [],
-  tripStart: string | null = null,
-): { userId: string; words: (name: string) => string } | null {
-  if (tripStart && date < tripStart) return null
+export function notThereOn(events: TimelineEvent[], date: string, ticked: string[], about: AskedAbout): { userId: string; words: (name: string) => string } | null {
+  const { me, payer, answered = [], start, end, undecided } = about
+  if (undecided || !start || !end || date < start || date > end) return null
   for (const userId of ticked) {
-    if (answered.includes(userId)) continue
+    if (userId === me || userId === payer || answered.includes(userId)) continue
     const { arrival, departure } = getMyTravelEvents(events, userId)
-    if (arrival?.event_date && date < arrival.event_date) return { userId, words: (name) => `${name} arrives on ${formatDateShort(arrival.event_date)}. Leave them out?` }
-    if (departure?.event_date && date > departure.event_date) return { userId, words: (name) => `${name} left on ${formatDateShort(departure.event_date)}. Leave them out?` }
+    if (arrival?.event_date && date < arrival.event_date) return { userId, words: (name) => `${name}'s travel says they arrive on ${formatDateShort(arrival.event_date)}, after this. Were they part of it?` }
+    if (departure?.event_date && date > departure.event_date) return { userId, words: (name) => `${name}'s travel says they left on ${formatDateShort(departure.event_date)}, before this. Were they part of it?` }
   }
   return null
 }
+
+/** "They were part of it": they stay ticked and are not asked about again. */
+export const partOfItPatch = (draft: Pick<ExpenseWizardDraft, 'leftOutAsked'>, userId: string): Partial<ExpenseWizardDraft> => ({
+  leftOutAsked: [...(draft.leftOutAsked ?? []), userId],
+})
 
 /** What "Leave Sam out" does to the form. */
 export const leaveOutPatch = (draft: Pick<ExpenseWizardDraft, 'participantIds' | 'leftOutAsked'>, userId: string): Partial<ExpenseWizardDraft> => ({

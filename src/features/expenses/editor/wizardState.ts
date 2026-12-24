@@ -67,6 +67,8 @@ export interface ExpenseWizardDraft {
   amount: string
   currency: string
   paymentDate: string // YYYY-MM-DD
+  /** Nobody chose the date: it is the trip's today, and moves when the day turns over. Unset on a date that was picked, read off a receipt or kept. */
+  followsToday?: boolean
   category: string
   /** expenses.participant_ids -- "who was there?", defaults to all participants. */
   participantIds: string[]
@@ -80,7 +82,7 @@ export interface ExpenseWizardDraft {
   removed?: RemovedReceipt
   /** "Who was at this meal?" where it was changed on the items screen (unset: the people the expense is for). */
   atMeal?: string[]
-  /** Whose "Leave them out?" has been answered: it is not asked again. */
+  /** Who has been asked about ("Were they part of it?") and answered: not asked again. */
   leftOutAsked?: string[]
   /** What came back, as typed, while the amount on the form is the saved one less that. */
   moneyBack?: string
@@ -111,6 +113,7 @@ export function emptyWizardDraft(defaults: {
     amount: '',
     currency: defaults.baseCurrency,
     paymentDate: defaults.today,
+    followsToday: true,
     category: 'other',
     participantIds: [...defaults.allParticipantIds],
     receiptPath: null,
@@ -205,6 +208,7 @@ export function draftFromParsedReceipt(blank: ExpenseWizardDraft, parsed: Parsed
     money: parsed.total > 0 ? heldNumber(parsed.total, parsed.currency || blank.currency) : blank.money,
     currency: parsed.currency || blank.currency,
     paymentDate: parsed.receipt_date || blank.paymentDate,
+    followsToday: parsed.receipt_date ? undefined : blank.followsToday,
     category: VALID_CATEGORIES.includes(parsed.expense_category) ? parsed.expense_category : 'food',
     receiptPath: receiptPath ?? blank.receiptPath,
   }

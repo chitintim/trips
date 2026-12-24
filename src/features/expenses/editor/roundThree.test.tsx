@@ -167,7 +167,7 @@ describe('who was in it', () => {
     const last = saved({ splits: [{ user_id: 'u1', split_type: 'shares', shares: 1, amount: 10 }, { user_id: 'u2', split_type: 'shares', shares: 0.5, amount: 5 }] })
     await add({ expenses: [last] })
     expect(screen.getByRole('button', { name: /^Split equally between 3 people/ })).toBeTruthy()
-    await click('Same as last time: You and Bea')
+    await click('Split it like last time: you and Bea')
     expect(screen.getByRole('button', { name: /^Split by shares between 2 people/ })).toBeTruthy()
     await click(/^Split by shares/)
     expect(screen.getByText('half')).toBeTruthy()
@@ -265,7 +265,7 @@ describe('without signal', () => {
     await submitForm()
     expect(writes.plain).toHaveBeenCalledTimes(1)
     await act(async () => void (await vi.advanceTimersByTimeAsync(11_600)))
-    expect(screen.getByText('No answer. Keep it on this phone?')).toBeTruthy()
+    expect(screen.getByText("We couldn't tell if that saved. Keep it on this phone? It won't be added twice.")).toBeTruthy()
     const id = writes.plain.mock.calls[0]![1].clientId
     await click('Try again')
     expect(writes.plain.mock.calls[1]![1].clientId).toBe(id)

@@ -171,11 +171,11 @@ export function SplitStep({
       </div>
 
       {draft.category === 'accommodation' && (
-        <div className="space-y-1">
+        <div className="space-y-2">
           <Button variant="secondary" size="sm" disabled={locked} onClick={applyNightsWeighting} leftIcon={<Icon name="night" size={20} />}>
             Weight by nights present
           </Button>
-          {locked && <p className="text-meta text-[var(--text-muted)]">People have claimed items, so this stays split by its items.</p>}
+          {locked && <p className="text-meta text-[var(--text-muted)]">People have picked items, so this stays split by its items.</p>}
         </div>
       )}
 
@@ -183,7 +183,7 @@ export function SplitStep({
         <p className="text-meta text-[var(--text-muted)]">Weighted by nights present. Change the weights below if needed.</p>
       )}
 
-      <div className="space-y-2">
+      <div id="expense-split-entries" className="space-y-2 rounded-control">
         {activeParticipants.map((p) => {
           const computed = preview.find((s) => s.userId === p.user_id)
           return (
@@ -242,7 +242,7 @@ export function SplitStep({
               )}
 
               {draft.splitMode === 'shares' && (
-                <div className="ml-auto flex items-center gap-1">
+                <div className="ml-auto flex items-center gap-2">
                   <button
                     type="button"
                     aria-label={`Fewer shares for ${p.user.full_name || 'Someone'}`}

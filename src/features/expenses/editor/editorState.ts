@@ -315,6 +315,8 @@ export type EditorEvent =
   | { type: 'discard'; blank: ExpenseWizardDraft }
   | { type: 'undoDiscard' }
   /** The phone lost or found signal under the open form. Neither is anything the person did: nothing changes, and nothing is sent. */
+  /** The trip's day turned over (or the form opened on a stored draft): a date nobody chose moves with it. */
+  | { type: 'today'; day: string }
   | { type: 'signalLost' }
   | { type: 'signalBack' }
 
@@ -330,7 +332,7 @@ function taken(state: EditorState, values: Partial<ExpenseWizardDraft>): EditorS
     const f = draft.figures
     draft = { ...draft, amount: money.text, money, figures: f && f.currency === draft.currency ? { ...f, kept: undefined, ask: false, aside: false } : f }
   }
-  return { draft: { ...draft, ...rest }, session: { ...state.session, changed } }
+  return { draft: { ...draft, ...rest, ...('paymentDate' in rest && { followsToday: undefined }) }, session: { ...state.session, changed } }
 }
 
 /** Itemising a receipt that was read into this form takes its amount and currency, and says so with Undo. */
@@ -347,7 +349,7 @@ function takeForItems(state: EditorState): EditorState {
 }
 
 /** Changes to the form that are not work of the person's: closing may lose them without asking. */
-const NOT_WORK: ReadonlyArray<EditorEvent['type']> = ['discard', 'adoptOlderItems', 'payerKnown', 'openItems', 'back']
+const NOT_WORK: ReadonlyArray<EditorEvent['type']> = ['discard', 'adoptOlderItems', 'payerKnown', 'openItems', 'back', 'today']
 
 /** The manual rate belonging to `currency`: the saved expense's own, otherwise none (one typed for another currency would be wrong by far). */
 const rateFor = (session: EditorSession, currency: string): string | null => (session.savedRate?.currency === currency ? session.savedRate.rate : null)
@@ -391,6 +393,9 @@ function run(state: EditorState, event: EditorEvent): Step {
     case 'signalLost':
     case 'signalBack':
       return state
+    case 'today':
+      if (session.editing || session.kept || !draft.followsToday || draft.paymentDate === event.day) return state
+      return { draft: { ...draft, paymentDate: event.day }, session }
     case 'edit': {
       const { patch } = event
       // Claimed items cannot be split another way.
@@ -404,7 +409,7 @@ function run(state: EditorState, event: EditorEvent): Step {
       // A manual rate belongs to the currency it was typed for.
       if (next !== draft) next = { ...next, fxRateOverride: rateFor(session, next.currency) }
       // Choosing who the expense is for also says who was at the meal.
-      next = { ...next, ...rest, ...('participantIds' in patch && { atMeal: undefined }) }
+      next = { ...next, ...rest, ...('participantIds' in patch && { atMeal: undefined }), ...('paymentDate' in patch && { followsToday: undefined }) }
       if (amount !== undefined) {
         const held: Held = readHeld(amount, next.currency)
         const f = next.figures

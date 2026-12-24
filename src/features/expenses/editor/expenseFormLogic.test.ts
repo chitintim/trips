@@ -29,7 +29,7 @@ describe('one-screen form', () => {
   })
 
   it('button states the outcome', () => {
-    expect(primaryButtonLabel({ ...blank(), amount: '60' }, false)).toBe('Add £60 · £6.67 each')
+    expect(primaryButtonLabel({ ...blank(), amount: '60' }, false)).toBe('Add £60 · £6.66 or £6.67 each')
     expect(primaryButtonLabel({ ...blank(), amount: '' }, false)).toBe('Add expense')
     expect(primaryButtonLabel({ ...blank(3), amount: '60', splitMode: 'custom' }, false)).toBe('Add £60')
     expect(primaryButtonLabel({ ...blank(3), amount: '60' }, true)).toBe('Save changes · £60')

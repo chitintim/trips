@@ -1,3 +1,4 @@
+import { analyseReceiptClaims } from './balances'
 import { describe, expect, it } from 'vitest'
 import { askMessage, expenseParts, partText, rateLine, splitWords } from './expenseParts'
 import { searchExpenses } from '../expenses-tab/ExpenseFilters'
@@ -25,9 +26,14 @@ describe('expense parts', () => {
     expect(splitWords(yen)).toBe("Each person's own amount")
   })
 
-  it('counts what nobody has claimed apart', () => {
-    const receipt = expense({ ai_parsed: true, status: 'unallocated', amount: 100, line_items: [{ id: 'l' }], claims: [{ user_id: 'u0', amount_owed: 30 }, { user_id: 'u0', amount_owed: 10 }], splits: [] })
-    expect(expenseParts(receipt, 'GBP')).toEqual({ parts: [{ userId: 'u0', ownMinor: 4000, baseMinor: 4000 }], unclaimedMinor: 6000 })
+  it('counts what nobody has picked apart from what is on no item', () => {
+    const receipt = expense({
+      ai_parsed: true, status: 'unallocated', amount: 100, line_items: [{ id: 'l', quantity: 1, total_amount: 95 }],
+      claims: [{ line_item_id: 'l', user_id: 'u0', quantity_claimed: 0.3, amount_owed: 30 }, { line_item_id: 'l', user_id: 'u0', quantity_claimed: 0.1, amount_owed: 10 }], splits: [],
+    })
+    expect(expenseParts(receipt, 'GBP')).toEqual({ parts: [{ userId: 'u0', ownMinor: 4000, baseMinor: 4000 }], notPickedMinor: 5500, onNoItemMinor: 500 })
+    // Settle up's notice and the freeze gate work it out from the ledger's side: the same figure.
+    expect(analyseReceiptClaims(receipt, 'GBP')!.unclaimedOwnMinor).toBe(5500)
     expect(splitWords(receipt)).toBe('By what each person had')
   })
 

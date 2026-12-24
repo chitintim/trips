@@ -94,7 +94,7 @@ test('the first answer is lost and the amount changed: asked, and one expense wi
   const before = mock.db.expenses.length
   await fill(page, 'Ramen', '48')
   await dialog(page).locator('button[type="submit"]').click()
-  await expect(dialog(page).getByText('No answer. Keep it on this phone?')).toBeVisible()
+  await expect(dialog(page).getByText("We couldn't tell if that saved. Keep it on this phone? It won't be added twice.")).toBeVisible()
   await fits(page)
   await amount(page).fill('52')
   await dialog(page).getByRole('button', { name: 'Try again' }).click()
@@ -126,7 +126,7 @@ test('online by the phone\'s word and a server that never answers: the offer wit
   await fill(page, 'Ramen', '48')
   const at = Date.now()
   await dialog(page).locator('button[type="submit"]').click()
-  await expect(dialog(page).getByText('No answer. Keep it on this phone?')).toBeVisible({ timeout: 14_000 })
+  await expect(dialog(page).getByText("We couldn't tell if that saved. Keep it on this phone? It won't be added twice.")).toBeVisible({ timeout: 14_000 })
   expect(Date.now() - at).toBeLessThan(13_500)
 })
 
@@ -225,7 +225,7 @@ test('Today: the taps for an expense split as last time', async ({ page, mock })
   await amount(page).fill('4800')
   await title(page).click() // 2
   await title(page).fill('Ramen')
-  await dialog(page).getByRole('button', { name: /^Same as last time: You and/ }).click() // 3
+  await dialog(page).getByRole('button', { name: /^Split it like last time: you and/ }).click() // 3
   await dialog(page).locator('button[type="submit"]').click() // 4
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(saves(mock).at(-1)!.body).toMatchObject({ p_expense: { participant_ids: [ID.olive, ID.pat] } })

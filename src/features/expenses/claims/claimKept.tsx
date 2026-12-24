@@ -11,10 +11,10 @@ export function keptPicks(picks: Record<string, number> | undefined, lineIds: st
   return { picks: out, dropped }
 }
 
-/** "Marcus and Alexander have claimed this. Marcus paid, so ask them to change it." */
+/** "Marcus and Alexander picked this. If that's not right, Marcus can change it." `payerName` is "You" when the viewer paid. */
 export function claimedByLine(names: string[], payerName: string): string {
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
-  return `${list} ${names.length > 1 ? 'have' : 'has'} claimed this. ${payerName} paid, so ask them to change it.`
+  return `${list} picked this. If that's not right, ${payerName === 'You' ? 'you' : payerName} can change it.`
 }
 
 /** Under an unsaved pick that can no longer be saved as it is. Draws nothing while it still can. */
@@ -24,8 +24,8 @@ export function OverTaken({ closed, mine, free }: { closed: boolean; mine: numbe
   const text = closed
     ? 'Not saved: this receipt has been closed. Your pick is still on this phone.'
     : free >= 0.995
-      ? `Not saved: somebody else has claimed some of this. Only ${Math.floor(free + 0.005)} left for you.`
-      : 'Not saved: somebody else has claimed this. Take yours off to save the rest.'
+      ? `Not saved: somebody picked some of this just before you, and there's only ${Math.floor(free + 0.005)} left.`
+      : 'Not saved: somebody picked this just before you. Take yours off to save the rest.'
   return (
     <p className="text-meta font-semibold text-[var(--text-danger)]" role="alert">
       {text}

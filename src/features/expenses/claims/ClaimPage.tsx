@@ -10,6 +10,9 @@ import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { clearDraft, loadDraft, saveDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle'
 import { OfflineBanner } from '../../../components/layout/OfflineBanner'
+import { DISABLED_LOOK } from '../../../components/ui/blocked'
+import { MetaText } from '../../../components/ui/MetaText'
+import { loadView } from '../../../lib/queries/loadView'
 import { tripZone } from '../../../lib/time'
 import { formatDate } from '../../../lib/time'
 import { toMinorUnits } from '../../../lib/money'
@@ -50,7 +53,8 @@ export function ClaimPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { user } = useAuth()
-  const { data: resolution, isLoading, error, refetch } = useClaimLink(code)
+  const link = useClaimLink(code)
+  const { data: resolution, error, refetch } = link
   const { data: participants = [] } = useParticipants(resolution?.tripId)
   // ClaimPage is a standalone route (/claim/:code), not a child of MoneySpace,
   // so it fetches the trip's freeze state directly -- same isFrozen source
@@ -155,7 +159,10 @@ export function ClaimPage() {
 
   useDocumentTitle(resolution && trip ? `${resolution.expense.vendor_name || resolution.expense.description} – ${trip.name}` : null)
 
-  if (isLoading) {
+  // An error only when there is nothing to show (ruling 143, item 10); a link the server says is gone is an answer, not a failed refresh.
+  const loaded = loadView(link)
+  const gone = (error as { code?: string } | null)?.code === 'PGRST116'
+  if (loaded === 'loading') {
     return (
       <div className="min-h-screen bg-[var(--surface-page)]">
         <div className="mx-auto max-w-lg px-4 py-6">
@@ -165,21 +172,20 @@ export function ClaimPage() {
     )
   }
 
-  if (error || !resolution) {
+  if (loaded === 'failed' || gone || !resolution) {
     // A Postgres/PostgREST "no rows" (PGRST116, from the .single() lookup by
     // code) is genuinely a bad/expired link; anything else is a generic fetch
     // failure and gets a retry instead.
-    const errorCode = (error as { code?: string } | null)?.code
-    const isNotFound = !error || errorCode === 'PGRST116'
+    const isNotFound = gone || (!error && loaded === 'ready')
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] p-4">
         <Card className="max-w-md">
           {isNotFound ? (
-            <EmptyState icon={<Icon name="link" />} title="Link not found" description="This claim link may have expired or is invalid." />
+            <EmptyState icon={<Icon name="link" />} title="Link not found" description="This link may have run out, or be missing a piece." />
           ) : (
             <EmptyState
               icon={<Icon name="error" />}
-              title="Couldn't load this claim link"
+              title="Couldn't open this receipt"
               description="Couldn't do that. Check your connection and try again."
               action={
                 <Button variant="primary" onClick={() => refetch()}>
@@ -268,11 +274,11 @@ export function ClaimPage() {
       await saveClaims.mutateAsync({ expenseId: expense.id, claims: toSave, lineItemIds: changedLineIds })
       if (draftKey) clearDraft(draftKey, user.id)
       setKept({ restored: false, dropped: false })
-      showToast({ type: 'success', message: 'Your claims are saved' })
+      showToast({ type: 'success', message: 'Saved' })
       // set_my_receipt_claims already rebuilds the leftovers on the server
       return true
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save your claims", description: describeOwnClaimError(err) })
+      showToast({ type: 'error', message: "Couldn't save your picks", description: describeOwnClaimError(err) })
       return false
     }
   }
@@ -321,7 +327,7 @@ export function ClaimPage() {
       showToast({ type: 'success', message: on ? 'Added to your items' : 'Taken off your items' })
       void afterOwnChange()
     } catch (err) {
-      showToast({ type: 'error', message: on ? "Couldn't add it" : "Couldn't take that off", description: describeClaimError(err) })
+      showToast({ type: 'error', message: on ? "Couldn't add it" : "Couldn't take it off", description: describeClaimError(err, undefined, canRecord ? undefined : payerName) })
     }
   }
 
@@ -345,7 +351,7 @@ export function ClaimPage() {
       setShareLineId(null)
       void afterOwnChange()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save how it was shared", description: describeClaimError(err) })
+      showToast({ type: 'error', message: "Couldn't save how it was shared", description: describeClaimError(err, undefined, canRecord ? undefined : payerName) })
     }
   }
 
@@ -402,10 +408,10 @@ export function ClaimPage() {
         <Button variant="quiet" onClick={() => navigate(moneySpaceUrl(resolution.tripId))} leftIcon={<Icon name="back" size={20} />} className="max-w-full text-left">
           <span className="min-w-0 break-words">Back to {tripName}</span>
         </Button>
-        <div className="space-y-1">
+        <div className="space-y-2">
           <h1 className="break-words text-heading text-[var(--text-primary)]">{expense.vendor_name || expense.description}</h1>
           <p className="text-meta text-[var(--text-secondary)]">
-            {formatDate(expense.payment_date)} · Total {formatMoney(expense.amount, currency)} · paid by {payerName.toLowerCase() === 'you' ? 'you' : payerName}
+            <MetaText parts={[formatDate(expense.payment_date), `Total ${formatMoney(expense.amount, currency)}`, `paid by ${payerName.toLowerCase() === 'you' ? 'you' : payerName}`]} />
           </p>
           {expense.receipt_url && (
             <Button variant="quiet" onClick={() => setShowReceiptLightbox(true)} leftIcon={<Icon name="receipt" size={20} />}>
@@ -423,11 +429,11 @@ export function ClaimPage() {
         {/* One summary: where the receipt stands, the rest nobody claimed, and the link. "Who had what" draws its own, with the running totals. */}
         {activeView !== 'who' && hasSummary && (
           <Card className="space-y-3">
-            {fullyClaimed && <p className="text-body font-semibold text-[var(--text-success)]">Fully claimed</p>}
-            {!archived && isFrozen && <p className="text-body text-[var(--text-primary)]">Claiming is locked while balances are frozen</p>}
+            {fullyClaimed && <p className="text-body font-semibold text-[var(--text-success)]">Everything has been picked</p>}
+            {!archived && isFrozen && <p className="text-body text-[var(--text-primary)]">Balances are frozen, so nobody can change what they had.</p>}
             {!archived && !isFrozen && isClosed && (
               <p className="text-body text-[var(--text-primary)]" role="status">
-                This receipt's claims are closed, so nothing can be changed.{' '}
+                This receipt is finished, so nothing can be changed.{' '}
                 {canRecord ? 'Open Who had what and tap Reopen to change it.' : `Ask ${isPayer ? 'an organizer' : payerName} to reopen it if something is wrong.`}
               </p>
             )}
@@ -474,7 +480,7 @@ export function ClaimPage() {
         {activeView === 'mine' && (
           <>
             {/* While a reply is wanted, the rule in the card below says what to do. */}
-            {(canRecord || !(replyOpen && tableSupport.columns?.claimDeadline)) && (
+            {(canRecord || (!isReadOnly && !(replyOpen && tableSupport.columns?.claimDeadline))) && (
               <p className="text-body text-[var(--text-secondary)]">
                 {canRecord ? (
                   <>
@@ -500,6 +506,7 @@ export function ClaimPage() {
                 deadlinePassed={tableSupport.replyClosedReason === 'deadline_passed'}
                 frozen={isFrozen}
                 payerName={isPayer ? undefined : payerName}
+                canReopen={canRecord}
                 primary={replyOpen}
                 saveFirst={isDirty ? handleSave : undefined}
                 saving={saveClaims.isPending}
@@ -532,7 +539,7 @@ export function ClaimPage() {
             )}
 
             <Card noPadding>
-              <ul className="divide-y divide-[var(--border-subtle)]">
+              <ul id="claim-items" className="divide-y divide-[var(--border-subtle)]">
                 {lineItems.map((li) => {
                   const claimsForLine = claimsByLine.get(li.id) || []
                   const summary = summarizeLineClaims(li, claimsForLine, user?.id)
@@ -580,7 +587,7 @@ export function ClaimPage() {
                           <p className="break-words text-meta text-[var(--text-secondary)]">{li.name_original}</p>
                         )}
                         <p className="break-words text-meta text-[var(--text-muted)]">
-                          {summary.available > 0 ? `${formatClaimQuantity(summary.available)} of ${formatClaimQuantity(li.quantity)} left` : 'all claimed'}
+                          {summary.available > 0 ? `${formatClaimQuantity(summary.available)} of ${formatClaimQuantity(li.quantity)} left` : 'all picked'}
                           {othersText ? ` · ${othersText}` : ''}
                         </p>
 
@@ -613,8 +620,8 @@ export function ClaimPage() {
                                 type="button"
                                 onClick={() => updateQuantity(li.id, Math.max(0, myQty - 1))}
                                 disabled={myQty <= 0}
-                                aria-label={`Decrease claimed quantity for ${name}`}
-                                className="flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading disabled:opacity-40"
+                                aria-label={`One fewer ${name}`}
+                                className={`flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading ${DISABLED_LOOK}`}
                               >
                                 −
                               </button>
@@ -623,8 +630,8 @@ export function ClaimPage() {
                                 type="button"
                                 onClick={() => updateQuantity(li.id, Math.min(Math.floor(maxQty + 0.005), myQty + 1))}
                                 disabled={!canMore}
-                                aria-label={`Increase claimed quantity for ${name}`}
-                                className="flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading disabled:opacity-40"
+                                aria-label={`One more ${name}`}
+                                className={`flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading ${DISABLED_LOOK}`}
                               >
                                 +
                               </button>
@@ -672,7 +679,13 @@ export function ClaimPage() {
                     {replyOpen && !isDirty ? (
                       <div ref={setFooterSlot} className="flex min-w-0 flex-1" />
                     ) : (
-                      <Button variant="primary" onClick={handleSave} isLoading={saveClaims.isPending} missing={isDirty ? null : { text: hasItems ? 'Nothing new to save.' : 'Tap the items you had first.' }}>
+                      <Button
+                        variant="primary"
+                        onClick={handleSave}
+                        isLoading={saveClaims.isPending}
+                        blocked={!isDirty && hasItems ? { text: 'Nothing new to save.' } : null}
+                        missing={!isDirty && !hasItems ? { text: 'Tap the items you had first.', field: 'claim-items' } : null}
+                      >
                         Save my items
                       </Button>
                     )}
@@ -709,13 +722,14 @@ export function ClaimPage() {
               {shareLine.name_english || shareLine.name_original} is split equally between the people you pick
               {shareEach && sharePick.length > 1 ? ` (${sharePick.length} ways, about ${formatMoneyMinor(Math.max(...shareEach.values()), currency)} each)` : ''}.
             </p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Who shared it">
+            <div id="share-people" className="flex flex-wrap gap-2 rounded-control" role="group" aria-label="Who shared it">
               {people.map((p) => {
                 const on = sharePick.includes(p.id)
                 const locked = shareLocked.has(p.id)
                 return (
                   <Chip
                     key={p.id}
+                    mark
                     selected={on}
                     title={p.fullName}
                     aria-label={`${p.id === user?.id ? 'Me' : p.fullName}${locked ? ', has to stay on this item' : ''}`}
@@ -730,11 +744,11 @@ export function ClaimPage() {
             </div>
             {shareProblem && <p className="text-meta text-[var(--text-secondary)]" role="status">{shareProblem}</p>}
             {shareReplaces && !shareProblem && <p className="text-meta text-[var(--text-secondary)]">{REPLACES_OWN_ENTRIES_WARNING} Everyone you pick gets an equal share instead.</p>}
-            <div className="flex items-start justify-end gap-2">
+            <div className="flex flex-wrap items-start justify-end gap-2">
               <Button variant="quiet" onClick={() => setShareLineId(null)}>
                 Not now
               </Button>
-              <Button variant="primary" onClick={confirmShare} isLoading={setClaims.isPending} missing={shareProblem ? { text: 'Change who shared it first.' } : null}>
+              <Button variant="primary" onClick={confirmShare} isLoading={setClaims.isPending} missing={shareProblem ? { text: 'Change who shared it first.', field: 'share-people' } : null}>
                 {shareReplaces ? 'Replace and save' : 'Save'}
               </Button>
             </div>

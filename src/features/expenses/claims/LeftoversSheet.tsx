@@ -6,8 +6,10 @@ import type { LeftoverMode } from '../../../lib/queries/useExpenses'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Expense } from '../../../types'
 import { formatMoneyMinor } from '../lib/formatMoney'
+import { MetaText } from '../../../components/ui/MetaText'
 import { labelOfUser, type peopleOnReceipt } from './claimPeople'
 import { useReceiptPeople } from './useReceiptPeople'
+import { CHOICE_PERSON, coverChoiceLabel } from '../settle-up/unclaimedReceipts'
 
 export interface LeftoversSheetProps {
   isOpen: boolean
@@ -59,23 +61,23 @@ export function LeftoversSheet({ isOpen, onClose, expense, participants, unclaim
 
   const canConfirm = choice === 'everyone' || choice === 'payer' || (choice === 'person' && !!personId)
   const confirmLabel =
-    choice === 'everyone' ? 'Share between everyone' : choice === 'payer' ? (payerName === 'You' ? "I'll cover it" : `${payerName} covers it`) : choice === 'person' && personId ? `Give to ${labelOfUser(personId, people, participants)}` : 'Choose one'
+    choice === 'everyone' ? 'Share between everyone' : choice === 'payer' ? (coverChoiceLabel(user?.id, expense.paid_by, payerName)) : choice === 'person' && personId ? `Give to ${labelOfUser(personId, people, participants)}` : 'Choose one'
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`${amount} isn't claimed`}>
+    <Modal isOpen={isOpen} onClose={onClose} title={`Who pays for the other ${amount}?`}>
       <div className="space-y-4">
         <p className="text-body text-[var(--text-secondary)]">
-          On {expense.vendor_name || expense.description}. Until someone is put down for it, it is counted as {payerName === 'You' ? 'yours' : `${payerName}'s`}. Choose who pays it.
+          Nobody has picked it on {expense.vendor_name || expense.description}, so it counts as {payerName === 'You' ? 'yours' : `${payerName}'s`} for now.
         </p>
 
-        <div role="radiogroup" aria-label="Who pays the rest" className="space-y-2">
+        <div id="leftover-ways" role="radiogroup" aria-label="Who pays the rest" className="space-y-2 rounded-control">
           <OptionCard kind="one" selected={choice === 'everyone'} onClick={() => setChoice('everyone')} title="Share between everyone on the receipt (recommended)" meta={`${people.length} ${people.length === 1 ? 'person' : 'people'}`} />
-          <OptionCard kind="one" selected={choice === 'person'} onClick={() => setChoice('person')} title="Assign to someone…" meta="All of it goes to one person" />
-          <OptionCard kind="one" selected={choice === 'payer'} onClick={() => setChoice('payer')} title="I'll cover it" meta={payerName === 'You' ? 'You pay it. Nobody else is charged.' : `${payerName} pays it. Nobody else is charged.`} />
+          <OptionCard kind="one" selected={choice === 'person'} onClick={() => setChoice('person')} title={CHOICE_PERSON} meta="All of it goes to one person" />
+          <OptionCard kind="one" selected={choice === 'payer'} onClick={() => setChoice('payer')} title={coverChoiceLabel(user?.id, expense.paid_by, payerName)} meta={payerName === 'You' ? 'You pay it. Nobody else is charged.' : `${payerName} pays it. Nobody else is charged.`} />
         </div>
 
         {choice === 'person' && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Give the rest to">
+          <div id="leftover-person" className="flex flex-wrap gap-2 rounded-control" role="group" aria-label="Give the rest to">
             {people.map((p) => (
               <Chip key={p.id} selected={personId === p.id} aria-label={p.fullName} title={p.fullName} onClick={() => setPersonId(p.id)} className="min-h-11 max-w-full break-words text-left">
                 {p.label}
@@ -86,7 +88,7 @@ export function LeftoversSheet({ isOpen, onClose, expense, participants, unclaim
 
         {previewArgs && <LeftoverPreviewBox preview={preview} people={people} participants={participants} currency={currency} showRule={choice === 'everyone'} />}
 
-        <div className="flex gap-2 justify-end">
+        <div className="flex flex-wrap gap-2 justify-end">
           <Button variant="quiet" onClick={onClose}>
             Not now
           </Button>
@@ -94,7 +96,7 @@ export function LeftoversSheet({ isOpen, onClose, expense, participants, unclaim
             variant="primary"
             onClick={confirm}
             disabled={!!previewArgs && preview.isLoading}
-            missing={canConfirm ? null : { text: choice === 'person' ? 'Choose who gets it.' : 'Choose who pays it.' }}
+            missing={canConfirm ? null : choice === 'person' ? { text: 'Choose who gets it.', field: 'leftover-person' } : { text: 'Choose who pays it.', field: 'leftover-ways' }}
             isLoading={share.isPending}
           >
             {confirmLabel}
@@ -139,8 +141,12 @@ export function LeftoverPreviewBox({
                 <li key={s.userId} className="flex items-baseline justify-between gap-2 text-body">
                   <span className="min-w-0 break-words text-[var(--text-primary)]">{labelOfUser(s.userId, people, participants)}</span>
                   <span className="tabular-nums text-[var(--text-primary)]">
-                    +{formatMoneyMinor(s.amountMinor, currency)}
-                    {s.totalAfterMinor != null && <span className="text-meta text-[var(--text-muted)]"> · {formatMoneyMinor(s.totalAfterMinor, currency)} in all</span>}
+                    <MetaText
+                      parts={[
+                        `+${formatMoneyMinor(s.amountMinor, currency)}`,
+                        s.totalAfterMinor != null && <span className="text-meta text-[var(--text-muted)]">{formatMoneyMinor(s.totalAfterMinor, currency)} in all</span>,
+                      ]}
+                    />
                   </span>
                 </li>
               ))}

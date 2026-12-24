@@ -4,6 +4,7 @@ import { Button, Card, DataList, EmptyState, Modal, OptionCard, Section, Select,
 import { effectiveLabel, type ActionsScope, type AdminChatTripRow, type SiteMode, type TripActionsSetting, type TripChatSetting } from '../lib/chatSettings'
 import { useAdminChatSettings, useSavingTripChat, useSetAdminChatSettings, useSetTripChatSettings } from '../lib/useChatSettings'
 import { loadView } from '../../../lib/queries/loadView'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 const MODE_OPTIONS: { value: SiteMode; label: string }[] = [
   { value: 'off', label: 'Off' },
@@ -42,7 +43,7 @@ function TripSelect({ row, setting }: { row: AdminChatTripRow; setting: 'chat' |
         onChange={(e) =>
           save.mutate(
             setting === 'chat' ? { chat: e.target.value as TripChatSetting } : { actions: e.target.value as TripActionsSetting },
-            { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: (err as Error).message }) },
+            { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(err) }) },
           )
         }
       />
@@ -82,7 +83,7 @@ export function AdminAssistantTab() {
   }
 
   const apply = (v: { mode?: SiteMode; actionsScope?: ActionsScope }) =>
-    save.mutate(v, { onError: (e) => showToast({ type: 'error', message: "Couldn't save that", description: (e as Error).message }) })
+    save.mutate(v, { onError: (e) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(e) }) })
 
   const onMode = (mode: SiteMode) => {
     if (mode === data.mode) return

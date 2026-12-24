@@ -34,6 +34,7 @@ import { ReopenDecisionDialog } from './ReopenDecisionDialog'
 import { AddTodoSheet } from './AddTodoSheet'
 import { EveryonesAnswers } from './EveryonesAnswers'
 import { getDecisionShape } from '../lib/decisionShapes'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface QuestionManageSheetProps {
   isOpen: boolean
@@ -234,7 +235,7 @@ function ManageBody({
       showToast({ type: 'success', message: 'Question deleted', description: section.title })
       finishAndClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete the question", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete the question", description: friendlyMessage(err) })
     }
   }
 

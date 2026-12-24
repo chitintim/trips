@@ -6,6 +6,7 @@ import { useProposals } from '../../../lib/queries/useProposals'
 import { ProposalReview } from '../../chat/components/ProposalReview'
 import { requestReorganizePlan, ReorganizeQuotaError } from '../lib/reorganizeClient'
 import type { Trip } from '../../../types'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface OrganizeSheetProps {
   isOpen: boolean
@@ -88,7 +89,7 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
         setStage('quota_limited')
         return
       }
-      showToast({ type: 'error', message: "Couldn't organise the plan", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't organise the plan", description: friendlyMessage(err) })
       setStage('form')
     }
   }

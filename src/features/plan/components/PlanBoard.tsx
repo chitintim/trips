@@ -65,6 +65,7 @@ import {
 import type { PlanItem } from '../lib/planItems'
 import type { Trip } from '../../../types'
 import { buildMilestoneEvent } from '../lib/planPayloads'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 const dayAnchorId = (date: string) => `plan-day-${date}`
 
@@ -250,7 +251,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
       })
       showToast({ type: 'success', message: `"${readableTitle(milestone.title).text}" is now a real event` })
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't create this event", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't create this event", description: friendlyMessage(err) })
     } finally {
       setMaterializingKeys((prev) => {
         const next = new Set(prev)

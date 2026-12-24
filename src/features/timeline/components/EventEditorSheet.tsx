@@ -21,6 +21,7 @@ import type { Tables } from '../../../types/database.types'
 import { buildEventFields } from '../lib/eventFields'
 import type { AnnounceChange } from '../../plan/components/useTellGroup'
 import { formatDay, formatTime } from '../../../lib/time/format'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface EventFormValues extends EventCostFormValues {
   title: string
@@ -311,7 +312,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save event", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save event", description: friendlyMessage(err) })
     }
   }
 
@@ -340,7 +341,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete event", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete event", description: friendlyMessage(err) })
     }
   }
 

@@ -6,6 +6,7 @@ import { dismissKey, remindersCardShows } from '../lib/remindersCard'
 import type { Trip } from '../../../types'
 import { buildRemindersOnUpdate } from '../lib/chaseWrites'
 import { keepFocus, rememberFocus, sheetTitle } from '../../people/lib/keepFocus'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface RemindersOffCardProps {
   trip: Trip
@@ -39,7 +40,7 @@ export function RemindersOffCard({ trip, onNotNow }: RemindersOffCardProps) {
       })
     } catch (err) {
       back()
-      showToast({ type: 'error', message: "Couldn't turn reminders on", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't turn reminders on", description: friendlyMessage(err) })
     }
   }
 

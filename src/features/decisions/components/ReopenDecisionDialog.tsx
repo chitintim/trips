@@ -4,6 +4,7 @@ import { useUpdateSection } from '../../../lib/queries/usePlanning'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { buildReopenUpdate } from '../lib/resolveDecision'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface ReopenDecisionDialogProps {
   isOpen: boolean
@@ -43,7 +44,7 @@ export function ReopenDecisionDialog({ isOpen, onClose, tripId, section, decided
       showToast({ type: 'success', message: 'Question reopened', description: 'It is open again and existing answers were kept.' })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't reopen the question", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't reopen the question", description: friendlyMessage(err) })
     }
   }
 

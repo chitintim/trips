@@ -30,6 +30,7 @@ import { evaluateRemovalGuard } from '../lib/removalGuard'
 import { removalReason } from '../lib/removalReason'
 import { firstNameOf, personName } from '../lib/personName'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface PersonSheetProps {
   tripId: string
@@ -215,7 +216,7 @@ function Place({ tripId, userId, name, readOnly, primary }: { tripId: string; us
     } catch (err) {
       setGivenHere(false)
       back()
-      showToast({ type: 'error', message: "Couldn't give them their place", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't give them their place", description: friendlyMessage(err) })
     } finally {
       setGiving(false)
     }
@@ -361,7 +362,7 @@ function PersonActions({
       showToast({ type: 'success', message: next === 'organizer' ? `${name} is now an organiser` : `${name} is no longer an organiser` })
     } catch (err) {
       keepFocus(() => role.current)
-      showToast({ type: 'error', message: "Couldn't change their role", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't change their role", description: friendlyMessage(err) })
     }
   }
 
@@ -383,7 +384,7 @@ function PersonActions({
       onClose()
     } catch (err) {
       back()
-      showToast({ type: 'error', message: "Couldn't remove this person", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't remove this person", description: friendlyMessage(err) })
     }
   }
 

@@ -41,6 +41,7 @@ import {
 } from '../lib/todoLabels'
 import { canCreate, rowDomId, BRING_ROW_ID_PREFIX, ROW_ID_PREFIX } from '../lib/todoModel'
 import type { TodoView, Viewer } from '../lib/todoModel'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface ActionsSheetProps {
   isOpen: boolean
@@ -170,7 +171,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
     try {
       await fn()
     } catch (err) {
-      showToast({ type: 'error', message: errorMessage, description: (err as Error).message })
+      showToast({ type: 'error', message: errorMessage, description: friendlyMessage(err) })
     } finally {
       setBusyKeys((prev) => {
         const next = new Set(prev)
@@ -194,7 +195,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
   const handleTick = (view: TodoView, done: boolean) => {
     if (!user) return
     keepFocusWhenItLeaves()
-    const onError = (err: unknown) => showToast({ type: 'error', message: "Couldn't update this to-do", description: (err as Error).message })
+    const onError = (err: unknown) => showToast({ type: 'error', message: "Couldn't update this to-do", description: friendlyMessage(err) })
     if (view.source === 'action') {
       toggleAction.mutate(
         { actionId: view.id, isGroupAction: view.mode === 'everyone', userId: user.id, done, anyone: view.mode === 'anyone' },

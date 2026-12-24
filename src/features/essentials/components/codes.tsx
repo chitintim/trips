@@ -6,6 +6,7 @@ import { useUnsavedChangesGuard } from '../../../lib/forms'
 import type { Essential, EssentialKind, UseEssentialsResult } from '../../../lib/queries/useEssentials'
 import { useTripToday } from '../../../lib/time'
 import { codeSeenLine, type CodesTrip } from '../lib/codesWords'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export const KINDS: ReadonlyArray<{ value: EssentialKind; label: string }> = [
   { value: 'wifi', label: 'Wi-Fi' },
@@ -99,7 +100,7 @@ export function CodeEditor({ trip, essentials, editing, onClose }: { trip: Codes
       showToast({ type: 'success', message: done })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: failure, description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: failure, description: friendlyMessage(err) })
     } finally {
       setPending(false)
     }

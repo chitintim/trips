@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { Button, Icon, Input, useToast } from '../../../components/ui'
 import { externalHostLabel, safeExternalUrl } from '../../../lib/externalLink'
 import { useSuggestOption, useWithdrawSuggestion } from '../../../lib/queries/useSuggestions'
@@ -37,7 +38,7 @@ export function SuggestOptionRow({ tripId, sectionId, onAdded }: { tripId: strin
           reset()
           onAdded?.()
         },
-        onError: (err) => showToast({ type: 'error', message: "Couldn't add your suggestion", description: err.message }),
+        onError: (err) => showToast({ type: 'error', message: "Couldn't add your suggestion", description: friendlyMessage(err) }),
       }
     )
   }
@@ -89,7 +90,7 @@ export function SuggestedMeta({ tripId, optionId, label, canWithdraw, sourceUrl 
           onClick={() =>
             withdraw.mutate(optionId, {
               onSuccess: () => showToast({ type: 'success', message: 'Suggestion withdrawn' }),
-              onError: (err) => showToast({ type: 'error', message: "Couldn't withdraw this", description: err.message }),
+              onError: (err) => showToast({ type: 'error', message: "Couldn't withdraw this", description: friendlyMessage(err) }),
             })
           }
           className="inline-flex min-h-11 items-center font-medium text-[var(--text-action)] underline-offset-2 hover:underline disabled:opacity-60"

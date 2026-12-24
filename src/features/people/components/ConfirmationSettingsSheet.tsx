@@ -17,6 +17,7 @@ import { useSubmitGuard } from '../../../lib/submitGuard'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { holdsSecret, looksLikeCode } from '../../../lib/share/secrets'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 const CURRENCY_OPTIONS = ['GBP', 'EUR', 'USD', 'JPY', 'CHF', 'AUD', 'CAD'].map((c) => ({ value: c, label: c }))
 
@@ -239,7 +240,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
       saving.current = false
     } catch (err) {
       saving.current = false
-      showToast({ type: 'error', message: "Couldn't save settings", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save settings", description: friendlyMessage(err) })
     }
   }
 

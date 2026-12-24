@@ -1,3 +1,4 @@
+import { looksTechnical } from '../../../lib/errors/friendlyError'
 // Calls for "Delete my account" and the admin's "Remove a test account" (migration 20261223120000 and the delete-account function).
 import { supabase } from '../../../lib/supabase'
 import { callRpc } from '../../../lib/callRpc'
@@ -41,7 +42,7 @@ export async function requestDeletion(request: { action: 'delete_me' } | { actio
   if (context instanceof Response) body = await context.json().catch(() => null)
   return {
     ok: false,
-    message: body?.error || "We couldn't delete the account. Check your connection and try again.",
+    message: (body?.error && !looksTechnical(body.error) ? body.error : null) || "We couldn't delete the account. Check your connection and try again.",
     blockers: body?.blockers ?? [],
     // 401: this device is no longer signed in, so pressing again can never work (usually the reply to a finished deletion was lost)
     ...(context instanceof Response && context.status === 401 && { signedOut: true }),

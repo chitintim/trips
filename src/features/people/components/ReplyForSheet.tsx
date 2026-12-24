@@ -11,6 +11,7 @@ import { rememberFocus } from '../lib/keepFocus'
 import { answeredThemselves, ONLY_THEY } from '../lib/ownAnswer'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
 import { NOTE_IS_SHARED } from '../lib/rsvpTerms'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 const CHOICES: ReadonlyArray<{ value: ReplyForSomeone; label: string }> = [
   { value: 'confirmed', label: 'Going' },
@@ -87,7 +88,7 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
         return
       }
       back()
-      showToast({ type: 'error', message: "Couldn't save their reply", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't save their reply", description: friendlyMessage(err) })
     }
   }
 

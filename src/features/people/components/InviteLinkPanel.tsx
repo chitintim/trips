@@ -7,6 +7,7 @@ import { loadView } from '../../../lib/queries/loadView'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { tripPlaces } from '../lib/rsvpStanding'
 import { useCreateTripInvitation, useRevokeInvitation, useTripInvitations, type TripInvitation } from '../lib/useTripInvitations'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface InviteLinkPanelProps {
   tripId: string
@@ -83,7 +84,7 @@ export function InviteLinkPanel({ tripId, tripName, asking = true, onAskThem }: 
         },
         onError: (err) => {
           keepFocus(first)
-          showToast({ type: 'error', message: "Couldn't make the link", description: err instanceof Error ? err.message : undefined })
+          showToast({ type: 'error', message: "Couldn't make the link", description: friendlyMessage(err) })
         },
       }
     )
@@ -98,7 +99,7 @@ export function InviteLinkPanel({ tripId, tripName, asking = true, onAskThem }: 
       },
       onError: (err) => {
         keepFocus(first)
-        showToast({ type: 'error', message: "Couldn't switch it off", description: err instanceof Error ? err.message : undefined })
+        showToast({ type: 'error', message: "Couldn't switch it off", description: friendlyMessage(err) })
       },
     })
   }

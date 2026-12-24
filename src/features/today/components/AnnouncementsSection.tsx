@@ -7,6 +7,7 @@ import { useNotes, useDeleteNote } from '../../../lib/queries/useNotes'
 import { NoteCard, NoteComposer, sortNotesForDisplay } from '../../notes'
 import type { Trip, TripNoteWithUser } from '../../../types'
 import { NOTES_ANCHOR } from '../../search/showNotes'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface AnnouncementsSectionProps {
   trip: Trip
@@ -57,7 +58,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
       showToast({ type: 'success', message: 'Note deleted' })
       setPendingDelete(null)
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete note", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete note", description: friendlyMessage(err) })
     }
   }
 

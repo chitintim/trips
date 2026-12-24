@@ -52,6 +52,7 @@ import { bookingViews, eventOfBooking } from '../../essentials/lib/essentialsMod
 import { whoLine, type ShowThing } from '../../essentials/lib/showThing'
 import { usePlanShare } from '../lib/usePlanShare'
 import type { AnnounceChange } from './useTellGroup'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 // The map pulls in leaflet (~2.7 MB). It loads only when a place with coordinates is actually opened.
 const PlaceMapThumb = lazyWithRetry(() => import('../../places/components/PlaceMapThumb').then((m) => ({ default: m.PlaceMapThumb })))
@@ -251,7 +252,7 @@ export function PlanItemSheet({
       setConfirmingDelete(false)
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete", description: ownJustMe ? myPlanItemErrorMessage(err) : (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete", description: ownJustMe ? myPlanItemErrorMessage(err) : friendlyMessage(err) })
     }
   }
 
@@ -295,7 +296,7 @@ export function PlanItemSheet({
       else if (option) await updateOption.mutateAsync({ id: option.id, update: { place_id: picked.id } })
       showToast({ type: 'success', message: 'Place added' })
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't add the place", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't add the place", description: friendlyMessage(err) })
     }
   }
 

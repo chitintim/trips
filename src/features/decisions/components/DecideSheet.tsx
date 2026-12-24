@@ -17,6 +17,7 @@ import { buildDecideInput, decideBlocker, decideDefaults, decideToastMessage, re
 import { PlanWhenFields } from './PlanWhenFields'
 import type { OptionVoteWithUser, SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { Trip } from '../../../types'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 // one-primary: "Close answers" (own choice) and "Decide" are two different sheets.
 export interface DecideSheetProps {
@@ -128,7 +129,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
       })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: own ? "Couldn't close this question" : "Couldn't decide this question", description: (err as Error).message })
+      showToast({ type: 'error', message: own ? "Couldn't close this question" : "Couldn't decide this question", description: friendlyMessage(err) })
     }
   }
 

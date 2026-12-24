@@ -613,7 +613,7 @@ function AdminInvitationsTab() {
       showToast({ type: 'success', message: 'Invitation deleted' })
       setPendingDelete(null)
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete invitation", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete invitation", description: friendlyMessage(err) })
     }
   }
 
@@ -807,7 +807,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
       setCreatedCode((data as { code: string }).code)
       clearDraft()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't create invitation", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't create invitation", description: friendlyMessage(err) })
     }
   }
 

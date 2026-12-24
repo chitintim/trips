@@ -11,6 +11,7 @@ import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { readQuestionMetadata, writeQuestionMetadata } from '../lib/questionMetadata'
 import { buildDecisionTodo } from '../lib/payloads'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface AddTodoSheetProps {
   isOpen: boolean
@@ -53,7 +54,7 @@ export function AddTodoSheet({ isOpen, onClose, tripId, section, winnerTitle, pa
       else showToast({ type: 'warning', message: 'To-do added', description: TODO_NOT_LINKED_NOTE })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't add the to-do", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't add the to-do", description: friendlyMessage(err) })
     } finally {
       setLinking(false)
     }

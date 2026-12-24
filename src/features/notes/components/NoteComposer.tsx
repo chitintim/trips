@@ -4,6 +4,7 @@ import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useCreateNote } from '../../../lib/queries/useNotes'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useTrip } from '../../../lib/queries/useTrip'
 import { tripLink } from '../../../lib/share/tripLinks'
 import { holdsSecret, looksLikeCode } from '../../../lib/share/secrets'
@@ -77,7 +78,7 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
       showToast({ type: 'success', message: 'Note posted', ...(canManageTrip ? { action: { label: 'Tell the group', onClick: tell }, duration: 10_000 } : {}) })
       onPosted?.()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't post note", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't post note", description: friendlyMessage(err) })
     }
   }
 

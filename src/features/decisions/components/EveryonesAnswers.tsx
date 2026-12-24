@@ -11,6 +11,7 @@ import { readableTitle } from '../../../lib/readableTitle'
 import { ordinal, RESULTS_HIDDEN } from '../lib/answerCopy'
 import { buildAnswersText, buildEveryonesAnswers, groupTotalText, linePriceText, type PersonAnswerRow } from '../lib/everyonesAnswers'
 import { MatrixView } from './MatrixView'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface EveryonesAnswersProps {
   /** For who is counted (lib/todos/counted). */
@@ -79,7 +80,7 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
       showToast({
         type: 'error',
         message: "Couldn't copy to clipboard",
-        description: (err as Error).message,
+        description: friendlyMessage(err),
       })
     }
   }

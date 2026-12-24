@@ -45,6 +45,7 @@ import { RSVP_PROMPT, RSVP_BUTTON_LABELS, rsvpStatusLabel } from '../lib/rsvpLab
 import { BOOKED_COSTS_STAND, LATE_REPLY_NOTE, NOTE_IS_SHARED, SHARE_STANDS } from '../lib/rsvpTerms'
 import { useStepFocus } from '../lib/keepFocus'
 import { confirmationDeadlineDate } from '../lib/rsvpStanding'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 // ============================================================================
 // CONFIG
@@ -421,7 +422,7 @@ function StatusModalBody({
       onClose()
     } catch (err) {
       submitting.current = false
-      showToast({ type: 'error', message: "Couldn't save your reply", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save your reply", description: friendlyMessage(err) })
     }
   }
 

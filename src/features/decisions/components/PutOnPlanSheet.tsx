@@ -14,6 +14,7 @@ import { shortDate } from '../lib/decideSheetModel'
 import { PlanWhenFields } from './PlanWhenFields'
 import type { Trip } from '../../../types'
 import { buildPlanEvent } from '../lib/payloads'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 // one-primary: the form and the "already on the plan" answer never show together.
 export interface PutOnPlanTarget {
@@ -109,7 +110,7 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
       onClose()
     } catch (err) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(trip.id) })
-      showToast({ type: 'error', message: "Couldn't put this on the plan", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't put this on the plan", description: friendlyMessage(err) })
     } finally {
       setSaving(false)
     }

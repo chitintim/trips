@@ -1,6 +1,7 @@
 import { Modal, SegmentedControl, SheetDone, Skeleton, useToast } from '../../../components/ui'
 import { actionsChoices, effectiveLabel, tripControlState, type TripActionsSetting, type TripChatSetting } from '../lib/chatSettings'
 import { useChatAvailability, useSetTripChatSettings } from '../lib/useChatSettings'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 const ON_OFF = [
   { value: 'inherit', label: 'On' },
@@ -19,7 +20,7 @@ export function AssistantTripSettings({ tripId, isOpen, onClose }: { tripId: str
   const save = useSetTripChatSettings(tripId)
 
   const change = (v: { chat?: TripChatSetting; actions?: TripActionsSetting }) =>
-    save.mutate(v, { onError: (e) => showToast({ type: 'error', message: "Couldn't save that", description: (e as Error).message }) })
+    save.mutate(v, { onError: (e) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(e) }) })
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="md" title="Assistant">

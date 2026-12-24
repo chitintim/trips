@@ -5,6 +5,7 @@ import { useResetConfirmations } from '../../../lib/queries/useConfirmations'
 import { confirmationDeadlineDate } from '../lib/rsvpStanding'
 import { tripZone, useTripToday } from '../../../lib/time'
 import { countDeclined, countResettableConfirmations, describeResetCount } from '../lib/resetConfirmations'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface ResetConfirmationsSheetProps {
   isOpen: boolean
@@ -38,7 +39,7 @@ export function ResetConfirmationsSheet({ isOpen, onClose, tripId }: ResetConfir
       setIncludeDeclined(false)
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't reset replies", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't reset replies", description: friendlyMessage(err) })
     }
   }
 

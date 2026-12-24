@@ -80,7 +80,7 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
         <p className="text-body font-medium text-[var(--text-primary)]" role="status">
           {leftoversText ? STATUS_COPY.closedLeftovers(closedDay, leftoversText) : STATUS_COPY.closed(closedDay)}
         </p>
-        <p className="text-meta text-[var(--text-muted)]">Claims are final. Reopen it to change anything.</p>
+        <p className="text-meta text-[var(--text-muted)]">What people picked is final. Reopen it to change anything.</p>
         {!frozen && (
           <>
             <Button variant="secondary" size="sm" onClick={() => setReopenOpen(true)}>

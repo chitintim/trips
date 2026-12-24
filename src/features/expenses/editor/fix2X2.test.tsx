@@ -73,7 +73,7 @@ const submit = async () => {
   fireEvent.submit(amountBox().closest('form')!)
   await settle()
 }
-const savedDay = () => writes.plain.mock.calls.at(-1)![1].draft.paymentDate
+const savedDay = () => writes.plain.mock.calls[writes.plain.mock.calls.length - 1][1].draft.paymentDate
 
 const zone = process.env.TZ
 beforeEach(() => {

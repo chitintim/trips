@@ -1,9 +1,10 @@
 import { Icon, Row } from '../../../components/ui'
-import { formatMoney } from '../lib/formatMoney'
+import { formatMoney, formatMoneyMinor } from '../lib/formatMoney'
+import { displayNames } from '../claims/claimNames'
+import { toMinorUnits } from '../../../lib/money'
 import { expenseParts, partText } from '../lib/expenseParts'
 import { categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { computeExpenseStake } from '../lib/expenseRowInsights'
-import { summarizeOverallProgress } from '../claims/claimMath'
 import { isItemizedExpense } from '../types'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -26,18 +27,20 @@ export interface ExpenseRowProps {
 export function ExpenseRow({ expense, participantsByUserId, baseCurrency, currentUserId, locked, onOpen, onOpenClaim }: ExpenseRowProps) {
   const itemized = isItemizedExpense(expense)
   const isPayer = expense.paid_by === currentUserId
-  const payer = participantsByUserId[expense.paid_by]
-  const paid = isPayer ? 'You paid' : `${payer?.user.full_name || 'Someone'} paid`
+  // First names, told apart where two people on the trip share one.
+  const names = displayNames(Object.values(participantsByUserId).map((p) => ({ id: p.user_id, fullName: p.user.full_name })))
+  const paid = isPayer ? 'You paid' : `${names.get(expense.paid_by)?.label ?? 'Someone'} paid`
   const toClaim = !locked && computeExpenseStake(expense, currentUserId).kind === 'claim'
-  const mine = expenseParts(expense, baseCurrency).parts.find((p) => p.userId === currentUserId)
-  const progress = itemized ? summarizeOverallProgress(expense.line_items, expense.claims) : null
+  const { parts, notPickedMinor } = expenseParts(expense, baseCurrency)
+  const mine = parts.find((p) => p.userId === currentUserId)
+  const onItems = itemized ? expense.line_items.reduce((sum, l) => sum + toMinorUnits(l.total_amount, expense.currency), 0) : 0
 
   let meta: string
-  if (toClaim) meta = `${paid} · say what you had`
+  if (toClaim) meta = `${paid} · what did you have?`
   else if (mine) meta = `${paid} · your part ${partText(mine, expense.currency, baseCurrency)}`
-  else if (itemized && expense.claims.length === 0) meta = `${paid} · not claimed yet`
+  else if (itemized && expense.claims.length === 0) meta = `${paid} · nobody has picked yet`
   else meta = `${paid} · ${isPayer ? 'none of it is yours' : "you're not in this"}`
-  if (!toClaim && progress && expense.claims.length > 0 && !progress.isFullyAllocated) meta += ` · ${Math.round(progress.percentClaimed)}% claimed`
+  if (!toClaim && expense.claims.length > 0 && notPickedMinor > 0) meta += ` · ${formatMoneyMinor(onItems - notPickedMinor, expense.currency)} of ${formatMoneyMinor(onItems, expense.currency)} picked`
 
   const foreign = expense.currency !== baseCurrency
   const code = expense.allocation_link?.code

@@ -175,11 +175,11 @@ export function ClaimPage() {
       <div className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] p-4">
         <Card className="max-w-md">
           {isNotFound ? (
-            <EmptyState icon={<Icon name="link" />} title="Link not found" description="This claim link may have expired or is invalid." />
+            <EmptyState icon={<Icon name="link" />} title="Link not found" description="This link may have run out, or be missing a piece." />
           ) : (
             <EmptyState
               icon={<Icon name="error" />}
-              title="Couldn't load this claim link"
+              title="Couldn't open this receipt"
               description="Couldn't do that. Check your connection and try again."
               action={
                 <Button variant="primary" onClick={() => refetch()}>
@@ -268,7 +268,7 @@ export function ClaimPage() {
       await saveClaims.mutateAsync({ expenseId: expense.id, claims: toSave, lineItemIds: changedLineIds })
       if (draftKey) clearDraft(draftKey, user.id)
       setKept({ restored: false, dropped: false })
-      showToast({ type: 'success', message: 'Your claims are saved' })
+      showToast({ type: 'success', message: 'Saved' })
       // set_my_receipt_claims already rebuilds the leftovers on the server
       return true
     } catch (err) {
@@ -321,7 +321,7 @@ export function ClaimPage() {
       showToast({ type: 'success', message: on ? 'Added to your items' : 'Taken off your items' })
       void afterOwnChange()
     } catch (err) {
-      showToast({ type: 'error', message: on ? "Couldn't add it" : "Couldn't take that off", description: describeClaimError(err) })
+      showToast({ type: 'error', message: on ? "Couldn't add it" : "Couldn't take that off", description: describeClaimError(err, undefined, canRecord ? undefined : payerName) })
     }
   }
 
@@ -345,7 +345,7 @@ export function ClaimPage() {
       setShareLineId(null)
       void afterOwnChange()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save how it was shared", description: describeClaimError(err) })
+      showToast({ type: 'error', message: "Couldn't save how it was shared", description: describeClaimError(err, undefined, canRecord ? undefined : payerName) })
     }
   }
 
@@ -423,11 +423,11 @@ export function ClaimPage() {
         {/* One summary: where the receipt stands, the rest nobody claimed, and the link. "Who had what" draws its own, with the running totals. */}
         {activeView !== 'who' && hasSummary && (
           <Card className="space-y-3">
-            {fullyClaimed && <p className="text-body font-semibold text-[var(--text-success)]">Fully claimed</p>}
-            {!archived && isFrozen && <p className="text-body text-[var(--text-primary)]">Claiming is locked while balances are frozen</p>}
+            {fullyClaimed && <p className="text-body font-semibold text-[var(--text-success)]">Everything has been picked</p>}
+            {!archived && isFrozen && <p className="text-body text-[var(--text-primary)]">Balances are frozen, so nobody can change what they had.</p>}
             {!archived && !isFrozen && isClosed && (
               <p className="text-body text-[var(--text-primary)]" role="status">
-                This receipt's claims are closed, so nothing can be changed.{' '}
+                This receipt is finished, so nothing can be changed.{' '}
                 {canRecord ? 'Open Who had what and tap Reopen to change it.' : `Ask ${isPayer ? 'an organizer' : payerName} to reopen it if something is wrong.`}
               </p>
             )}
@@ -474,7 +474,7 @@ export function ClaimPage() {
         {activeView === 'mine' && (
           <>
             {/* While a reply is wanted, the rule in the card below says what to do. */}
-            {(canRecord || !(replyOpen && tableSupport.columns?.claimDeadline)) && (
+            {(canRecord || (!isReadOnly && !(replyOpen && tableSupport.columns?.claimDeadline))) && (
               <p className="text-body text-[var(--text-secondary)]">
                 {canRecord ? (
                   <>
@@ -500,6 +500,7 @@ export function ClaimPage() {
                 deadlinePassed={tableSupport.replyClosedReason === 'deadline_passed'}
                 frozen={isFrozen}
                 payerName={isPayer ? undefined : payerName}
+                canReopen={canRecord}
                 primary={replyOpen}
                 saveFirst={isDirty ? handleSave : undefined}
                 saving={saveClaims.isPending}
@@ -613,7 +614,7 @@ export function ClaimPage() {
                                 type="button"
                                 onClick={() => updateQuantity(li.id, Math.max(0, myQty - 1))}
                                 disabled={myQty <= 0}
-                                aria-label={`Decrease claimed quantity for ${name}`}
+                                aria-label={`One fewer ${name}`}
                                 className="flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading disabled:opacity-40"
                               >
                                 −
@@ -623,7 +624,7 @@ export function ClaimPage() {
                                 type="button"
                                 onClick={() => updateQuantity(li.id, Math.min(Math.floor(maxQty + 0.005), myQty + 1))}
                                 disabled={!canMore}
-                                aria-label={`Increase claimed quantity for ${name}`}
+                                aria-label={`One more ${name}`}
                                 className="flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading disabled:opacity-40"
                               >
                                 +

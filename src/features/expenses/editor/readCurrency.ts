@@ -33,7 +33,7 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export const CURRENCY_FIRST = 'Answer the question above first.'
 /** The id of the question's first answer, where a tap on a button that waits for it lands. */
 export const CURRENCY_ANSWER_ID = 'expense-currency-answer'
-export const CLAIMED_ITEMS_MESSAGE = "People have already claimed items on this receipt, so they can't be left out."
+export const CLAIMED_ITEMS_MESSAGE = "People have already picked items on this receipt, so they can't be left out."
 
 export type MoneyDraft = Pick<ExpenseWizardDraft, 'amount' | 'money' | 'currency' | 'figures' | 'items' | 'splitMode' | 'splitEntries' | 'participantIds'>
 
@@ -216,7 +216,7 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
       label: `Use ${words(box)}`,
       note: left,
       shown: words(box),
-      ...(items && (opts.claimedItems ?? 0) > 0 && { unavailable: 'Not possible. People have already claimed items on this receipt.' }),
+      ...(items && (opts.claimedItems ?? 0) > 0 && { unavailable: 'Not possible. People have already picked items on this receipt.' }),
       changes: [],
       result: { figures: { ...f, aside: true } },
     })

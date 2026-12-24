@@ -54,6 +54,7 @@ import { readFresh } from './freshReceipt'
 import { OwedList, type Owed } from './OwedList'
 import { owedTitle } from './owedWords'
 import { plainName } from './plainName'
+import { displayNames } from '../claims/claimNames'
 import { stillOffered } from './mergeScan'
 import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, keepable, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
@@ -383,6 +384,9 @@ export function ExpenseEditorWizard({
     }),
   ]
   const nameOf = (id: string) => shownPeople.find((p) => p.user_id === id)?.user.full_name || everyone.find((p) => p.user_id === id)?.user.full_name || 'Someone'
+  /** First names, told apart where two people on the trip share one. */
+  const firstNames = displayNames(shownPeople.map((p) => ({ id: p.user_id, fullName: p.user.full_name })))
+  const firstName = (id: string) => firstNames.get(id)?.label ?? nameOf(id)
   const seen = asSeen(draft, allowed)
   const participantsChanged = isEditMode && participantSelectionChanged(onTrip(draft.participantIds, allowed), onTrip(seededParticipantIds, allowed))
   const hadShares = (editingExpense?.splits ?? []).map((s) => s.user_id)
@@ -1536,8 +1540,8 @@ export function ExpenseEditorWizard({
         blocked={blocked}
         participants={shownPeople}
         goingIds={defaultTaggedIds}
-        lastTime={again && { label: namesList(again.ids, user!.id, nameOf), onUse: () => patchDraft(again.patch) }}
-        awayNote={away && { text: away.words(plainName(nameOf(away.userId))), button: `Leave ${plainName(nameOf(away.userId))} out`, onLeaveOut: () => patchDraft(leaveOutPatch(draft, away.userId)), onKeep: () => patchDraft(partOfItPatch(draft, away.userId)) }}
+        lastTime={again && { label: namesList(again.ids, user!.id, firstName, 'you'), onUse: () => patchDraft(again.patch) }}
+        awayNote={away && { text: away.words(plainName(firstName(away.userId))), button: `Leave ${plainName(firstName(away.userId))} out`, onLeaveOut: () => patchDraft(leaveOutPatch(draft, away.userId)), onKeep: () => patchDraft(partOfItPatch(draft, away.userId)) }}
         formerPayer={
           formerPayer
             ? { ...(everyone.find((p) => p.user_id === formerPayer) ?? ({ user_id: formerPayer, user: { id: formerPayer, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }
@@ -1578,7 +1582,7 @@ export function ExpenseEditorWizard({
           showToast({
             type: 'error',
             message: "Can't switch off itemised split",
-            description: `${existingClaimCount} item claim(s) already exist — remove those claims first.`,
+            description: 'People have already picked items here. Take those off first.',
           })
         }
         receiptSlot={receiptSlot}
@@ -1658,7 +1662,7 @@ export function ExpenseEditorWizard({
             )}
             <p className="text-body text-[var(--text-secondary)]">
               You can undo this for a few seconds afterwards.
-              {existingClaimCount > 0 && ` ${existingClaimCount} item claim(s) on this expense will also be removed.`}
+              {existingClaimCount > 0 && ' What people picked on it goes too.'}
             </p>
             <div className="flex flex-col gap-2">
               <Button variant="danger" fullWidth write onClick={handleDelete} isLoading={deleteExpense.isPending}>

@@ -70,7 +70,7 @@ function ExpenseBody({ expense, trip, participantsByUserId, currentUserId, onClo
   const secrets = useTripSecrets(trip.id)
   const base = trip.base_currency
   const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || 'Someone'
-  const { parts, unclaimedMinor } = expenseParts(expense, base)
+  const { parts, notPickedMinor, onNoItemMinor } = expenseParts(expense, base)
   const itemized = isItemizedExpense(expense)
   const isPayer = expense.paid_by === currentUserId
   const mine = parts.find((p) => p.userId === currentUserId)
@@ -103,11 +103,11 @@ function ExpenseBody({ expense, trip, participantsByUserId, currentUserId, onClo
         </div>
         <div>
           <p className="break-words text-title tabular-nums text-[var(--text-primary)]">
-            Your part: {myText ?? (tagged ? 'not claimed yet' : 'nothing')}
+            Your part: {myText ?? (tagged ? 'not picked yet' : 'nothing')}
           </p>
           <p className="text-meta text-[var(--text-secondary)]">{splitWords(expense)}</p>
-          {isPayer && unclaimedMinor > 0 && (
-            <p className="text-meta text-[var(--text-secondary)]">{own(unclaimedMinor)} more that nobody has claimed yet counts as yours for now.</p>
+          {isPayer && notPickedMinor > 0 && (
+            <p className="text-meta text-[var(--text-secondary)]">{own(notPickedMinor)} more that nobody has claimed yet counts as yours for now.</p>
           )}
         </div>
         <div className="-mx-[16px]">
@@ -130,7 +130,8 @@ function ExpenseBody({ expense, trip, participantsByUserId, currentUserId, onClo
               }
             />
           ))}
-          {unclaimedMinor > 0 && <Row leading={<Icon name="question" />} title="Not claimed yet" trailing={own(unclaimedMinor)} />}
+          {notPickedMinor > 0 && <Row leading={<Icon name="question" />} title="Not picked yet" trailing={own(notPickedMinor)} />}
+          {itemized && onNoItemMinor > 0 && <Row leading={<Icon name="question" />} title="Service or rounding, on no item" trailing={own(onNoItemMinor)} />}
           {expense.receipt_url && <ReceiptRow path={expense.receipt_url} onClick={() => setShowReceipt(true)} />}
           <div className="row-line">
             <Row title={<span className="text-meta font-normal text-[var(--text-muted)]">{added}</span>} />

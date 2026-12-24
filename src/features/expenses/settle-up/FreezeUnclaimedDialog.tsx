@@ -129,7 +129,7 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
               {serverReport.items.map((it) => (
                 <li key={it.id} className="rounded-control border border-[var(--border-subtle)] p-3 text-body text-[var(--text-primary)]">
                   {it.description}
-                  {it.amountMinor != null && it.amountMinor > 0 ? ` — ${formatMoneyMinor(it.amountMinor, currencyOf?.(it.id) ?? 'GBP')} ${over ? 'too much claimed' : 'not claimed'}` : ''}
+                  {it.amountMinor != null && it.amountMinor > 0 ? `: ${formatMoneyMinor(it.amountMinor, currencyOf?.(it.id) ?? 'GBP')} ${over ? 'too much picked' : 'not picked yet'}` : ''}
                 </li>
               ))}
             </ul>

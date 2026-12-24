@@ -348,8 +348,8 @@ describe('what the component saves, path by path', () => {
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3100')
     await click('Save, then who had what')
     expect(writes.reitemise).not.toHaveBeenCalled()
-    expect(screen.getByText(/1 person's claim will be cleared: Sam/)).toBeTruthy()
-    await click('Clear those claims and save')
+    expect(screen.getByText(/Sam will have to pick what they had again/)).toBeTruthy()
+    await click('Save, and they pick again')
     expect(writes.reitemise).toHaveBeenCalledTimes(1)
     expect(writes.send).toHaveBeenCalledWith({ expenseId: 'e1', resendUserIds: ['u2'] })
   })
@@ -498,7 +498,7 @@ describe('second review: each of the six', () => {
     await click('Back')
     await openSplit()
     expect((screen.getByRole('button', { name: /Weight by nights/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText('People have claimed items, so this stays split by its items.')).toBeTruthy()
+    expect(screen.getByText('People have picked items, so this stays split by its items.')).toBeTruthy()
   })
 
   it('an item removed in yen cannot be put back into a form in pounds', async () => {
@@ -809,7 +809,7 @@ describe('sixth review', () => {
     editor({ editingExpense: savedDinner() })
     server.now = { expense: { claims: [claim('u2', 3000)] } }
     await tip()
-    expect(screen.getByText('Sam claimed an item while you were editing.')).toBeTruthy()
+    expect(screen.getByText('Sam picked an item while you were editing.')).toBeTruthy()
     expect(owedRows()).toContain('Sam was ¥3,000, now ¥3,300')
     expect(writes.reitemise).not.toHaveBeenCalled()
     await click('Save anyway')
@@ -1195,7 +1195,7 @@ describe('ninth review', () => {
   }
 
   it.each([
-    ['a claim', { expense: { claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1, amount_owed: 3000 }], updated_at: 'z' } }, /Sam claimed an item/],
+    ['a claim', { expense: { claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1, amount_owed: 3000 }], updated_at: 'z' } }, /Sam picked an item/],
     ['an edit', { expense: { description: 'Lunch', updated_at: 'z' } }, /What it was for: was "Dinner", now "Lunch"\./],
   ])('deleting after %s by somebody else says so and asks again', async (_what, change, words) => {
     editor({ editingExpense: savedDinner() })

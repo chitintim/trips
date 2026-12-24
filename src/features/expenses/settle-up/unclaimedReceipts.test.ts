@@ -20,9 +20,9 @@ function r(id: string, paidBy: string, shortfall: number, currency = 'EUR'): Rec
 }
 
 describe('notice', () => {
-  it('prints "<receipt> — €48.00 not claimed" in the receipt\'s own currency', () => {
-    expect(notClaimedLine(r('X', 'a', 4800))).toBe('Dinner X — €48.00 not claimed')
-    expect(notClaimedLine({ ...r('X', 'a', 3000), currency: 'JPY' })).toBe('Dinner X — ¥3,000 not claimed')
+  it('prints "<receipt>: €48.00 not picked yet" in the receipt\'s own currency', () => {
+    expect(notClaimedLine(r('X', 'a', 4800))).toBe('Dinner X: €48.00 not picked yet')
+    expect(notClaimedLine({ ...r('X', 'a', 3000), currency: 'JPY' })).toBe('Dinner X: ¥3,000 not picked yet')
   })
 
   it('managers see every receipt, payers only their own, others nothing', () => {
@@ -79,7 +79,7 @@ describe('choices', () => {
     expect(summariseApplication({ done: [], failed: [{ expenseId: '2', message: 'x' }] }, 1).tone).toBe('error')
   })
   it('words the payer\'s own choice in the first person', () => {
-    expect(coverChoiceLabel('a', 'a', 'Tim')).toBe("I'll cover it")
-    expect(coverChoiceLabel('z', 'a', 'Tim')).toBe('Tim covers it')
+    expect(coverChoiceLabel('a', 'a', 'Tim')).toBe("I'll pay for it myself")
+    expect(coverChoiceLabel('z', 'a', 'Tim')).toBe('Tim pays for it')
   })
 })

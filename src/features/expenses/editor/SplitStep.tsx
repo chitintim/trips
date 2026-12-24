@@ -175,7 +175,7 @@ export function SplitStep({
           <Button variant="secondary" size="sm" disabled={locked} onClick={applyNightsWeighting} leftIcon={<Icon name="night" size={20} />}>
             Weight by nights present
           </Button>
-          {locked && <p className="text-meta text-[var(--text-muted)]">People have claimed items, so this stays split by its items.</p>}
+          {locked && <p className="text-meta text-[var(--text-muted)]">People have picked items, so this stays split by its items.</p>}
         </div>
       )}
 

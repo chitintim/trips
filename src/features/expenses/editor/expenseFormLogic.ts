@@ -124,7 +124,7 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   return { errors, canSubmit: !hard.some(Boolean) && !!draft.paidBy }
 }
 
-/** "Add £60 · £6.67 each" for equal splits, "Add £60" otherwise; edits say "Save changes". */
+/** "Add £60 · £10 each" for equal splits ("£6.66 or £6.67 each" where the shares differ), "Add £60" otherwise; edits say "Save changes". */
 export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): string {
   const amountMajor = draftAmountMajor(draft)
   if (isEdit) return amountMajor > 0 ? `Save changes · ${formatHeadline(amountMajor, draft.currency)}` : 'Save changes'
@@ -133,7 +133,9 @@ export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): 
   if (draft.splitMode === 'equal' && draft.participantIds.length > 1) {
     const minor = toMinorUnits(amountMajor, draft.currency)
     const parts = largestRemainderDistribute(minor, draft.participantIds.map(() => 1))
-    return `Add ${total} · ${formatHeadline(fromMinorUnits(Math.max(...parts), draft.currency), draft.currency)} each`
+    const share = (part: number) => formatHeadline(fromMinorUnits(part, draft.currency), draft.currency)
+    const [low, high] = [Math.min(...parts), Math.max(...parts)]
+    return `Add ${total} · ${low === high ? share(high) : `${share(low)} or ${share(high)}`} each`
   }
   return `Add ${total}`
 }

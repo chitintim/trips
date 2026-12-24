@@ -38,7 +38,7 @@ describe('reitemize_expense', () => {
     ['frozen', /frozen/],
     ['currency_unsupported', /currency/],
     ['bad_line', /amount we can't save/],
-    ['claims_closed', /claims are closed/],
+    ['claims_closed', /This receipt is finished\. Reopen it to change anything\./],
     ['reload', /Reload the page/],
   ])('maps the %s hint to a plain message', async (hint, re) => {
     const rpc: RpcFn = vi.fn(async () => ({ data: null, error: { code: 'P0001', message: 'raw db text', hint } }))

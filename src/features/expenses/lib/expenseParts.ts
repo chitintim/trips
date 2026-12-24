@@ -7,6 +7,7 @@ import { formatDateShort } from '../../../lib/time'
 import { formatMoney } from './formatMoney'
 import { expenseLedgerLines } from './balances'
 import { isItemizedExpense } from '../types'
+import { unclaimedMinor } from '../claims/claimMath'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 
 export interface Part {
@@ -19,8 +20,13 @@ export interface Part {
 
 export interface ExpenseParts {
   parts: Part[]
-  /** Itemised: what no claim covers yet (own currency, minor units). It counts as the payer's for now. */
-  unclaimedMinor: number
+  /**
+   * Itemised: on items nobody has picked (own currency, minor units). THE "not picked yet" figure: the sheet, the list and Settle up's notice
+   * (`analyseReceiptClaims`, the same line rule) all print it. It counts as the payer's for now.
+   */
+  notPickedMinor: number
+  /** What the total has beyond that and on no item (service, rounding). Also the payer's for now. */
+  onNoItemMinor: number
 }
 
 export function expenseParts(expense: ExpenseWithDetails, baseCurrency: string): ExpenseParts {
@@ -35,12 +41,14 @@ export function expenseParts(expense: ExpenseWithDetails, baseCurrency: string):
   if (isItemizedExpense(expense)) {
     for (const c of expense.claims) add(c.user_id, toMinorUnits(c.amount_owed, own), rate == null ? null : amountToBaseMinor(c.amount_owed, own, baseCurrency, rate))
     const claimed = [...byUser.values()].reduce((sum, p) => sum + p.ownMinor, 0)
-    return { parts: [...byUser.values()], unclaimedMinor: Math.max(0, toMinorUnits(expense.amount, own) - claimed) }
+    const left = Math.max(0, toMinorUnits(expense.amount, own) - claimed)
+    const notPickedMinor = unclaimedMinor(expense.line_items, expense.claims, own)
+    return { parts: [...byUser.values()], notPickedMinor, onNoItemMinor: Math.max(0, left - notPickedMinor) }
   }
   const lines = expenseLedgerLines(expense, baseCurrency)
   for (const s of expense.splits) add(s.user_id, toMinorUnits(s.amount, own), lines ? 0 : null)
   if (lines) for (const p of byUser.values()) p.baseMinor = lines.owed.get(p.userId) ?? 0
-  return { parts: [...byUser.values()], unclaimedMinor: 0 }
+  return { parts: [...byUser.values()], notPickedMinor: 0, onNoItemMinor: 0 }
 }
 
 /** "¥5,500", or "¥5,500 (£28.60)" where it was paid in another currency and the rate is known. */

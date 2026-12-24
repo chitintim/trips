@@ -42,7 +42,7 @@ export function ShareClaimLink({ code, title }: { code: string; title: string })
           </Button>
         )}
         <Button variant={canShare ? 'quiet' : 'secondary'} size="sm" onClick={copy}>
-          {canShare ? 'Copy link' : 'Share claim link (copy)'}
+          {canShare ? 'Copy link' : 'Copy the link'}
         </Button>
       </div>
       {shown && <p className="text-meta break-all select-all text-[var(--text-secondary)]">{url}</p>}

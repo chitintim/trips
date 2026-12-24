@@ -333,7 +333,7 @@ export function ItemizedEditorScreen({
       <Modal
         isOpen={pendingClear !== null}
         onClose={() => setPendingClear(null)}
-        title={pendingClear?.all ? 'Clear all claims?' : onlyMoneyMoves ? owedTitle(pendingClear?.owed ?? { money: true }) : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'}
+        title={pendingClear?.all ? 'Ask everybody to pick again?' : onlyMoneyMoves ? owedTitle(pendingClear?.owed ?? { money: true }) : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Ask some people to pick again?'}
         size="sm"
         showCloseButton={false}
         closeOnBackdropClick={false}
@@ -348,7 +348,7 @@ export function ItemizedEditorScreen({
                 void guarded(runSave)
               }}
             >
-              {pendingClear?.all ? 'Clear all claims and save' : quiet ? 'Save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
+              {pendingClear?.all ? 'Save, and they pick again' : quiet ? 'Save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Save, and they pick again'}
             </Button>
             <Button variant="ghost" fullWidth onClick={() => setPendingClear(null)}>
               Keep editing

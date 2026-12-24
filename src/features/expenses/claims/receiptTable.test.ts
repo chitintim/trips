@@ -100,7 +100,8 @@ describe('new function answers', () => {
   })
   it('names the payer when the leftover person says they were not there', () => {
     expect(describeTableError({ hint: 'has_leftovers' }, undefined, 'Tim')).toBe('You were chosen to cover the leftovers on this receipt. Ask Tim to change that first.')
-    expect(describeTableError({ hint: 'claims_closed' })).toContain('closed')
+    expect(describeTableError({ hint: 'claims_closed' })).toBe('This receipt is finished. Reopen it to change anything.')
+    expect(describeTableError({ hint: 'claims_closed' }, undefined, undefined, 'Marcus')).toBe('This receipt is finished. Marcus can reopen it.')
   })
   it('asks people who said that is everything to check again', () => {
     const ok = { ok: true, sent: 1, skipped: 0, failed: 0, alreadyTold: 0, emailConfigured: true, reason: null }
@@ -112,8 +113,8 @@ describe('new function answers', () => {
 describe('re-itemising a sent receipt', () => {
   const ok = { ok: true, sent: 2, skipped: 0, failed: 0, alreadyTold: 0, emailConfigured: true, reason: null }
   it('tells the payer what happened to the people whose claims were cleared', () => {
-    expect(clearedPeopleLine(2, null)).toBe("2 people's claims were cleared.")
-    expect(clearedPeopleLine(1, ok)).toBe("1 person's claim was cleared. We emailed 2 people to look again.")
+    expect(clearedPeopleLine(2, null)).toBe('2 people need to pick again.')
+    expect(clearedPeopleLine(1, ok)).toBe('1 person needs to pick again. We emailed 2 people to look again.')
     expect(clearedPeopleLine(1, { ...ok, sent: 0 })).toContain("they'll see it in the app")
     expect(clearedPeopleLine(1, { ...ok, ok: false, reason: 'deadline_passed' })).toContain('nobody was emailed')
     expect(clearedPeopleLine(1, { ...ok, ok: false, reason: 'send_failed' })).toContain('Tell people what changed')
@@ -125,11 +126,11 @@ describe('re-itemise toast for the person editing', () => {
   it('only your own claim cleared: says so and nothing about emailing', () => {
     const told = peopleToTellAfterReitemise(['me'], [], 'me')
     expect(told).toEqual({ clearedOthers: [], reconfirmOthers: [], ownClaimCleared: true })
-    expect(reitemiseNoticeLine(told, null)).toBe('Your claim on the changed item was cleared.')
+    expect(reitemiseNoticeLine(told, null)).toBe('An item you picked has changed, so pick it again if you had it.')
   })
   it('others cleared: existing counts wording, you are left out of the count', () => {
     const told = peopleToTellAfterReitemise(['me', 'a'], [], 'me')
-    expect(reitemiseNoticeLine(told, ok)).toBe("1 person's claim was cleared. We emailed 2 people to look again. Your claim on the changed item was cleared.")
+    expect(reitemiseNoticeLine(told, ok)).toBe('1 person needs to pick again. We emailed 2 people to look again. An item you picked has changed, so pick it again if you had it.')
     expect(reitemiseNoticeLine(peopleToTellAfterReitemise(['a', 'b'], [], 'me'), { ...ok, sent: 0 })).toContain("they'll see it in the app")
   })
   it('nothing cleared: no text', () => {
@@ -156,7 +157,7 @@ describe('sending', () => {
   it('explains database refusals', () => {
     expect(describeTableError({ hint: 'payer_not_there' })).toContain("can't say you weren't there")
     expect(describeTableError({ hint: 'has_claims' })).toContain('take them off')
-    expect(describeTableError({ hint: 'closed' })).toContain('closed')
+    expect(describeTableError({ hint: 'closed' })).toContain('This receipt is finished.')
     expect(describeTableError(new Error('x'))).toBe("Couldn't do that. Try again.")
   })
 })

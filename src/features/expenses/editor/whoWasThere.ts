@@ -36,8 +36,8 @@ const NAMES_TOO_LONG = 120
 const joined = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
 
 /** "You, Jun, Elif and Tom"; a long list is "You, Jun, Elif and 5 more" (the split itself shows everybody). */
-export function namesList(ids: string[], me: string, nameOf: (id: string) => string): string {
-  const words = [...ids].sort((a, b) => Number(b === me) - Number(a === me)).map((id) => (id === me ? 'You' : nameOf(id)))
+export function namesList(ids: string[], me: string, nameOf: (id: string) => string, mine = 'You'): string {
+  const words = [...ids].sort((a, b) => Number(b === me) - Number(a === me)).map((id) => (id === me ? mine : nameOf(id)))
   let said = joined(words)
   for (let shown = 3; said.length >= NAMES_TOO_LONG && shown > 0; shown--) {
     if (shown < words.length - 1) said = joined([...words.slice(0, shown), `${words.length - shown} more`])

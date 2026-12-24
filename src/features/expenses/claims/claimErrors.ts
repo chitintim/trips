@@ -14,12 +14,14 @@ const BY_HINT: Record<string, string> = {
   auth: 'Please sign in again.',
   reload: RELOAD_WRITE_MESSAGE,
   use_rpc: USE_RPC_WRITE_MESSAGE,
-  claims_closed: "This receipt's claims are closed, so they can't be changed. The person who paid can reopen it.",
+  claims_closed: 'This receipt is finished. Reopen it to change anything.',
 }
 
-export function describeClaimError(err: unknown, fallback = "Couldn't do that. Try again."): string {
+/** `payer` = their name, for somebody who cannot reopen a finished receipt themselves. */
+export function describeClaimError(err: unknown, fallback = "Couldn't do that. Try again.", payer?: string): string {
   if (err && typeof err === 'object') {
     const { hint, code, message } = err as { hint?: unknown; code?: unknown; message?: unknown }
+    if (hint === 'claims_closed' && payer) return `This receipt is finished. ${payer} can reopen it.`
     if (typeof hint === 'string' && BY_HINT[hint]) return BY_HINT[hint]
     if (code === '55P03') return 'The trip is busy right now. Try again in a moment.'
     if (typeof message === 'string' && message) return message
@@ -45,8 +47,8 @@ const OWN_BY_HINT: Record<string, string> = {
 }
 
 /** Message for a refused `set_my_receipt_claims` save (never empty). */
-export function describeOwnClaimError(err: unknown): string {
+export function describeOwnClaimError(err: unknown, payer?: string): string {
   const hint = err && typeof err === 'object' ? (err as { hint?: unknown }).hint : null
   if (typeof hint === 'string' && OWN_BY_HINT[hint]) return OWN_BY_HINT[hint]
-  return describeClaimError(err)
+  return describeClaimError(err, undefined, payer)
 }

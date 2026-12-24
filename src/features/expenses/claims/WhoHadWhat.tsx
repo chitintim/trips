@@ -393,7 +393,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
             <p className="text-meta text-[var(--text-secondary)]">{staysWithLine(labelOfUser(expense.paid_by, people, participants), !!user && user.id === expense.paid_by)}</p>
           )}
           {frozen && <p className="text-meta text-[var(--text-secondary)]">Balances are frozen, so this can't be changed. An organiser can unfreeze them.</p>}
-          {closed && !frozen && <p className="text-meta text-[var(--text-secondary)]">This receipt's claims are closed, so nothing here can be changed. Tap Reopen below to change it.</p>}
+          {closed && !frozen && <p className="text-meta text-[var(--text-secondary)]">This receipt is finished. Reopen it to change anything.</p>}
         </div>
 
         <ul className="grid grid-cols-1 gap-x-4 gap-y-1 min-[360px]:grid-cols-2" aria-label="So far">

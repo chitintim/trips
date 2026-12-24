@@ -156,7 +156,7 @@ export const sentLine = (o: Pick<SendOutcome, 'sent' | 'skipped'> & { alreadyTol
  */
 export function clearedPeopleLine(cleared: number, outcome: SendOutcome | null, reconfirm = 0): string {
   const parts: string[] = []
-  if (cleared > 0) parts.push(cleared === 1 ? "1 person's claim was cleared." : `${cleared} people's claims were cleared.`)
+  if (cleared > 0) parts.push(cleared === 1 ? '1 person needs to pick again.' : `${cleared} people need to pick again.`)
   if (reconfirm > 0) parts.push(`${reconfirm} ${reconfirm === 1 ? 'person who' : 'people who'} said "That's everything" will be asked to check again.`)
   const who = parts.join(' ')
   if (!outcome) return who
@@ -174,7 +174,7 @@ export function clearedPeopleLine(cleared: number, outcome: SendOutcome | null, 
   return `${who} ${told}${outcome.failed > 0 ? ` ${failedLine(outcome.failed)}: tap "Tell people what changed".` : ''}`
 }
 
-export const OWN_CLAIM_CLEARED = 'Your claim on the changed item was cleared.'
+export const OWN_CLAIM_CLEARED = 'An item you picked has changed, so pick it again if you had it.'
 
 /** Splits the people a re-itemise affected into "tell these" (everyone but the person editing) and whether the editor's own claim was cleared. */
 export function peopleToTellAfterReitemise(clearedUserIds: string[], reconfirmUserIds: string[], meId: string | null | undefined) {
@@ -212,8 +212,8 @@ export function describeSendReason(reason: string | null): string {
 }
 
 const TABLE_ERROR_BY_HINT: Record<string, string> = {
-  claims_closed: "This receipt's claims are closed, so they can't be changed. Reopen it first.",
-  closed: "This receipt's claims are closed, so they can't be changed. Reopen it first.",
+  claims_closed: 'This receipt is finished. Reopen it to change anything.',
+  closed: 'This receipt is finished. Reopen it to change anything.',
   not_closed: 'This receipt is not closed.',
   has_leftovers: 'You were chosen to cover the leftovers on this receipt. Ask the person who paid to change that first.',
   frozen: 'Balances are frozen, so this can no longer be changed.',
@@ -230,8 +230,10 @@ const TABLE_ERROR_BY_HINT: Record<string, string> = {
   auth: 'Please sign in again.',
 }
 
-export function describeTableError(err: unknown, fallback = "Couldn't do that. Try again.", payerName?: string): string {
+/** `reopener`: the payer's name, for somebody who cannot reopen a finished receipt themselves. */
+export function describeTableError(err: unknown, fallback = "Couldn't do that. Try again.", payerName?: string, reopener?: string): string {
   const hint = err && typeof err === 'object' ? (err as { hint?: unknown }).hint : null
+  if ((hint === 'claims_closed' || hint === 'closed') && reopener) return `This receipt is finished. ${reopener} can reopen it.`
   if (hint === 'has_leftovers' && payerName) return `You were chosen to cover the leftovers on this receipt. Ask ${payerName} to change that first.`
   if (typeof hint === 'string' && TABLE_ERROR_BY_HINT[hint]) return TABLE_ERROR_BY_HINT[hint]
   return fallback

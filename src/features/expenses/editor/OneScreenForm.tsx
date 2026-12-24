@@ -309,15 +309,6 @@ export function OneScreenForm(props: OneScreenFormProps) {
           {props.awayNote.text}
         </Banner>
       )}
-      {props.lastTime && (
-        <div>
-          <p className="mb-1 text-meta font-semibold text-[var(--text-secondary)]">Same as last time</p>
-          <Chip aria-label={`Same as last time: ${props.lastTime.label}`} aria-pressed={undefined} onClick={props.lastTime.onUse}>
-            {props.lastTime.label}
-          </Chip>
-        </div>
-      )}
-
       <div className="-mx-[16px]">
         {line(
           'payer',
@@ -389,6 +380,14 @@ export function OneScreenForm(props: OneScreenFormProps) {
           </div>,
           each
         )}
+        {props.lastTime && (
+          // 8px under the split it would replace.
+          <div className="mt-2 px-4 pb-2">
+            <Button type="button" variant="quiet" size="sm" className="-ml-3 max-w-full text-left" leftIcon={<Icon name="swap" size={20} />} onClick={props.lastTime.onUse}>
+              <span className="min-w-0 break-words">Split it like last time: {props.lastTime.label}</span>
+            </Button>
+          </div>
+        )}
         {props.itemiseRow && (
           <div className="row-line">
             <Row leading={<Icon name="receipt" />} title={props.itemiseRow.label} onClick={props.itemiseRow.onClick} />
@@ -445,7 +444,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         )}
         {/* Always here, so that the words are read out when they arrive. */}
         <p id={`${formId}-no-answer`} role="status" className="mb-2 text-center text-body font-semibold text-[var(--text-primary)] empty:hidden">
-          {props.keep && !props.keep.offline ? 'No answer. Keep it on this phone?' : ''}
+          {props.keep && !props.keep.offline ? "We couldn't tell if that saved. Keep it on this phone? It won't be added twice." : ''}
         </p>
         {props.keep ? (
           // Nothing is queued: it is written down here, and the person adds it when there is signal.

@@ -205,7 +205,7 @@ export const MAX_DESCRIPTION_LENGTH = 500
 export const MAX_VENDOR_LENGTH = 200
 
 export const ADD_LINE_TOTAL_MESSAGE = 'Add the line total.'
-export const ZERO_TOTAL_MESSAGE = 'The items add up to 0 — add a price'
+export const ZERO_TOTAL_MESSAGE = 'Add a price to at least one item.'
 export const DISCOUNT_TOO_BIG_MESSAGE = "The discount is bigger than the items, so the total would be below zero. Lower the discount or check the prices."
 
 /** The explicit message for a discount that is larger than everything it comes off (not the vaguer "adds up to 0"), or null. */

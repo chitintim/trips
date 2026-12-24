@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { Modal, SheetForm, TextArea, useToast, ConfirmDiscardSheet, CheckRow } from '../../../components/ui'
+import { Modal, SheetForm, TextArea, useToast, ConfirmDiscardSheet, CheckRow, Note } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -99,9 +99,11 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
             aria-describedby={warn ? 'note-warning' : undefined}
           />
           {/* Always here, so that it is read out when it appears; the field names it while it shows. */}
-          <p id="note-warning" role="status" className={warn ? 'text-meta text-[var(--text-warn)]' : 'sr-only'}>
-            {warn ? `This looks like a code or a password. Everyone on the trip can read a note, whether or not they're coming.${canManageTrip ? ' Codes are safer under Good to have.' : ''}` : ''}
-          </p>
+          <div id="note-warning" role="status" className={warn ? '' : 'sr-only'}>
+            {warn && (
+              <Note tone="warn">{`This looks like a code or a password. Everyone on the trip can read a note, whether or not they're coming.${canManageTrip ? ' Codes are safer under Good to have.' : ''}`}</Note>
+            )}
+          </div>
           <CheckRow type="checkbox" checked={pinned} onChange={(v) => updateField('pinned', v)} title="Keep at the top" />
         </SheetForm>
       </Modal>

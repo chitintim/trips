@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { DateTile, Icon, ProgressBar } from '../../../components/ui'
 import { daysUntil } from '../../../lib/dates'
 import { formatDateLong, formatDateRange, useTripToday } from '../../../lib/time'
@@ -66,7 +67,7 @@ export function TripTop({ trip, stage, setOff, onChangeTravel, undecided = null 
         {day && <ProgressBar size="sm" variant="neutral" value={day.n} max={day.m} aria-hidden="true" className="my-2" />}
         {lines.filter(Boolean).map((line) => (
           <p key={line} className="break-words text-meta text-[var(--text-muted)]">
-            {line}
+            <MetaText text={line!} />
           </p>
         ))}
         {setOff &&

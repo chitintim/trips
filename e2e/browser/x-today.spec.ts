@@ -154,9 +154,9 @@ test('on the trip the debt is said once, with who it goes to, and Add expense sa
   await expect(p.getByRole('region', { name: 'Money' })).toContainText('You owe £1,205.45 to Olivia')
   await expect(p.getByText(/You owe £/)).toHaveCount(1)
   await expect(p.getByTestId('cost-pay')).toHaveCount(0)
-  await expect(p.getByText('No signal: it is kept on this phone until you add it.')).toHaveCount(0)
+  await expect(p.getByText('It is kept on this phone until you add it.')).toHaveCount(0)
   await context.setOffline(true)
-  await expect(p.getByText('No signal: it is kept on this phone until you add it.')).toBeVisible()
+  await expect(p.getByText('It is kept on this phone until you add it.')).toBeVisible()
   await expect(p.getByRole('button', { name: 'Add expense', exact: true })).toBeEnabled()
 })
 

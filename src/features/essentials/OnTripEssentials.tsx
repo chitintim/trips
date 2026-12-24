@@ -163,12 +163,16 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
         {!short && (arrivals || tomorrow) && (
           <Row
             leading={<Icon name={tomorrow ? 'plan' : 'arrive'} />}
-            title={tomorrow?.text ?? arrivals}
+            title={tomorrow?.text ?? <MetaText text={arrivals!} />}
             meta={
               tomorrow && (tomorrow.note || arrivals) ? (
                 <>
                   {tomorrow.note && <span className="block">{tomorrow.note}</span>}
-                  {arrivals && <span className="block">{arrivals}</span>}
+                  {arrivals && (
+                    <span className="block">
+                      <MetaText text={arrivals} />
+                    </span>
+                  )}
                 </>
               ) : undefined
             }

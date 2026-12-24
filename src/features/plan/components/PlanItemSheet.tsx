@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { datesUndecided } from '../../../lib/tripDates'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { readableTitle } from '../../../lib/readableTitle'
@@ -311,7 +312,9 @@ export function PlanItemSheet({
               {timeRange ? `, ${timeRange === 'All day' ? 'all day' : timeRange}` : ''}
             </p>
             {(category || item.sectionTitle) && (
-              <p className="text-meta text-[var(--text-muted)]">{[category?.label, item.sectionTitle].filter(Boolean).join(' · ')}</p>
+              <p className="text-meta text-[var(--text-muted)]">
+                <MetaText parts={[category?.label, item.sectionTitle]} />
+              </p>
             )}
             {note && <p className={`text-meta ${note.tone === 'check' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>{note.text}</p>}
             {note?.tone === 'check' && canEditDate && (
@@ -356,7 +359,17 @@ export function PlanItemSheet({
 
           {(price || item.booking || reference) && (
             <Fact icon="cash" label="Cost">
-              {price && <PriceTag price={price} size="detail" />}
+              {price && (
+                <>
+                  {/* The basis is drawn here, part by part, so that no line starts or ends with a dot. */}
+                  <PriceTag price={{ ...price, basisLine: '' }} size="detail" />
+                  {price.basisLine && (
+                    <p className="text-meta text-[var(--text-muted)]">
+                      <MetaText text={price.basisLine} />
+                    </p>
+                  )}
+                </>
+              )}
               {item.booking && (
                 <div className="text-meta text-[var(--text-secondary)]">
                   {item.booking.amount != null && (
@@ -428,7 +441,7 @@ export function PlanItemSheet({
               defaultExpanded={questionOpen ? true : undefined}
               focusOptionId={item.optionId}
               bookedOptionIds={bookedIds}
-              bookedSummary={bookedSummary ?? undefined}
+              bookedSummary={bookedSummary ? <MetaText text={bookedSummary} /> : undefined}
               onManage={isOrganizer ? () => setManageOpen(true) : undefined}
             />
           )}

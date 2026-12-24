@@ -293,14 +293,8 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
             <Button fullWidth variant={addOutlined ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
               Add expense
             </Button>
-            {/* The page's banner says "No signal", so only a screen reader hears it again here (142 section 5.1). */}
-            {!online && (
-              <p className="text-center text-meta text-[var(--text-muted)]">
-                <span className="sr-only">No signal: </span>
-                {/* design-ok: the first letter only, where the sentence's first words are for a screen reader */}
-                <span className="inline-block first-letter:uppercase">it is kept on this phone until you add it.</span>
-              </p>
-            )}
+            {/* The banner over the page says "No signal", so this line does not say it again (142 section 5.1). */}
+            {!online && <p className="text-center text-meta text-[var(--text-muted)]">It is kept on this phone until you add it.</p>}
           </div>
         )}
         {!readOnly && <KeptExpensesRow trip={trip} />}

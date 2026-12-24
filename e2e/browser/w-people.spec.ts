@@ -18,7 +18,7 @@ const travel = (mock: any, user: string, direction: 'arrival' | 'departure', dat
     ...mock.db.trip_timeline_events[0], id: `travel-${user}-${direction}`, trip_id: ID.tripPlan, title: direction, category: 'flight', event_date: date, start_time: time, end_time: null,
     participant_ids: [user], metadata: { travel_details: true, direction, ...extra },
   })
-/** Sideways scroll, and any target in the sheet under 44px. */
+/** Sideways scroll, and any target in the sheet under 44px. Polled: a button just tapped is still growing back from its pressed size. */
 const fits = (page: Page) =>
   sheet(page).evaluate((el) => ({
     sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -232,7 +232,7 @@ for (const scheme of ['light', 'dark'] as const) {
       for (const [row, inside] of [[/^Arrivals and departures/, null], ['Pat Participant', null], [/^Replies and places/, 'More'], [/^Change my reply/, "Can't make it: cancel my place"]] as const) {
         await (typeof row === 'string' ? page.getByTestId('person-row').filter({ hasText: row }) : page.getByRole('button', { name: row })).click()
         if (inside) await sheet(page).getByRole('button', { name: inside, exact: true }).click()
-        expect(await fits(page)).toEqual({ sideways: 0, small: [] })
+        await expect.poll(() => fits(page)).toEqual({ sideways: 0, small: [] })
         await page.goto(`${T}/people`)
       }
       offered(mock)
@@ -240,7 +240,7 @@ for (const scheme of ['light', 'dark'] as const) {
       member(mock, ID.olive).waitlist_offer_expires_at = new Date(Date.now() + 3_600_000).toISOString()
       await page.goto(`${T}/people`)
       await page.getByRole('button', { name: /^A place is offered to you/ }).click()
-      expect(await fits(page)).toEqual({ sideways: 0, small: [] })
+      await expect.poll(() => fits(page)).toEqual({ sideways: 0, small: [] })
       await sheet(page).getByRole('button', { name: 'Close' }).click()
       member(mock, ID.olive).confirmation_status = 'pending'
       trip(mock).capacity_limit = 10
@@ -248,7 +248,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByTestId('people-reply').getByRole('button', { name: 'Not sure yet' }).click()
       await sheet(page).getByRole('button', { name: 'A date' }).click()
       await sheet(page).getByRole('button', { name: 'Someone else' }).click()
-      expect(await fits(page)).toEqual({ sideways: 0, small: [] })
+      await expect.poll(() => fits(page)).toEqual({ sideways: 0, small: [] })
     })
   }
 }

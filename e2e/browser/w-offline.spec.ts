@@ -154,6 +154,8 @@ test('a slow start with signal never shows old data, and fresh data replaces a s
   await page.goto(`/${ID.tripPlan}`)
   await expect(page.getByText('Sauna').first()).toBeVisible()
   await expect(page.getByText(/saved copy|copy from/)).toHaveCount(0)
+  // the fresh copy is on the phone before the page is thrown away: a reload in the middle of the write is another test
+  await expect.poll(async () => (await savedRecords(page)).find((r) => r.tripId === ID.tripPlan)?.savedAt, { timeout: 15_000 }).toBe(Date.parse(AT_1400))
 
   // A dead spot, then signal again: somebody moved the plan meanwhile.
   await noServer(page)

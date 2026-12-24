@@ -266,6 +266,18 @@ export function sumRows(lines: SumLine[], result: { label: string; minor: number
   ]
 }
 
+/**
+ * The `shareNote` of the sums (M55, M56, M57): what of "Your share of everything" is nobody's yet. `itemsMinor` is the items nobody has picked;
+ * `pendingMinor` all of the share that is pending, which also has receipt totals that are on no item.
+ */
+export function shareNoteWords(currency: string, itemsMinor: number, pendingMinor: number): string | undefined {
+  if (pendingMinor <= 0) return undefined
+  const rest = pendingMinor - itemsMinor
+  return rest > 0
+    ? `${print(itemsMinor, currency)} of that is items nobody has picked yet. They count as yours for now. ${print(rest, currency)} more is service or rounding that isn't on any item.`
+    : `${print(pendingMinor, currency)} of that is receipts nobody has picked from yet. They count as yours for now.`
+}
+
 /** "How this adds up": one sum, or two when something is waiting. */
 export function positionSums(
   i: PositionWordsInput & {

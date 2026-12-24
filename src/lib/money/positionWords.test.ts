@@ -1,6 +1,6 @@
 /** Every row of review 141, sections 1.3, 1.4, 2.2 and 2.3, word for word, for both people: and the printed sums add up on thousands of made-up trips. */
 import { describe, expect, it } from 'vitest'
-import { confirmWords, lookAlikeSentence, positionSums, positionWords, sumRows, type LookAlike, type PositionWordsInput, type SumRow, type Waiting } from './positionWords'
+import { confirmWords, lookAlikeSentence, positionSums, positionWords, shareNoteWords, sumRows, type LookAlike, type PositionWordsInput, type SumRow, type Waiting } from './positionWords'
 
 const O = { personId: 'o', name: 'Olivia' }
 const P = { personId: 'p', name: 'Priya' }
@@ -160,4 +160,14 @@ describe('"How this adds up" as printed (141 sections 2.2 and 2.3)', () => {
     const rows = sumRows([{ key: 'a', label: 'A', minor: -500 }, { key: 'b', label: 'B', minor: -100 }, { key: 'c', label: 'C', minor: 200 }, { key: 'z', label: 'Z', minor: 0 }], { label: 'You owe', minor: -400 }, 'GBP')
     expect(rows.map((r) => [r.key, r.sign, r.spoken, r.minor, r.strong])).toEqual([['a', '', '', 500, false], ['b', '+', 'plus', 100, false], ['c', '−', 'less', 200, false], ['result', '=', 'comes to', 400, true]])
   })
+})
+
+describe('the note under "Your share" (M55 to M57)', () => {
+  it('items, with what is on no item on the same line', () => {
+    expect(shareNoteWords('JPY', 4200, 4300)).toBe("¥4,200 of that is items nobody has picked yet. They count as yours for now. ¥100 more is service or rounding that isn't on any item.")
+  })
+  it('receipts nobody has picked from', () => {
+    expect(shareNoteWords('JPY', 4300, 4300)).toBe('¥4,300 of that is receipts nobody has picked from yet. They count as yours for now.')
+  })
+  it('nothing pending, no note', () => expect(shareNoteWords('GBP', 0, 0)).toBeUndefined())
 })

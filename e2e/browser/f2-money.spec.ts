@@ -239,3 +239,17 @@ test('with no signal "Settle up" still opens', async ({ page, context, mock }) =
   await expect(page.getByRole('dialog', { name: 'Settle up' })).toBeVisible()
   await context.setOffline(false)
 })
+
+// Release 3 money review, S2: an old reminder's link to a payment, followed by somebody who now owes only because of money not yet confirmed.
+test('an old payment link opens the confirm step for a held person, never "Mark as paid"', async ({ page, mock }) => {
+  await sentOn100(page, mock, 'olivia', 150)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  const row = '00000000-0000-4000-9000-00000000f203'
+  Object.assign(mock.db.trips.find((t) => t.id === D.japow)!, { settlement_snapshot: {} })
+  mock.db.settlements.push({ ...mock.db.settlements[0]!, id: row, from_user_id: P.olivia, to_user_id: P.priya, amount: 50, status: 'suggested' })
+  await page.goto(`${J}/money?open=payment:${row}`)
+  await expect(page.getByText("Nothing to pay back until you've confirmed it.").first()).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Settle up' }).getByRole('button', { name: 'Confirm received' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Mark as paid' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Mark as paid' })).toHaveCount(0)
+})

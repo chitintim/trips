@@ -109,7 +109,7 @@ export function TodoFormModal({ tripId, editing, onClose, onSaved }: TodoFormMod
         {!bring && when === 'date' && <Input id={DATE_ID} label="Due date" type="date" value={values.dueDate} onChange={(e) => updateField('dueDate', e.target.value)} />}
         {!bring && when !== 'none' && (
           <p className="text-meta text-[var(--text-muted)]">
-            With a due date, reminder emails go to whoever it is for: 7 days before, 1 day before, and once overdue. The organiser can turn this off for the whole trip in{/* copy-ok: no agreed wording yet, reported */}
+            With a due date, reminder emails go to whoever it is for: 7 days before, 1 day before, and once when it's past its date. The organiser can turn this off for the whole trip in
             Reminder settings.
           </p>
         )}

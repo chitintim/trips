@@ -7,13 +7,13 @@ import { FINISHED_CARD_MESSAGE, formatDay, isBool, isDay, isNonEmptyStr, isStrOr
 /**
  * Reminder emails come from the daily auto-chase run (about 09:00 UTC), which reads the to-dos that are still open at that
  * moment: nothing is queued when the to-do is made, a ticked or deleted to-do gets none, and an "anyone" to-do gets none until
- * someone takes it. Stages (actionDueDate.ts): once in the week before the due date, once the day before, once overdue; a to-do
+ * someone takes it. Stages (actionDueDate.ts): once in the week before the due date, once the day before, once after it; a to-do
  * made late skips the earlier stages. So the card promises no dates.
  */
 export function reminderWords(who: 'me' | 'person' | 'everyone' | 'anyone', whoName: string): string {
   if (who === 'anyone') return 'No reminder email until someone takes it.'
   const subject = who === 'me' ? "you'll get" : who === 'person' ? `${whoName} gets` : 'people who have not done it get'
-  return `If it's still open, ${subject} a reminder email in the week before it's due and another once it's overdue.` // copy-ok: review 141 gives no new words for this sentence
+  return `If it's still open, ${subject} a reminder email in the week before it's due and another once it's past its date.`
 }
 
 const p = (a: { params: Record<string, unknown> }) => a.params as unknown as AddTodoParams

@@ -247,7 +247,7 @@ Every to-do and email link is `/{tripId}?open=<target>` (`DEEP_LINKS` in `src/li
 | `payment:<id>` | Money. Your own suggested payment opens the mark-paid sheet; a marked-paid payment to you opens the confirm sheet; any other payment opens Settle up. A payment that no longer exists opens Settle up with a toast (not Today) |
 | `travel-details` | People, the travel details sheet |
 | `item:<id>` | Plan, the item sheet for a plan event or an option; a missing item lands on Today with a toast |
-| `claim:<expenseId>` | Money, the itemised claim sheet (emails use the `/claim/:code` page). A receipt that no longer exists lands on Today with a toast; one with no claim link goes to Money with the toast "Claiming isn't open for that receipt." |
+| `claim:<expenseId>` | Money, the itemised claim sheet (emails use the `/claim/:code` page). A receipt that no longer exists lands on Today with a toast; one with no claim link goes to Money with the toast "That receipt isn't open for picking items yet." |
 | `setup` | Organisers only. Opens the invite sheet when nobody else is on the trip, otherwise the first-question sheet when there are no questions yet, otherwise Today with nothing open. For anyone who is not an organiser, Today |
 | `decide:<sectionId>` | Plan, Manage > Decide for one question. Organisers only; for anyone else, a closed question, a Finished trip or a question with no live option, Today with a toast |
 | `book:<optionId>` | Plan, Manage > Mark booked for one decided option. Organisers only; otherwise (Finished trip, option already booked, question not decided, Own choice, or a missing option) Today with a toast |

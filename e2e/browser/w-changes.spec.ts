@@ -167,7 +167,7 @@ test('the cost: logged once there is something, never added to what is planned, 
   await expect(figure).toContainText(/£[\d,.]+ so far/)
   await expect(figure).toContainText('Your part of what’s been logged.')
   const logged = (await figure.innerText()).match(/£[\d,]+\.\d\d/)![0]
-  await expect(page.getByTestId('cost-pay')).toContainText(/You owe £[\d,.]+\. Pay any time, or once .+ freezes balances/)
+  await expect(page.getByTestId('cost-pay')).toContainText(/You owe £[\d,.]+\. You can pay now, and if expenses change later, only the difference is left\./)
   const owed = (await page.getByTestId('cost-pay').innerText()).match(/£[\d,]+\.\d\d/)![0]
   for (const width of [390, 320]) {
     for (const colorScheme of ['light', 'dark'] as const) {

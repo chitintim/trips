@@ -35,7 +35,7 @@ import type {
 import type { AnswerPass } from '../answers/answers.ts'
 import { isTripFinished } from '../answers/answers.ts'
 import type { ExpenseWithDetails, Settlement, SettlementCarryover } from '../money/balanceTypes.ts'
-import { positions } from '../money/position.ts'
+import { heldPayers, positions, type PositionInput } from '../money/position.ts'
 import { fromMinorUnits } from '../money/minorUnits.ts'
 import { readAll, readAllIn, withRange } from './pagedReads.ts'
 
@@ -276,11 +276,18 @@ export function withClaimResponses(expenses: ExpenseWithDetails[], rows: Snapsho
   return expenses.map((e) => ({ ...e, responses: byExpense.get(e.id) ?? [] }))
 }
 
+const moneyInput = (data: SnapshotData): PositionInput => ({
+  expenses: data.expenses, settlements: data.settlements, participantIds: data.participants.map((p) => p.user_id), baseCurrency: data.trip.base_currency, carryovers: data.carryovers, frozen: data.trip.settlement_snapshot != null,
+})
+
+/** Who is asked to pay nothing, because they owe only through money not yet confirmed (`heldPayers`): the to-dos, the emails and the assistant all ask here. */
+export const snapshotHeld = (data: SnapshotData): Set<string> => heldPayers(moneyInput(data))
+
 /** Each person's position in base-currency major units (negative = owes), only on Finished trips, like the client. */
 export function snapshotBalances(data: SnapshotData, now: Date): Record<string, number> | undefined {
   if (!isTripFinished(data.trip, now)) return undefined
   const base = data.trip.base_currency
-  const at = positions({ expenses: data.expenses, settlements: data.settlements, participantIds: data.participants.map((p) => p.user_id), baseCurrency: base, carryovers: data.carryovers, frozen: data.trip.settlement_snapshot != null })
+  const at = positions(moneyInput(data))
   return Object.fromEntries([...at].map(([id, minor]) => [id, fromMinorUnits(minor, base)]))
 }
 
@@ -300,6 +307,7 @@ export function assembleTripSnapshot(data: SnapshotData, now: Date = new Date())
     expenses: expenses as unknown as TripSnapshot['expenses'],
     settlements: data.settlements as unknown as SnapshotSettlement[],
     balances: snapshotBalances(data, now),
+    held: data.trip.settlement_snapshot != null || isTripFinished(data.trip, now) ? [...snapshotHeld(data)] : undefined,
     travelEvents: data.timeline,
     bookings: data.bookings,
   }

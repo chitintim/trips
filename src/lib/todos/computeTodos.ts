@@ -174,6 +174,7 @@ interface Ctx {
   /** Active AND departed people, for naming only. */
   namesById: Map<string, SnapshotParticipant>
   frozen: boolean
+  held: Set<string>
   organiserIds: Set<string>
 }
 
@@ -208,6 +209,7 @@ function buildCtx(snapshot: TripSnapshot, now: Date): Ctx {
     byUser: new Map(s.participants.map((p) => [p.user_id, p])),
     namesById: new Map([...(s.allParticipants ?? []), ...s.participants].map((p) => [p.user_id, p])),
     frozen: s.trip.settlement_snapshot != null,
+    held: new Set(s.held ?? []),
     organiserIds,
   }
 }
@@ -354,8 +356,9 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
 
   // pay: suggested settlements I owe. Suggested rows only mean something while
   // balances are frozen (freezing creates them; unfreezing leaves them stale),
-  // so an unfrozen trip never produces per-payment "Pay" rows.
-  const suggestedFromMe = ctx.frozen ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
+  // so an unfrozen trip never produces per-payment "Pay" rows. Somebody who owes only because of money not yet confirmed is asked for nothing.
+  const held = ctx.held.has(userId)
+  const suggestedFromMe = ctx.frozen && !held ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
   for (const st of suggestedFromMe) {
     out.push(
       finish(ctx, userId, {
@@ -371,7 +374,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // Finished and balances frozen, no per-payment row: "Settle up: you owe £X"
   // is a real payment to make. NOT frozen: nobody can pay until an organiser
   // freezes balances, so it is not this person's to-do (see `computeInfo`).
-  if (ctx.finished && ctx.frozen && suggestedFromMe.length === 0) {
+  if (ctx.finished && ctx.frozen && !held && suggestedFromMe.length === 0) {
     const owed = settleOwed(ctx, userId)
     if (isOwed(owed, trip.base_currency)) {
       out.push(
@@ -408,13 +411,15 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // confirm_payment: someone says they paid me. Not once I have said it hasn't arrived: I have answered,
   // the next step is the payer's.
   const toConfirm = new Set(settlements.filter((st) => st.to_user_id === userId && st.status === 'marked_paid' && !st.receipt_disputed_at).map((st) => st.id))
-  const confirm = (st: { id: string; from_user_id: string; amount: number; currency: string | null }, lookAlike: boolean) =>
+  const confirm = (st: { id: string; from_user_id: string; amount: number; currency: string | null }, lookAlikes = 0) =>
     out.push(
       finish(ctx, userId, {
         kind: 'confirm_payment',
         entityId: st.id,
-        title: (lookAlike ? lookAlikePaymentTitle : confirmPaymentTitle)(nameOf(ctx, st.from_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
-        ...(lookAlike ? { actionLabel: LOOK_ALIKE_LABEL } : {}),
+        title: lookAlikes
+          ? lookAlikePaymentTitle(nameOf(ctx, st.from_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency), lookAlikes)
+          : confirmPaymentTitle(nameOf(ctx, st.from_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
+        ...(lookAlikes ? { actionLabel: LOOK_ALIKE_LABEL } : {}),
         counterpartyId: st.from_user_id,
         due: null,
         link: DEEP_LINKS.payment(st.id),
@@ -426,9 +431,9 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
     const waiting = g.rows.filter((r) => toConfirm.has(r.id))
     if (waiting.length < 2) continue
     for (const r of waiting) grouped.add(r.id)
-    confirm(waiting[0]!, true)
+    confirm(waiting[0]!, g.rows.length)
   }
-  for (const st of settlements) if (toConfirm.has(st.id) && !grouped.has(st.id)) confirm(st, false)
+  for (const st of settlements) if (toConfirm.has(st.id) && !grouped.has(st.id)) confirm(st)
 
   // claim: itemised receipts I am on and have not claimed anything from. Not
   // while balances are frozen (claims are locked), and not without a usable
@@ -1052,7 +1057,7 @@ function allTodosFor(ctx: Ctx, userId: string): Todo[] {
  */
 export function computeInfo(snapshot: TripSnapshot, userId: string, now: Date = new Date()): TodoInfo[] {
   const ctx = buildCtx(snapshot, now)
-  if (!ctx.byUser.has(userId) || !ctx.finished || ctx.frozen) return []
+  if (!ctx.byUser.has(userId) || !ctx.finished || ctx.frozen || ctx.held.has(userId)) return []
   const owed = settleOwed(ctx, userId)
   if (!isOwed(owed, snapshot.trip.base_currency)) return []
   return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text: settleUpInfoText(formatMoney(owed, snapshot.trip.base_currency)) }]

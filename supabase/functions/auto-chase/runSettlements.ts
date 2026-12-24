@@ -7,6 +7,7 @@
 import { isSentRow } from './send.ts'
 import { confirmPaymentDescription, lookAlikePaymentDescription, payDescription } from './chaseCopy.ts'
 import { findDuplicatePayments } from '../_shared/money/position.ts'
+import { fetchSnapshotData, snapshotHeld } from '../_shared/todos/snapshot.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { makeItem, type CollectCtx } from './collectChase.ts'
 import { firstNameOf, readInWithFallback, readWithFallback } from './loaders.ts'
@@ -60,13 +61,20 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
   const recorded = markedPaidIds.length > 0
     ? await readWithFallback<SettlementRow>(db, 'settlements', `${base}, receipt_disputed_at`, base, (q) => q.eq('trip_id', trip.id).in('status', ['marked_paid', 'confirmed']).order('id'))
     : []
-  const lookAlikes = new Map<string, string[]>() // the oldest waiting row -> every waiting row of its group
+  const lookAlikes = new Map<string, { waiting: string[]; count: number }>() // the oldest waiting row -> its group: the waiting rows and how many look the same
   const covered = new Set<string>()
   for (const g of findDuplicatePayments(recorded as unknown as Parameters<typeof findDuplicatePayments>[0], trip.base_currency ?? 'GBP')) {
     const waiting = g.rows.filter((r) => r.status === 'marked_paid' && !r.receipt_disputed_at).map((r) => r.id)
     if (waiting.length < 2) continue
-    lookAlikes.set(waiting[0]!, waiting)
+    lookAlikes.set(waiting[0]!, { waiting, count: g.rows.length })
     for (const id of waiting.slice(1)) covered.add(id)
+  }
+
+  // Nobody is chased to pay who owes only because of money not yet confirmed (the rule Settle up offers by). Where that cannot be read, nobody is.
+  let held: Set<string> | null = new Set()
+  if (settlements.some((s) => s.status === 'suggested')) {
+    const data = await fetchSnapshotData(db, trip.id)
+    held = data ? snapshotHeld(data) : null
   }
 
   const out: ChaseItem[] = []
@@ -76,13 +84,14 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
     if (!chase) continue // confirmed, or the receiver already said "it hasn't arrived": nobody is chased
     const currency = s.currency ?? trip.base_currency ?? 'GBP'
     if (chase.kind === 'unpaid_settlement') {
+      if (!held || held.has(chase.userId)) continue
       out.push(makeItem(trip, chase.userId, 'unpaid_settlement', 'settlement', s.id, payDescription(trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Pay ${nameById.get(s.to_user_id) ?? 'your share'} to settle up`,
       }))
     } else {
       const group = lookAlikes.get(s.id)
-      if ((group ?? [s.id]).some((id) => paidNoticeSentToday(notices, id, s.to_user_id, noticeSince))) continue
-      out.push(makeItem(trip, chase.userId, 'unconfirmed_settlement', 'settlement', s.id, (group ? lookAlikePaymentDescription : confirmPaymentDescription)(trip.name, s.amount, currency, nameById.get(s.from_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
+      if ((group?.waiting ?? [s.id]).some((id) => paidNoticeSentToday(notices, id, s.to_user_id, noticeSince))) continue
+      out.push(makeItem(trip, chase.userId, 'unconfirmed_settlement', 'settlement', s.id, group ? lookAlikePaymentDescription(trip.name, s.amount, currency, nameById.get(s.from_user_id), group.count) : confirmPaymentDescription(trip.name, s.amount, currency, nameById.get(s.from_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Confirm ${nameById.get(s.from_user_id) ?? 'the'} payment`,
       }))
     }

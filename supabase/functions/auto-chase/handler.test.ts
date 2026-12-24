@@ -186,6 +186,9 @@ Deno.test('payments that look like the same one are one line, asked as the to-do
   const text = twice.sender.sent[0].text
   assertStringIncludes(text, 'Did you get one £30.00 from Kai, or two? (Japow)')
   assertEquals(text.includes('arrive?'), false)
+  const thrice = world({ trip_actions: [], settlements: [paid('2026-12-10T10:00:00Z'), paid('2026-12-10T11:00:00Z'), paid('2026-12-10T12:00:00Z')] })
+  await thrice.run()
+  assertStringIncludes(thrice.sender.sent[0].text, 'Did you get one £30.00 from Kai, or three? (Japow)')
   const apart = world({ trip_actions: [], settlements: [paid('2026-12-08T10:00:00Z'), paid('2026-12-10T11:00:00Z')] })
   await apart.run()
   assertEquals(apart.sender.sent[0].text.match(/Did £30\.00 from Kai arrive\?/g)?.length, 2)

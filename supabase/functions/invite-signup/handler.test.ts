@@ -1,13 +1,14 @@
 import { assertEquals } from 'jsr:@std/assert@1'
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { handle } from './handler.ts'
+import { RATE } from './logic.ts'
 
 const ORIGIN = 'https://trips.fontem.ai'
 const NOW = new Date('2026-12-22T10:00:00Z')
 
 interface Mock {
   invitation?: Record<string, unknown> | null
-  rateAllow?: (key: string) => boolean
+  rateAllow?: (key: string, args: { p_limit: number; p_window_seconds: number }) => boolean
   rateError?: boolean
   locked?: boolean
   createError?: { code?: string; message?: string; status?: number } | null
@@ -23,7 +24,7 @@ function setup(m: Mock, background?: (work: Promise<unknown>) => void) {
       calls.rpc.push([fn, args])
       if (fn === 'payment_confirm_rate_hit') {
         calls.rateKeys.push(args.p_key as string)
-        return Promise.resolve(m.rateError ? { data: null, error: { code: 'x' } } : { data: (m.rateAllow ?? (() => true))(args.p_key as string), error: null })
+        return Promise.resolve(m.rateError ? { data: null, error: { code: 'x' } } : { data: (m.rateAllow ?? (() => true))(args.p_key as string, args as { p_limit: number; p_window_seconds: number }), error: null })
       }
       if (fn === 'invitation_code_locked_out') return Promise.resolve({ data: m.locked ?? false, error: null })
       return Promise.resolve({ data: null, error: null })
@@ -183,6 +184,17 @@ Deno.test('rate limits: per ip, per email; hashed keys; fail closed', async () =
   const broken = setup({ invitation: INV, rateError: true })
   assertEquals((await broken.run(SIGNUP)).status, 503)
   assertEquals(broken.calls.create.length, 0)
+})
+
+Deno.test('one address is sent at most 5 emails an hour; the other limits are as they were', async () => {
+  const used = new Map<string, number>()
+  const limits = new Map<string, number[]>()
+  const m = setup({ invitation: INV, rateAllow: (key, args) => { used.set(key, (used.get(key) ?? 0) + 1); limits.set(key, [args.p_limit, args.p_window_seconds]); return used.get(key)! <= args.p_limit } })
+  // a different network each time, so only the address's own allowance counts
+  const answers: number[] = []
+  for (let i = 0; i < 6; i++) answers.push((await m.run(SIGNUP, { headers: { Origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': `203.0.113.${i}` } })).status)
+  assertEquals(answers, [200, 200, 200, 200, 200, 429])
+  assertEquals(RATE, { ipCheck: { limit: 30, windowSeconds: 600 }, ipSignup: { limit: 8, windowSeconds: 600 }, email: { limit: 5, windowSeconds: 3600 } })
 })
 
 Deno.test('check uses only the ip counter', async () => {

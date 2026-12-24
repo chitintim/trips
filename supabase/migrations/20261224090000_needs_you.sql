@@ -63,6 +63,35 @@ BEGIN
 END
 $$;
 
+-- Am I asked to pay on this trip, or do I owe only through money not yet confirmed (heldPayers, src/lib/money/position.ts)? About the signed-in person only.
+-- True = held: below zero now, and not below zero with the waiting payments left out. The position rule (_trip_position_minor) arrives with
+-- 20261224140000; until it is applied this answers false and the badge is as before.
+CREATE OR REPLACE FUNCTION public.my_pay_held(p_trip_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_now numeric;
+  v_before numeric;
+BEGIN
+  IF v_uid IS NULL OR to_regprocedure('public._trip_position_minor(uuid)') IS NULL THEN
+    RETURN false;
+  END IF;
+  SELECT coalesce(sum(p.minor), 0) INTO v_now FROM public._trip_position_minor(p_trip_id) p WHERE p.user_id = v_uid;
+  IF v_now >= 0 THEN
+    RETURN false;
+  END IF;
+  SELECT coalesce(sum(l.net_minor), 0) INTO v_before FROM public.trip_ledger_minor(p_trip_id) l WHERE l.user_id = v_uid;
+  RETURN v_before >= 0;
+END
+$$;
+REVOKE ALL ON FUNCTION public.my_pay_held(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.my_pay_held(uuid) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.my_dashboard()
 RETURNS jsonb
 LANGUAGE sql
@@ -169,13 +198,18 @@ AS $$
     WHERE st.from_user_id = me.uid AND st.status = 'marked_paid' AND st.receipt_disputed_at IS NOT NULL
     GROUP BY st.trip_id
   ),
+  -- not while what I owe is only money waiting to be confirmed (my_pay_held): the list asks nothing then, and neither does this
   a_pay AS (
-    SELECT st.trip_id, count(*)::int AS n
-    FROM public.settlements st
-    JOIN my ON my.trip_id = st.trip_id AND my.frozen AND NOT my.archived
-    CROSS JOIN me
-    WHERE st.from_user_id = me.uid AND st.status = 'suggested'
-    GROUP BY st.trip_id
+    SELECT p.trip_id, p.n
+    FROM (
+      SELECT st.trip_id, count(*)::int AS n
+      FROM public.settlements st
+      JOIN my ON my.trip_id = st.trip_id AND my.frozen AND NOT my.archived
+      CROSS JOIN me
+      WHERE st.from_user_id = me.uid AND st.status = 'suggested'
+      GROUP BY st.trip_id
+    ) p
+    WHERE NOT public.my_pay_held(p.trip_id)
   ),
   -- every question on those trips, and whether I have answered it: a choice or a vote (votes do not count on an own choice), or the pass that fits its kind
   sec AS (

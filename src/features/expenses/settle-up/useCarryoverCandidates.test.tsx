@@ -46,7 +46,8 @@ describe('money from other trips with a payment waiting to be confirmed', () => 
     ['nothing sent', [], [-50]],
     ['sent in full: nothing to carry over', [waiting('me', 'sam', 50)], []],
     ['part of it sent: only the rest', [waiting('me', 'sam', 20)], [-30]],
-    ['more than it sent: the difference comes back', [waiting('me', 'sam', 80)], [30]],
+    // Sam would owe the £30 only because of money they have not confirmed: nothing is carried until they have (147 HP 1)
+    ['more than it sent: the difference waits for their answer', [waiting('me', 'sam', 80)], []],
     ['one in the other direction adds to it', [waiting('sam', 'me', 10)], [-60]],
   ])('%s', async (_name, settlements, expected) => {
     db.settlements = settlements as Record<string, unknown>[]

@@ -7,7 +7,7 @@
  */
 import { minimizeTransactions } from '../../../lib/debtMinimization'
 import { fromMinorUnits, toMinorUnits } from '../../../lib/money/minorUnits'
-import { findDuplicatePayments, positions } from '../../../lib/money/position'
+import { findDuplicatePayments, heldPayers, positions } from '../../../lib/money/position'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 
@@ -64,8 +64,10 @@ export function carryOffers(source: CarrySource, me: string): Map<string, number
   )
   const offers = new Map<string, number>()
   if (inDoubt.has(me)) return offers
+  // What somebody owes only through money not yet confirmed is not carried: on the other trip it would be asked for.
+  const held = heldPayers(source)
   for (const p of openPayments(source, moved)) {
-    if ((p.from !== me && p.to !== me) || moved(p.from, p.to)) continue
+    if ((p.from !== me && p.to !== me) || moved(p.from, p.to) || held.has(p.from)) continue
     const other = p.from === me ? p.to : p.from
     if (inDoubt.has(other)) continue
     offers.set(other, (offers.get(other) ?? 0) + (p.to === me ? p.minor : -p.minor))

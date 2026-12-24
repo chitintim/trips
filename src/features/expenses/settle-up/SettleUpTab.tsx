@@ -770,7 +770,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     canMarkPaid: !!myRowToPay,
     canSayPaid,
     // not while my own payment is held back: writing another one down is not the next thing to do
-    canRecord: !settleOff && !moneyLocked && !myPaymentHeld,
+    canRecord: !settleOff && !moneyLocked && !myPaymentHeld && !(user && held.has(user.id)),
     canFreezeAfterTrip: showFreeze && canManageTrip && suggested.length > 0 && !freezeBlocked && !!trip.end_date && trip.end_date < todayLocal(),
   })
 

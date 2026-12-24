@@ -200,6 +200,11 @@ export interface TripSnapshot {
    * Each person's position (`positions`, lib/money/position.ts: waiting payments counted); only read on Finished trips.
    */
   balances?: Readonly<Record<string, number>>
+  /**
+   * The people who owe only because of money not yet confirmed (`heldPayers`, lib/money/position.ts): they are asked to pay nothing. Read while
+   * balances are frozen or the trip is finished.
+   */
+  held?: ReadonlyArray<string>
   /** Timeline events (travel-details events are recognised by metadata). */
   travelEvents: ReadonlyArray<SnapshotTravelEvent>
   /** Live and cancelled bookings (used to decide whether a decided winner still needs booking). */

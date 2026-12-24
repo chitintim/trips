@@ -8,6 +8,7 @@ import { getCurrencyExponent } from '../../../_shared/money/currencyExponent.ts'
 import { toMinorExact } from '../../../_shared/money/minorUnits.ts'
 import { computeMoney } from '../read/money.ts'
 import { loadData } from '../read/shared.ts'
+import { snapshotHeld } from '../../../_shared/todos/snapshot.ts'
 import { refuse, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
 import type { RecordPaymentBasis, RecordPaymentParams, RecordPaymentPreview } from './cards.ts'
 import { baseBasis, dayLabel, gate, isRealDate, line, note, onRoster, originsFor, parseInput, personRef, stableStringify, storeProposal, tripState, uuid } from './common.ts'
@@ -106,6 +107,10 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     return refuse(
       `That payment of ${formatMinor(amount, base)} is already recorded (a few minutes ago), so I have not suggested it again. Tell the person it is already recorded. If it was a second, separate payment, they can record it on Settle up. ${openSettle}`,
     )
+  }
+  // Nothing is offered to somebody who owes only because of money not yet confirmed (the rule Settle up offers by).
+  if (v.direction === 'i_paid' && snapshotHeld(data).has(from)) {
+    return refuse(`Nothing to pay back until the payment to you is settled, so I have not suggested one. If money has already gone, they can record it on Settle up. ${openSettle}`)
   }
   const net = computeMoney(data).result.balances.find((b) => b.userId === from)?.netBalanceMinor ?? 0
   const pending = waiting.reduce((a, s) => a + (s.from_user_id === from ? toMinorExact(s.amount, base) : s.to_user_id === from ? -toMinorExact(s.amount, base) : 0), 0)

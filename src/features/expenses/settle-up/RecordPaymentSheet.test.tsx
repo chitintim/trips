@@ -43,6 +43,15 @@ beforeEach(() => {
 })
 
 describe('RecordPaymentSheet', () => {
+  it('fills nothing in for somebody who owes only because of money not yet confirmed (147 HP 1)', async () => {
+    h.settlements = [{ id: 'w1', from_user_id: 'sam', to_user_id: 'me', amount: 40, currency: 'GBP', status: 'marked_paid', created_at: '2026-08-02T10:00:00Z' }]
+    ui()
+    await waitFor(() => expect(screen.getByLabelText('Who did you pay?')).toBeTruthy())
+    expect((screen.getByLabelText('Who did you pay?') as HTMLSelectElement).value).toBe('')
+    expect((screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value).toBe('')
+    h.settlements = []
+  })
+
   it('says what it will record once a person and an amount are chosen, and records it with one tap', async () => {
     supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's1', status: 'marked_paid', amount: 40, from_user_id: 'me', to_user_id: 'sam', replayed: false, owes_minor: 4000 }, error: null })
     const onClose = vi.fn()

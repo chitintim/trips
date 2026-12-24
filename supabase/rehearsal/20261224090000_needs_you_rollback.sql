@@ -1,7 +1,7 @@
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
--- ROLLBACK of 20261224090000_needs_you: my_dashboard() exactly as 20261223110000_trip_lifecycle defines it (md5 67412c9d721dedd3b51d931650559fb7). Nothing else to undo: no table,
+-- ROLLBACK of 20261224090000_needs_you: my_dashboard() exactly as 20261223110000_trip_lifecycle defines it (md5 67412c9d721dedd3b51d931650559fb7). The helper my_pay_held(), which only the newer my_dashboard() calls, is dropped. No table,
 -- index or other function changed. The front end works with either version (without "attention_items" a card says only "Needs you"). RE-RUNNABLE.
 
 CREATE OR REPLACE FUNCTION public.my_dashboard()
@@ -139,6 +139,7 @@ AS $$
   -- a trip I left is gone from my list even when I made it (the creator can still open the row); a site admin keeps seeing every trip
   WHERE NOT EXISTS (SELECT 1 FROM public.trip_participants x, me WHERE x.trip_id = t.id AND x.user_id = me.uid AND NOT x.active AND x.left_at IS NOT NULL AND NOT coalesce(public.is_admin(me.uid), false))
 $$;
+DROP FUNCTION IF EXISTS public.my_pay_held(uuid);
 REVOKE ALL ON FUNCTION public.my_dashboard() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.my_dashboard() TO authenticated, service_role;
 COMMENT ON FUNCTION public.my_dashboard() IS 'The dashboard in one call: every trip the caller can see with their own place, head counts and a simplified "needs you" number (not the full to-do engine). Runs with the caller''s rights.';

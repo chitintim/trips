@@ -14,6 +14,7 @@ const st = (over: Partial<Settlement>): Settlement => ({ trip_id: TRIP, from_use
 
 function reader(over: Partial<NudgeReader> = {}): NudgeReader {
   return {
+    held: () => Promise.resolve(false),
     participant: (_t, u) => Promise.resolve(u === ANA ? { active: true, confirmation_status: 'pending' } : u === 'gone' ? { active: false, confirmation_status: null } : null),
     settlement: () => Promise.resolve(st({})),
     expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: 'Dinner', amount: 80, currency: 'EUR', status: 'unallocated' }),

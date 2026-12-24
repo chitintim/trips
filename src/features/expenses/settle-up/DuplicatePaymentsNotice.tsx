@@ -30,6 +30,7 @@ function formatDate(iso: string | null | undefined): string {
   return iso ? `${formatDateTime(iso, deviceZone())} (your time)` : 'unknown date'
 }
 
+import { countWord } from '../../../lib/todos/copy'
 /**
  * Read-only detection of payments that look recorded twice (same pair, amount
  * and currency, both past 'suggested'), with an organizer-only action that
@@ -75,7 +76,7 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
 
   return (
     <Card className="space-y-4" id="duplicate-payments" tabIndex={-1}>
-      <h3 className="text-body font-semibold text-[var(--text-primary)]">Is this one payment or two?</h3>
+      <h3 className="text-body font-semibold text-[var(--text-primary)]">Is this one payment or {countWord(Math.max(...groups.map((g) => g.rows.length)))}?</h3>
 
       {groups.map((g) => {
         const removableRows = g.rows.filter((r) => removable(g, r))
@@ -107,8 +108,8 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
             )}
             <Note>
               {canRemove
-                ? `These look the same. If it was one payment, take the extra one off here. If it was two, ${receiver} can confirm both.`
-                : `These look the same. If it was one payment, an organiser can take the extra one off. If it was two, ${receiver} can confirm both.`}
+                ? `These look the same. If it was one payment, take the extra ${g.rows.length > 2 ? 'ones' : 'one'} off here. If it was ${countWord(g.rows.length)}, ${receiver} can confirm ${g.rows.length > 2 ? 'them all' : 'both'}.`
+                : `These look the same. If it was one payment, an organiser can take the extra ${g.rows.length > 2 ? 'ones' : 'one'} off. If it was ${countWord(g.rows.length)}, ${receiver} can confirm ${g.rows.length > 2 ? 'them all' : 'both'}.`}
             </Note>
             {counted && <Note>{counted}</Note>}
             {maybeTwo(g) && <Note tone="warn">{maybeTwoLine(shortNameOf(g.from))}</Note>}

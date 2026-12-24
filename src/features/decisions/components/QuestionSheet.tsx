@@ -1,5 +1,6 @@
+import { PriceByParts } from './PriceByParts'
 import { Fragment, useState } from 'react'
-import { Badge, Button, Disclosure, Icon, Modal, PriceTag, SheetDone } from '../../../components/ui'
+import { Badge, Button, Disclosure, Icon, Modal, SheetDone } from '../../../components/ui'
 import { useSections, useVotes, useQuestionPasses, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useActions } from '../../../lib/queries/useActions'
@@ -101,7 +102,7 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
               <div className="min-w-0 flex-1">
                 <p className="break-words text-body font-medium text-[var(--text-primary)]">{readableTitle(card.decided.title).text}</p>
                 <TitleLink title={card.decided.title} />
-                {price && <PriceTag price={price} />}
+                {price && <PriceByParts price={price} />}
                 {note && <p className="text-meta text-[var(--text-secondary)]">{note}</p>}
               </div>
             </div>

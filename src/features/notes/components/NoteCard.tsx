@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { IconButton, Markdown } from '../../../components/ui'
 import { CopyText } from '../../../components/ui/CopyText'
 import { NOTE_TYPE_CONFIG, formatRelativeTime } from '../lib/noteSorting'
@@ -21,14 +22,16 @@ export function NoteCard({ note, canDelete, onDelete, copy = false }: NoteCardPr
   const saving = isOptimisticId(note.id)
 
   return (
-    <div className="flex items-start gap-2 row-line p-4">
-      <div className="min-w-0 flex-1 space-y-1">
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-4 row-line p-4">
+      <div className="text-room space-y-1">
         <p className="break-words text-meta text-[var(--text-muted)]">
-          <span className="font-semibold text-[var(--text-primary)]">{note.user?.full_name || 'Someone'}</span>
-          {' · '}
-          {NOTE_TYPE_CONFIG[note.note_type].label}
-          {' · '}
-          {saving ? 'Saving…' : formatRelativeTime(note.created_at)}
+          <MetaText
+            parts={[
+              <span className="font-semibold text-[var(--text-primary)]">{note.user?.full_name || 'Someone'}</span>,
+              NOTE_TYPE_CONFIG[note.note_type].label,
+              saving ? 'Saving…' : formatRelativeTime(note.created_at),
+            ]}
+          />
         </p>
         {/* A web address may break anywhere it has to; a link made of words breaks between them, like any words. */}
         <Markdown className="break-words text-body text-[var(--text-primary)] [&_a]:[overflow-wrap:anywhere] [&_a]:[word-break:normal]">{note.content}</Markdown>
@@ -38,7 +41,7 @@ export function NoteCard({ note, canDelete, onDelete, copy = false }: NoteCardPr
           </div>
         )}
       </div>
-      {canDelete && <IconButton icon="delete" label="Delete note" tone="danger" disabled={saving} onClick={() => onDelete(note)} className="-mr-2 -mt-2" />}
+      {canDelete && <IconButton icon="delete" label="Delete note" tone="danger" disabled={saving} onClick={() => onDelete(note)} className="-mr-2 -mt-2 ml-auto" />}
     </div>
   )
 }

@@ -77,12 +77,11 @@ describe.each([
 
 describe('when to pay', () => {
   const at = (kind: string, headline: string, hasExpenses = true, square = false) => ({ kind, view: { headline, square }, hasExpenses })
-  const base = { frozen: false, organisers: ['Olivia', 'Marcus'], viewerOrganises: false }
+  const base = { frozen: false }
 
-  it('quotes Money’s figure and says who freezes', () => {
-    expect(payLine({ ...base, position: at('owe', 'You owe £1,205.45') })).toEqual({ text: 'You owe £1,205.45. Pay any time, or once Olivia or Marcus freezes balances', owes: true })
-    expect(payLine({ ...base, viewerOrganises: true, position: at('owe', 'You owe £3.00') }).text).toBe('You owe £3.00. Pay any time, or once you freeze balances')
-    expect(payLine({ ...base, organisers: [], position: at('owe', 'You owe £3.00') }).text).toBe('You owe £3.00. Pay any time, or once the organiser freezes balances')
+  it('quotes Money’s figure and says it can be paid now, or that it is final', () => {
+    expect(payLine({ ...base, position: at('owe', 'You owe £1,205.45') })).toEqual({ text: 'You owe £1,205.45. You can pay now, and if expenses change later, only the difference is left.', owes: true })
+    expect(payLine({ frozen: true, position: at('owe', 'You owe £3.00') }).text).toBe('You owe £3.00. The amounts are final, so pay when you’re ready.')
   })
 
   it('has nothing to ask when nothing is owed', () => {

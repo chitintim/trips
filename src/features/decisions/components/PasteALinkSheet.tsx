@@ -162,6 +162,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
           }}
         >
           <Input
+            id="paste-link"
             // Not type="url": the browser's own check would refuse "www.villa.com" before ours runs.
             type="text"
             inputMode="url"
@@ -180,7 +181,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
             fullWidth
             autoFocus
           />
-          <Button type="submit" variant={preview ? 'secondary' : 'primary'} isLoading={loading} missing={url.trim() ? null : { text: 'Paste a link first.' }}>
+          <Button type="submit" variant={preview ? 'secondary' : 'primary'} isLoading={loading} missing={url.trim() ? null : { text: 'Paste a link first.', field: 'paste-link' }}>
             Fetch
           </Button>
         </form>

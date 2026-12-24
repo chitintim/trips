@@ -144,7 +144,7 @@ test('a place nobody gave: the card says why there are no codes', async ({ page,
   give(mock, null)
   await p.goto(J)
   await loaded(p)
-  await expect(essentials(p)).toContainText('An organiser has to give you your place before you can see door codes, tickets and how to pay people.')
+  await expect(essentials(p)).toContainText("an organiser still needs to give you a place. Once they have, door codes, tickets and how to pay people show here.")
 })
 
 test('on the trip the debt is said once, with who it goes to, and Add expense says what happens without signal', async ({ page, mock, context }) => {
@@ -154,9 +154,9 @@ test('on the trip the debt is said once, with who it goes to, and Add expense sa
   await expect(p.getByRole('region', { name: 'Money' })).toContainText('You owe £1,205.45 to Olivia')
   await expect(p.getByText(/You owe £/)).toHaveCount(1)
   await expect(p.getByTestId('cost-pay')).toHaveCount(0)
-  await expect(p.getByText('No signal: it is kept on this phone until you add it.')).toHaveCount(0)
+  await expect(p.getByText('It is kept on this phone until you add it.')).toHaveCount(0)
   await context.setOffline(true)
-  await expect(p.getByText('No signal: it is kept on this phone until you add it.')).toBeVisible()
+  await expect(p.getByText('It is kept on this phone until you add it.')).toBeVisible()
   await expect(p.getByRole('button', { name: 'Add expense', exact: true })).toBeEnabled()
 })
 
@@ -196,3 +196,18 @@ test('with a booked stay as well, the card is still under 45% of the screen', as
   expect(below.y - (above.y + above.height), 'the heading’s button and "Directions" stand apart').toBeGreaterThanOrEqual(8)
   expect((await essentials(p).boundingBox())!.height).toBeLessThanOrEqual(844 * 0.45)
 })
+
+// 142 section 5.5: under 600px of height the card keeps where you sleep and how you get in; bookings and tomorrow are said elsewhere.
+for (const [who, id, most] of [['a member', P.priya, 0.5], ['an organiser, with "Add a code or number"', P.olivia, 0.6]] as const) {
+  test(`on a small phone the card is at most ${most * 100}% of the window for ${who}`, async ({ page, mock }) => {
+    const p = await sessionPage(page, mock, id, 'during')
+    await p.setViewportSize({ width: 320, height: 568 })
+    give(mock, [CODE, { id: '00000000-0000-4000-8000-000000009003', kind: 'wifi', label: 'Wi-Fi', value: 'sakura2027' }])
+    await p.goto(J)
+    await loaded(p)
+    await expect(essentials(p)).toContainText('sakura2027')
+    await expect(essentials(p)).toContainText('Where we’re staying')
+    await expect(essentials(p)).not.toContainText(/Arriving today|Tomorrow|Ref /)
+    expect((await essentials(p).boundingBox())!.height).toBeLessThanOrEqual(568 * most)
+  })
+}

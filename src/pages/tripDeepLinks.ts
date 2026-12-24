@@ -211,7 +211,7 @@ export const DEEP_LINK_TOASTS = {
   bring: "That bring-list item isn't on the list any more.",
   payment: "That payment isn't there any more.",
   claim: "That receipt isn't there any more.",
-  claimClosed: "Claiming isn't open for that receipt.",
+  claimClosed: "Claiming isn't open for that receipt.", // copy-ok: no agreed wording yet, reported
   item: "That item isn't on the plan any more.",
   rsvp: "You're not on this trip's list of who's coming.",
   /** decide: / book: for a question already decided / option already booked (or book: from a viewer who can't manage the trip). */

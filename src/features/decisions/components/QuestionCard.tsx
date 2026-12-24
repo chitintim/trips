@@ -1,6 +1,7 @@
+import { PriceByParts } from './PriceByParts'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useId, useState, type ReactNode } from 'react'
-import { Badge, Button, Icon, PriceTag } from '../../../components/ui'
+import { Badge, Button, Icon } from '../../../components/ui'
 import type { OptionWithSelections, SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { Trip } from '../../../types'
 import { useParticipants } from '../../../lib/queries/useTrip'
@@ -123,7 +124,7 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
     if (!decidedOption) return null
     if (renderPrice) return renderPrice(decidedOption, section)
     const p = priceOf(decidedOption)
-    return p ? <PriceTag price={p} className="w-full" /> : null
+    return p ? <PriceByParts price={p} className="w-full" /> : null
   })()
 
   return (

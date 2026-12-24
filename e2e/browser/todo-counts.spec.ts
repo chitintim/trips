@@ -21,7 +21,7 @@ test.describe('the to-do count', () => {
       const badge = Number((await tab.getAttribute('aria-label'))!.match(/, (\d+) to-dos?/)![1])
 
       const main = page.locator('#root main')
-      // What the first card stands for, the "Your to-dos" heading and the organiser's to-do rows add up to the tab.
+      // The "Your to-dos" heading and the organiser's to-do rows add up to the tab; with no heading, the first card holds them.
       const shown = async () => {
         const card = main.getByTestId('where-you-stand')
         const inCard = (await card.count()) ? Number(await card.getAttribute('data-todo-count')) : 0
@@ -29,7 +29,9 @@ test.describe('the to-do count', () => {
         const yours = (await heading.count()) ? Number((await heading.first().textContent())!.match(/\d+/)?.[0] ?? 0) : 0
         const organising = main.getByRole('region', { name: 'Organising' })
         const jobs = (await organising.count()) ? await organising.getByRole('button', { name: /^(Decide|Book|Invite|Ask the group|Freeze|Close answers|Tie|A place is free)/ }).count() : 0
-        return inCard + yours + jobs
+        // The heading holds every to-do of one's own, the card's included ("N to-dos are above"); a job the card stands for is the organiser's.
+        const jobInCard = (await card.count()) && (await card.getAttribute('data-next')) === 'organiser' ? inCard : 0
+        return (yours || inCard - jobInCard) + jobInCard + jobs
       }
       await expect.poll(shown, { message: 'what Today shows adds up to the tab' }).toBe(badge)
       await expect(main.getByText(/to-dos in all:/)).toHaveCount(0)

@@ -10,6 +10,7 @@ import { cancellationsSoon } from '../lib/useUrgentOrganiserRow'
 import { organisingList, type ConsoleViewName, type OrganisingAction } from '../lib/organisingList'
 import { useDatesWinner } from '../lib/useDatesWinner'
 import { useStageSuggestion } from '../lib/useStageSuggestion'
+import { LateMeta } from '../../actions/components/LateMeta'
 import { OrganiserCodesRow } from '../../essentials/components/OrganiserCodesRow'
 import type { Trip, TripStatus } from '../../../types'
 
@@ -87,8 +88,9 @@ export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsol
             key={row.id}
             leading={<Icon name={row.icon} />}
             title={row.title}
-            meta={row.meta}
-            metaTone={row.tone}
+            // An organiser's late job is one any organiser can do: its words are not in the colour that means "you".
+            meta={row.tone === 'danger' && row.meta ? <LateMeta text={row.meta} own={false} /> : row.meta}
+            metaTone={row.tone === 'danger' ? 'muted' : row.tone}
             onClick={() => run(row.action)}
             aria-haspopup={row.action.type === 'link' ? undefined : 'dialog'}
           />

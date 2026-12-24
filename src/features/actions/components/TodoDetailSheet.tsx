@@ -38,7 +38,7 @@ export function TodoDetailSheet({ view, participants, viewer, holding, busy, onC
               text={[who, view.mode === 'everyone' ? doneCountLabel(view.doneIds.length, view.total) : null, view.done ? 'Done' : null, !view.done && chip ? chip.label : null].filter(Boolean).join(' · ')}
             />
           </p>
-          {view.mode === 'everyone' && left.length > 0 && !view.done && <p className="break-words text-meta text-[var(--text-muted)]">{leftLabel(left)}</p>}
+          {view.mode === 'everyone' && left.length > 0 && !view.done && <p className="break-words text-meta text-[var(--text-muted)]">{leftLabel(left, viewer.isOrganizer)}</p>}
           {view.sectionId && <p className="text-meta text-[var(--text-muted)]">{view.noLongerNeeded ? NO_LONGER_NEEDED : TICKS_WHEN_ANSWERED}</p>}
         </div>
         {view.notes && <LinkifiedText as="p" text={view.notes} className="break-words text-body text-[var(--text-secondary)]" />}

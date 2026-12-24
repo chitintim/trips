@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { formatDay } from '../../../lib/time'
 import { readableTitle } from '../../../lib/readableTitle'
 import { offerable } from '../../../lib/deletedMember'
@@ -267,13 +268,21 @@ function ManageBody({
             <>
               {(scheduledEvent || followup || booking) && (
                 <ul className="space-y-1 text-meta text-[var(--text-secondary)]" aria-label="What has been done with this answer">
-                  {scheduledEvent && <li>On the plan · {formatDay(scheduledEvent.event_date)}</li>}
+                  {scheduledEvent && (
+                    <li>
+                      <MetaText parts={['On the plan', formatDay(scheduledEvent.event_date)]} />
+                    </li>
+                  )}
                   {followup && (
                     <li className="break-words">
                       {followup.completed_at ? 'Done' : 'To-do'}: {followup.title}
                     </li>
                   )}
-                  {booking && <li className="break-words">Booked{booking.confirmation_ref ? ` · ref ${booking.confirmation_ref}` : ''}</li>}
+                  {booking && (
+                    <li className="break-words">
+                      <MetaText parts={['Booked', booking.confirmation_ref ? `ref ${booking.confirmation_ref}` : null]} />
+                    </li>
+                  )}
                 </ul>
               )}
 
@@ -285,7 +294,7 @@ function ManageBody({
                   {available
                     .filter((a) => a.tone === 'primary')
                     .map((a) => (
-                      <div key={a.id} className="space-y-1">
+                      <div key={a.id} className="space-y-2">
                         <Button fullWidth onClick={() => run(a)}>
                           {a.label}
                         </Button>
@@ -328,7 +337,7 @@ function ManageBody({
               {available
                 .filter((a) => a.tone === 'danger')
                 .map((a) => (
-                  <div key={a.id} className="space-y-1">
+                  <div key={a.id} className="space-y-2">
                     <Button variant="danger-quiet" fullWidth onClick={() => run(a)}>
                       {a.label}
                     </Button>
@@ -459,7 +468,7 @@ function ManageBody({
             <Button variant="secondary" onClick={closeChild} disabled={deleteQuestion.isPending}>
               Keep it
             </Button>
-            <Button variant="danger" onClick={handleDelete} isLoading={deleteQuestion.isPending} missing={deleteQuestion.deleteAvailable ? null : { text: 'Not available yet.' }}>
+            <Button variant="danger" onClick={handleDelete} isLoading={deleteQuestion.isPending} blocked={deleteQuestion.deleteAvailable ? null : { text: 'Not available yet.' }}>
               Delete question
             </Button>
           </div>

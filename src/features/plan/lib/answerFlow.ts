@@ -91,7 +91,7 @@ export function summariseFlow(ids: ReadonlyArray<string>, records: Readonly<Reco
       closed,
       skippedIds,
       headline: `${plural(skippedIds.length, 'question still needs', 'questions still need')} your answer`,
-      detail: bits.length ? `${bits.join(', ')}.` : 'You skipped every question.',
+      detail: bits.length ? `${bits.join(', ')}.` : "They'll be here when you're ready.",
     }
   }
   return {

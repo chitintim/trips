@@ -1,5 +1,5 @@
 import { zoneTimeLabel } from '../../../../lib/time'
-import { Chip, Input, SegmentedControl, Select, TextArea } from '../../../../components/ui'
+import { Chip, Input, SegmentedControl, Select, TextArea, CheckRow } from '../../../../components/ui'
 import { FREQUENT_CURRENCIES } from '../../../../lib/money'
 import { PRICING_CHOICES } from '../../../decisions/lib/optionPricingForm'
 import { PRICE_BASIS_HELP } from '../../../../lib/cost/priceBasis'
@@ -85,13 +85,13 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
         <Input label="Answer by (optional)" type="datetime-local" value={values.answerBy} onChange={(e) => onChange({ answerBy: e.target.value })} helperText={`On the trip's clock (${zoneTimeLabel(zone)}).`} />
 
         {isGroup && (
-          <label className="flex min-h-11 cursor-pointer items-start gap-3">
-            <input type="checkbox" checked={values.hideResults} onChange={(e) => onChange({ hideResults: e.target.checked })} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-            <span className="text-body text-[var(--text-primary)]">
-              Don’t show counts until it’s decided or the answer-by time passes
-              <span className="block text-meta text-[var(--text-muted)]">Off by default: people see how the group is leaning.</span>
-            </span>
-          </label>
+          <CheckRow
+            type="checkbox"
+            checked={values.hideResults}
+            onChange={(hideResults) => onChange({ hideResults })}
+            title="Don’t show counts until it’s decided or the answer-by time passes"
+            hint="Off by default: people see how the group is leaning."
+          />
         )}
 
         {options.length >= 2 && (

@@ -1,5 +1,6 @@
 /** Pure: how Today draws the engine's to-dos. Nothing here filters the count. */
 import type { IconName } from '../../../components/ui'
+import { formatDayMonth } from '../../../lib/todos/copy'
 import type { Todo, TodoKind } from '../../../lib/todos/types'
 
 export const TODAY_ROWS = 4
@@ -14,12 +15,19 @@ export function overdueFirst<T extends Pick<Todo, 'overdue'>>(todos: ReadonlyArr
   return [...todos.filter((t) => t.overdue), ...todos.filter((t) => !t.overdue)]
 }
 
-/** The second line, which always says so in words when it is late (the colour never carries it alone). */
-export function todoMeta(todo: Pick<Todo, 'subtitle' | 'overdue'>): string | undefined {
-  if (!todo.overdue) return todo.subtitle ?? undefined
-  if (todo.subtitle && /overdue|deadline passed/i.test(todo.subtitle)) return todo.subtitle
-  return todo.subtitle ? `Overdue · ${todo.subtitle}` : 'Overdue'
+/** The second line. A late one with nothing else to say says which day has gone (the colour never carries it alone). */
+export function todoMeta(todo: Pick<Todo, 'subtitle' | 'overdue' | 'due'> & Partial<Pick<Todo, 'kind' | 'title'>>): string | undefined {
+  // A receipt's name is not said twice: where the title holds it, the second line does not repeat it.
+  if (todo.subtitle && todo.kind === 'claim' && todo.title) {
+    const rest = todo.subtitle.split(' · ').filter((part) => !todo.title!.includes(part))
+    return rest.join(' · ') || undefined
+  }
+  if (todo.subtitle) return todo.subtitle
+  return todo.overdue && todo.due ? `Was due ${formatDayMonth(todo.due.slice(0, 10))}` : undefined
 }
+
+/** A to-do for the whole group is not marked in the colour that means "you". */
+export const isOwnTodo = (todo: Pick<Todo, 'subtitle'>): boolean => !/^everyone\b/i.test(todo.subtitle ?? '')
 
 /** Which table a task lives in, read from its own link: the two have different tick hooks. */
 export function tickTarget(todo: Pick<Todo, 'kind' | 'link'>): { table: 'action' | 'checklist'; id: string } | null {

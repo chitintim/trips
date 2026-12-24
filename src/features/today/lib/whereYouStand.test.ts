@@ -22,12 +22,12 @@ describe('line 1: how you stand', () => {
     [{ status: 'waitlist', waitlistPosition: 2 }, "You're 2nd on the waitlist"],
     [{ status: 'pending' }, null],
     [{ trackingOn: false }, null],
-    [{ status: 'waitlist', offerEndsAt: '2027-01-23T14:00:00Z' }, 'A place is yours until Sat 23 Jan, 14:00'],
+    [{ status: 'waitlist', offerEndsAt: '2027-01-23T14:00:00Z' }, "There's a place for you until Sat 23 Jan, 14:00"],
   ])('%o', (input, words) => expect(standingLine({ ...base, ...input })).toBe(words))
 
   it("gives the reader's own time first when their clock differs", () => {
     vi.stubEnv('TZ', 'Asia/Hong_Kong')
-    expect(standingLine({ ...base, status: 'waitlist', offerEndsAt: '2027-01-23T14:00:00Z' })).toBe('A place is yours until Sat 23 Jan, 22:00 your time (14:00 in the UK)')
+    expect(standingLine({ ...base, status: 'waitlist', offerEndsAt: '2027-01-23T14:00:00Z' })).toBe("There's a place for you until Sat 23 Jan, 22:00 your time (14:00 in the UK)")
     vi.stubEnv('TZ', 'Europe/London')
   })
 

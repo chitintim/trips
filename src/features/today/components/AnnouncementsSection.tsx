@@ -1,6 +1,7 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { Button, Card, Disclosure, Icon, Modal, Section, Skeleton, useToast } from '../../../components/ui'
+import { Button, Card, Disclosure, Icon, Modal, Section, Skeleton, useToast, CardFoot } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useNotes, useDeleteNote } from '../../../lib/queries/useNotes'
 import { NoteCard, NoteComposer, sortNotesForDisplay } from '../../notes'
@@ -22,7 +23,9 @@ export interface AnnouncementsSectionProps {
 export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, onTrip = false }: AnnouncementsSectionProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
-  const { data: notes, isLoading, isError, refetch } = useNotes(trip.id)
+  const notesQuery = useNotes(trip.id)
+  const { data: notes, refetch } = notesQuery
+  const view = loadView(notesQuery)
   const deleteNote = useDeleteNote(trip.id)
 
   const readOnly = !!tripWriteState(trip).readOnly
@@ -60,18 +63,18 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
 
   // Stays in place behind the composer sheet, so focus has somewhere to come back to.
   const post = !readOnly && (
-    <div className="inset-line flex justify-end px-2 py-1">
+    <CardFoot className="!justify-end">
       <Button write size="sm" variant="quiet" leftIcon={<Icon name="add" size={20} />} onClick={openComposer}>
         Post a note
       </Button>
-    </div>
+    </CardFoot>
   )
 
-  const list = isLoading ? (
+  const list = view === 'loading' ? (
     <div className="p-4">
       <Skeleton variant="list" lines={1} />
     </div>
-  ) : isError ? (
+  ) : view === 'failed' ? (
     <div className="space-y-3 p-4">
       <p className="text-body text-[var(--text-primary)]">Couldn't load this trip's notes.</p>
       <Button variant="secondary" onClick={() => refetch()}>
@@ -95,7 +98,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
         <Modal isOpen onClose={() => setPendingDelete(null)} size="sm" title="Delete this note?">
           <div className="space-y-4">
             <p className="text-body text-[var(--text-secondary)]">This can't be undone.</p>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               <Button fullWidth variant="secondary" onClick={() => setPendingDelete(null)}>
                 Keep it
               </Button>
@@ -110,7 +113,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
   )
 
   if (lookingBack) {
-    if (!isLoading && !isError && sorted.length === 0 && !composerOpen) return null
+    if (view === 'ready' && sorted.length === 0 && !composerOpen) return null
     return (
       <div id={NOTES_ANCHOR} className="row-line">
         <Disclosure
@@ -131,7 +134,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
     )
   }
 
-  if (readOnly && !isLoading && !isError && sorted.length === 0) return null
+  if (readOnly && view === 'ready' && sorted.length === 0) return null
 
   return (
     <Section

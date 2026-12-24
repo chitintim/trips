@@ -1,3 +1,4 @@
+import { loadView } from '../../lib/queries/loadView'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Input, Modal, Skeleton } from '../../components/ui'
@@ -87,7 +88,7 @@ export function CalendarLinkPanel({
         {tripId ? 'See this trip' : 'See all your trips'} in your own calendar app: your travel, the plan, stays, answer-by dates and your to-dos. It updates by itself. No costs or notes are
         included.
       </p>
-      {links.isError && (
+      {loadView(links) === 'failed' && links.error && (
         <Banner tone="danger" role="alert" action={<Button type="button" size="sm" variant="secondary" onClick={() => links.refetch()}>Try again</Button>}>
           {links.error.message}
         </Banner>
@@ -123,7 +124,7 @@ export function CalendarLinkPanel({
         </p>
       )}
 
-      {links.isSuccess && !current && readOnly && <p className="text-[var(--text-primary)]">This trip is archived, so a new link can’t be made.</p>}
+      {links.data !== undefined && !current && readOnly && <p className="text-[var(--text-primary)]">This trip is archived, so a new link can’t be made.</p>}
       {current && !shown && !readOnly && !confirmNew && <p>{NEW_LINK_WARNING}</p>}
 
       {message && <p role="status" className="font-medium text-[var(--text-primary)]">{message}</p>}
@@ -150,7 +151,7 @@ export function CalendarLinkPanel({
     footer = (
       <div className="space-y-3">
         <p className="text-body font-medium text-[var(--text-primary)]">Make a new link? The old one is turned off.</p>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <Button type="button" variant="secondary" fullWidth onClick={() => setConfirmNew(false)}>Keep the old one</Button>
           <Button type="button" variant="danger" fullWidth onClick={make}>Make new link</Button>
         </div>
@@ -160,7 +161,7 @@ export function CalendarLinkPanel({
     footer = (
       <div className="space-y-3">
         <p className="text-body font-medium text-[var(--text-primary)]">Turn it off? Calendars using it stop updating.</p>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <Button type="button" variant="secondary" fullWidth onClick={() => setConfirmOff(false)}>Keep it</Button>
           <Button type="button" variant="danger" fullWidth onClick={off}>Turn off</Button>
         </div>
@@ -176,7 +177,7 @@ export function CalendarLinkPanel({
         </div>
       </div>
     )
-  } else if (links.isSuccess && !shown && !readOnly) {
+  } else if (links.data !== undefined && !shown && !readOnly) {
     footer = <Button type="button" variant="primary" fullWidth onClick={make}>Make my calendar link</Button>
   }
 

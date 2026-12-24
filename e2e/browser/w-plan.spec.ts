@@ -147,7 +147,7 @@ test('the item sheet prints the address with Copy, copies the reference and shar
   await sheet.getByRole('button', { name: 'Share', exact: true }).click()
   const message = page.getByRole('dialog', { name: 'Share' }).getByRole('textbox', { name: 'Message' })
   await expect(message).toHaveValue(new RegExp(`09:00 Avalanche safety course, Villa Shirakaba, ${ADDRESS}`))
-  await expect(message).toHaveValue(/References are left out\. Open the trip to see them\./)
+  await expect(message).toHaveValue(/(Booking numbers and codes aren't in this message\. They're in the app:|The latest is in the app:)\nhttp/)
   await expect(message).not.toHaveValue(/AVY-55/)
 })
 
@@ -191,7 +191,7 @@ test('a new time is said, with a message to the group; a new title is not', asyn
   await editor.getByLabel('Start time').fill('10:00')
   await editor.getByRole('button', { name: 'Save event' }).click()
   await page.getByRole('button', { name: 'Tell the group' }).click()
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Change to Alpine Planning: Avalanche safety course is now Tue 26 Jan, 10:00 \(was 09:00\)\. http/)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Avalanche safety course on Alpine Planning is now Tue 26 Jan, 10:00 \(it was 09:00\)\.\nhttp/)
 })
 
 test('somebody else moves the event while it is being edited: it is said, and nothing is overwritten unseen', async ({ page, mock }) => {
@@ -242,7 +242,7 @@ test('deleting an entry others are on offers to tell the group', async ({ page, 
   await page.getByRole('dialog', { name: 'Lift pass pickup' }).getByRole('button', { name: 'Delete' }).click()
   await page.getByRole('dialog', { name: 'Delete "Lift pass pickup"?' }).getByRole('button', { name: 'Delete' }).click()
   await page.getByRole('button', { name: 'Tell the group' }).click()
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Change to Alpine Planning: Lift pass pickup on Tue 26 Jan at 11:00 is off\. http/)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Lift pass pickup on Alpine Planning, Tue 26 Jan at 11:00, is off\.\nhttp/)
 })
 
 test('somebody else gives the entry a place while one is being picked: theirs is kept, and it is said', async ({ page, mock }) => {

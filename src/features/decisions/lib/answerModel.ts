@@ -586,7 +586,11 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
       mySummary = `Your ranking: ${ordered.map((r) => `${ordinal(r.rank ?? 1)} ${r.title}`).join(', ')}`
     } else {
       const picked = rows.filter((r) => r.selected).map((r) => r.dateLabel ?? r.title)
-      mySummary = `${picked.length > 1 ? 'Your answers' : 'Your answer'}: ${picked.join(', ')}`
+      const winnerId = section.status === 'completed' ? resolveWinner(toWinnerInput(section, live), scopedVotes).optionId : null
+      const winner = rows.find((r) => r.optionId === winnerId)
+      // Once it is decided, what the group chose comes before what this person had picked (141 T35).
+      if (winner) mySummary = winner.selected ? PICKED_TOO : `The group chose ${winner.dateLabel ?? winner.title}. You'd picked ${picked.join(', ')}.`
+      else mySummary = `${picked.length > 1 ? 'Your answers' : 'Your answer'}: ${picked.join(', ')}`
     }
   }
 
@@ -679,6 +683,15 @@ export function ownRowsToItems(rows: ReadonlyArray<OwnRow>): OwnItemInput[] {
     endDate: r.endDate || null,
   }))
 }
+
+export const PICKED_TOO = 'You picked this too.'
+
+const toWinnerInput = (section: ModelSection, live: ReturnType<typeof liveOptions>) => ({
+  status: section.status,
+  metadata: section.metadata ?? null,
+  voting_method: section.voting_method ?? null,
+  options: live.map((o) => ({ id: o.id, status: o.status ?? 'available', order_index: o.order_index, created_at: o.created_at, metadata: o.metadata })),
+})
 
 /** "Your answer: Skis + boots × 2, Helmet · £86" */
 export function ownSummary(rows: ReadonlyArray<Pick<OwnRow, 'checked' | 'title' | 'quantity' | 'variant'>>, totalLabel: string | null): string {

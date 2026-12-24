@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMemo } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
@@ -14,7 +15,7 @@ export interface UseQuestionListResult {
   /** Option ids with a live booking (QuestionCard's Booked state). */
   bookedOptionIds: ReadonlySet<string>
   isLoading: boolean
-  isError: boolean
+  failed: boolean
   refetch: () => void
 }
 
@@ -27,6 +28,8 @@ export function useQuestionList(trip: Trip): UseQuestionListResult {
   const participantsQuery = useParticipants(trip.id)
   const bookingsQuery = useBookings(trip.id)
   const passesQuery = useQuestionPasses(trip.id)
+
+  const view = loadView(sectionsQuery, votesQuery, participantsQuery)
 
   const sections = useMemo(() => sectionsQuery.data ?? [], [sectionsQuery.data])
   const votes = votesQuery.data
@@ -64,8 +67,8 @@ export function useQuestionList(trip: Trip): UseQuestionListResult {
     sections,
     groups,
     bookedOptionIds,
-    isLoading: sectionsQuery.isLoading || votesQuery.isLoading || participantsQuery.isLoading,
-    isError: sectionsQuery.isError || votesQuery.isError || participantsQuery.isError,
+    isLoading: view === 'loading',
+    failed: view === 'failed',
     refetch: () => {
       sectionsQuery.refetch()
       votesQuery.refetch()

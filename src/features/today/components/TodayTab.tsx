@@ -22,7 +22,6 @@ import { KeptExpensesRow } from '../../expenses/quick-capture/KeptExpensesRow'
 import { LeftoverNoticeCard } from '../../organizer'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { useTodos } from '../../../lib/queries/useTodos'
-import { daysUntil } from '../../../lib/dates'
 import { tripZone, useNow, useTripToday } from '../../../lib/time'
 import { useSections, useVotes } from '../../../lib/queries/usePlanning'
 import { parseChaseSettings } from '../../organizer/lib/chaseSettings'
@@ -30,6 +29,7 @@ import { getWaitlistQueue, type QueueParticipant } from '../../people/lib/waitli
 import { keepFocusWhenItLeaves } from '../../actions/lib/keepFocus'
 import { TellTheGroup } from '../../notes'
 import { datesUndecided, datesYouSaid } from '../lib/datesWords'
+import { DEEP_LINKS } from '../../../lib/todos/copy'
 import { daysToStart, nextThing, remindersReach, standingLine, type NextThing } from '../lib/whereYouStand'
 import { useSetupListShown } from '../lib/setupList'
 import { useTickTodo } from '../lib/useTickTodo'
@@ -85,7 +85,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const [rsvpPreset, setRsvpPreset] = useState<RsvpAnswer | undefined>(undefined)
   const { canManageTrip } = useTripPermissions(trip)
   const organiser = isOrganizer || canManageTrip
-  const { todos: myTodos, held, info, isLoading: todosLoading, isError: todosError, snapshot } = useTodos(trip.id)
+  const { todos: myTodos, held, info, isLoading: todosLoading, snapshot } = useTodos(trip.id)
   const position = useMoneyPosition(trip)
   const { data: events } = useTimeline(trip.id)
   const today = useTripToday(trip)
@@ -170,7 +170,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       : null
   const next: NextThing | null = !hasCard
     ? null
-    : snapshot && !todosError
+    : snapshot
       ? nextThing({
           todos: myTodos,
           offer: !!offerEndsAt,
@@ -192,8 +192,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   }
 
   const undecided = datesUndecided(trip.chase_settings, sections, zone)
-  const setOff =
-    !underway && !finished && !undecided && daysUntil(trip.start_date, today) > 0 ? setOffLine(earliestOwnTravelDate(events ?? [], user?.id), trip.start_date, today) : null
+  const setOff = setOffLine({ events: events ?? [], userId: user?.id, start: trip.start_date, end: trip.end_date, undecided: !!undecided, stage: effectiveStage, today })
 
   const act = (thing: NextThing) => {
     if (thing.kind === 'offer') ask('in')
@@ -294,7 +293,8 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
             <Button fullWidth variant={addOutlined ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
               Add expense
             </Button>
-            {!online && <p className="text-center text-meta text-[var(--text-muted)]">No signal: it is kept on this phone until you add it.</p>}
+            {/* The banner over the page says "No signal", so this line does not say it again (142 section 5.1). */}
+            {!online && <p className="text-center text-meta text-[var(--text-muted)]">It is kept on this phone until you add it.</p>}
           </div>
         )}
         {!readOnly && <KeptExpensesRow trip={trip} />}
@@ -312,7 +312,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       <>
         {standingCard}
         <SettleStatusCard trip={trip} position={position} onNavigate={onNavigate} filled={!readOnly && !confirmFilled} waiting={info.some((i) => i.kind === 'settle_waiting')}
-          nothingLeft={!todosLoading && !todosError && myTodos.length === 0}
+          nothingLeft={!!snapshot && myTodos.length === 0}
           willEmail={willEmail}
         />
       </>
@@ -326,7 +326,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         <YourCostCard trip={trip} />
         <Section title="Looking back">
           <Card noPadding>
-            <Row leading={<Icon name="flag" />} title="The recap is ready" meta="Totals, superlatives and the story of the trip" onClick={onOpenRecap} />
+            <Row leading={<Icon name="flag" />} title="The recap is ready" meta="What it cost, the biggest day and the story of the trip" onClick={onOpenRecap} />
             <PlanNextTripRow trip={trip} bare />
             <AnnouncementsSection trip={trip} isOrganizer={organiser} lookingBack />
             <Row data-testid="all-todos-row" leading={<Icon name="todos" />} title="Shared to-do history" onClick={() => onOpenActions('actions')} />
@@ -358,7 +358,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <TripTop trip={trip} stage={effectiveStage} setOff={setOff} undecided={undecided} />
+      <TripTop trip={trip} stage={effectiveStage} setOff={setOff} onChangeTravel={readOnly ? undefined : () => navigate({ search: DEEP_LINKS.travelDetails() })} undecided={undecided} />
       {first}
       <SinceYouLooked trip={trip} />
       {!readOnly && <LeftoverNoticeCard tripId={trip.id} />}

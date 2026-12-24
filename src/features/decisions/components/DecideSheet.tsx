@@ -1,8 +1,9 @@
+import { datesUndecided } from '../../../lib/tripDates'
 import { useEffect, useMemo, useState } from 'react'
 import { readableTitle } from '../../../lib/readableTitle'
 import { offerable } from '../../../lib/deletedMember'
 import { useNavigate } from 'react-router-dom'
-import { Banner, Button, Input, Modal, OptionCard, Select, SelectionAvatars, useToast } from '../../../components/ui'
+import { Banner, Button, Input, Modal, OptionCard, Select, SelectionAvatars, useToast, CheckRow } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useVotes } from '../../../lib/queries/usePlanning'
@@ -30,13 +31,7 @@ export interface DecideSheetProps {
 function ToggleRow({ checked, onChange, title, hint, children }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint?: string; children?: React.ReactNode }) {
   return (
     <div>
-      <label className="flex min-h-11 cursor-pointer items-start gap-3">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-        <span className="min-w-0">
-          <span className="block text-body font-medium text-[var(--text-primary)]">{title}</span>
-          {hint && <span className="block text-meta text-[var(--text-muted)]">{hint}</span>}
-        </span>
-      </label>
+      <CheckRow type="checkbox" checked={checked} onChange={onChange} title={title} hint={hint} />
       {checked && children && <div className="mt-3 space-y-3">{children}</div>}
     </div>
   )
@@ -167,7 +162,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
       size="md"
       title="Decide"
       footer={
-        <Button fullWidth onClick={handleConfirm} isLoading={decide.isPending} missing={blocker ? { text: blocker } : null}>
+        <Button fullWidth onClick={handleConfirm} isLoading={decide.isPending} missing={blocker ? { text: blocker, field: blocker.includes('day') ? 'decide-plan' : blocker.includes('due date') ? 'decide-todo' : 'decide-winner' } : null}>
           {selected ? `Decide: ${readableTitle(selected.title).text}` : 'Decide'}
         </Button>
       }
@@ -184,7 +179,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
           </Banner>
         )}
 
-        <div role="radiogroup" aria-label="Winning option" className="space-y-2">
+        <div id="decide-winner" role="radiogroup" aria-label="Winning option" className="space-y-2">
           {activeOptions.map((option) => {
             const score = tallies.get(option.id)?.score ?? 0
             const voters = votersByOption.get(option.id) ?? []
@@ -226,10 +221,13 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
         <p className="text-meta text-[var(--text-muted)]">People were asked to {votingInstruction(method).toLowerCase()}.</p>
 
         <div className="space-y-3">
-          <ToggleRow checked={putOnPlan} onChange={(v) => patch({ plan: v })} title="Put it on the plan" hint={optionDate ? 'This option already has a date.' : 'Give the winner a day on the plan.'}>
-            <PlanWhenFields tripStart={trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={(v) => patch({ date: v })} onStartTimeChange={(v) => patch({ time: v })} />
+          <div id="decide-plan">
+            <ToggleRow checked={putOnPlan} onChange={(v) => patch({ plan: v })} title="Put it on the plan" hint={optionDate ? 'This option already has a date.' : 'Give the winner a day on the plan.'}>
+            <PlanWhenFields tripStart={datesUndecided(trip) ? undefined : trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={(v) => patch({ date: v })} onStartTimeChange={(v) => patch({ time: v })} />
           </ToggleRow>
-          <ToggleRow checked={bookTodo} onChange={(v) => patch({ todo: v })} title="Add a to-do to book it" hint="Someone gets “Book: …” on their list.">
+          </div>
+          <div id="decide-todo">
+            <ToggleRow checked={bookTodo} onChange={(v) => patch({ todo: v })} title="Add a to-do to book it" hint="Someone gets “Book: …” on their list.">
             <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               <Select
                 label="Who books it?"
@@ -241,6 +239,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
               <Input label="Book by (optional)" type="date" value={dueDate} onChange={(e) => patch({ due: e.target.value })} fullWidth />
             </div>
           </ToggleRow>
+          </div>
         </div>
       </div>
     </Modal>

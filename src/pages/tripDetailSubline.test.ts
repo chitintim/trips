@@ -4,6 +4,12 @@ import { tripDetailSubline } from './tripDetailSubline'
 const trip = { status: 'booking_details' as const, start_date: '2027-01-24', end_date: '2027-01-31', time_zone: 'Asia/Tokyo' }
 
 describe('tripDetailSubline', () => {
+  it('says the dates are not decided, at every time, while the group is choosing', () => {
+    const pending = { ...trip, chase_settings: { dates_pending: true } }
+    for (const today of ['2027-01-08', '2027-01-25', '2027-02-10']) expect(tripDetailSubline(pending, today)).toBe('Dates not decided yet')
+  })
+
+
   it.each([
     ['before', trip, '2027-01-08', '24–31 Jan · 16 days to go'],
     ['before, across months and years', { ...trip, start_date: '2026-12-28', end_date: '2027-01-04' }, '2026-08-30', '28 Dec – 4 Jan · 120 days to go'],

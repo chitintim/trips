@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MetaText } from '../../../components/ui/MetaText'
@@ -14,7 +15,7 @@ import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { formatMoney } from '../../../lib/money/format'
 import { effectiveTripStage } from '../../../lib/tripStage'
 import { formatRoughEstimate } from '../../people/lib/roughCost'
-import { personNames } from '../../people/lib/personName'
+import { usePayees } from '../lib/usePayees'
 import { viewerReply } from '../../people/lib/viewerReply'
 import { MY_SPENDING_LINK, ROUGH_ESTIMATE_LABEL, buildYourCostView, type YourCostRowView } from '../lib/yourCostView'
 import { SOME_MAY_BE_IN, WAITLIST_COST, loggedFigure, payLine, plannedFigure, stillPlanned } from '../lib/costSoFar'
@@ -39,6 +40,8 @@ export function YourCostCard({ trip }: { trip: Trip }) {
   const { data: events = [] } = useTimeline(trip.id)
   const { data: bookings = [] } = useBookings(trip.id)
   const position = useMoneyPosition(trip)
+  // An amount owed is followed by who it goes to (142 section 6.1 row 11).
+  const payees = usePayees(trip, position?.kind === 'owe' && !position.view.square ? position.amount : null)
 
   const list = expenses.data?.expenses
   // The same sum as Money's "Your share of everything", from the same function and the same inputs.
@@ -57,14 +60,15 @@ export function YourCostCard({ trip }: { trip: Trip }) {
     [user, list, settlements.data, carryovers.data, participants, trip.base_currency]
   )
 
-  if (isLoading || [expenses, settlements].some((q) => q.isLoading || (!q.isSuccess && !q.isError))) {
+  const moneyView = loadView(expenses, settlements)
+  if (isLoading || moneyView === 'loading') {
     return (
       <Card>
         <Skeleton variant="text" lines={3} />
       </Card>
     )
   }
-  if (!model || expenses.isError) return null
+  if (!model || loadView(expenses) === 'failed') return null
 
   if (logged === 0 && viewerReply(trip, participants, user?.id) === 'waitlist') {
     return (
@@ -103,21 +107,14 @@ export function YourCostCard({ trip }: { trip: Trip }) {
 
   const more = logged > 0 && !finished ? (planned.unsure ? SOME_MAY_BE_IN : planned.text) : null
 
-  const organisers = participants.filter((p) => p.role === 'organizer')
-  const names = personNames(organisers.map((p) => ({ ...p.user, id: p.user_id })))
   const owing = !!position && position.kind === 'owe' && !position.view.square
   // On the trip and once it is over, Today says what is owed once, higher up (under "Money", or with Settle up).
   const stage = effectiveTripStage(trip)
   const over = stage === 'trip_ongoing' || stage === 'trip_completed'
   // Nothing of theirs at all (not going, on no expense): no line about paying, unless money is owed.
   const pay =
-    position && !over && !carryovers.isLoading && !settlements.isError && (!view.empty || logged > 0 || owing || position.hasExpenses === false)
-      ? payLine({
-          position,
-          frozen: trip.settlement_snapshot != null,
-          organisers: organisers.filter((p) => p.user_id !== user?.id).map((p) => names.get(p.user_id) || 'the organiser'),
-          viewerOrganises: organisers.some((p) => p.user_id === user?.id),
-        })
+    position && !over && !carryovers.isLoading && loadView(settlements) === 'ready' && (!view.empty || logged > 0 || owing || position.hasExpenses === false)
+      ? payLine({ position, frozen: trip.settlement_snapshot != null })
       : null
 
   const link = fullCostLink(trip)
@@ -149,7 +146,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
             {w}
           </p>
         ))}
-        {pay && <Row data-testid="cost-pay" title={pay.text} onClick={() => navigate(pay.owes ? { search: '?open=settle' } : `/${trip.id}/money`)} />}
+        {pay && <Row data-testid="cost-pay" title={pay.text} meta={pay.owes && payees.length > 0 ? (payees.length === 1 ? `To ${payees[0]}` : `To ${payees.length} people`) : undefined} onClick={() => navigate(pay.owes ? { search: '?open=settle' } : `/${trip.id}/money`)} />}
         {hasDetail && (
           <div className="inset-line">
             <Disclosure title={finished ? 'See what’s in it' : 'What’s in it'} defaultOpen={view.defaultOpen}>
@@ -158,7 +155,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
               {view.rows.map(planRow)}
               {view.moreExpenses && <Row title={view.moreExpenses.label} onClick={() => navigate({ search: view.moreExpenses!.link })} />}
               {(notes.length > 0 || link) && (
-                <div className="inset-line space-y-1 px-4 py-3">
+                <div className="inset-line space-y-2 px-4 py-3">
                   {notes.map((n) => (
                     <p key={n} className="text-meta text-[var(--text-muted)]">
                       <MetaText text={n} />

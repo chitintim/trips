@@ -4,6 +4,7 @@ import { claimLabel, claimedByLabel, doneCountLabel, leftLabel, NO_LONGER_NEEDED
 import { canClaim, canTick, dueChip, isHeldForViewer, isTickOnBehalf, rowDomId, whoIsLeft } from '../lib/todoModel'
 import type { TodoView, Viewer } from '../lib/todoModel'
 import { firstNameIn, shownTitle, tickLabel } from '../lib/todoText'
+import { LateMeta } from './LateMeta'
 import { WholeParts } from './WholeParts'
 
 export interface TodoRowProps {
@@ -46,16 +47,20 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
           : `${isMine ? 'You' : (name ?? 'Someone')}${view.done ? ' · done' : ''}`
   const meta = view.noLongerNeeded ? (
     NO_LONGER_NEEDED
+  ) : chip?.tone === 'overdue' ? (
+    <LateMeta text={`${who} · ${chip.label}`} own={view.mode !== 'everyone' && isMine} />
   ) : chip ? (
     <WholeParts text={`${who} · ${chip.label}`} />
   ) : (
     who
   )
-  const left = leftLabel(whoIsLeft(view, viewer, holding === true).map((id) => firstNameIn(participants, id) ?? 'Someone'))
+  const left = leftLabel(whoIsLeft(view, holding === true).map((id) => firstNameIn(participants, id) ?? 'Someone'), viewer.isOrganizer)
 
   return (
     <Row
       id={rowDomId(view)}
+      // Large text: the words go under the tick circle rather than break (142 section 4.3).
+      className="[&>button]:!min-w-[min(8em,100%)] [&>div]:!min-w-[min(8em,100%)]"
       title={<span className={view.done ? 'text-[var(--text-muted)] line-through' : undefined}>{shownTitle(view.title)}</span>}
       meta={
         left ? (
@@ -67,7 +72,7 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
           meta
         )
       }
-      metaTone={chip?.tone === 'overdue' ? 'danger' : chip?.tone === 'soon' ? 'warn' : 'muted'}
+      metaTone={chip?.tone === 'soon' ? 'warn' : 'muted'}
       control={
         tickable ? (
           <TickCircle checked={checked} disabled={busy} onChange={onTick} label={tickLabel(view, checked, isTickOnBehalf(view, viewer) ? name : null)} />

@@ -1,8 +1,10 @@
 import { effectiveTripStage } from '../lib/tripStage'
 import { diffDays, formatDateRange, formatDateShort, formatDay, tripToday } from '../lib/time'
+import { DATES_UNDECIDED, datesUndecided } from '../lib/tripDates'
 import type { Trip } from '../types'
+import type { Json } from '../types/database.types'
 
-type SublineTrip = Pick<Trip, 'status' | 'start_date' | 'end_date'> & { time_zone?: string | null }
+type SublineTrip = Pick<Trip, 'status' | 'start_date' | 'end_date'> & { time_zone?: string | null; chase_settings?: Json | null }
 
 /** The trip's dates without the year, "24–31 Jan" or "28 Dec – 4 Jan": beside a countdown the year says nothing and costs a line. */
 function shortRange(start: string, end: string): string {
@@ -16,6 +18,8 @@ function shortRange(start: string, end: string): string {
  * "7–14 Mar 2026 · Finished" (the year only once it is over). A string is the day on the trip's calendar; a Date is a moment, read on that calendar.
  */
 export function tripDetailSubline(trip: SublineTrip, now: Date | string): string {
+  // While the group is choosing, the stored dates are a placeholder.
+  if (datesUndecided(trip)) return DATES_UNDECIDED
   const today = typeof now === 'string' ? now : tripToday(trip, now)
   if (effectiveTripStage(trip, today) === 'trip_completed') return `${formatDateRange(trip.start_date, trip.end_date)} · Finished`
   const range = shortRange(trip.start_date, trip.end_date)

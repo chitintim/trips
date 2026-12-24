@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { readableTitle } from '../../../lib/readableTitle'
-import { Button, Disclosure, Input, Modal, SheetForm, useToast } from '../../../components/ui'
+import { Button, Disclosure, Input, Modal, SheetForm, useToast, CheckRow } from '../../../components/ui'
 import { AmountCurrencyInput } from '../../expenses/components/AmountCurrencyInput'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { useBookings, useMarkBooked, useUnmarkBooked } from '../../../lib/queries/useBookings'
@@ -152,13 +152,7 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
           <p className="text-body text-[var(--text-secondary)]">
             This cancels the booking record and takes away Booked. The to-do to book it comes back so someone can rebook. Anything already on the plan or in expenses stays until you remove it.
           </p>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3">
-            <input type="checkbox" checked={reopen} onChange={(e) => setReopen(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-            <span className="text-body text-[var(--text-primary)]">
-              Also reopen the question
-              <span className="block text-meta text-[var(--text-muted)]">Use this if the group should choose again. Answers are kept.</span>
-            </span>
-          </label>
+          <CheckRow type="checkbox" checked={reopen} onChange={setReopen} title="Also reopen the question" hint="Use this if the group should choose again. Answers are kept." />
         </div>
       </Modal>
     )

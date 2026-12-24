@@ -6,6 +6,7 @@ import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/us
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { useMoneyInputsSettled } from '../../expenses/money-space/useMoneyInputsSettled'
 import { buildMoneyPositionView } from '../../expenses/money-space/moneyPositionView'
+import { displayNames } from '../../expenses/claims/claimNames'
 import { personName } from '../../people/lib/personName'
 import type { Trip } from '../../../types'
 
@@ -25,8 +26,10 @@ export function useMoneyPosition(trip: Trip) {
 
   return useMemo(() => {
     if (!user || participants.length === 0) return null
+    // First names; the fuller name only where two people on the trip share one.
+    const shown = displayNames(participants.map((p) => ({ id: p.user_id, fullName: personName(p.user, { fallback: 'someone' }) })))
     const names: Record<string, string> = {}
-    for (const p of participants) names[p.user_id] = personName(p.user, { fallback: 'someone' })
+    for (const [id, name] of shown) names[id] = name.label
     const equation = explainMoneyPosition({
       expenses: expensesData?.expenses ?? [],
       settlements,
@@ -44,6 +47,10 @@ export function useMoneyPosition(trip: Trip) {
       amount: equation.headline.amount,
       currency: equation.currency,
       hasExpenses: (expensesData?.expenses ?? []).length > 0,
+      /** What the figure is made of while something is waiting. */
+      why: equation.headline.why,
+      /** Somebody says they sent this person money: theirs to confirm. */
+      toConfirm: equation.receivedWaiting > 0,
     }
   }, [user, participants, expensesData, settlements, trip.base_currency, trip.settlement_snapshot, carryovers, inputsSettled])
 }

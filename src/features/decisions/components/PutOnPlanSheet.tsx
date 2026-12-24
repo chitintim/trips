@@ -1,3 +1,4 @@
+import { datesUndecided } from '../../../lib/tripDates'
 import { useEffect, useState } from 'react'
 import { readableTitle } from '../../../lib/readableTitle'
 import { Button, Modal, useToast } from '../../../components/ui'
@@ -142,7 +143,7 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
       size="sm"
       title="Put it on the plan"
       footer={
-        <Button fullWidth onClick={() => void guard.run(handleSave)} isLoading={saving} missing={date ? null : { text: 'Pick a day.' }}>
+        <Button fullWidth onClick={() => void guard.run(handleSave)} isLoading={saving} missing={date ? null : { text: 'Pick a day.', field: 'put-on-plan-when' }}>
           Put it on the plan
         </Button>
       }
@@ -150,7 +151,9 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
       <div className="space-y-4">
         <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(target.title).text}</p>
         <p className="text-body text-[var(--text-secondary)]">Pick a day, and a time if it has one.</p>
-        <PlanWhenFields tripStart={trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={setDate} onStartTimeChange={setStartTime} />
+        <div id="put-on-plan-when">
+          <PlanWhenFields tripStart={datesUndecided(trip) ? undefined : trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={setDate} onStartTimeChange={setStartTime} />
+        </div>
       </div>
     </Modal>
   )

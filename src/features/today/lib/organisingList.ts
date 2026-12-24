@@ -58,7 +58,7 @@ function stageTitle(stage: StageSuggestion): string {
   if (stage.kind === 'sync') return stage.title
   if (stage.to === 'confirming_participants') return "Start asking who's coming"
   if (stage.to === 'booking_details') return 'Start planning'
-  if (stage.to === 'booked_awaiting_departure') return 'Mark everything ready'
+  if (stage.to === 'booked_awaiting_departure') return 'Mark the trip ready to go'
   return stage.title
 }
 
@@ -92,7 +92,7 @@ export function organisingList({ deadlines, todos, winningDates, stage, waitingP
       id: 'waiting',
       icon: 'people',
       title: `Waiting on ${waitingPeople} ${waitingPeople === 1 ? 'person' : 'people'}`,
-      meta: 'See who owes what, or send a reminder',
+      meta: "See what's left for each person, or send a reminder",
       tone: 'muted',
       action: { type: 'console', view: 'waiting' },
     })

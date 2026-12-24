@@ -1,3 +1,6 @@
+import { PriceByParts } from '../../decisions/components/PriceByParts'
+import { MetaText } from '../../../components/ui/MetaText'
+import { datesUndecided } from '../../../lib/tripDates'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { readableTitle } from '../../../lib/readableTitle'
 import { useTripToday } from '../../../lib/time'
@@ -5,7 +8,7 @@ import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Modal, ActionRow, Badge, Button, Icon, PriceTag, SelectionAvatars, useToast, type IconName } from '../../../components/ui'
+import { Modal, ActionRow, Badge, Button, Icon, SelectionAvatars, useToast, type IconName } from '../../../components/ui'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { useSections, useVotes, useDeleteOption } from '../../../lib/queries/usePlanning'
 import { useTimeline, useDeleteTimelineEvent } from '../../../lib/queries/useTimeline'
@@ -19,7 +22,7 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useAuth } from '../../../hooks/useAuth'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { dateNote } from '../../../lib/tripWindow'
-import { formatDay, formatDateTime, tripZone } from '../../../lib/time'
+import { formatDay, formatDeadline, tripZone } from '../../../lib/time'
 import { isTravelDetailsEvent } from '../../people/lib/travelDetails'
 import { isMyPlanItem, saveMyPlanItem, myPlanItemErrorMessage } from '../lib/myPlanItems'
 import { actualFromExpenses, matchOptionExpenses } from '../../../lib/cost/yourCost'
@@ -206,7 +209,7 @@ export function PlanItemSheet({
     ? ['edit_event', 'delete']
     : itemMenuActions({ isOrganizer, editTarget, hasBooking: !!booking, canSchedule, canMarkBooked }).filter((a) => !(ownTravel && a === 'edit_event'))
   const canEditDate = ownJustMe || (!ownTravel && menuActions.some((a) => a === 'edit_event' || a === 'edit_option'))
-  const note = item.date ? dateNote(item.date, trip.start_date, trip.end_date) : null
+  const note = item.date && !datesUndecided(trip) ? dateNote(item.date, trip.start_date, trip.end_date) : null
   const runMenuAction = (action: ItemMenuAction) => {
     if (action === 'edit_event') setEditEventOpen(true)
     else if (action === 'edit_option') setEditOptionOpen(true)
@@ -310,7 +313,9 @@ export function PlanItemSheet({
               {timeRange ? `, ${timeRange === 'All day' ? 'all day' : timeRange}` : ''}
             </p>
             {(category || item.sectionTitle) && (
-              <p className="text-meta text-[var(--text-muted)]">{[category?.label, item.sectionTitle].filter(Boolean).join(' · ')}</p>
+              <p className="text-meta text-[var(--text-muted)]">
+                <MetaText parts={[category?.label, item.sectionTitle]} />
+              </p>
             )}
             {note && <p className={`text-meta ${note.tone === 'check' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>{note.text}</p>}
             {note?.tone === 'check' && canEditDate && (
@@ -355,7 +360,7 @@ export function PlanItemSheet({
 
           {(price || item.booking || reference) && (
             <Fact icon="cash" label="Cost">
-              {price && <PriceTag price={price} size="detail" />}
+              {price && <PriceByParts price={price} size="detail" />}
               {item.booking && (
                 <div className="text-meta text-[var(--text-secondary)]">
                   {item.booking.amount != null && (
@@ -363,7 +368,7 @@ export function PlanItemSheet({
                   )}
                   {item.booking.vendor && <p>Booked with {item.booking.vendor}</p>}
                   {item.booking.cancellationDeadline && (
-                    <p>Free cancellation until {formatDateTime(item.booking.cancellationDeadline, tripZone({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null }))}</p>
+                    <p>Free cancellation until {formatDeadline(item.booking.cancellationDeadline, tripZone({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null }))}</p>
                   )}
                   {item.booking.cancelled && <p className="font-medium text-[var(--text-danger)]">Booking cancelled, needs rebooking</p>}
                 </div>
@@ -427,7 +432,7 @@ export function PlanItemSheet({
               defaultExpanded={questionOpen ? true : undefined}
               focusOptionId={item.optionId}
               bookedOptionIds={bookedIds}
-              bookedSummary={bookedSummary ?? undefined}
+              bookedSummary={bookedSummary ? <MetaText text={bookedSummary} /> : undefined}
               onManage={isOrganizer ? () => setManageOpen(true) : undefined}
             />
           )}
@@ -533,7 +538,7 @@ export function PlanItemSheet({
               <Button variant="secondary" onClick={() => setConfirmingDelete(false)}>
                 Keep it
               </Button>
-              <Button variant="danger" onClick={handleDelete} missing={deletingDecidedOption ? { text: 'Reopen the question first.' } : null} isLoading={deleteEvent.isPending || deleteOption.isPending || deletingOwn}>
+              <Button variant="danger" onClick={handleDelete} blocked={deletingDecidedOption ? { text: 'Reopen the question first.' } : null} isLoading={deleteEvent.isPending || deleteOption.isPending || deletingOwn}>
                 Delete
               </Button>
             </div>

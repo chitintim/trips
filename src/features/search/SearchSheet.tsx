@@ -1,3 +1,4 @@
+import { MetaText } from '../../components/ui/MetaText'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Button, Card, Icon, Input, Modal, Row, Section, type IconName } from '../../components/ui'
@@ -108,7 +109,8 @@ export function SearchSheet({ tripId, userId, today, onClose, onOpen }: SearchSh
       key={result.key}
       leading={<Icon name={GROUP_ICON[result.group]} />}
       title={<Marked text={result.title} words={words} />}
-      meta={<Marked text={result.meta} words={words} />}
+      // Each part by itself, so that no line starts or ends with a dot.
+      meta={result.meta ? <MetaText parts={result.meta.split(' · ').map((part) => <Marked key={part} text={part} words={words} />)} /> : undefined}
       onClick={
         result.target
           ? () => {

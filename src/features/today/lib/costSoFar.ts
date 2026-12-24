@@ -105,9 +105,9 @@ export interface PayLineInput {
   /** From useMoneyPosition: the same words and figure as Money. */
   position: { kind: string; view: { headline: string; square: boolean }; hasExpenses: boolean }
   frozen: boolean
-  /** First names of the organisers other than the viewer. */
-  organisers: string[]
-  viewerOrganises: boolean
+  /** No longer said on the line; lib/cost/onePosition.test.ts still passes them. */
+  organisers?: string[]
+  viewerOrganises?: boolean
 }
 
 export interface PayLine {
@@ -117,15 +117,13 @@ export interface PayLine {
 }
 
 /** When to pay. The amount is never worked out here. */
-export function payLine({ position, frozen, organisers, viewerOrganises }: PayLineInput): PayLine {
+export function payLine({ position, frozen }: PayLineInput): PayLine {
   const { kind, view, hasExpenses } = position
   if (!hasExpenses && (view.square || kind === 'settled')) return { text: 'Nothing to pay yet', owes: false }
   if (view.square) return { text: 'All square. Nothing to pay.', owes: false }
   if (kind === 'owe') {
-    if (frozen) return { text: `${view.headline}. Balances are frozen, so pay when you’re ready.`, owes: true }
-    const names = organisers.length > 1 ? `${organisers.slice(0, -1).join(', ')} or ${organisers[organisers.length - 1]}` : organisers[0]
-    const freeze = viewerOrganises ? 'you freeze' : `${names || 'the organiser'} freezes`
-    return { text: `${view.headline}. Pay any time, or once ${freeze} balances`, owes: true }
+    if (frozen) return { text: `${view.headline}. The amounts are final, so pay when you’re ready.`, owes: true }
+    return { text: `${view.headline}. You can pay now, and if expenses change later, only the difference is left.`, owes: true }
   }
   if (kind === 'owed') return { text: `${view.headline}. Nothing to pay.`, owes: false }
   return { text: view.headline, owes: kind !== 'sent_waiting' }

@@ -1,3 +1,4 @@
+import { datesUndecided } from '../../../lib/tripDates'
 import { tripZone } from '../../../lib/time'
 import { offerable } from '../../../lib/deletedMember'
 import { useEffect, useState } from 'react'
@@ -211,10 +212,10 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
           ? 'add-day'
           : 'add-cost'
       : intent === 'question'
-        ? questionProblemField(values.question)
+        ? (questionProblemField(values.question) ?? 'add-question')
         : !values.idea.title.trim()
           ? 'add-idea'
-          : undefined
+          : 'add-idea-link'
   const missing: MissingField | null = problem ? { text: problem, field } : null
 
   // Never render a form the server would reject.
@@ -244,7 +245,7 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
                 }}
                 attendees={attendees}
                 onPullLink={setPasteUrl}
-                tripStart={trip.start_date}
+                tripStart={datesUndecided(trip) ? '' : trip.start_date}
                 tripEnd={trip.end_date}
                 justMe={isMember}
                 selfId={isMember ? undefined : user?.id}

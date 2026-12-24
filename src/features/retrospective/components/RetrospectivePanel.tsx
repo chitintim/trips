@@ -1,3 +1,5 @@
+import { DATES_UNDECIDED, datesUndecided } from '../../../lib/tripDates'
+import { loadView } from '../../../lib/queries/loadView'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Card, EmptyState, Icon, Money, Row, Section, Skeleton, UserAvatar, useToast } from '../../../components/ui'
@@ -33,7 +35,8 @@ const RECAP_PROMPT =
 export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   const { showToast } = useToast()
   const { data: trip, isLoading: tripLoading, refetch: refetchTrip } = useTrip(tripId)
-  const { data: expensesData, isLoading: expensesLoading, isError: expensesError, refetch: refetchExpenses } = useExpenses(tripId)
+  const expensesQuery = useExpenses(tripId)
+  const { data: expensesData, isLoading: expensesLoading, refetch: refetchExpenses } = expensesQuery
   const { data: participants } = useParticipants(tripId)
   const { data: places } = usePlaces(tripId)
 
@@ -160,10 +163,12 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   const s = stats.superlatives
   const money = (minor: number) => <Money minor={minor} currency={baseCurrency} />
   const nameOf = (userId: string) => namesById.get(userId) ?? 'Someone'
-  const when = [trip.start_date, trip.end_date]
-    .filter(Boolean)
-    .map((d) => formatDay(d, { year: true }))
-    .join(' to ')
+  const when = datesUndecided(trip)
+    ? DATES_UNDECIDED
+    : [trip.start_date, trip.end_date]
+        .filter(Boolean)
+        .map((d) => formatDay(d, { year: true }))
+        .join(' to ')
 
   return (
     <div className="space-y-6">
@@ -190,7 +195,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
       )}
 
       {/* ---- Trip in numbers --------------------------------------------- */}
-      {expensesError ? (
+      {loadView(expensesQuery) === 'failed' ? (
         <EmptyState
           title="Couldn't load the expenses."
           action={

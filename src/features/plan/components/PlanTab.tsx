@@ -74,7 +74,7 @@ export interface PlanTabProps {
 export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const { data: participants } = useParticipants(trip.id)
   const secrets = useTripSecrets(trip.id)
-  const { items, isLoading, isError, refetch } = usePlanItems(trip.id)
+  const { items, isLoading, failed, refetch } = usePlanItems(trip.id)
 
   const questionList = useQuestionList(trip)
   // While to-dos wait for the reply, the plan neither counts nor chases questions; they can still be opened and answered.
@@ -183,7 +183,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
     )
   }
 
-  if (isError) {
+  if (failed) {
     return (
       <div>
         <Banner

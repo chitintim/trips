@@ -111,7 +111,7 @@ describe('codes on Today', () => {
 })
 
 describe('a place nobody gave', () => {
-  const sentence = 'You said yes after replies closed. An organiser has to give you your place before you can see door codes, tickets and how to pay people.'
+  const sentence = "You're down as coming, and an organiser still needs to give you a place. Once they have, door codes, tickets and how to pay people show here."
   it('says so in place of the codes, with no button, even when there is nothing else', () => {
     state.organiser = false
     state.unplaced = ['me']

@@ -1,5 +1,6 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { useEffect, useState } from 'react'
-import { Modal, Button, Disclosure, Icon, IconButton, Input, TextArea, Select, SheetForm, useToast } from '../../../components/ui'
+import { Modal, Button, Disclosure, Icon, IconButton, Input, TextArea, Select, SheetForm, useToast, CheckRow, CheckGroup } from '../../../components/ui'
 import { MoneyField } from '../../../components/ui/Input/MoneyField'
 import { useCreateOption, useUpdateOption, useDeleteOption, useUpdateSection, useSections, useVotes } from '../../../lib/queries/usePlanning'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
@@ -304,7 +305,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
             ? { text: 'Add a title.', field: 'option-title' }
             : problem
               ? // only the nights problem has one box to go to
-                { text: problem, field: problem.startsWith('Nights') ? 'option-nights' : undefined }
+                { text: problem, field: problem.startsWith('Nights') ? 'option-nights' : 'option-price' }
               : null
         }
         autoFocusSingleField={false}
@@ -326,29 +327,26 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
 
         {decisionShape === 'vote' && (
           <>
-            <fieldset className="space-y-2">
-              <legend className="mb-1 block text-meta font-semibold text-[var(--text-primary)]">How is this priced?</legend>
+            <div id="option-price" className="space-y-4">
+            <CheckGroup legend="How is this priced?">
               {PRICING_CHOICES.map((choice) => (
-                <label
+                <div
                   key={choice.basis}
-                  className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-control px-3 py-2 outline -outline-offset-1 ${
+                  className={`rounded-control px-3 outline -outline-offset-1 ${
                     values.basis === choice.basis ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : 'outline-1 outline-[var(--border-control)]'
                   }`}
                 >
-                  <input
+                  <CheckRow
                     type="radio"
                     name="price-basis"
-                    className="h-6 w-6 shrink-0 accent-[var(--action)]"
                     checked={values.basis === choice.basis}
                     onChange={() => chooseBasis(choice.basis)}
+                    title={choice.label}
+                    hint={values.basis === choice.basis ? PRICE_BASIS_HELP[choice.basis] : undefined}
                   />
-                  <span className="min-w-0">
-                    <span className="block text-body font-medium text-[var(--text-primary)]">{choice.label}</span>
-                    {values.basis === choice.basis && <span className="block text-meta text-[var(--text-muted)]">{PRICE_BASIS_HELP[choice.basis]}</span>}
-                  </span>
-                </label>
+                </div>
               ))}
-            </fieldset>
+            </CheckGroup>
 
             <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               {values.basis !== 'by_group_size' && (
@@ -416,27 +414,18 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
               </div>
             )}
 
+            </div>
+
             {preview ? (
               <p className="text-body text-[var(--text-secondary)]" aria-live="polite" data-testid="price-preview">
-                <span className="font-medium text-[var(--text-primary)]">{preview.headline}</span> · {preview.basisLine}
+                <MetaText parts={[<span className="font-medium text-[var(--text-primary)]">{preview.headline}</span>, preview.basisLine]} />
               </p>
             ) : (
               <p className="text-meta text-[var(--text-muted)]">No price yet — that’s fine, you can add one later.</p>
             )}
 
             {parentSection && (
-              <label className="flex min-h-[44px] cursor-pointer items-start gap-3">
-                <input
-                  type="checkbox"
-                  className="h-6 w-6 shrink-0 accent-[var(--action)]"
-                  checked={values.optionalCost}
-                  onChange={(e) => updateField('optionalCost', e.target.checked)}
-                />
-                <span>
-                  <span className="block text-body font-medium text-[var(--text-primary)]">{OPTIONAL_COST_LABEL}</span>
-                  <span className="block text-meta text-[var(--text-muted)]">{OPTIONAL_COST_HELP}</span>
-                </span>
-              </label>
+              <CheckRow type="checkbox" checked={values.optionalCost} onChange={(v) => updateField('optionalCost', v)} title={OPTIONAL_COST_LABEL} hint={OPTIONAL_COST_HELP} />
             )}
 
             {(values.gridRow || values.gridColumn || option?.price_type === 'per_person_tiered') && (

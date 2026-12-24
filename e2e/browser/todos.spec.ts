@@ -123,7 +123,7 @@ test('"Not sure yet" is a reply: your own to-do is then yours and overdue; one f
   await page.goto(`${T}?open=todos-all`)
   const sheet = todosSheet(page)
   const yours = sheet.getByRole('region', { name: /^Yours/ })
-  await expect(yours.getByText(/Overdue by 5\sdays/)).toBeVisible()
+  await expect(yours.getByText(/Was due \d+ \w{3}/)).toBeVisible()
   await expect(yours).not.toContainText('Send your passport number')
   const waiting = sheet.getByRole('region', { name: /If you decide to come/ })
   await expect(waiting.getByText('Send your passport number')).toBeVisible()
@@ -277,24 +277,25 @@ test('somebody with nothing but questions waiting finds them in the sheet', asyn
   await expect(sheet).not.toContainText('No shared to-dos yet.')
 })
 
-test('who is left: the organiser always, a member at three or fewer, nobody before they reply', async ({ page, mock }) => {
+test('who is left: names for the organiser, only the count for a member, nothing before they reply', async ({ page, mock }) => {
   addTodo(mock, 602, 'Send me your passport number')
   await signIn(page, mock)
   await page.goto(`${T}?open=todos-all`)
   const row = todosSheet(page).locator('[data-row]').filter({ hasText: 'Send me your passport number' })
-  await expect(row).toContainText(/Left: \w+, \w+ and \d+ more/)
+  await expect(row).toContainText(/Still to do: \w+, \w+ and \d+ more/)
 })
 
-for (const [who, ticked, named] of [['participant', 0, false], ['participant', 2, true], ['nora', 2, false]] as const) {
-  test(`who is left, as ${who} with ${ticked} done: ${named ? 'named' : 'not named'}`, async ({ page, mock }) => {
+for (const [who, ticked, counted] of [['participant', 0, true], ['participant', 2, true], ['nora', 2, false]] as const) {
+  test(`who is left, as ${who} with ${ticked} done: ${counted ? 'the count, no names' : 'nothing said'}`, async ({ page, mock }) => {
     addTodo(mock, 602, 'Send me your passport number')
     for (const user_id of [ID.olive, ID.gina].slice(0, ticked)) mock.db.trip_action_completions.push({ action_id: uid(602), user_id, completed_at: new Date().toISOString() })
     await signIn(page, mock, who)
     await page.goto(`${T}?open=todos-all`)
     const row = todosSheet(page).locator('[data-row]').filter({ hasText: 'Send me your passport number' })
     await expect(row).toContainText('Everyone')
-    if (named) await expect(row).toContainText('Left: Pat, Wanda and Nora')
-    else await expect(row).not.toContainText('Left:')
+    await expect(row).not.toContainText('Still to do:')
+    if (counted) await expect(row).toContainText(/\d+ still to do/)
+    else await expect(row).not.toContainText('still to do')
   })
 }
 
@@ -329,7 +330,7 @@ test('Waiting on: only the overdue count is red, any to-do can be reminded about
   await expect(page.getByRole('dialog', { name: 'Remind Pat Participant' })).toContainText('Pack the adapters')
   await page.getByRole('dialog', { name: 'Remind Pat Participant' }).getByRole('button', { name: 'Close' }).click()
   await tools.getByRole('radio', { name: 'By item' }).or(tools.getByRole('tab', { name: 'By item' })).or(tools.getByRole('button', { name: 'By item' })).first().click()
-  await expect(tools.getByRole('button', { name: /Pack the adapters/ })).toContainText(/0 of \d+ done · Left: \w+, \w+ and \d+ more/)
+  await expect(tools.getByRole('button', { name: /Pack the adapters/ })).toContainText(/0 of \d+ done · Still to do: \w+, \w+ and \d+ more/)
 })
 
 test('Reminder settings: the browser does not check the numbers, and a large stored one does not block a save', async ({ page, mock }) => {
@@ -383,7 +384,7 @@ async function filledIn(scope: Locator): Promise<string[]> {
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`past dates before a reply, ${colorScheme}: your own say "Was due" quietly, somebody else's is overdue in red`, async ({ page, mock }) => {
+  test(`past dates before a reply, ${colorScheme}: your own say "Was due" quietly, somebody else's says it in quieter ink, not red`, async ({ page, mock }) => {
     addTodo(mock, 602, 'Send your passport number', { due_date: day(-3) })
     addTodo(mock, 604, 'Book the airport transfer', { due_date: day(-2), assigned_to: ID.pat })
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
@@ -394,19 +395,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(own).toContainText(/Was due \d+ \w{3}/)
     await expect(own).not.toContainText(/overdue/i)
     const others = sheet.getByRole('region', { name: /With others/ }).locator('[data-row]').filter({ hasText: 'Book the airport transfer' })
-    await expect(others).toContainText(/Pat · Overdue by 2\sdays/)
+    await expect(others).toContainText(/Pat · Was due \d+ \w{3}/)
     const colourOf = (row: Locator, words: RegExp) => row.getByText(words).last().evaluate((e) => getComputedStyle(e).color)
-    expect(await colourOf(others, /Overdue by/)).toBe(await token(page, '--text-danger'))
+    expect(await colourOf(others, /Was due/)).toBe(await token(page, '--text-secondary'))
     expect(await colourOf(own, /Was due/)).toBe(await token(page, '--text-muted'))
     // The same in the to-do itself.
     await others.getByRole('button').click()
-    await expect(page.getByRole('dialog', { name: 'To-do', exact: true })).toContainText(/Overdue by 2\sdays/)
+    await expect(page.getByRole('dialog', { name: 'To-do', exact: true })).toContainText(/Was due \d+ \w{3}/)
   })
 }
 
-test('from 320 to 430px "Overdue by 3 days" is one line', async ({ page, mock }) => {
+test('from 320 to 430px "Was due 5 Jan" is one line', async ({ page, mock }) => {
   addTodo(mock, 602, 'Send your passport number', { due_date: day(-3) })
-  // Twelve people, two of them done: the design pictures' line, "Everyone · 2 of 12 done · Overdue by 3 days".
+  // Twelve people, two of them done: the design pictures' line, "Everyone · 2 of 12 done · Was due 5 Jan".
   for (let i = 0; i < 8; i++) {
     const id = uid(20 + i)
     mock.db.users.push({ ...mock.db.users[1], id, email: `person${i}@example.test`, full_name: `Person Number${i}`, first_name: 'Person' })
@@ -417,11 +418,11 @@ test('from 320 to 430px "Overdue by 3 days" is one line', async ({ page, mock })
   await signIn(page, mock, 'participant')
   await page.goto(`${T}?open=todos-all`)
   const row = todosSheet(page).locator('[data-row]').filter({ hasText: 'Send your passport number' })
-  await expect(row).toContainText(/Overdue by 3\sdays/)
+  await expect(row).toContainText(/Was due \d+ \w{3}/)
   const wrapped: number[] = []
   for (let width = 320; width <= 430; width += 5) {
     await page.setViewportSize({ width, height: 700 })
-    if ((await linesFrom(row, 'Overdue')) !== 1) wrapped.push(width)
+    if ((await linesFrom(row, 'Was due')) !== 1) wrapped.push(width)
   }
   expect(wrapped).toEqual([])
 })

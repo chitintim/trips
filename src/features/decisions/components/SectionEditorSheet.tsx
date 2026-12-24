@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Modal, Banner, Input, SheetForm, TextArea, SegmentedControl, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Banner, Input, SheetForm, TextArea, SegmentedControl, useToast, ConfirmDiscardSheet, CheckRow } from '../../../components/ui'
 import { invalidateAfterQuestionChange, useQuestionPasses, useVotes } from '../../../lib/queries/usePlanning'
 import { useQueryClient } from '@tanstack/react-query'
 import { saveQuestion } from '../../../lib/queries/atomicSaves'
@@ -205,10 +205,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
         {kindWarning && (
           <Banner tone="warn" role="alert" title="Change how people answer?">
             <p>{kindWarning}</p>
-            <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3">
-              <input id="question-ack" type="checkbox" checked={ackKindChange} onChange={(e) => setAckKindChange(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-              <span>I understand. Change it anyway.</span>
-            </label>
+            <CheckRow id="question-ack" type="checkbox" checked={ackKindChange} onChange={setAckKindChange} title="I understand. Change it anyway." />
           </Banner>
         )}
 
@@ -245,22 +242,17 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
           <Input id="question-quorum" label="Quorum (optional)" type="number" value={values.quorum} onChange={(e) => updateField('quorum', e.target.value)} placeholder="e.g. 5 answers" />
         )}
 
-        <label className="flex min-h-11 cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            checked={values.decisionShape === 'vote' ? values.hideVotesUntilClose : values.hideOwnChoiceAnswers}
-            onChange={(e) => updateField(values.decisionShape === 'vote' ? 'hideVotesUntilClose' : 'hideOwnChoiceAnswers', e.target.checked)}
-            className="h-6 w-6 shrink-0 accent-[var(--action)]"
-          />
-          <span className="text-body text-[var(--text-primary)]">
-            Don't show counts until it's decided or the answer-by time passes
-            <span className="block text-meta text-[var(--text-muted)]">
-              {values.decisionShape === 'vote'
-                ? 'Stops people following the crowd. Otherwise everyone sees results as they come in.'
-                : 'Off by default: everyone can see who chose what. Turn on to keep choices private until you decide.'}
-            </span>
-          </span>
-        </label>
+        <CheckRow
+          type="checkbox"
+          checked={values.decisionShape === 'vote' ? values.hideVotesUntilClose : values.hideOwnChoiceAnswers}
+          onChange={(v) => updateField(values.decisionShape === 'vote' ? 'hideVotesUntilClose' : 'hideOwnChoiceAnswers', v)}
+          title="Don't show counts until it's decided or the answer-by time passes"
+          hint={
+            values.decisionShape === 'vote'
+              ? 'Stops people following the crowd. Otherwise everyone sees results as they come in.'
+              : 'Off by default: everyone can see who chose what. Turn on to keep choices private until you decide.'
+          }
+        />
       </SheetForm>
 
       <ConfirmDiscardSheet

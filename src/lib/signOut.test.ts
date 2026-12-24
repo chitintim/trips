@@ -82,7 +82,8 @@ describe('signOutAndLeave', () => {
     expect(queryClient.getQueryData(['trips'])).toBeUndefined()
     expect(local.data).toEqual({ other: 'x' })
     expect(session.data).toEqual({})
-    expect(deleted).toEqual([SHARE_TARGET_CACHE, KEPT_FILES_CACHE])
+    // the kept files again once the sign-in is off the device: another tab could have written in between
+    expect(deleted).toEqual([SHARE_TARGET_CACHE, KEPT_FILES_CACHE, KEPT_FILES_CACHE])
     expect(signOutMock).toHaveBeenCalledOnce()
     expect(replace).toHaveBeenCalledWith('/login')
   })

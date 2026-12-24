@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act, render } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
 
 vi.mock('../supabase', async () => (await import('../../test/supabaseMock')).supabaseModule())
+vi.mock('../offline/forget', () => ({ forgetSavedCopies: vi.fn(async () => {}), forgetKeptApp: vi.fn(async () => {}), APP_CACHE_PREFIX: 'trips-app-', savedGeneration: () => 0 }))
 vi.mock('../time/myTimeZone', () => ({ reportMyTimeZone: vi.fn(async () => true) }))
 
 import { supabaseMock } from '../../test/supabaseMock'
@@ -14,6 +15,8 @@ import { AuthProvider } from '../../hooks/AuthProvider'
 import { __resetAuthStoreForTests, handleAuthEvent, nextAuthState } from './authStore'
 import { clearSessionEnded, markSessionEnded } from './sessionEnded'
 import { networkStatus } from '../errors/networkStatus'
+import { markUnsaved } from '../unfinishedWork'
+import { forgetSavedCopies } from '../offline/forget'
 
 const session = (id: string, token = 't1', updated = 'u1'): Session =>
   ({ access_token: token, refresh_token: 'r', expires_in: 3600, token_type: 'bearer', user: { id, updated_at: updated, email: `${id}@example.invalid` } }) as unknown as Session
@@ -99,6 +102,8 @@ describe('query cache', () => {
 
 describe('the sign-in running out underneath someone', () => {
   it('keeps the person and the cache, shows the banner state, and recovers when they sign in again', () => {
+    const done = markUnsaved()
+    onTestFinished(done)
     const clear = vi.spyOn(queryClient, 'clear').mockImplementation(() => {})
     handleAuthEvent('SIGNED_IN', session('u-1'))
     markSessionEnded()
@@ -112,6 +117,26 @@ describe('the sign-in running out underneath someone', () => {
       expect(networkStatus.getSnapshot().sessionEnded).toBe(false)
       clear.mockRestore()
     })
+  })
+
+  it('with nothing half written, their trip does not stay on screen: the sign-in page says why, and the cache is empty', async () => {
+    const { authStore } = await import('./authStore')
+    handleAuthEvent('SIGNED_IN', session('u-1'))
+    queryClient.setQueryData(['trips'], [1])
+    markSessionEnded()
+    handleAuthEvent('SIGNED_OUT', null)
+    expect(authStore.getSnapshot().user).toBeNull()
+    expect(queryClient.getQueryData(['trips'])).toBeUndefined()
+    expect(forgetSavedCopies).toHaveBeenCalled()
+  })
+
+  it('every sign-out takes the saved trips off the phone, also with the screen kept', () => {
+    const done = markUnsaved()
+    onTestFinished(done)
+    handleAuthEvent('SIGNED_IN', session('u-1'))
+    markSessionEnded()
+    handleAuthEvent('SIGNED_OUT', null)
+    expect(forgetSavedCopies).toHaveBeenCalled()
   })
 
   it('a deliberate sign-out with no expiry noticed signs out for real', async () => {

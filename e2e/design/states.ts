@@ -385,6 +385,8 @@ const STEPS: Record<string, Step> = {
     act: async (c) => {
       await see(c, /Japow/)
       await idle(c.page)
+      // Something typed: with nothing to lose the app goes to the sign-in page instead of keeping the screen.
+      await postNote(c, 'Bring cash for the small places.', false)
       c.steps.push('the sign-in expires and cannot be renewed')
       const token = await c.page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).access_token as string, STORAGE_KEY)
       c.mock.expiredTokens.add(token)

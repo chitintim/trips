@@ -188,7 +188,7 @@ test('a booked answer that moves to another day is offered to the group, without
   await editor.getByRole('button', { name: 'Save event' }).click()
   await page.getByRole('button', { name: 'Tell the group' }).click()
   const message = page.getByRole('textbox', { name: 'Message' })
-  await expect(message).toHaveValue(/^Change to Alpine Planning: Coach is now Wed 27 Jan/)
+  await expect(message).toHaveValue(/^Coach on Alpine Planning is now Wed 27 Jan/)
   await expect(message).not.toHaveValue(/QX-55120/)
 })
 

@@ -3,6 +3,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WhereYouStandCard } from './WhereYouStandCard'
+import { todoMeta } from '../lib/todoRows'
 import type { NextThing } from '../lib/whereYouStand'
 
 afterEach(cleanup)
@@ -21,5 +22,11 @@ describe('where you stand', () => {
 
   it.each(['questions', 'travel', 'offer'] as const)('%s stays inside the one card', (kind) => {
     expect(cards(draw({ kind, title: 'Something', button: 'Open', ids: [] }))).toHaveLength(1)
+  })
+})
+
+describe('a receipt on a to-do (walk C5)', () => {
+  it('is named once: the second line leaves out what the title holds', () => {
+    expect(todoMeta({ kind: 'claim', title: 'Say what you had on Lunch at the hut (£12)', subtitle: 'Lunch at the hut · Reply by Mon 11 Jan', overdue: false, due: null })).toBe('Reply by Mon 11 Jan')
   })
 })

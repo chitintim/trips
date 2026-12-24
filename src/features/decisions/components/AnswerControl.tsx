@@ -230,7 +230,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
 
       {/* Polite live region: my current answer, then the results line. */}
       <div aria-live="polite" className="space-y-1">
-        {control.mySummary && <p className={quiet ? 'sr-only' : 'text-body font-medium text-[var(--text-primary)]'}>{control.mySummary}</p>}
+        {control.mySummary && <p className={quiet ? 'sr-only' : gate.state === 'decided' ? 'text-meta text-[var(--text-muted)]' : 'text-body font-medium text-[var(--text-primary)]'}>{control.mySummary}</p>}
         {!quiet && !hideResults && control.results.leaderLabel && <p className="text-meta text-[var(--text-secondary)]">{control.results.leaderLabel}</p>}
         {!hideResults && control.results.hiddenNote && <p className="text-meta text-[var(--text-muted)]">{control.results.hiddenNote}</p>}
         {gate.reason && <p className="text-meta text-[var(--text-muted)]">{gate.reason}</p>}

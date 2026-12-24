@@ -53,3 +53,14 @@ for (const nn of [152, 255, 258, 260]) {
     await expect.poll(count).toBe(badge)
   })
 }
+
+test('a stay is on its first day once: the check-in time is on its row, which opens the check-in (142 U13)', async ({ page, mock }) => {
+  const p = await sessionPage(page, mock, P.priya, 'before')
+  await p.goto(`${J}/plan`)
+  await lens(p, /^Days/)
+  const stay = p.locator('main [data-row]').filter({ hasText: 'Villa Shirakaba, 7 nights' })
+  await expect(stay).toContainText('16:00')
+  await expect(p.locator('main').getByText('Check in at Villa Shirakaba')).toHaveCount(0)
+  await stay.getByRole('button').first().click()
+  await expect(p.getByRole('dialog', { name: 'Check in at Villa Shirakaba' })).toBeVisible()
+})

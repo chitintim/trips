@@ -33,7 +33,7 @@ import { ShowSheet } from '../../essentials/components/ShowSheet'
 import { bookingViews, type BookingView } from '../../essentials/lib/essentialsModel'
 import { showBooking, type ShowThing } from '../../essentials/lib/showThing'
 import { usePlanShare } from '../lib/usePlanShare'
-import { formatDay } from '../../../lib/time/format'
+import { formatDay, formatTime } from '../../../lib/time/format'
 import type { AnnounceChange } from './useTellGroup'
 import { useAddIntents } from '../lib/useAddToPlanSave'
 import { groupPlanItemsByDate } from '../lib/planItems'
@@ -303,15 +303,25 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
     const dayItems = byDate.get(date) || []
     const grouping = travelByDate.get(date)
     const grouped = grouping?.groupedItemIds
-    const entries = mergeDayEntries(grouped ? dayItems.filter((i) => !grouped.has(i.id)) : dayItems, grouping?.groups ?? [])
+    const ungrouped = grouped ? dayItems.filter((i) => !grouped.has(i.id)) : dayItems
+    // On a stay's first night the check-in entry of the same booking is not a second row: its time goes on the stay's row, which opens it (142 U13).
+    const checkIns = new Map<string, PlanItem>()
+    for (const m of milestonesByDate.get(date) || []) {
+      const item = m.kind === 'accommodation_span' ? ungrouped.find((i) => i.bookingId === m.sourceBookingId && i.startTime) : undefined
+      if (item) checkIns.set(m.derivedKey, item)
+    }
+    const stood = new Set([...checkIns.values()].map((i) => i.id))
+    const entries = mergeDayEntries(ungrouped.filter((i) => !stood.has(i.id)), grouping?.groups ?? [])
     const rowDate = showDate ? date : null
     return [
       ...(milestonesByDate.get(date) || []).map((m) => {
         const view = views.find((v) => v.id === m.sourceBookingId)
+        const checkIn = checkIns.get(m.derivedKey)
         return (
         <DerivedMilestoneRow
           reference={view?.reference}
-          onOpen={view && open(view)}
+          onOpen={checkIn ? () => onOpenItem(checkIn) : view && open(view)}
+          time={checkIn?.startTime ? formatTime(checkIn.startTime) : null}
           key={m.derivedKey}
           milestone={m}
           date={rowDate}

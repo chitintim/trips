@@ -88,7 +88,8 @@ function placeToasts() {
     document.documentElement.style.removeProperty('--sheet-head-bottom')
     return
   }
-  document.documentElement.style.setProperty('--sheet-head-bottom', `${panel.offsetTop + banner.offsetTop + banner.offsetHeight - root.scrollTop}px`)
+  // Not less the overlay's own scroll: while a sheet slides in the overlay can scroll for a moment, and the toast would be put off the screen.
+  document.documentElement.style.setProperty('--sheet-head-bottom', `${panel.offsetTop + banner.offsetTop + banner.offsetHeight}px`)
 }
 
 const sizeMaxWidthClass = {

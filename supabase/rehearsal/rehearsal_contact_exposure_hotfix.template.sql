@@ -10,18 +10,22 @@ CREATE TEMP TABLE _rehearsal (step text, ok boolean, detail text);
 @@MIGRATION@@
 -- ===== END MIGRATION =====
 
--- one statement as p_who ('anon' = signed out) with row security on; returns the rows touched or returned, or the refusal
-CREATE FUNCTION pg_temp.run(p_who text, p_sql text, OUT n integer, OUT state text, OUT hint text, OUT msg text) LANGUAGE plpgsql AS $f$
+-- one statement as p_who ('anon' = signed out; 'service' = the storage server's own role, no row security) with row security on; returns the rows touched
+-- or returned, or the refusal. p_undo rolls the statement back again (the storage server's permission probe).
+CREATE FUNCTION pg_temp.run(p_who text, p_sql text, p_undo boolean DEFAULT false, OUT n integer, OUT state text, OUT hint text, OUT msg text) LANGUAGE plpgsql AS $f$
 BEGIN
-  PERFORM set_config('request.jwt.claims', CASE WHEN p_who = 'anon' THEN '{"role":"anon"}' ELSE json_build_object('sub', p_who, 'role', 'authenticated')::text END, true);
-  PERFORM set_config('request.jwt.claim.sub', CASE WHEN p_who = 'anon' THEN '' ELSE p_who END, true);
-  PERFORM set_config('request.jwt.claim.role', CASE WHEN p_who = 'anon' THEN 'anon' ELSE 'authenticated' END, true);
+  PERFORM set_config('request.jwt.claims', CASE WHEN p_who = 'anon' THEN '{"role":"anon"}' WHEN p_who = 'service' THEN '{"role":"service_role"}' ELSE json_build_object('sub', p_who, 'role', 'authenticated')::text END, true);
+  PERFORM set_config('request.jwt.claim.sub', CASE WHEN p_who IN ('anon', 'service') THEN '' ELSE p_who END, true);
+  PERFORM set_config('request.jwt.claim.role', CASE WHEN p_who = 'anon' THEN 'anon' WHEN p_who = 'service' THEN 'service_role' ELSE 'authenticated' END, true);
   BEGIN
-    IF p_who = 'anon' THEN SET LOCAL ROLE anon; ELSE SET LOCAL ROLE authenticated; END IF;
+    IF p_who = 'anon' THEN SET LOCAL ROLE anon; ELSIF p_who = 'service' THEN SET LOCAL ROLE service_role; ELSE SET LOCAL ROLE authenticated; END IF;
     EXECUTE p_sql;
     GET DIAGNOSTICS n = ROW_COUNT;
+    IF p_undo THEN RAISE EXCEPTION USING ERRCODE = 'RHUND'; END IF;
     RESET ROLE;
-  EXCEPTION WHEN OTHERS THEN
+  EXCEPTION WHEN SQLSTATE 'RHUND' THEN
+    RESET ROLE;
+  WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS hint = PG_EXCEPTION_HINT;
     state := SQLSTATE; msg := left(SQLERRM, 120);
     RESET ROLE;
@@ -32,10 +36,10 @@ BEGIN
 END
 $f$;
 -- the statement must succeed and touch or return exactly p_rows
-CREATE FUNCTION pg_temp.does(p_step text, p_who text, p_rows integer, p_sql text) RETURNS void LANGUAGE plpgsql AS $f$
+CREATE FUNCTION pg_temp.does(p_step text, p_who text, p_rows integer, p_sql text, p_undo boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE r record;
 BEGIN
-  SELECT * INTO r FROM pg_temp.run(p_who, p_sql);
+  SELECT * INTO r FROM pg_temp.run(p_who, p_sql, p_undo);
   INSERT INTO _rehearsal VALUES (p_step, r.state IS NULL AND r.n IS NOT DISTINCT FROM p_rows, coalesce(r.state || ' ' || r.msg, 'rows ' || r.n));
 END
 $f$;
@@ -46,6 +50,29 @@ BEGIN
   SELECT * INTO r FROM pg_temp.run(p_who, p_sql);
   INSERT INTO _rehearsal VALUES (p_step, r.state IS NOT DISTINCT FROM p_state AND (coalesce(r.hint, '') = p_like OR coalesce(r.msg, '') LIKE p_like),
     coalesce(r.state || ' ' || r.msg, 'it was allowed, rows ' || r.n));
+END
+$f$;
+-- ===== what the storage server sends (supabase/tests/fixtures/storage-objects-live-shape.md) =====
+-- "upload with replace": INSERT ... ON CONFLICT on the current-version index. The permission probe (p_probe) has is_versioned = true and leaves the two flags alone.
+CREATE FUNCTION pg_temp.upsert(p_name text, p_owner uuid, p_version text, p_probe boolean DEFAULT true) RETURNS text LANGUAGE sql AS $f$
+  SELECT format('insert into storage.objects(name, bucket_id, owner, owner_id, metadata, version, is_delete_marker, is_versioned) values (%L, ''avatars'', %L, %L, ''{"mimetype":"image/jpeg","size":1}'', %L, false, %L)'
+    || ' on conflict (bucket_id, name collate "C") where archived_at is null do update set owner = excluded.owner, owner_id = excluded.owner_id, metadata = excluded.metadata, version = excluded.version%s returning bucket_id, name, version',
+    p_name, p_owner, p_owner::text, p_version, p_probe, CASE WHEN p_probe THEN '' ELSE ', is_delete_marker = excluded.is_delete_marker, is_versioned = excluded.is_versioned' END)
+$f$;
+-- "remove": what the caller is asked about, and what the server then runs
+CREATE FUNCTION pg_temp.remove(p_name text) RETURNS text LANGUAGE sql AS $f$
+  SELECT format('delete from storage.objects where bucket_id = ''avatars'' and name collate "C" = any(array[%L]) and archived_at is null returning name', p_name)
+$f$;
+-- a whole upload: the caller is allowed (probe, undone), the server writes, and exactly one current row with this version is left
+CREATE FUNCTION pg_temp.upload(p_step text, p_who uuid, p_name text, p_version text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE r record; w record;
+BEGIN
+  SELECT * INTO r FROM pg_temp.run(p_who::text, pg_temp.upsert(p_name, p_who, p_version), true);
+  INSERT INTO _rehearsal VALUES (p_step || '.permission', r.state IS NULL AND r.n IS NOT DISTINCT FROM 1, coalesce(r.state || ' ' || r.msg, 'rows ' || r.n));
+  SELECT * INTO w FROM pg_temp.run('service', pg_temp.upsert(p_name, p_who, p_version, false));
+  INSERT INTO _rehearsal VALUES (p_step || '.stored', w.state IS NULL AND w.n IS NOT DISTINCT FROM 1
+    AND (SELECT count(*) = 1 AND bool_and(version = p_version AND owner = p_who AND NOT is_versioned AND archived_at IS NULL) FROM storage.objects WHERE bucket_id = 'avatars' AND name = p_name) IS TRUE,
+    coalesce(w.state || ' ' || w.msg, 'rows ' || w.n));
 END
 $f$;
 CREATE FUNCTION pg_temp.chk(p_step text, p_ok boolean) RETURNS void LANGUAGE sql AS $f$ INSERT INTO _rehearsal VALUES (p_step, p_ok IS TRUE, NULL) $f$;
@@ -59,7 +86,8 @@ DECLARE
   t1 uuid := gen_random_uuid(); t2 uuid := gen_random_uuid(); ta uuid := gen_random_uuid();
   v_code text; v_single text := upper(substr(md5(gen_random_uuid()::text), 1, 12));
   u uuid;
-  own_avatar text; b_avatar text;
+  own_avatar text; b_avatar text; own_id uuid;
+  rls text := 'new row violates row-level security policy for table "objects"';
   ins text := 'insert into public.trip_participants(trip_id, user_id, role) values (%L, %L, ''participant'')';
   denied text := 'permission denied for table trip_participants';
   mk text := 'select public.create_trip_v2(%L::jsonb, null, %L::uuid)';
@@ -70,7 +98,8 @@ BEGIN
   END LOOP;
   own_avatar := a::text || '/avatar.jpg';
   b_avatar := b::text || '/avatar.jpg';
-  PERFORM pg_temp.does('setup.victim_uploads_a_picture', b::text, 1, format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L)', b_avatar, b));
+  PERFORM pg_temp.chk('avatar.bucket_is_public_and_unversioned', (SELECT public AND versioning_status = 'DISABLED' FROM storage.buckets WHERE id = 'avatars'));
+  PERFORM pg_temp.upload('setup.victim_uploads_a_picture', b, b_avatar, 'v-victim');
 
   -- ===== the attack =====
   PERFORM pg_temp.does('create_trip.attacker', a::text, 1, format(mk, trip, ta));
@@ -86,17 +115,25 @@ BEGIN
   -- ===== listing =====
   PERFORM pg_temp.does('avatar.other_folder_lists_nothing', a::text, 0, format('select name from storage.objects where bucket_id = ''avatars'' and (storage.foldername(name))[1] = %L', b));
   PERFORM pg_temp.does('avatar.signed_out_lists_nothing', 'anon', 0, 'select name from storage.objects where bucket_id = ''avatars''');
-  PERFORM pg_temp.does('avatar.upload_own', a::text, 1, format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L) returning id', own_avatar, a));
+  PERFORM pg_temp.upload('avatar.upload_own', a, own_avatar, 'v-first');
+  SELECT id INTO own_id FROM storage.objects WHERE bucket_id = 'avatars' AND name = own_avatar;
+  PERFORM pg_temp.does('avatar.list_own', a::text, 1, format('select name from storage.objects where bucket_id = ''avatars'' and name like %L and archived_at is null', a::text || '/%'));
   PERFORM pg_temp.does('avatar.whole_bucket_shows_only_own', a::text, 1, 'select name from storage.objects where bucket_id = ''avatars''');
-  -- the app's upload is an upsert, which needs to read its own row
-  PERFORM pg_temp.does('avatar.replace_own', a::text, 1, format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L) on conflict (bucket_id, name) do update set updated_at = now() returning id', own_avatar, a));
+  -- the app's upload is an upsert, which needs INSERT, SELECT and UPDATE on the person's own row
+  PERFORM pg_temp.upload('avatar.replace_own', a, own_avatar, 'v-second');
+  PERFORM pg_temp.chk('avatar.replace_own.same_row', (SELECT id = own_id FROM storage.objects WHERE bucket_id = 'avatars' AND name = own_avatar));
+  PERFORM pg_temp.refused('avatar.cannot_upload_into_another_folder', a::text, '42501', rls, pg_temp.upsert(b::text || '/other.jpg', a, 'v-intruder'));
+  PERFORM pg_temp.refused('avatar.cannot_upsert_over_another', a::text, '42501', rls, pg_temp.upsert(b_avatar, a, 'v-intruder'));
+  PERFORM pg_temp.refused('avatar.signed_out_cannot_upload', 'anon', '42501', rls, pg_temp.upsert(b_avatar, a, 'v-intruder'));
   PERFORM pg_temp.does('avatar.cannot_replace_another', a::text, 0, format('update storage.objects set updated_at = now() where bucket_id = ''avatars'' and name = %L', b_avatar));
-  PERFORM set_config('storage.allow_delete_query', 'true', true);   -- the platform refuses a plain SQL delete without it
-  PERFORM pg_temp.does('avatar.cannot_delete_another', a::text, 0, format('delete from storage.objects where bucket_id = ''avatars'' and name = %L', b_avatar));
-  PERFORM pg_temp.does('avatar.delete_own', a::text, 1, format('delete from storage.objects where bucket_id = ''avatars'' and name = %L returning id', own_avatar));
-  -- a picture link of a public bucket does not pass through row security, so every picture still loads as long as these two hold
+  PERFORM set_config('storage.allow_delete_query', 'true', true);   -- the storage server sets it; the platform refuses a plain SQL delete without it
+  PERFORM pg_temp.does('avatar.cannot_delete_another', a::text, 0, pg_temp.remove(b_avatar));
+  PERFORM pg_temp.does('avatar.delete_own.permission', a::text, 1, pg_temp.remove(own_avatar), true);
+  PERFORM pg_temp.does('avatar.delete_own.stored', 'service', 1, pg_temp.remove(own_avatar));
+  PERFORM pg_temp.chk('avatar.delete_own.gone', NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'avatars' AND name = own_avatar));
+  -- the app shows another person's picture by its public address, which does not pass through row security: it loads while these two hold
   PERFORM pg_temp.chk('avatar.bucket_is_still_public', (SELECT public FROM storage.buckets WHERE id = 'avatars'));
-  PERFORM pg_temp.chk('avatar.another_persons_object_is_still_there', EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'avatars' AND name = b_avatar));
+  PERFORM pg_temp.chk('avatar.another_persons_object_is_untouched', EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'avatars' AND name = b_avatar AND version = 'v-victim' AND owner = b));
 
   -- ===== what must keep working =====
   PERFORM pg_temp.does('create_trip.organiser', o::text, 1, format(mk, trip, t1));
@@ -126,7 +163,7 @@ DECLARE
   v_fail integer; v_all integer; v_json text;
 BEGIN
   SELECT count(*) FILTER (WHERE ok IS NOT TRUE), count(*), json_agg(json_build_object('step', step, 'ok', ok, 'detail', detail) ORDER BY ok) INTO v_fail, v_all, v_json FROM _rehearsal;
-  RAISE EXCEPTION 'REHEARSAL % (% steps, % failed) %', CASE WHEN v_fail = 0 AND v_all = 36 THEN 'PASS' ELSE 'FAIL' END, v_all, v_fail, v_json;
+  RAISE EXCEPTION 'REHEARSAL % (% steps, % failed) %', CASE WHEN v_fail = 0 AND v_all = 47 THEN 'PASS' ELSE 'FAIL' END, v_all, v_fail, v_json;
 END
 $rh$;
 ROLLBACK;

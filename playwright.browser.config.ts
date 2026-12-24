@@ -13,8 +13,8 @@ export default defineConfig({
   testDir: './e2e',
   // e2e/design/ruler.pw.ts tests the capture's ruler and its wait; the capture itself has its own config.
   testMatch: ['browser/**/*.spec.ts', 'design/**/*.pw.ts'],
-  // The journeys have their own config (playwright.journeys.config.ts): here every one of them would only be skipped.
-  testIgnore: ['design/journeys.pw.ts'],
+  // The journeys (playwright.journeys.config.ts) and the gate over every screen (playwright.gate.config.ts) have configs of their own.
+  testIgnore: ['design/journeys.pw.ts', 'design/gate.pw.ts'],
   outputDir: './test-results/browser',
   globalSetup: './e2e/support/buildGuard.ts',
   timeout: 30_000,

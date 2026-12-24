@@ -217,3 +217,26 @@ jobs:
       - run: npm ci
       - name: E2E offline pass
         run: npx playwright test -c e2e/offline/playwright.config.ts
+
+  # Every screen at 390 and 320, measured: crowded targets, stranded dots, long small text and targets under 44px (playwright.gate.config.ts).
+  # deploy.yml does not wait for it.
+  e2e-gate:
+    needs: playwright-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
+      options: --user 1001 --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Screen gate (part ${{ matrix.shard }} of 4)
+        run: npx playwright test -c playwright.gate.config.ts --shard=${{ matrix.shard }}/4

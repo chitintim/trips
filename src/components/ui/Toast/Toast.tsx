@@ -1,4 +1,4 @@
-import { HTMLAttributes, forwardRef, useEffect, useRef } from 'react'
+import { HTMLAttributes, forwardRef, useEffect, useRef, useState } from 'react'
 import { TOAST_ANIMATION_CLASSES } from './toastLayout'
 import { Icon, type IconName } from '../Icon'
 import { IconButton } from '../IconButton'
@@ -78,12 +78,14 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
     const hasClose = !!onClose
+    // While something in it has the focus it stays: a person on their way to "Undo" with a keyboard is not beaten by a clock.
+    const [held, setHeld] = useState(false)
     useEffect(() => {
-      if (duration && hasClose) {
+      if (duration && hasClose && !held) {
         const timer = setTimeout(() => onCloseRef.current?.(), duration)
         return () => clearTimeout(timer)
       }
-    }, [duration, hasClose])
+    }, [duration, hasClose, held])
 
     const tone = TONE[type]
 
@@ -92,6 +94,10 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
         ref={ref}
         // Errors and warnings interrupt a screen reader; "saved" and "FYI" wait their turn.
         role={type === 'error' || type === 'warning' ? 'alert' : 'status'}
+        onFocus={() => setHeld(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false)
+        }}
         className={`flex items-start gap-3 rounded-card bg-[var(--surface-sheet)] p-4 text-body text-[var(--text-primary)] shadow-float ${TOAST_ANIMATION_CLASSES} ${className}`.trim()}
         {...props}
       >
@@ -103,6 +109,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
           {action && (
             <button
               type="button"
+              data-toast-action=""
               onClick={() => {
                 action.onClick()
                 onClose?.()

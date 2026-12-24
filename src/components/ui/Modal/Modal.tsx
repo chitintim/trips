@@ -95,7 +95,8 @@ function ancestorChain(el: HTMLElement | null): HTMLElement[] {
 }
 
 function restoreFocus(chain: HTMLElement[]) {
-  const target = chain.find((el) => el.isConnected && !el.hasAttribute('inert') && !el.closest('[inert]'))
+  // A message that has gone, or is about to, is no place to return to.
+  const target = chain.find((el) => el.isConnected && !el.hasAttribute('inert') && !el.closest('[inert], .toast-stack'))
   if (target && target !== document.documentElement) {
     // A container that is not normally focusable still takes focus programmatically.
     if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
@@ -200,25 +201,30 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
           return
         }
         if (e.key !== 'Tab' || !modalRef.current) return
-        const focusable = Array.from(modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-          (el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true'
+        const inSheet = Array.from(modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+          // What cannot be seen cannot take the focus: counted, it would let Tab walk out of the sheet.
+          (el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true' && (el.checkVisibility?.() ?? true)
         )
-        if (focusable.length === 0) {
+        // A message's "Undo" sits outside the sheet and is still part of the round: otherwise a keyboard could never reach it.
+        const actions = Array.from(document.querySelectorAll<HTMLElement>('.toast-stack [data-toast-action]')).filter((el) => !el.closest('[inert]'))
+        const round = [...inSheet, ...actions]
+        if (round.length === 0) {
           e.preventDefault()
           modalRef.current.focus()
           return
         }
-        const first = focusable[0]
-        const last = focusable[focusable.length - 1]
         const active = document.activeElement
-        const outside = !modalRef.current.contains(active)
-        if (e.shiftKey && (active === first || active === modalRef.current || outside)) {
-          e.preventDefault()
-          last.focus()
-        } else if (!e.shiftKey && (active === last || outside)) {
-          e.preventDefault()
-          first.focus()
-        }
+        const at = round.indexOf(active as HTMLElement)
+        const step = e.shiftKey ? -1 : 1
+        // Inside the sheet the browser does the walking; only its ends, and the messages, are ours.
+        const ours =
+          actions.includes(active as HTMLElement) ||
+          (!modalRef.current.contains(active) && at < 0) ||
+          (e.shiftKey ? active === modalRef.current || at === 0 : at === inSheet.length - 1)
+        if (!ours) return
+        e.preventDefault()
+        const next = at < 0 ? (e.shiftKey ? round.length - 1 : 0) : (at + step + round.length) % round.length
+        round[next].focus()
       }
       document.addEventListener('keydown', onKeyDown)
       return () => document.removeEventListener('keydown', onKeyDown)

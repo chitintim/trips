@@ -89,11 +89,11 @@ async function check(page: Page) {
 
 // 156 money offline, 163 sign-in ended, 213 record a payment, 243 itemised, 246 photo buttons, 325 email settings, 375 give a place / remove.
 const SCREENS_WITH_BLOCKED: Array<[number, string]> = [
-  [156, '@X1'],
+  [156, ''],
   [163, '@X3'],
-  [213, '@X1'],
-  [243, '@X2'],
-  [246, '@X2'],
+  [213, ''],
+  [243, ''],
+  [246, ''],
   [325, '@X5'],
   [375, '@X4'],
 ]

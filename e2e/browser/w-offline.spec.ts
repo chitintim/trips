@@ -167,7 +167,7 @@ test('signing out leaves no sign-in, no saved copy and no kept files', async ({ 
   await openedOnce(page, mock)
   await signOutFromProfile(page)
   // The address changes before the sign-in page's own document is there: reading the page sooner can lose it mid-read.
-  await expect(page.getByRole('heading', { name: /welcome back/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
   expect(await storedSignIn(page)).toBeNull()
   expect(await savedRecords(page)).toEqual([])
 })

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
-import { ConfirmDiscardSheet, Disclosure, Input, Modal, Select, SheetForm, TextArea } from '../../../components/ui'
+import { ConfirmDiscardSheet, Disclosure, Input, Modal, Select, SheetForm, TextArea, CheckRow } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { ADD_TODO_LABEL, NEW_TODO_LABEL, WHO_ANYONE, WHO_EVERYONE } from '../lib/todoLabels'
 import { applyWhoSelect, personSelectValue, whoSelectValue } from '../lib/todoModel'
@@ -18,7 +18,6 @@ export interface TodoFormModalProps {
 
 const TITLE_ID = 'todo-title'
 const DATE_ID = 'todo-date'
-const CHECKBOX = 'h-6 w-6 shrink-0 accent-[var(--action)]'
 
 /**
  * Create / edit a to-do: Title, Who, When. The rest (linked question, notes, "something to bring") sits under "More options".
@@ -110,7 +109,7 @@ export function TodoFormModal({ tripId, editing, onClose, onSaved }: TodoFormMod
         {!bring && when === 'date' && <Input id={DATE_ID} label="Due date" type="date" value={values.dueDate} onChange={(e) => updateField('dueDate', e.target.value)} />}
         {!bring && when !== 'none' && (
           <p className="text-meta text-[var(--text-muted)]">
-            With a due date, reminder emails go to whoever it is for: 7 days before, 1 day before, and once overdue. The organiser can turn this off for the whole trip in
+            With a due date, reminder emails go to whoever it is for: 7 days before, 1 day before, and once overdue. The organiser can turn this off for the whole trip in{/* copy-ok: no agreed wording yet, reported */}
             Reminder settings.
           </p>
         )}
@@ -132,10 +131,7 @@ export function TodoFormModal({ tripId, editing, onClose, onSaved }: TodoFormMod
                   </>
                 )}
                 {!editing && (
-                  <label className="flex min-h-11 cursor-pointer items-center gap-3">
-                    <input type="checkbox" checked={values.bring} onChange={(e) => setBring(e.target.checked)} className={CHECKBOX} />
-                    <span className="text-body text-[var(--text-primary)]">It&apos;s something to bring</span>
-                  </label>
+                  <CheckRow type="checkbox" checked={values.bring} onChange={setBring} title="It's something to bring" />
                 )}
               </div>
             </Disclosure>

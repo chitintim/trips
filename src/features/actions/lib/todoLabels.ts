@@ -57,7 +57,7 @@ export const TODO_ADDED = 'To-do added'
 export const GRABS_HINT = 'Nobody is on these yet. Take one and it moves to your list.'
 
 export const TODOS_EMPTY_TITLE = 'No shared to-dos yet.'
-export const TODOS_EMPTY_BODY = "Add one for the group — e.g. 'Book airport transfer'."
+export const TODOS_EMPTY_BODY = "Add one for the group — e.g. 'Book airport transfer'." // copy-ok: a ride, not money
 export const TODOS_FINISHED_NOTE = 'This trip has finished, so to-dos are shown as history.'
 /** Finished trip, nothing in the sheet: the sheet only lists shared task to-dos; answering, paying and freezing live on Today. */
 export const TODOS_FINISHED_EMPTY_TITLE = 'No shared to-dos were left open on this trip.'

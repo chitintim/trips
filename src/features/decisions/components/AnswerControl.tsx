@@ -1,6 +1,6 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Badge, Button, Input, OptionCard, PriceTag, Select, SelectionAvatars, useToast } from '../../../components/ui'
+import { Badge, Button, Input, OptionCard, PriceTag, Select, SelectionAvatars, useToast, CheckRow } from '../../../components/ui'
 import { scrollBehaviour } from '../../../components/ui/scrollBehaviour'
 import { useAnswer, useVotes, type OptionWithSelections, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { formatMoney } from '../../../lib/money'
@@ -336,24 +336,21 @@ function OwnChoice({
             data-focused={focusOptionId === row.optionId ? 'true' : undefined}
             className={`space-y-3 rounded-card px-4 py-3 outline -outline-offset-1 ${row.checked ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : 'outline-1 outline-[var(--border-control)]'} ${focusOptionId === row.optionId ? 'outline-2 outline-[var(--action)]' : ''}`}
           >
-            <label className="flex min-h-11 cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                checked={row.checked}
-                disabled={disabled || row.disabled}
-                onChange={(e) => update(row.optionId, { checked: e.target.checked })}
-                className="h-6 w-6 shrink-0 accent-[var(--action)]"
-              />
-              <span className="min-w-0 flex-1">
+            <CheckRow
+              type="checkbox"
+              checked={row.checked}
+              disabled={disabled || row.disabled}
+              onChange={(checked) => update(row.optionId, { checked })}
+              title={
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="break-words text-body font-semibold text-[var(--text-primary)]">{row.title}</span>
                   {row.perDay != null && <PriceTag text={{ headline: `${formatMoney(row.perDay, row.currency)}/day each` }} size="inline" />}
                   {row.flat != null && <PriceTag text={{ headline: `${formatMoney(row.flat, row.currency)} each` }} size="inline" />}
                   {row.countLabel && <span className="text-meta text-[var(--text-secondary)]">{row.countLabel}</span>}
                 </span>
-                {row.description && <span className="block break-words text-meta text-[var(--text-secondary)]">{row.description}</span>}
-              </span>
-            </label>
+              }
+              hint={row.description}
+            />
             {titleLink(row.optionId)}
             {voters?.(row.voterIds, row.title)}
 

@@ -1,4 +1,4 @@
-import { Button, Chip, Icon, Input, SegmentedControl, Select, TextArea } from '../../../../components/ui'
+import { Button, Chip, Icon, Input, SegmentedControl, Select, TextArea, CheckRow } from '../../../../components/ui'
 import { PlaceChip } from '../../../places'
 import { FREQUENT_CURRENCIES } from '../../../../lib/money'
 import type { Tables } from '../../../../types/database.types'
@@ -45,10 +45,7 @@ export function HappeningForm({ values, onChange, pickedPlace, onPickPlace, onCl
       {justMe && <p className="text-meta text-[var(--text-muted)]">Just for you. Everyone can see it on the plan.</p>}
 
       <MoreOptions>
-        <label className="flex min-h-11 cursor-pointer items-center gap-3">
-          <input type="checkbox" checked={values.hasTime} onChange={(e) => onChange({ hasTime: e.target.checked })} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-          <span className="text-body text-[var(--text-primary)]">At a set time (otherwise it’s all day)</span>
-        </label>
+        <CheckRow type="checkbox" checked={values.hasTime} onChange={(hasTime) => onChange({ hasTime })} title="At a set time (otherwise it’s all day)" />
         {values.hasTime && (
           <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
             <Input label="Starts" type="time" value={values.startTime} onChange={(e) => onChange({ startTime: e.target.value })} />

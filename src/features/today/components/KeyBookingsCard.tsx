@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Card, Deadline, Icon, Row, Section } from '../../../components/ui'
@@ -43,9 +44,14 @@ export function KeyBookingsCard({ tripId, onCheckBringList, listedAbove = false 
               title={b.title}
               meta={
                 pending && free ? (
-                  <span>
-                    Not confirmed yet · Free cancellation: <Deadline date={free} kind="deadline" size="sm" />
-                  </span>
+                  <MetaText
+                    parts={[
+                      'Not confirmed yet',
+                      <>
+                        Free cancellation: <Deadline date={free} kind="deadline" size="sm" />
+                      </>,
+                    ]}
+                  />
                 ) : free ? (
                   <span className="flex flex-wrap items-center gap-2">
                     Free cancellation <Deadline date={free} kind="deadline" size="sm" />

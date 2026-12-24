@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { readableTitle } from '../../../lib/readableTitle'
 import { offerable } from '../../../lib/deletedMember'
 import { useNavigate } from 'react-router-dom'
-import { Banner, Button, Input, Modal, OptionCard, Select, SelectionAvatars, useToast } from '../../../components/ui'
+import { Banner, Button, Input, Modal, OptionCard, Select, SelectionAvatars, useToast, CheckRow } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useVotes } from '../../../lib/queries/usePlanning'
@@ -31,13 +31,7 @@ export interface DecideSheetProps {
 function ToggleRow({ checked, onChange, title, hint, children }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint?: string; children?: React.ReactNode }) {
   return (
     <div>
-      <label className="flex min-h-11 cursor-pointer items-start gap-3">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-        <span className="min-w-0">
-          <span className="block text-body font-medium text-[var(--text-primary)]">{title}</span>
-          {hint && <span className="block text-meta text-[var(--text-muted)]">{hint}</span>}
-        </span>
-      </label>
+      <CheckRow type="checkbox" checked={checked} onChange={onChange} title={title} hint={hint} />
       {checked && children && <div className="mt-3 space-y-3">{children}</div>}
     </div>
   )

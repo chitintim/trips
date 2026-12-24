@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { Modal, SheetForm, TextArea, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, SheetForm, TextArea, useToast, ConfirmDiscardSheet, CheckRow } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -102,10 +102,7 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
           <p id="note-warning" role="status" className={warn ? 'text-meta text-[var(--text-warn)]' : 'sr-only'}>
             {warn ? `This looks like a code or a password. Everyone on the trip can read a note, whether or not they're coming.${canManageTrip ? ' Codes are safer under Good to have.' : ''}` : ''}
           </p>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3">
-            <input type="checkbox" checked={pinned} onChange={(e) => updateField('pinned', e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-            <span className="text-body text-[var(--text-primary)]">Keep at the top</span>
-          </label>
+          <CheckRow type="checkbox" checked={pinned} onChange={(v) => updateField('pinned', v)} title="Keep at the top" />
         </SheetForm>
       </Modal>
 

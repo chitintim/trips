@@ -155,7 +155,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
               {view.rows.map(planRow)}
               {view.moreExpenses && <Row title={view.moreExpenses.label} onClick={() => navigate({ search: view.moreExpenses!.link })} />}
               {(notes.length > 0 || link) && (
-                <div className="inset-line space-y-1 px-4 py-3">
+                <div className="inset-line space-y-2 px-4 py-3">
                   {notes.map((n) => (
                     <p key={n} className="text-meta text-[var(--text-muted)]">
                       <MetaText text={n} />

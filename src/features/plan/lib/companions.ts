@@ -100,9 +100,9 @@ export function suggestTransfers(bookings: PlanBooking[], items: PlanItem[], fli
     suggestions.push({
       key: `suggest_transfer:${booking.id}`,
       kind: 'suggest_transfer',
-      title: 'Add an airport transfer?',
-      description: `No transfer is on the plan for "${booking.title}" yet — worth adding one for after landing?`,
-      prefill: { title: 'Airport transfer', category: 'transfer', event_date: booking.booking_date, start_time: flightTime },
+      title: 'Add an airport transfer?', // copy-ok: a ride, not money
+      description: `No transfer is on the plan for "${booking.title}" yet — worth adding one for after landing?`, // copy-ok: a ride, not money
+      prefill: { title: 'Airport transfer', category: 'transfer', event_date: booking.booking_date, start_time: flightTime }, // copy-ok: a ride, not money
       sourceBookingId: booking.id,
     })
   }

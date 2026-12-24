@@ -1,7 +1,7 @@
 import { loadView } from '../../../lib/queries/loadView'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { Button, Card, Disclosure, Icon, Modal, Section, Skeleton, useToast } from '../../../components/ui'
+import { Button, Card, Disclosure, Icon, Modal, Section, Skeleton, useToast, CardFoot } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useNotes, useDeleteNote } from '../../../lib/queries/useNotes'
 import { NoteCard, NoteComposer, sortNotesForDisplay } from '../../notes'
@@ -63,11 +63,11 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
 
   // Stays in place behind the composer sheet, so focus has somewhere to come back to.
   const post = !readOnly && (
-    <div className="inset-line flex justify-end px-2 py-1">
+    <CardFoot className="!justify-end">
       <Button write size="sm" variant="quiet" leftIcon={<Icon name="add" size={20} />} onClick={openComposer}>
         Post a note
       </Button>
-    </div>
+    </CardFoot>
   )
 
   const list = view === 'loading' ? (

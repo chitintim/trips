@@ -445,7 +445,7 @@ function TripDetailScreen() {
         setMarkPaidSettlementId(sheet.settlementId)
         break
       case 'claim':
-        navigate(`/claim/${encodeURIComponent(sheet.code)}${sheet.assign ? '?assign=1' : ''}`)
+        navigate(`/claim/${encodeURIComponent(sheet.code)}${sheet.assign ? '?assign=1' : ''}`) // copy-ok: an address
         break
       case 'add-participant':
         setAddParticipantModalOpen(true)

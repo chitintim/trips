@@ -1,7 +1,7 @@
 import { datesUndecided } from '../../../lib/tripDates'
 import { useEffect, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
-import { Banner, Modal, Button, SheetForm, Icon, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Banner, Modal, Button, SheetForm, Icon, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet, CheckRow } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -393,15 +393,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           />
         </div>
 
-        <label className="flex min-h-11 cursor-pointer items-center gap-3">
-          <input
-            type="checkbox"
-            checked={values.allDay}
-            onChange={(e) => updateField('allDay', e.target.checked)}
-            className="h-6 w-6 accent-[var(--action)]"
-          />
-          <span className="text-body text-[var(--text-primary)]">All day event</span>
-        </label>
+        <CheckRow type="checkbox" checked={values.allDay} onChange={(v) => updateField('allDay', v)} title="All day event" />
 
         {!values.allDay && (
           <div className="grid grid-cols-2 gap-3">

@@ -297,6 +297,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
             {!online && (
               <p className="text-center text-meta text-[var(--text-muted)]">
                 <span className="sr-only">No signal: </span>
+                {/* design-ok: the first letter only, where the sentence's first words are for a screen reader */}
                 <span className="inline-block first-letter:uppercase">it is kept on this phone until you add it.</span>
               </p>
             )}

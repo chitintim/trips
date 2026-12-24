@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, Card, Disclosure, Icon, Row, type IconName } from '../../../components/ui'
+import { Button, Card, Disclosure, Icon, Row, type IconName, CardFoot } from '../../../components/ui'
 import { ICONS } from '../../../components/ui/Icon/icons'
 import { ACTIVITY_PAGE, useActivityFeed, type ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
 import { useParticipants } from '../../../lib/queries/useTrip'
@@ -81,11 +81,11 @@ export function RecentActivitySection({ tripId }: { tripId: string }) {
           })}
         </ul>
         {entries.length > shown && (
-          <div className="inset-line flex justify-end px-2 py-1">
+          <CardFoot className="!justify-end">
             <Button size="sm" variant="quiet" onClick={() => setShown((n) => n + SHOWN * 2)}>
               Show more
             </Button>
-          </div>
+          </CardFoot>
         )}
       </Disclosure>
     </Card>

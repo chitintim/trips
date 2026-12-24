@@ -58,7 +58,7 @@ test.use({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: '
 test('an offered place: its end and "Take the place" are near the top, and it is the one filled button', async ({ page, mock }) => {
   const p = await sessionPage(page, mock, P.tom)
   await p.goto(J)
-  await expect(card(p)).toContainText(/A place is yours until Sun 10 Jan, 06:30/)
+  await expect(card(p)).toContainText(/A place is yours until Sat 9 Jan, 21:30 your time \(Sun 10 Jan, 06:30 in Tokyo\)/)
   const take = card(p).getByRole('button', { name: 'Take the place' })
   await expect(take).toBeVisible()
   await p.waitForLoadState('networkidle')

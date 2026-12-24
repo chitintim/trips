@@ -42,7 +42,7 @@ function headline(text: string, place: string): Answer {
   const flat = text
     .replace(/’/g, "'")
     .replace(/\s+/g, ' ')
-    .replace(/Two payments of £[\d,.]+ (?:from|to) [^£]*?so one is counted\. ?/g, '')
+    .replace(/Two payments of £[\d,.]+ (?:from|to) [^£]*?so it's counted once until that's sorted out\. ?/g, '')
     .replace(new RegExp(`${MONEY} (?:more is waiting for you to confirm\\.|of this is money you sent [^£]*?to confirm) ?`, 'g'), '')
     .replace(/(?:· )?Some payments look recorded twice — check Settle up ?/g, '')
     .replace(/Balances frozen since \w{3} \d{1,2} \w{3} ?/g, '')

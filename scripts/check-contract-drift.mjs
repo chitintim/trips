@@ -81,6 +81,11 @@ const FILE_PAIRS = [
     '../queries/useExpenses': './balanceTypes',
     '../queries/useSettlements': './balanceTypes',
   }],
+  // the words about where a person stands (141 sections 1 and 2): the money formatter is spelled differently on the edge side
+  ['src/lib/money/positionWords.ts', 'supabase/functions/_shared/money/positionWords.ts', 'money-words', {
+    './format': '../paymentMoney',
+    './minorUnits': './minorUnits',
+  }],
   ['src/lib/todos/computeTodos.ts', 'supabase/functions/_shared/todos/computeTodos.ts', 'todos', {
     '../tripStage': './deps/tripStage',
     '../../features/people/lib/inScopePeople': './deps/inScopePeople',

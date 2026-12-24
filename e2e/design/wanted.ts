@@ -173,7 +173,7 @@ export const WANTED: Wanted[] = [
   w('stand-nothing-to-do', 'participant', J, 'nothing left to do, travel added', ['Nothing needs you right now.'], '120 P7'),
   w('stand-dates-not-decided', 'participant', J, 'the dates are being asked', ['Dates not decided', '2 options'], '120 P7'),
   w('stand-you-said-dates-work', 'newcomer', J, 'the dates are decided, Nora had said yes to them', ['You said', 'works for you.'], '120 P7', { otherPlaces: true }),
-  w('stand-payment-to-confirm', 'organiser', J, 'Jun says they paid', ['Confirm Jun paid you £150'], '120 P7'),
+  w('stand-payment-to-confirm', 'organiser', J, 'Jun says they paid', ["Did Jun's £150.00 arrive?"], '120 P7'),
   w('note-composer-keep-at-top', 'organiser', J, 'a new note', ['Keep at the top'], '120 P7'),
   w('note-posted-tell-the-group', 'organiser', J, 'after posting', ['Note posted', 'Tell the group'], '120 P7'),
   w('note-tell-the-group-sheet', 'organiser', J, 'the message for the group', ['Tell the group', 'Message'], '120 P7'),

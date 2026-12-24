@@ -675,7 +675,7 @@ const STEPS: Record<string, Step> = {
   },
   'stand-dates-not-decided': { before: ({ mock }) => datesAsked(mock.db), act: async (c) => into(c, /Dates not decided/) },
   'stand-you-said-dates-work': { before: ({ mock }) => datesDecided(mock.db), act: async (c) => into(c, /works for you\./) },
-  'stand-payment-to-confirm': { act: async (c) => into(c, 'Confirm Jun paid you £150') },
+  'stand-payment-to-confirm': { act: async (c) => into(c, "Did Jun's £150.00 arrive?") },
   'note-composer-keep-at-top': { act: async (c) => { await postNote(c, 'Bring cash for the small places.', false); await into(c, 'Keep at the top') } },
   'note-posted-tell-the-group': { act: async (c) => { await postNote(c, 'Bring cash for the small places.'); await see(c, 'Note posted') } },
   'note-tell-the-group-sheet': { act: async (c) => { await postNote(c, 'Bring cash for the small places.'); await onPage(c, 'Tell the group'); await sheet(c) } },

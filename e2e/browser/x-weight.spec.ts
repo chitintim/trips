@@ -205,7 +205,7 @@ test('at 320px the plan’s neighbouring buttons stand 8px apart', async ({ page
     return Math.hypot(Math.max(0, x.x - (y.x + y.width), y.x - (x.x + x.width)), Math.max(0, x.y - (y.y + y.height), y.y - (x.y + x.height)))
   }
   const make = page.getByRole('button', { name: /^Make it an event: Villa/ }).first()
-  const row = page.getByRole('button', { name: /Villa Shirakaba, 7 nights.*Check-in/ }).first()
+  const row = page.getByRole('button', { name: /Villa Shirakaba, 7 nights.*Staying here/ }).first()
   await expect.poll(() => gap(row, make)).toBeGreaterThanOrEqual(8)
   await page.goto(`${T}/plan?open=item:${uid(5)}`)
   const item = page.getByRole('dialog', { name: 'Dinner' })

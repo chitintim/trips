@@ -64,7 +64,7 @@ test('an offered place: its end and "Take the place" are near the top, and it is
   await p.waitForLoadState('networkidle')
   const box = (await take.boundingBox())!
   expect(box.y + box.height).toBeLessThan(400)
-  await expect(today(p).getByText('A spot opened up on Japow 2027')).toHaveCount(0)
+  await expect(today(p).getByText("There's a place for you on Japow 2027")).toHaveCount(0)
   expect(await filled(p)).toEqual(['Take the place'])
   await fits(p)
   await card(p).getByRole('button', { name: 'No thanks' }).click()
@@ -159,11 +159,11 @@ test('a payment to confirm is the next thing, and goes when it is confirmed else
   const p = await sessionPage(page, mock, P.olivia, 'before', undefined, undefined, true)
   await p.goto(J)
   // The driven clock paints late in WebKit (e2e/support/clock.ts), and this test has to move time on.
-  await expect(card(p)).toContainText(/Confirm Jun paid you £150/, { timeout: 20_000 })
-  expect(await filled(p)).toEqual(['Confirm'])
+  await expect(card(p)).toContainText(/Did Jun's £150\.00 arrive\?/, { timeout: 20_000 })
+  expect(await filled(p)).toEqual(['Answer'])
   for (const s of mock.db.settlements.filter((x) => x.trip_id === D.japow && x.status === 'marked_paid')) s.status = 'confirmed'
   await later(p)
-  await expect(card(p)).not.toContainText('Confirm Jun paid you', { timeout: 20_000 })
+  await expect(card(p)).not.toContainText("Did Jun's £150.00 arrive?", { timeout: 20_000 })
 })
 
 test('"Mark done" on a to-do somebody else removed says so', async ({ page, mock }) => {

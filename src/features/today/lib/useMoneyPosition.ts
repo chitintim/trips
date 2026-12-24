@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
+import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { useMoneyInputsSettled } from '../../expenses/money-space/useMoneyInputsSettled'
 import { buildMoneyPositionView } from '../../expenses/money-space/moneyPositionView'
+import { frozenReader } from '../../expenses/settle-up/frozenReader'
 import { displayNames } from '../../expenses/claims/claimNames'
 import { personName } from '../../people/lib/personName'
 import type { Trip } from '../../../types'
@@ -16,6 +18,7 @@ import type { Trip } from '../../../types'
  */
 export function useMoneyPosition(trip: Trip) {
   const { user } = useAuth()
+  const { canManageTrip } = useTripPermissions(trip)
   const { data: participants = [] } = useParticipants(trip.id)
   const { data: expensesData } = useExpenses(trip.id)
   const { data: settlements = [] } = useSettlements(trip.id)
@@ -40,6 +43,14 @@ export function useMoneyPosition(trip: Trip) {
       frozen: trip.settlement_snapshot != null,
       inputsSettled,
       names,
+      // who froze the figures is asked about them, as on Money and Settle up
+      frozenReader: frozenReader({
+        frozenBy: trip.settlement_snapshot_by,
+        viewerId: user.id,
+        canManage: canManageTrip,
+        organiserIds: participants.filter((p) => p.role === 'organizer').map((p) => p.user_id),
+        nameOf: (id) => names[id],
+      }),
     })
     return {
       view: buildMoneyPositionView(equation),
@@ -52,7 +63,7 @@ export function useMoneyPosition(trip: Trip) {
       /** Somebody says they sent this person money: theirs to confirm. */
       toConfirm: equation.receivedWaiting > 0,
     }
-  }, [user, participants, expensesData, settlements, trip.base_currency, trip.settlement_snapshot, carryovers, inputsSettled])
+  }, [user, participants, expensesData, settlements, trip.base_currency, trip.settlement_snapshot, trip.settlement_snapshot_by, canManageTrip, carryovers, inputsSettled])
 }
 
 export type MoneyPosition = NonNullable<ReturnType<typeof useMoneyPosition>>

@@ -305,7 +305,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
             ? { text: 'Add a title.', field: 'option-title' }
             : problem
               ? // only the nights problem has one box to go to
-                { text: problem, field: problem.startsWith('Nights') ? 'option-nights' : undefined }
+                { text: problem, field: problem.startsWith('Nights') ? 'option-nights' : 'option-price' }
               : null
         }
         autoFocusSingleField={false}
@@ -327,6 +327,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
 
         {decisionShape === 'vote' && (
           <>
+            <div id="option-price" className="space-y-4">
             <CheckGroup legend="How is this priced?">
               {PRICING_CHOICES.map((choice) => (
                 <div
@@ -412,6 +413,8 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                 </Button>
               </div>
             )}
+
+            </div>
 
             {preview ? (
               <p className="text-body text-[var(--text-secondary)]" aria-live="polite" data-testid="price-preview">

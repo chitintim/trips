@@ -205,7 +205,9 @@ function QuestionStep({ trip, section, progress, fraction, onRecord, onBack, tak
 
       {!closed && <p className="text-body font-semibold text-[var(--text-primary)]">{HOW_TO_ANSWER[control.mode]}</p>}
 
-      <AnswerControl trip={trip} section={section} hideInstruction hideClosedLabel quiet />
+      <div id="answer-flow-answer">
+        <AnswerControl trip={trip} section={section} hideInstruction hideClosedLabel quiet />
+      </div>
     </div>
   )
 }
@@ -224,7 +226,7 @@ function StepFooter({ trip, section, isLast, onNext }: { trip: Trip; section: Se
           Skip for now
         </Button>
       )}
-      <Button fullWidth onClick={onNext} missing={advance ? null : { text: MISSING[control.mode] }}>
+      <Button fullWidth onClick={onNext} missing={advance ? null : { text: MISSING[control.mode], field: 'answer-flow-answer' }}>
         {isLast ? 'Finish' : 'Next'}
       </Button>
     </div>

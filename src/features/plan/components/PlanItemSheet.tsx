@@ -534,7 +534,7 @@ export function PlanItemSheet({
               <Button variant="secondary" onClick={() => setConfirmingDelete(false)}>
                 Keep it
               </Button>
-              <Button variant="danger" onClick={handleDelete} missing={deletingDecidedOption ? { text: 'Reopen the question first.' } : null} isLoading={deleteEvent.isPending || deleteOption.isPending || deletingOwn}>
+              <Button variant="danger" onClick={handleDelete} blocked={deletingDecidedOption ? { text: 'Reopen the question first.' } : null} isLoading={deleteEvent.isPending || deleteOption.isPending || deletingOwn}>
                 Delete
               </Button>
             </div>

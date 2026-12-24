@@ -212,10 +212,10 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
           ? 'add-day'
           : 'add-cost'
       : intent === 'question'
-        ? questionProblemField(values.question)
+        ? (questionProblemField(values.question) ?? 'add-question')
         : !values.idea.title.trim()
           ? 'add-idea'
-          : undefined
+          : 'add-idea-link'
   const missing: MissingField | null = problem ? { text: problem, field } : null
 
   // Never render a form the server would reject.

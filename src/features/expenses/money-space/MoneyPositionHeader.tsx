@@ -305,7 +305,7 @@ function PositionCard({
           <Row
             title={<span className="text-meta font-normal">{view.unclaimedNotice.text}</span>}
             meta={<MetaText parts={view.unclaimedNotice.receipts.map((r) => r.label)} />}
-            to={view.unclaimedNotice.receipts.length === 1 && view.unclaimedNotice.receipts[0].claimCode ? `/claim/${view.unclaimedNotice.receipts[0].claimCode}` : undefined}
+            to={view.unclaimedNotice.receipts.length === 1 && view.unclaimedNotice.receipts[0].claimCode ? `/claim/${view.unclaimedNotice.receipts[0].claimCode}` : undefined} // copy-ok: a route
             onClick={view.unclaimedNotice.receipts.length > 1 ? () => setSumOpen(true) : undefined}
           />
         )}
@@ -328,7 +328,7 @@ function PositionCard({
             {view.unclaimedNotice && view.unclaimedNotice.receipts.length > 1 && (
               <div className="-mx-[16px]">
                 {view.unclaimedNotice.receipts.map((r) => (
-                  <Row key={r.key} title={r.label} meta={`${r.amount} not claimed`} to={r.claimCode ? `/claim/${r.claimCode}` : undefined} />
+                  <Row key={r.key} title={r.label} meta={`${r.amount} not picked yet`} to={r.claimCode ? `/claim/${r.claimCode}` : undefined} /> /* copy-ok: the /claim/ route */
                 ))}
               </div>
             )}

@@ -340,7 +340,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
               tripStartDate={trip.start_date}
               tripEndDate={trip.end_date}
               onOpen={(e) => read(e.id)}
-              onOpenClaim={(code) => navigate(`/claim/${code}`)}
+              onOpenClaim={(code) => navigate(`/claim/${code}`)} // copy-ok: a route
               locked={!!moneyLocked}
               onAddExpense={moneyLocked ? undefined : openAdd}
               canManage={canManageTrip}
@@ -387,7 +387,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
             setReading(null)
           }}
           onEdit={moneyLocked ? undefined : () => openExpense({ id: reading.id })}
-          onOpenClaim={(code) => navigate(`/claim/${code}`)}
+          onOpenClaim={(code) => navigate(`/claim/${code}`)} // copy-ok: a route
         />
       )}
 

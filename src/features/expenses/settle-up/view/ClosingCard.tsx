@@ -37,8 +37,9 @@ export function ClosingCard({ receiptsLeft, firstClaimCode, frozen, freeze, paym
             `${receiptsLeft} left`,
             receiptsLeft > 0 && firstClaimCode ? (
               <Link
-                // copy-ok: a route
-                to={`/claim/${firstClaimCode}`} className="inline-flex min-h-11 items-center text-body font-semibold text-[var(--text-action)]">
+                to={`/claim/${firstClaimCode}`} // copy-ok: a route
+                className="inline-flex min-h-11 items-center text-body font-semibold text-[var(--text-action)]"
+              >
                 Open the first
               </Link>
             ) : undefined

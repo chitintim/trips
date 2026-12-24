@@ -22,7 +22,7 @@ export interface DuplicatePaymentsNoticeProps {
   shortNameOf?: (userId: string) => string
 }
 
-export const maybeTwoLine = (payer: string) => `These are probably two separate payments: the second was asked for after the first was written down. Check with ${payer} before taking one off.`
+const maybeTwoLine = (payer: string) => `These are probably two separate payments: the second was asked for after the first was written down. Check with ${payer} before taking one off.`
 
 const STATUS_LABELS: Record<string, string> = { marked_paid: 'marked paid', confirmed: 'confirmed' }
 

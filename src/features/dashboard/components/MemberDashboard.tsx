@@ -1,4 +1,5 @@
 // one-primary: the header button is filled only with no current trip, and never shows beside the empty state button
+import { aheadOfNeed } from '../../../lib/aheadOfNeed'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { Banner, Button, Card, EmptyState, Section, Skeleton, useToast } from '../../../components/ui'
@@ -29,7 +30,7 @@ export function MemberDashboard() {
   const [wizardUsed, setWizardUsed] = useState(false)
   const [opening, setOpening] = useState(false)
   const { showToast } = useToast()
-  useEffect(() => whenIdle(() => void importWizard().catch(() => {})), [])
+  useEffect(() => whenIdle(() => void aheadOfNeed(importWizard)), [])
   const newTrip = async () => {
     setOpening(true)
     try {

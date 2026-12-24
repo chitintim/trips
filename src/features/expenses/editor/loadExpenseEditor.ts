@@ -1,5 +1,6 @@
 /** Fetching the expense form's chunk, for LazyExpenseEditor and for whoever asks for it ahead of time. */
 import type { ComponentType } from 'react'
+import { aheadOfNeed } from '../../../lib/aheadOfNeed'
 import type { ExpenseEditorWizardProps } from './ExpenseEditorWizard'
 
 export type Form = ComponentType<ExpenseEditorWizardProps>
@@ -16,5 +17,5 @@ export const loadExpenseEditor = () =>
 
 export function preloadExpenseEditor(): Promise<void> {
   // Nothing is shown for a failure here: opening the form tries again and says so.
-  return arrived ? Promise.resolve() : loadExpenseEditor().then(() => {}, () => {})
+  return arrived ? Promise.resolve() : aheadOfNeed(loadExpenseEditor)
 }

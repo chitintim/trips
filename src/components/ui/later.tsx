@@ -3,6 +3,7 @@
  * Once fetched they are drawn at once, with no skeleton in between.
  */
 import { Suspense, useState, type ComponentType, type ReactNode } from 'react'
+import { aheadOfNeed } from '../../lib/aheadOfNeed'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { ErrorBoundary } from '../ErrorBoundary'
 import { Modal, type ModalProps } from './Modal'
@@ -20,7 +21,7 @@ function loader<P extends object>(importer: () => Promise<ComponentType<P>>) {
   return {
     Fetched: lazyWithRetry(load) as unknown as ComponentType<P>,
     ready: () => loaded,
-    preload: () => load().then(() => {}, () => {}),
+    preload: () => aheadOfNeed(load),
   }
 }
 

@@ -1,3 +1,4 @@
+import { fetchingAhead } from './lib/aheadOfNeed'
 import './lib/zodNoEval'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -42,7 +43,8 @@ window.addEventListener('unhandledrejection', (event) => {
 // Reload to pick up the new page, but only if the server answers: offline, the screen's ErrorBoundary says so instead (lib/chunkRecovery.ts).
 window.addEventListener('vite:preloadError', (event) => {
   reportError((event as { payload?: unknown }).payload ?? event, 'preload-error')
-  void reloadForNewVersion()
+  // Not prevented: the import still rejects. But a fetch nobody asked for refreshes nothing (lib/aheadOfNeed.ts).
+  if (!fetchingAhead()) void reloadForNewVersion()
 })
 // A minute after the page started, let both self-heals re-arm, so a later deploy still heals.
 setTimeout(rearmChunkReload, 60_000)

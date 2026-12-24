@@ -120,6 +120,45 @@ test.describe('what is fetched', () => {
     expect(loads, 'the first load and at most one refresh').toBeLessThanOrEqual(2)
   })
 
+  /**
+   * A fetch made ahead of need is nobody's request: when it fails the page says and does nothing. `typing` is a form that is open meanwhile.
+   */
+  for (const typing of [false, true]) {
+    test(`a part that fails to arrive ahead of need ${typing ? 'leaves a half-typed form alone' : 'refreshes nothing and says nothing'}`, async ({ page, mock }) => {
+      await signIn(page, mock)
+      let failed = 0
+      // the tabs and sheets, and whatever shared files only they need
+      let drawnYet = false
+      await page.route('**/assets/*.js', (route) => {
+        if (LATER.test(new URL(route.request().url()).pathname) || (drawnYet && !typing)) {
+          failed++
+          return route.abort('failed')
+        }
+        return route.fallback()
+      })
+      let loads = 0
+      page.on('request', (r) => {
+        if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loads++
+      })
+      await page.goto(T)
+      await drawn(page)
+      drawnYet = true
+      await page.evaluate(() => ((window as unknown as { marker: number }).marker = 1))
+      let field
+      if (typing) {
+        await openAdd(page, 'Expense')
+        field = page.getByRole('dialog').getByRole('textbox').first()
+        await field.fill('Lift passes for two')
+      }
+      await expect.poll(() => failed, { timeout: 20_000 }).toBeGreaterThan(5)
+      await page.waitForTimeout(3000)
+      expect(loads, 'no refresh').toBe(1)
+      expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1)
+      await expect(page.getByText(/did not load|Reload/)).toHaveCount(0)
+      if (field) await expect(field).toHaveValue('Lift passes for two')
+    })
+  }
+
   test('the add form opens on the kind picked, the first time too', async ({ page, mock }) => {
     await signIn(page, mock)
     await page.goto(`${T}/plan`)

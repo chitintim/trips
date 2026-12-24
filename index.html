@@ -97,6 +97,8 @@
           if (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK') return;
           var url = t.src || t.href || '';
           if (url.indexOf(w.location.origin + '/') !== 0) return;
+          // A file fetched before anybody asked for it (src/lib/aheadOfNeed.ts): nothing is refreshed and nothing is said.
+          if (w.__tripsAhead > 0) return;
           heal(url);
         }, true);
         w.setTimeout(function() {

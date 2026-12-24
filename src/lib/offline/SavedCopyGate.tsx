@@ -1,3 +1,4 @@
+import { aheadOfNeed } from '../aheadOfNeed'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
@@ -153,9 +154,9 @@ function Gate({ page, userId, tripId, children }: SavedCopyGateProps & { userId:
     const next = setTimeout(() => {
       if (offlineNow()) return
       const code = page === 'list'
-        ? [import('../../pages/TripDetail')]
-        : [import('../../features/plan/components/PlanMapLens'), import('../../features/places/components/PlaceMapThumb')]
-      void Promise.allSettled(code)
+        ? [() => import('../../pages/TripDetail')]
+        : [() => import('../../features/plan/components/PlanMapLens'), () => import('../../features/places/components/PlaceMapThumb')]
+      for (const one of code) void aheadOfNeed(one)
     }, PREFETCH_AFTER_MS)
     const stopKeeping = page === 'trip' ? keepAppWhenIdle() : undefined
     return () => {

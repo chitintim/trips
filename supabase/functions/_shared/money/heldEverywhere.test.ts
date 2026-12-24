@@ -8,7 +8,7 @@ import { assert, assertEquals } from 'jsr:@std/assert@1'
 import held from './heldCases.json' with { type: 'json' }
 import { baseTrip, notifications, person, user, world } from '../../auto-chase/scenario.ts'
 import { assembleTripSnapshot, type SnapshotData } from '../todos/snapshot.ts'
-import { computeInfo, computeTodos } from '../todos/computeTodos.ts'
+import { computeInfo, computeTodos, computeWaitingOn } from '../todos/computeTodos.ts'
 
 // deno-lint-ignore no-explicit-any
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any -- the cases are read as loose rows
@@ -46,6 +46,13 @@ for (const c of held.cases as Any[]) {
     })
     await w.run()
     assertEquals(notifications(w.db, { kind: 'unpaid_settlement' }).map((n) => n.user_id), isHeld ? [] : [c.payer])
+  })
+
+  // the organiser's "Freeze balances" line, which the assistant reads out (get_waiting_on)
+  Deno.test(`the line under "Freeze balances": ${c.name}`, () => {
+    const line = computeWaitingOn(assembleTripSnapshot(snapshotData(c, false), NOW), NOW).byItem.find((i) => i.id.endsWith(':freeze'))?.detail ?? ''
+    if (isHeld) assertEquals(line, '1 person has a payment waiting to be confirmed')
+    else assert(!line.includes('waiting to be confirmed'), line)
   })
 
   Deno.test(`to-dos and the line under them: ${c.name}`, () => {

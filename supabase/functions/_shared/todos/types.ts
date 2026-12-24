@@ -271,6 +271,8 @@ export interface Todo {
   progress?: { done: number; total: number }
   /** For the organiser's freeze to-do: how many people it unblocks. */
   unblocks?: number
+  /** Of those, how many owe only because of money not yet confirmed: said apart (`unblocksLabel`). */
+  unblocksHeld?: number
   /** Organiser decide / tie / close-answers: the title without the "(deadline passed, 7 of 9 answered)" reason, for one-line summaries. */
   shortTitle?: string
   /** For `confirm_payment`: the person who paid (the other party). For `respond_payment`: the receiver who says it hasn't arrived. */

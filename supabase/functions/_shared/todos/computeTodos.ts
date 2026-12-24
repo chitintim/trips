@@ -782,8 +782,11 @@ function payerReceiptTodos(ctx: Ctx, userId: string): Todo[] {
 /** Organiser: the trip is over and someone owes money, and balances are not frozen, so the final amounts are not fixed yet. */
 function freezeTodos(ctx: Ctx, userId: string): Todo[] {
   if (!ctx.finished || ctx.frozen || !ctx.organiserIds.has(userId)) return []
-  const unblocks = ctx.s.participants.filter((p) => p.active !== false && isOwed(settleOwed(ctx, p.user_id), ctx.s.trip.base_currency)).length
+  const owing = ctx.s.participants.filter((p) => p.active !== false && isOwed(settleOwed(ctx, p.user_id), ctx.s.trip.base_currency))
+  const unblocks = owing.length
   if (unblocks === 0) return []
+  // of those, the ones with nothing to pay yet (`heldPayers`)
+  const unblocksHeld = owing.filter((p) => ctx.held.has(p.user_id)).length
   return [
     finish(ctx, userId, {
       group: 'organiser',
@@ -794,6 +797,7 @@ function freezeTodos(ctx: Ctx, userId: string): Todo[] {
       subtitle: FREEZE_BALANCES_SUBTITLE,
       actionLabel: 'Freeze',
       unblocks,
+      ...(unblocksHeld > 0 ? { unblocksHeld } : {}),
       due: null,
       link: DEEP_LINKS.settle(),
     }),
@@ -1139,7 +1143,7 @@ export function computeWaitingOn(snapshot: TripSnapshot, now: Date = new Date(),
           overdue: t.overdue,
           userIds: [person.userId],
           todoIds: { [person.userId]: t.id },
-          ...(t.unblocks != null ? { detail: unblocksLabel(t.unblocks), unblocks: t.unblocks } : {}),
+          ...(t.unblocks != null ? { detail: unblocksLabel(t.unblocks, t.unblocksHeld), unblocks: t.unblocks } : {}),
           ...(t.shortTitle ? { shortTitle: t.shortTitle } : {}),
         })
       }

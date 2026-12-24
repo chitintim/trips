@@ -46,7 +46,7 @@ export function useTellGroup(trip: Trip) {
     return true
   }
 
-  const sheet = message && <ShareMessageSheet key={message.key} title="Tell the group" message={message.text} emailGroup={emailGroup} onClose={() => setMessage(null)} />
+  const sheet = message && <ShareMessageSheet key={message.key} title="Tell the group" message={message.text} secrets={secrets} emailGroup={emailGroup} onClose={() => setMessage(null)} />
 
   return { announce, sheet }
 }

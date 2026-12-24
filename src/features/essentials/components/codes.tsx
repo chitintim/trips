@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Banner, Button, Card, ConfirmDiscardSheet, Icon, Input, Modal, Row, Select, SheetForm, useToast } from '../../../components/ui'
 import { CopyText } from '../../../components/ui/CopyText'
+import { focusThing } from '../../../components/ui/focusThing'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import type { Essential, EssentialKind, UseEssentialsResult } from '../../../lib/queries/useEssentials'
 import { useTripToday } from '../../../lib/time'
@@ -19,6 +20,7 @@ const ICON = { wifi: 'key', door: 'lock', contact: 'message', other: 'info' } as
 export function CodeRow({ item, onEdit }: { item: Essential; onEdit?: (item: Essential) => void }) {
   return (
     <Row
+      data-testid="code-row"
       leading={<Icon name={ICON[item.kind]} />}
       title={item.label}
       meta={<span className="select-text">{item.value}</span>}
@@ -44,7 +46,7 @@ export function CodesSheet({ items, onClose, onEdit, onAdd }: { items: Essential
           <p className="text-body text-[var(--text-muted)]">Nothing has been added yet.</p>
         )}
         {onAdd && (
-          <Button write variant="secondary" fullWidth onClick={onAdd}>
+          <Button write data-testid="add-code" variant="secondary" fullWidth onClick={onAdd}>
             Add a code or number
           </Button>
         )}
@@ -105,9 +107,26 @@ export function CodeEditor({ trip, essentials, editing, onClose }: { trip: Codes
     if (overtaken()) return
     return run(() => essentials.save({ ...(seen && { id: seen.id }), kind, label: label.trim(), value: value.trim() }), "Couldn't save it", 'Saved')
   }
-  const remove = () => {
+  // Removing is for everybody and cannot be undone: it is asked first. The value is not repeated here, in a message or in any log.
+  const [asking, setAsking] = useState(false)
+  const askRemove = () => {
     if (!seen || overtaken()) return
-    return run(() => essentials.remove(seen.id), "Couldn't remove it", 'Removed')
+    setAsking(true)
+  }
+  const remove = () => {
+    if (!seen || overtaken()) return setAsking(false)
+    return run(
+      async () => {
+        await essentials.remove(seen.id)
+        // What was tapped has gone: on to the next code, or to where one is added. After the closing sheets have had their say.
+        setTimeout(() => {
+          const sheet = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].pop() ?? document
+          focusThing(sheet.querySelector<HTMLElement>('[data-testid="code-row"] button, [data-testid="add-code"] button, button[data-testid="add-code"]') ?? document.querySelector<HTMLElement>('main'))
+        }, 50)
+      },
+      "Couldn't remove it",
+      'Removed'
+    )
   }
 
   const missing = !label.trim() ? { text: 'Say what it is.', field: 'code-label' } : !value.trim() ? { text: 'Type the code or number.', field: 'code-value' } : null
@@ -122,7 +141,7 @@ export function CodeEditor({ trip, essentials, editing, onClose }: { trip: Codes
         autoFocusSingleField={false}
         extraActions={
           seen ? (
-            <Button write type="button" variant="danger-quiet" onClick={remove} disabled={pending}>
+            <Button write type="button" variant="danger-quiet" aria-haspopup="dialog" onClick={askRemove}>
               Remove
             </Button>
           ) : undefined
@@ -134,6 +153,21 @@ export function CodeEditor({ trip, essentials, editing, onClose }: { trip: Codes
         <Input id="code-value" label="Code or number" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />
         <p className="text-meta text-[var(--text-muted)]">{codeSeenLine(trip, today)}</p>
       </SheetForm>
+      {asking && seen && (
+        <Modal isOpen onClose={() => !pending && setAsking(false)} title="Remove this code?" size="sm">
+          <div className="space-y-4">
+            <p className="break-words text-body text-[var(--text-secondary)]">“{seen.label}” goes for everyone on the trip. This can't be undone.</p>
+            <div className="flex flex-wrap gap-3">
+              <Button className="min-w-[min(7rem,100%)] flex-1" variant="secondary" onClick={() => !pending && setAsking(false)}>
+                Cancel
+              </Button>
+              <Button write className="min-w-[min(7rem,100%)] flex-1" variant="danger" isLoading={pending} onClick={remove}>
+                Remove code
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>
   )

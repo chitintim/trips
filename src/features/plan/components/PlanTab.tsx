@@ -24,6 +24,7 @@ import { OrganizeSheet } from './OrganizeSheet'
 import type { Trip } from '../../../types'
 import { buildStarterQuestion } from '../lib/planPayloads'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { useAuth } from '../../../hooks/useAuth'
 import { usePlanShare } from '../lib/usePlanShare'
 import { keepPlanView, readPlanView } from '../lib/planView'
@@ -72,6 +73,7 @@ export interface PlanTabProps {
  */
 export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const { data: participants } = useParticipants(trip.id)
+  const secrets = useTripSecrets(trip.id)
   const { items, isLoading, isError, refetch } = usePlanItems(trip.id)
 
   const questionList = useQuestionList(trip)
@@ -258,7 +260,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
           Share the whole plan
         </Button>
       )}
-      {sharingPlan && <ShareMessageSheet title="Share the whole plan" message={share.plan()} onClose={() => setSharingPlan(false)} />}
+      {sharingPlan && <ShareMessageSheet title="Share the whole plan" message={share.plan()} secrets={secrets} onClose={() => setSharingPlan(false)} />}
       {isOrganizer && !readOnly && items.length > 0 && (
         <Button variant="secondary" fullWidth className="!mt-6" onClick={() => setOrganizeOpen(true)}>
           Organise with AI

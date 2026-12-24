@@ -92,7 +92,10 @@ export function YourCostCard({ trip }: { trip: Trip }) {
       : { title: loggedFigure(logged, model.currency), meta: 'Your part of what’s been logged.', onClick: openSpending }
   } else if (rough) {
     figure = { title: ROUGH_ESTIMATE_LABEL, meta: view.subline ?? undefined, amount: formatRoughEstimate(rough.native.low, rough.native.currency, model.currency, rough.low) }
-  } else if (view.headline && effectiveTripStage(trip) !== 'trip_ongoing') {
+  } else if (effectiveTripStage(trip) === 'trip_ongoing' && !view.empty) {
+    // Under way with nothing written down: say that, and give the plan's figure as what it is. It is never added to a real one.
+    figure = { title: 'Nothing logged yet', meta: view.headline ? [`${plannedFigure(model)} is planned.`, view.basis].filter(Boolean).join(' ') : undefined }
+  } else if (view.headline) {
     figure = { title: plannedFigure(model), meta: ['From what’s planned so far.', finished ? view.subline : model.note, view.basis].filter(Boolean).join(' ') }
   } else if (view.empty) {
     figure = { title: view.empty.title, meta: view.empty.body }

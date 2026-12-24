@@ -27,6 +27,7 @@ import { EventEditorSheet } from '../../timeline/components/EventEditorSheet'
 import { AddToPlanSheet } from './AddToPlanSheet'
 import { RowTime } from './RowTime'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { ShowSheet } from '../../essentials/components/ShowSheet'
 import { bookingViews, type BookingView } from '../../essentials/lib/essentialsModel'
 import { showBooking, type ShowThing } from '../../essentials/lib/showThing'
@@ -97,6 +98,7 @@ export interface PlanBoardProps {
 export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questionsBanner = null, onOpenQuestions, onChanged, stuckAbove = 0 }: PlanBoardProps) {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const secrets = useTripSecrets(trip.id)
   const { showToast } = useToast()
   const { intents } = useAddIntents(trip)
   const canAddHappening = intents.includes('happening')
@@ -481,7 +483,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
         </>
       )}
 
-      {sharing && <ShareMessageSheet key={sharing} title={`Share ${formatDay(sharing)}`} message={share.day(sharing)} onClose={() => setSharing(null)} />}
+      {sharing && <ShareMessageSheet key={sharing} title={`Share ${formatDay(sharing)}`} message={share.day(sharing)} secrets={secrets} onClose={() => setSharing(null)} />}
       {showing && <ShowSheet tripId={trip.id} thing={showing} onClose={() => setShowing(null)} />}
 
       {canAdd && <AddToPlanSheet isOpen={addOnDate !== null} onClose={() => setAddOnDate(null)} trip={trip} defaultDate={addOnDate ?? undefined} />}

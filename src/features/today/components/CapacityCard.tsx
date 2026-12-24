@@ -17,6 +17,8 @@ export interface CapacityCardProps {
   confirmedCount: number
   /** Organisers are also told when more are invited than there are places. */
   isOrganizer?: boolean
+  /** The question higher up the page already says how many places are taken. */
+  placesSaidAbove?: boolean
   /** Opens the RSVP sheet; the optional answer is preselected. */
   onOpenStatusModal: (answer?: RsvpAnswer) => void
 }
@@ -26,7 +28,7 @@ export interface CapacityCardProps {
  * the card at the top of Today. With reply tracking off the trip keeps its old capacity and reply-by date (so switching back on restores them); they are
  * not shown.
  */
-export function CapacityCard({ trip, participants, myParticipant, isOrganizer = false, onOpenStatusModal }: CapacityCardProps) {
+export function CapacityCard({ trip, participants, myParticipant, isOrganizer = false, placesSaidAbove = false, onOpenStatusModal }: CapacityCardProps) {
   const standing = useMyRsvpStanding(trip, participants, myParticipant?.user_id)
   const replied = !!myParticipant?.confirmation_status && myParticipant.confirmation_status !== 'pending'
   const now = useNow()
@@ -35,12 +37,12 @@ export function CapacityCard({ trip, participants, myParticipant, isOrganizer = 
   const readOnly = !!tripWriteState(trip).readOnly
   const places = tripPlaces(trip, participants)
   // The one sentence about places, the same as on People.
-  const line = placesLine(places)
+  const line = placesSaidAbove ? '' : placesLine(places)
   const invited = isOrganizer ? invitedLine(stillInvitedCount(participants), places.capacity) : ''
 
   return (
     <>
-      {line && <Row title={line} meta={invited || undefined} />}
+      {(line || invited) && <Row title={line || invited} meta={(line && invited) || undefined} />}
       {replyBy && <Row title={<span className={replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : undefined}>{replyBy.text}</span>} />}
       {!readOnly && replied && !(standing && standingReplacesAnswerButton(standing)) && (
         <Row leading={<Icon name="edit" />} title={rsvpButtonLabel(myParticipant?.confirmation_status)} onClick={() => onOpenStatusModal()} />

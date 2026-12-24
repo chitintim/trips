@@ -153,7 +153,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
           <CodeRow key={item.id} item={item} onEdit={onEdit} />
         ))}
         {unplaced && <p className="inset-line px-4 py-3 text-body text-[var(--text-primary)]">{UNPLACED_LINE}</p>}
-        {canAddCode && codes.length <= 2 && <Row write leading={<Icon name="add" />} title="Add a code or number" aria-haspopup="dialog" chevron={false} onClick={() => setEditing({ item: null })} />}
+        {canAddCode && codes.length <= 2 && <Row write data-testid="add-code" leading={<Icon name="add" />} title="Add a code or number" aria-haspopup="dialog" chevron={false} onClick={() => setEditing({ item: null })} />}
         {/* Who is coming today and what is first tomorrow, in one row. */}
         {(arrivals || tomorrow) && (
           <Row

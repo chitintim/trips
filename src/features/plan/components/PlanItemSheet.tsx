@@ -39,6 +39,7 @@ import { planItemStatus, bookingSummaryText, liveBookedOptionIds, itemMenuAction
 import type { Trip } from '../../../types'
 import { CopyText } from '../../../components/ui/CopyText'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { useUpdateTimelineEvent } from '../../../lib/queries/useTimeline'
 import { useUpdateOption } from '../../../lib/queries/usePlanning'
 import { PlacePicker } from '../../places/components/PlacePicker'
@@ -109,6 +110,7 @@ export function PlanItemSheet({
 }: PlanItemSheetProps) {
   const today = useTripToday(trip)
   const tripId = trip.id
+  const secrets = useTripSecrets(trip.id)
   const { showToast } = useToast()
   const { data: places } = usePlaces(tripId)
   const { data: sections } = useSections(tripId)
@@ -494,7 +496,7 @@ export function PlanItemSheet({
         />
       )}
 
-      {sharing && <ShareMessageSheet title="Share" message={sharing} onClose={() => setSharing(null)} />}
+      {sharing && <ShareMessageSheet title="Share" message={sharing} secrets={secrets} onClose={() => setSharing(null)} />}
       {showing && <ShowSheet tripId={tripId} thing={showing} onClose={() => setShowing(null)} />}
       {pickingPlace && <PlacePicker isOpen onClose={() => setPickingPlace(false)} tripId={tripId} title="Where is it?" onPicked={addPlace} />}
 

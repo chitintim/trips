@@ -73,6 +73,8 @@ export function useYourCostModel(trip: Trip): { model: YourCostModel | null; isL
       trip: {
         start_date: trip.start_date,
         end_date: trip.end_date,
+        // "Finished" is by the trip's own calendar, as the header says it (not yet in database.types.ts).
+        ...{ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null },
         status: trip.status,
         base_currency: base,
         estimated_accommodation_cost: trip.estimated_accommodation_cost,

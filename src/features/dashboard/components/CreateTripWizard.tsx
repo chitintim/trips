@@ -24,6 +24,8 @@ import { basicsBlockedReason, changedTripColumns, datesBlockedReason, movesBackw
 import type { TripUpdate } from '../../../types'
 import type { Trip, TripStatus } from '../../../types'
 import { buildNewTrip } from '../lib/newTrip'
+import { canBeMainCurrency, isMainCurrencyRefusal, mainCurrencyRefusal } from '../lib/mainCurrency'
+import { useStepFocus } from '../../people/lib/keepFocus'
 
 type StepKey = 'basics' | 'dates' | 'extras'
 type DatesMode = 'fixed' | 'vote'
@@ -60,7 +62,7 @@ const STEPS = [
   { key: 'extras', label: 'People' },
 ]
 
-const CURRENCY_OPTIONS = CURRENCY_LIST.slice(0, 12).map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))
+const CURRENCY_OPTIONS = CURRENCY_LIST.filter((c) => canBeMainCurrency(c.code)).slice(0, 12).map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))
 
 const zoneOf = (trip: Trip) => (trip as unknown as { time_zone?: string | null }).time_zone ?? ''
 
@@ -113,6 +115,11 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const [estimatedCost, setEstimatedCost] = useState('')
   const [costCurrency, setCostCurrency] = useState('GBP')
   const [isPublic, setIsPublic] = useState(false)
+  // Only asked for when the trip being copied is kept in a currency a trip cannot be kept in; '' until one is picked.
+  const [otherMain, setOtherMain] = useState('')
+  const copiedMain = fromTrip?.base_currency || 'GBP'
+  const mainRefused = !canBeMainCurrency(copiedMain)
+  const mainCurrency = mainRefused ? otherMain : copiedMain
   const [saving, setSaving] = useState(false)
   // Made when the wizard opens and kept across retries (see the header): the trip can only be made once.
   const [clientId, setClientId] = useState(newClientId)
@@ -217,7 +224,9 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       { start: '', end: '' },
     ])
     setEstimatedCost('')
-    setCostCurrency(fromTrip?.accommodation_cost_currency || fromTrip?.base_currency || 'GBP')
+    setOtherMain('')
+    const costIn = fromTrip?.accommodation_cost_currency || fromTrip?.base_currency || 'GBP'
+    setCostCurrency(canBeMainCurrency(costIn) ? costIn : 'GBP')
   }
 
   // Fresh-state guarantee (Form & Flow Standard §5.2): every open seeds
@@ -244,6 +253,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const validRange = (r: CandidateRange) => r.start && r.end && r.end >= r.start
   const completeCandidates = candidates.filter(validRange)
 
+  // Each step's own title or field takes focus once "Next" or "Back" has gone.
+  useStepFocus(isOpen ? step : null)
   const basicsReason = basicsBlockedReason(name, location)
   const datesReason = datesBlockedReason({ mode: editTrip ? 'fixed' : datesMode, start: startDate, end: endDate, candidates })
   const canLeaveBasics = basicsReason === null
@@ -325,7 +336,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       onSuccess?.()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't update the trip", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't update the trip", description: isMainCurrencyRefusal(err) ? mainCurrencyRefusal(editTrip.base_currency) : (err as Error).message })
     } finally {
       setSaving(false)
     }
@@ -342,7 +353,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const costMissing: MissingField | null = Number(estimatedCost) < 0 ? { text: 'The rough cost can’t be negative.', field: 'trip-cost' } : null
   const firstDay = datesMode === 'vote' ? (completeCandidates.map((c) => c.start).sort()[0] ?? '') : startDate
   const offer = offeredReplyBy(todayLocal(), firstDay)
-  const createMissing: MissingField | null = (askReplies ? repliesProblem(places, replyBy, todayLocal()) : null) ?? costMissing
+  const mainMissing: MissingField | null = mainCurrency ? null : { text: 'Pick the main currency.', field: 'trip-main-currency' }
+  const createMissing: MissingField | null = mainMissing ?? (askReplies ? repliesProblem(places, replyBy, todayLocal()) : null) ?? costMissing
 
   const handleCreate = async () => {
     if (!canLeaveBasics || !canLeaveDates || createMissing) return
@@ -367,14 +379,16 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
               currency: costCurrency,
             })
           : {}),
-        ...(fromTrip?.base_currency && fromTrip.base_currency !== 'GBP' ? { base_currency: fromTrip.base_currency } : {}),
+        ...(mainCurrency !== 'GBP' ? { base_currency: mainCurrency } : {}),
       }
       let saved = true
+      let refused = false
       if (Object.keys(patch).length > 0) {
         try {
           await createdUpdate.mutateAsync(patch as TripUpdate)
-        } catch {
+        } catch (err) {
           saved = false
+          refused = isMainCurrencyRefusal(err)
         }
       }
 
@@ -387,7 +401,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
         }
       }
 
-      if (!saved) showToast({ type: 'error', message: askReplies ? "Trip created. Replies aren't switched on yet." : "Trip created. Its currency couldn't be set." })
+      if (refused) showToast({ type: 'error', message: 'Trip created.', description: mainCurrencyRefusal(mainCurrency) })
+      else if (!saved) showToast({ type: 'error', message: askReplies ? "Trip created. Replies aren't switched on yet." : "Trip created. Its currency couldn't be set." })
       else showToast({ type: 'success', message: 'Trip created', description: [datesMode === 'vote' ? 'The dates question is live.' : null, fromEmails.available && bring.length > failed.length ? SEND_THE_LINK : null].filter(Boolean).join(' ') || undefined })
       if (failed.length > 0) showToast({ type: 'error', message: `Couldn't add ${nameList(failed)}.`, description: 'Add them from People.' })
       onSuccess?.()
@@ -395,7 +410,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       onClose()
       navigate(`/${tripId}`)
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't create the trip", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't create the trip", description: isMainCurrencyRefusal(err) ? mainCurrencyRefusal(mainCurrency) : (err as Error).message })
     } finally {
       setSaving(false)
     }
@@ -566,6 +581,18 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
               </Button>
             }
           >
+            {mainRefused && (
+              <div className="space-y-2">
+                <p className="text-body text-[var(--text-primary)]">{mainCurrencyRefusal(copiedMain)}</p>
+                <Select
+                  id="trip-main-currency"
+                  label="Main currency"
+                  value={otherMain}
+                  onChange={(e) => setOtherMain(e.target.value)}
+                  options={[{ value: '', label: 'Choose one' }, ...CURRENCY_OPTIONS]}
+                />
+              </div>
+            )}
             <label className="flex min-h-11 cursor-pointer items-center gap-3">
               <input type="checkbox" checked={askReplies} onChange={(e) => setAskReplies(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
               <span className="text-body text-[var(--text-primary)]">Ask people if they&apos;re coming</span>

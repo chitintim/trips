@@ -1,7 +1,9 @@
 import { formatDateRange, tripToday } from '../lib/time'
+import { DATES_UNDECIDED, datesUndecided } from '../lib/tripDates'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Modal, Button, Badge, Banner, Card, EmptyState, Row, Skeleton } from './ui'
+import { MetaText } from './ui/MetaText'
 import { supabase } from '../lib/supabase'
 import { Trip, User } from '../types'
 import { getTripStatusBadgeVariant, getTripStatusLabel, getTripTiming } from '../lib/tripStatus'
@@ -84,14 +86,14 @@ export function ViewUserTripsModal({
       ) : (
         <Card noPadding className="-mx-[16px]">
           {trips.map((trip) => {
-            const timing = getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
+            // Dates still being chosen are a placeholder: not shown, and not counted down to.
+            const undecided = datesUndecided(trip)
+            const timing = undecided ? null : getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
             return (
               <Row
                 key={trip.id}
                 title={trip.name}
-                meta={[trip.location, formatDateRange(trip.start_date, trip.end_date), trip.role === 'organizer' ? 'Organiser' : 'Member', timing?.label]
-                  .filter(Boolean)
-                  .join(' · ')}
+                meta={<MetaText parts={[trip.location, undecided ? DATES_UNDECIDED : formatDateRange(trip.start_date, trip.end_date), trip.role === 'organizer' ? 'Organiser' : 'Member', timing?.label]} />}
                 trailing={<Badge variant={getTripStatusBadgeVariant(trip.status)}>{getTripStatusLabel(trip.status)}</Badge>}
                 onClick={() => handleViewTrip(trip.id)}
               />

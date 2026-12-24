@@ -116,7 +116,7 @@ const table = (name: string): Query => (supabase as any).from(name)
 
 async function tripMoney(tripId: string, me: string, base: string, names: (ids: string[]) => Promise<Map<string, string>>) {
   const [expenseRows, settlements, carryovers, participants, tripRows] = await Promise.all([
-    all(() => table('expenses').select('*, splits:expense_splits(*), line_items:expense_line_items(*), claims:expense_item_claims(*)').eq('trip_id', tripId).order('created_at').order('id')),
+    all(() => table('expenses').select('*, splits:expense_splits(*), line_items:expense_line_items(*), claims:expense_item_claims(*)').eq('trip_id', tripId).order('created_at').order('id')), // copy-ok: table names
     all(() => table('settlements').select('*').eq('trip_id', tripId).order('created_at').order('id')),
     // both directions, as the screens read them: a line carried out of this trip counts here the other way round
     fetchSettlementCarryovers(tripId),

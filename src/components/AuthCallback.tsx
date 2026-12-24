@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { reportError } from '../lib/reportError'
 import { readPendingSignup, reconcilePendingSignup } from '../features/auth/lib/finalizeSignup'
+import { hadAccount } from '../features/auth/lib/verifySignup'
 import { isExpiredLinkHash } from '../features/auth/lib/postLoginRedirect'
 import { Button, Icon, Skeleton } from './ui'
 
@@ -51,7 +52,8 @@ export function AuthCallback() {
       return
     }
 
-    if (type === 'signup' && accessToken) {
+    // 'magiclink': somebody who already had an account and signed up from a trip's link clicked the emailed link instead of typing its code.
+    if ((type === 'signup' || (type === 'magiclink' && readPendingSignup())) && accessToken) {
       setStatus('processing')
       // Email confirmation. A user who clicked the emailed magic link
       // (instead of typing the 6-digit code into Signup's verify step)
@@ -66,7 +68,7 @@ export function AuthCallback() {
       // detectSessionInUrl may still be exchanging the hash for a session
       // when this effect runs, so fall back to waiting (bounded) for the
       // SIGNED_IN event before giving up on reconciliation.
-      const waitForUser = async (): Promise<{ id: string; email?: string } | null> => {
+      const waitForUser = async (): Promise<{ id: string; email?: string; email_confirmed_at?: string; last_sign_in_at?: string } | null> => {
         const { data: { session } } = await supabase.auth.getSession()
         if (session?.user) return session.user
         return new Promise((resolve) => {
@@ -91,7 +93,7 @@ export function AuthCallback() {
           const signedIn = await waitForUser()
           // Read before reconciling: a successful finish clears it.
           const pendingTrip = readPendingSignup()?.tripId
-          const finished = !!signedIn && (await reconcilePendingSignup(signedIn.id, signedIn.email))
+          const finished = !!signedIn && (await reconcilePendingSignup(signedIn.id, signedIn.email, undefined, undefined, hadAccount(signedIn)))
           if (finished) {
             // Straight into the trip they were invited to, as the in-page sign-up does.
             if (pendingTrip) next = `/${pendingTrip}`

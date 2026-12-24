@@ -62,3 +62,7 @@ export const queryClient = new QueryClient({
     },
   },
 })
+
+// A trip's data, the list of trips and your own row stay for as long as the app is open: with no signal a query dropped after five quiet
+// minutes cannot be fetched again, and its tab would open on an error (review 143 item 10). Signing out empties the cache all the same.
+for (const head of ['trip', 'trips', 'currentUser']) queryClient.setQueryDefaults([head], { gcTime: Infinity })

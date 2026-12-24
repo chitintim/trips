@@ -1,12 +1,15 @@
 // one-primary: each admin tab and each sheet has one; only one of them is on screen
 import { friendlyMessage } from '../lib/errors/friendlyError'
-import { addDays, deviceZone, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
+import { addDays, deviceZone, formatDateRange, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
 import { placesCell } from '../features/people/lib/peopleWords'
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { useScrollDirection } from '../hooks/useScrollDirection'
+import { useElementHeight, useWindowHeight } from '../lib/useElementHeight'
+import { stuckHeader } from '../lib/stickiness'
+import { DATES_UNDECIDED, datesUndecided } from '../lib/tripDates'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { supabase } from '../lib/supabase'
 import { appPath } from '../lib/appPath'
@@ -84,6 +87,10 @@ export function AdminPage() {
   const [accountOpen, setAccountOpen] = useState(false)
 
   const { data: currentUser, isLoading, error, refetch } = useCurrentUserRow(user?.id)
+  // Large text: the header is kept on screen only while it is a small share of the window (stickiness.ts).
+  const [headerRef, headerHeight] = useElementHeight()
+  const windowHeight = useWindowHeight()
+  const sticks = headerHeight === 0 || stuckHeader(headerHeight, windowHeight) > 0
 
   if (isLoading) {
     return (
@@ -125,8 +132,9 @@ export function AdminPage() {
     <div className="min-h-screen bg-[var(--surface-page)]">
       {/* Header. On a phone it is long (the places wrap), so there it scrolls away with the page. */}
       <header
-        className={`border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out md:sticky md:top-0 md:z-sticky ${
-          scrollDirection === 'down' ? 'md:-translate-y-full' : ''
+        ref={headerRef}
+        className={`border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out ${
+          sticks ? `md:sticky md:top-0 md:z-sticky ${scrollDirection === 'down' ? 'md:-translate-y-full' : ''}` : ''
         }`}
       >
         <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pb-1 sm:px-6 lg:px-8">
@@ -328,9 +336,7 @@ function AdminTripsTab() {
               key: 'dates',
               header: 'Dates',
               cell: (trip) => (
-                <>
-                  <span className="inline-block">{formatDate(trip.start_date)} –</span> <span className="inline-block">{formatDate(trip.end_date)}</span>
-                </>
+                <>{datesUndecided(trip) ? DATES_UNDECIDED : formatDateRange(trip.start_date, trip.end_date)}</>
               ),
             },
             {
@@ -391,7 +397,7 @@ function AdminPager({ found, noun, onPage }: { found: { rows: unknown[]; total: 
         {found.total === 0 ? `No ${noun} match your search.` : `${found.total} ${noun} · page ${found.page} of ${found.pages}`}
       </p>
       {found.pages > 1 && (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" disabled={found.page <= 1} onClick={() => onPage(found.page - 1)}>
             Previous
           </Button>
@@ -744,7 +750,7 @@ function AdminInvitationsTab() {
                 ? `"${pendingDelete.code}" is still active and can be used to sign up — once deleted, the code stops working.`
                 : `Delete ${invitationStatus(pendingDelete).replace(/_/g, ' ')} invitation "${pendingDelete.code}"? This can't be undone.`}
             </p>
-            <div className="flex justify-end gap-3">
+            <div className="flex flex-wrap justify-end gap-3">
               <Button variant="quiet" onClick={() => setPendingDelete(null)}>
                 Keep it
               </Button>
@@ -823,7 +829,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
             <p className="mt-1 break-all font-mono text-title text-[var(--text-primary)]">{createdCode}</p>
             <p className="mt-2 break-all text-meta text-[var(--text-muted)]">{invitationLink(createdCode)}</p>
           </div>
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <Button variant="quiet" onClick={onClose}>
               Done
             </Button>

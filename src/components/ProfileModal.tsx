@@ -2,7 +2,7 @@ import { saveProfile } from '../features/account/lib/profileWrites'
 import { useEffect, useState, FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { WhatOthersSee } from '../features/account/components/WhatOthersSee'
-import { Modal, SheetDone, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar, Banner, Card, Icon, Row } from './ui'
+import { Modal, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar, Banner, Card, Icon, Row } from './ui'
 import { AvatarBuilder } from './AvatarBuilder'
 import { HomeScreenHelp } from './HomeScreenHelp'
 import { AvatarIconPicker } from './AvatarIconPicker'
@@ -238,8 +238,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
       {sheet === 'email' && <EmailAddressSheet email={user.email || ''} onClose={closeSheet} />}
       {sheet === 'emails' && (
         <Modal isOpen onClose={closeSheet} title="Emails and reminders">
-          <ProfileSettings userId={user.id} emailsOn={user.email_notifications_enabled ?? undefined} onChanged={onUpdate} />
-          <SheetDone onDone={closeSheet} />
+          <ProfileSettings userId={user.id} emailsOn={user.email_notifications_enabled ?? undefined} onChanged={onUpdate} onDone={closeSheet} />
         </Modal>
       )}
       {sheet === 'seen' && <WhatOthersSee onClose={closeSheet} />}

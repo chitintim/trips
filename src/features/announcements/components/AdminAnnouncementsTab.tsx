@@ -240,7 +240,7 @@ export function AdminAnnouncementsTab() {
         size="sm"
         title="Delete announcement?"
         footer={
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <Button type="button" variant="secondary" fullWidth onClick={() => setDeleting(null)} disabled={deleteAnnouncement.isPending}>
               Keep it
             </Button>

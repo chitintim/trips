@@ -171,7 +171,6 @@ export function ResetPassword() {
                 // Re-validate confirm too, since it's checked against this value.
                 if (confirmPasswordError) setConfirmPasswordError(null)
               }}
-              placeholder="••••••••"
               required
               disabled={loading}
               helperText={passwordError ? undefined : 'Minimum 6 characters'}
@@ -188,7 +187,6 @@ export function ResetPassword() {
                 setConfirmPassword(e.target.value)
                 setConfirmPasswordError(null)
               }}
-              placeholder="••••••••"
               required
               disabled={loading}
               error={confirmPasswordError ?? undefined}

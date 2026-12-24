@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Icon, Input, Modal, Row, SheetForm, Skeleton } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { loadView } from '../../../lib/queries/loadView'
 import { blockerText, checkAccountDeletion, CONFIRM_PHRASE, requestDeletion, type Blocker } from '../lib/accountApi'
 import { leaveAfterDeletion } from '../lib/leaveAfterDeletion'
 
@@ -12,6 +13,7 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
   const [failure, setFailure] = useState<{ message: string; blockers: Blocker[] } | null>(null)
 
   const blockers = failure?.blockers.length ? failure.blockers : (check.data?.blockers ?? [])
+  const view = loadView(check)
   const confirmed = typed.trim().toLowerCase() === CONFIRM_PHRASE
 
   const submit = async () => {
@@ -31,9 +33,9 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
 
   return (
     <Modal isOpen onClose={busy ? () => {} : onClose} size="sm" title="Delete my account">
-      {check.isPending ? (
+      {view === 'loading' ? (
         <Skeleton variant="text" lines={4} />
-      ) : check.isError ? (
+      ) : view === 'failed' || !check.data ? (
         <Banner
           tone="danger"
           role="alert"
@@ -43,7 +45,8 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
             </Button>
           }
         >
-          {friendlyMessage(check.error)}
+          {/* Paused for lack of signal there is no error to word: it reads as no connection. */}
+          {friendlyMessage(check.error ?? new TypeError('Failed to fetch')) /* copy-ok: the browser's own words for no connection, never shown */}
         </Banner>
       ) : blockers.length > 0 ? (
         <div className="space-y-2">

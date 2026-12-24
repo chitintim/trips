@@ -25,7 +25,7 @@ import {
   signupErrorMessage,
   RESEND_COOLDOWN_SECONDS,
 } from './lib/inviteSignup'
-import { completeSignupVerification } from './lib/verifySignup'
+import { completeSignupVerification, hadAccount } from './lib/verifySignup'
 import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { reportError } from '../../lib/reportError'
 
@@ -125,6 +125,8 @@ export function Signup() {
 
   const [signupError, setSignupError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+
+  const existingAccount = useRef(false)
 
   // Set when the auth user exists but finalizeAccount failed (profile
   // update / invitation consumption) -- drives the "Try again" button so
@@ -260,6 +262,20 @@ export function Signup() {
    */
   const finalizeAccount = async (userId: string) => {
     if (!invitation) return
+
+    // Somebody who already had an account keeps their name, picture and password: only the invitation is accepted, and they land on the trip.
+    if (existingAccount.current) {
+      const result = await finalizeSignup({ userId, code: invitationCode.trim(), profileUpdate: null })
+      if (!result.ok) {
+        setFinalizeRetryUserId(userId)
+        setOtpError(`${result.errors.join(' ')} Your account was created — tap Try again to finish setting it up.`)
+        return
+      }
+      clearPendingSignup()
+      clearSignupDraft()
+      navigate(invitation.trip_id ? `/${invitation.trip_id}` : '/', { replace: true })
+      return
+    }
 
     // Avatar system v2: mirrors ProfileModal.handleSubmit's branching. Photo
     // upload can only happen now (not in signUp's options.data) because it
@@ -435,13 +451,27 @@ export function Signup() {
     }
   }
 
+  /**
+   * A new address is sent its confirmation code again; an address that already has an account gets nothing from that, and is sent the ordinary
+   * sign-in code instead. Both are asked for every time, so that neither the screen nor the calls tell the two apart (review 143 item 17).
+   * Returns what went wrong when no code can have gone.
+   */
+  const resendCode = async (address: string) => {
+    const confirmation = await supabase.auth.resend({ type: 'signup', email: address })
+    const signIn = await supabase.auth.signInWithOtp({ email: address, options: { shouldCreateUser: false } })
+    if (!signIn.error) return null
+    // "Signups not allowed": there is no confirmed account here, so the confirmation above was the one that counts.
+    if (confirmation.error) return confirmation.error
+    return /signups not allowed/i.test(signIn.error.message) ? null : signIn.error
+  }
+
   const handleResendCode = async () => {
     if (resendWait > 0) return
     setOtpError(null)
     setOtpNotice(null)
     setLoading(true)
     try {
-      const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() })
+      const error = await resendCode(email.trim())
       if (error) setOtpError(resendErrorMessage(error.message))
       else setOtpNotice('We’ve sent you a new code.')
       setResendWait(RESEND_COOLDOWN_SECONDS)
@@ -475,7 +505,7 @@ export function Signup() {
         {
           verifyOtp: async (addr, code) => {
             const { user, error } = await verifyEmailOtp(addr, code)
-            return { userId: user?.id ?? null, errorMessage: error?.message }
+            return { userId: user?.id ?? null, errorMessage: error?.message, existing: hadAccount(user) }
           },
           setPassword: async (pw) => {
             const { error } = await supabase.auth.updateUser({ password: pw })
@@ -487,6 +517,7 @@ export function Signup() {
         setOtpError(outcome.message)
         return
       }
+      existingAccount.current = !!outcome.existing
       setPasswordNote(outcome.passwordNote)
       await finalizeAccount(outcome.userId)
     } catch {
@@ -678,7 +709,7 @@ export function Signup() {
               <div className="overflow-hidden rounded-card border border-[var(--border-subtle)]">
                 <Disclosure
                   title="More choices"
-                  meta="A password and your picture. Both can wait."
+                  meta="Add a password or a picture now, or later."
                   open={moreOpen}
                   onOpenChange={(open) => {
                     if (!loading) setMoreOpen(open)

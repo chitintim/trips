@@ -1,5 +1,7 @@
 import { Badge, Banner, Button, Card, Icon, Skeleton } from '../../../components/ui'
+import { MetaText } from '../../../components/ui/MetaText'
 import { clientErrorGroups, STATUS_WORDS, type HealthCheck, type HealthStatus } from '../lib/health'
+import { loadView } from '../../../lib/queries/loadView'
 import { useAdminHealth } from '../lib/useAdminHealth'
 
 const BADGE: Record<HealthStatus, 'success' | 'warning' | 'error'> = { green: 'success', amber: 'warning', red: 'error' }
@@ -78,10 +80,12 @@ function HealthCard({ check }: { check: HealthCheck }) {
  * the RPC enforces it too). One call, eight cards, each with a colour, a plain summary and a "what to do" line.
  */
 export function AdminHealthTab() {
-  const { data, isLoading, isError, refetch, isFetching } = useAdminHealth(true)
+  const health = useAdminHealth(true)
+  const { data, refetch, isFetching } = health
+  const view = loadView(health)
 
-  if (isLoading) return <Skeleton variant="card" height={160} />
-  if (isError || !data) {
+  if (view === 'loading') return <Skeleton variant="card" height={160} />
+  if (view === 'failed' || !data) {
     return (
       <Banner
         tone="danger"
@@ -115,22 +119,22 @@ export function AdminHealthTab() {
   )
 }
 
-/** The tab's label with a coloured dot when anything is not green. Shares the tab's query, so it costs nothing extra. */
+/** The tab's label, saying how many checks are not green when any is not. Shares the tab's query, so it costs nothing extra. */
 export function AdminHealthTabLabel() {
   const { data } = useAdminHealth(true)
   const status = data?.overall
+  const toCheck = data?.checks.filter((c) => c.status !== 'green').length ?? 0
   return (
     <span className="inline-flex items-center gap-2">
       <span className="contents max-md:hidden">
         <Icon name="health" size={20} />
       </span>
-      Health
-      {status && status !== 'green' && (
-        <span
-          role="img"
-          aria-label={status === 'red' ? 'Needs attention' : 'Worth a look'}
-          className={`inline-block h-2 w-2 rounded-full ${status === 'red' ? 'bg-[var(--danger)]' : 'bg-[var(--text-warn)]'}`}
-        />
+      {status && status !== 'green' && toCheck > 0 ? (
+        <span className={`text-meta font-semibold ${status === 'red' ? 'text-[var(--text-danger)]' : 'text-[var(--text-warn)]'}`}>
+          <MetaText parts={['Health', `${toCheck} to check`]} />
+        </span>
+      ) : (
+        'Health'
       )}
     </span>
   )

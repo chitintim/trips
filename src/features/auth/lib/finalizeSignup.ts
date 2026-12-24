@@ -39,8 +39,8 @@ export interface FinalizeSignupInput {
   userId: string
   /** The invitation code the person typed. Absent only in a sign-up stored by an older version of the app. */
   code?: string | null
-  /** Column values for the users-row profile update (name + avatar fields). */
-  profileUpdate: Record<string, unknown>
+  /** Column values for the users-row profile update (name + avatar fields). Null for somebody who already had an account: theirs stays. */
+  profileUpdate: Record<string, unknown> | null
 }
 
 export interface FinalizeSignupResult {
@@ -63,7 +63,7 @@ export async function finalizeSignup(
 
   // 1. Profile update. Idempotent, so a retry just rewrites the same values. If it fails but the row already has a full_name (populated by the new-user trigger
   // from the sign-up details), tolerate it -- the profile isn't actually lost.
-  const { error: profileError } = await client.from('users').update(profileUpdate).eq('id', userId)
+  const { error: profileError } = profileUpdate ? await client.from('users').update(profileUpdate).eq('id', userId) : { error: null }
   if (profileError) {
     reportError(profileError, 'signup:profile-update')
     const { data: existing } = await client.from('users').select('full_name').eq('id', userId).maybeSingle()
@@ -174,7 +174,9 @@ export async function reconcilePendingSignup(
   userId: string,
   userEmail: string | null | undefined,
   client: FinalizeClient = supabase as unknown as FinalizeClient,
-  accept: Accept = acceptInvitation
+  accept: Accept = acceptInvitation,
+  /** They had an account before this invitation: only the invitation is accepted. */
+  existing = false
 ): Promise<boolean> {
   const pending = readPendingSignup()
   if (!pending) return false
@@ -193,7 +195,7 @@ export async function reconcilePendingSignup(
     }
   }
 
-  const result = await finalizeSignup({ userId, code: pending.code, profileUpdate: profileUpdateFromPending(pending) }, client, accept)
+  const result = await finalizeSignup({ userId, code: pending.code, profileUpdate: existing ? null : profileUpdateFromPending(pending) }, client, accept)
   if (result.ok || result.refused) clearPendingSignup()
   return result.ok
 }

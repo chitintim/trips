@@ -88,16 +88,16 @@ export const claimItemsModule: ActionModule = {
     const deadline = e ? columns(e).claim_deadline : null
     return {
       icon: 'receipt',
-      title: 'Say what you had',
+      title: 'What you had',
       rows: [
         { label: 'Receipt', value: title, quoted: true },
         { label: 'You had', value: '', lines },
         ...(total ? [{ label: 'You’ll owe', value: `${total} on this receipt` }] : []),
         ...(deadline ? [{ label: 'Reply by', value: formatDeadline(deadline, live.tripZone) }] : []),
       ],
-      line: `Claim ${lines.join(', ')} on ${title}`,
+      line: `Put you down for ${lines.join(', ')} on ${title}`,
       confirmLabel: 'Save what I had',
-      notes: ['Anything nobody claims may be shared out later, which can add to what you owe.'],
+      notes: ['Anything nobody picks may be shared out later, which can add to what you owe.'],
     }
   },
 
@@ -117,7 +117,7 @@ export const claimItemsModule: ActionModule = {
       if (li.shared_by_all) return 'One of those items is now shared by everyone.'
       const mine = myQuantity(e, li.id, live.userId)
       if (typeof basis[li.id] === 'number' && Math.abs(mine - (basis[li.id] as number)) > 0.004) return 'What you have down has changed.'
-      if (mine > 0 && rowsOf(e, li.id).some((r) => r.user_id === live.userId && r.source === 'shared' && hasOwnClaim(r))) return 'Your part of one of those is now a shared share.'
+      if (mine > 0 && rowsOf(e, li.id).some((r) => r.user_id === live.userId && r.source === 'shared' && hasOwnClaim(r))) return 'Somebody has split one of those with you since.'
       const others = rowsOf(e, li.id).filter((r) => r.user_id !== live.userId).reduce((a, r) => a + claimOwnQuantity(r), 0)
       if (want.quantity > Math.floor(Math.max(0, li.quantity - others) + 0.005)) return `There isn’t that much of ${lineName(li)} left.`
     }

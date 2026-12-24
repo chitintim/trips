@@ -58,15 +58,15 @@ export const rsvpModule: ActionModule = {
     } else if (params.answer === 'out') {
       if (params.status === 'cancelled') warnings.push(`You’re down as going: this cancels your place. ${BOOKED_COSTS_STAND}`)
     } else {
-      notes.push(`No commitment. Nothing is booked for you yet.${live.trip?.capacity_limit ? ' You may lose your place if spots fill.' : ''}`)
+      notes.push(`No commitment. Nothing is booked for you yet.${live.trip?.capacity_limit ? ' If the places fill up, there may not be one left.' : ''}`)
       if (current === 'conditional') notes.push('This replaces what you said you were waiting on.')
     }
     return {
       icon: 'person',
       title: 'Are you coming?',
       rows: [
-        { label: 'Your reply', value: ANSWER[params.answer] },
-        ...(proposed && me ? [{ label: 'Now', value: rsvpStatusWords(current) }] : []),
+        { label: 'New reply', value: ANSWER[params.answer] },
+        ...(proposed && me ? [{ label: 'Your reply so far', value: rsvpStatusWords(current) }] : []),
         ...(deadline ? [{ label: 'Reply by', value: deadline }] : []),
       ],
       line: `Reply "${ANSWER[params.answer]}"${waitlist ? ' (waitlist)' : ''}`,

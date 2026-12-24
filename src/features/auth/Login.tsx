@@ -236,7 +236,6 @@ export function Login() {
                   setPassword(e.target.value)
                   setPasswordError(null)
                 }}
-                placeholder="••••••••"
                 required
                 disabled={loading}
                 error={passwordError ?? undefined}

@@ -182,7 +182,7 @@ test('on a database without the new functions the pages open and say what is not
   await openTripMenuItem(page, 'Profile')
   await expect(page.getByText('olive@example.test')).toBeVisible()
   await page.getByRole('button', { name: /^Emails and reminders/ }).click()
-  await expect(page.getByText("Your email settings aren't available just now.")).toBeVisible()
+  await expect(page.getByText("We can't show the main email switches just now. The ones for each trip below still work.")).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Time zone' })).toHaveCount(0)
   await page.goto('/admin')
   await expect(page.getByText("The admin pages aren't available just now.")).toBeVisible()

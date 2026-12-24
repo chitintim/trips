@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button, Card, DataList, EmptyState, Modal, OptionCard, Section, Select, SegmentedControl, Skeleton, useToast, type DataColumn } from '../../../components/ui'
 import { effectiveLabel, type ActionsScope, type AdminChatTripRow, type SiteMode, type TripActionsSetting, type TripChatSetting } from '../lib/chatSettings'
 import { useAdminChatSettings, useSavingTripChat, useSetAdminChatSettings, useSetTripChatSettings } from '../lib/useChatSettings'
+import { loadView } from '../../../lib/queries/loadView'
 
 const MODE_OPTIONS: { value: SiteMode; label: string }[] = [
   { value: 'off', label: 'Off' },
@@ -60,12 +61,14 @@ const TRIP_COLUMNS: DataColumn<AdminChatTripRow>[] = [
 /** Dashboard -> "Assistant" tab. Rendered only for site admins (same gate as "AI usage"; the RPCs enforce it too). */
 export function AdminAssistantTab() {
   const { showToast } = useToast()
-  const { data, isLoading, isError, refetch } = useAdminChatSettings(true)
+  const settings = useAdminChatSettings(true)
+  const { data, refetch } = settings
+  const view = loadView(settings)
   const save = useSetAdminChatSettings()
   const [confirmOff, setConfirmOff] = useState(false)
 
-  if (isLoading) return <Skeleton variant="list" lines={4} />
-  if (isError || !data) {
+  if (view === 'loading') return <Skeleton variant="list" lines={4} />
+  if (view === 'failed' || !data) {
     return (
       <EmptyState
         title="Couldn't load the assistant settings."

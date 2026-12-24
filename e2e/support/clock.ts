@@ -31,3 +31,29 @@ export async function pinDate(target: Page | BrowserContext, at: Date | string |
   await target.addInitScript(pin, moment)
   for (const page of 'pages' in target ? target.pages() : [target]) await page.evaluate(pin, moment).catch(() => {})
 }
+
+/** Runs in the page. Must be self-contained: the date starts at `moment` and then runs with the real clock. */
+function move(moment: number) {
+  const w = window as unknown as { Date: DateConstructor; __realDate?: DateConstructor }
+  const Real = (w.__realDate ??= w.Date)
+  const offset = moment - Real.now()
+  class Moved extends Real {
+    constructor(...args: unknown[]) {
+      super(...((args.length ? args : [Real.now() + offset]) as ConstructorParameters<DateConstructor>))
+    }
+    static now() {
+      return Real.now() + offset
+    }
+  }
+  w.Date = Moved as DateConstructor
+}
+
+/**
+ * The whole browser's clock moved to `at`, and running from there (timers stay the browser's own). For what waits on time passing: a
+ * pinned date never lets supabase-js give up renewing a token.
+ */
+export async function moveDate(target: Page | BrowserContext, at: Date | string | number): Promise<void> {
+  const moment = new Date(at).getTime()
+  await target.addInitScript(move, moment)
+  for (const page of 'pages' in target ? target.pages() : [target]) await page.evaluate(move, moment).catch(() => {})
+}

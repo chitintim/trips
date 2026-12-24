@@ -41,7 +41,7 @@ export const QUESTIONS: Question[] = [
   { n: 33, q: "In the list person by person, why is this amount different from the one in Settle up?", from: [{ id: 'money-person-ledger-waiting--organiser' }] },
   { n: 34, q: "What is the money under \"Not settled on other trips\", and do you have to pay it here?", from: [{ id: 'settle-other-trips--organiser' }] },
   { n: 35, q: "You are the organiser. What happens if you tap \"Freeze balances\"? Can you undo it?", from: [{ id: 'freeze-section--organiser' }, { id: 'freeze-step-both-choices--organiser' }] },
-  { n: 36, q: "Who pays for the items nobody has picked (¥4,200) if nobody does anything?", from: [{ id: 'money-claim-my-items--participant' }] },
+  { n: 36, q: "Who pays for the items nobody has picked (¥4,200) if nobody does anything?", from: [{ id: 'money-read-itemised--participant' }, { id: 'settle-other-trips--organiser' }] },
   { n: 37, q: "You are in London. By when must you answer, on your own clock?", from: [{ id: 'stand-offer-live--tom' }] },
   { n: 38, q: "When is the trip?", from: [{ id: 'undecided-plan--participant' }] },
   { n: 39, q: "Would the button work? What happens when you tap it?", from: [{ id: 'money-add-expense-empty-form--organiser' }, { id: 'form-tapped-incomplete--organiser' }] },

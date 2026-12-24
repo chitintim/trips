@@ -5,6 +5,7 @@ import { ClearSheetKey } from './SheetKeyScope'
 import { SheetFooterContext } from './sheetFooterContext'
 import { Icon } from '../Icon'
 import { useSheetKey } from './sheetKeyContext'
+import { useElementHeight, useWindowHeight } from '../../../lib/useElementHeight'
 import { OfflineBanner } from '../../layout/OfflineBanner'
 
 // ============================================================================
@@ -94,7 +95,8 @@ function ancestorChain(el: HTMLElement | null): HTMLElement[] {
 }
 
 function restoreFocus(chain: HTMLElement[]) {
-  const target = chain.find((el) => el.isConnected && !el.hasAttribute('inert') && !el.closest('[inert]'))
+  // A message that has gone, or is about to, is no place to return to.
+  const target = chain.find((el) => el.isConnected && !el.hasAttribute('inert') && !el.closest('[inert], .toast-stack'))
   if (target && target !== document.documentElement) {
     // A container that is not normally focusable still takes focus programmatically.
     if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
@@ -199,25 +201,29 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
           return
         }
         if (e.key !== 'Tab' || !modalRef.current) return
-        const focusable = Array.from(modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-          (el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true'
+        const inSheet = Array.from(modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+          // What cannot be seen cannot take the focus: counted, it would let Tab walk out of the sheet.
+          (el) => el.tabIndex >= 0 && !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true' && (el.checkVisibility?.() ?? true)
         )
-        if (focusable.length === 0) {
+        // A message's "Undo" sits outside the sheet and is still part of the round: otherwise a keyboard could never reach it.
+        const actions = Array.from(document.querySelectorAll<HTMLElement>('.toast-stack [data-toast-action]')).filter((el) => !el.closest('[inert]'))
+        const round = [...inSheet, ...actions]
+        if (round.length === 0) {
           e.preventDefault()
           modalRef.current.focus()
           return
         }
-        const first = focusable[0]
-        const last = focusable[focusable.length - 1]
         const active = document.activeElement
-        const outside = !modalRef.current.contains(active)
-        if (e.shiftKey && (active === first || active === modalRef.current || outside)) {
-          e.preventDefault()
-          last.focus()
-        } else if (!e.shiftKey && (active === last || outside)) {
-          e.preventDefault()
-          first.focus()
-        }
+        const at = round.indexOf(active as HTMLElement)
+        const step = e.shiftKey ? -1 : 1
+        // Inside the sheet the browser does the walking; only its ends, and the messages, are ours. An end is where nothing in the sheet lies beyond.
+        const beyond = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING
+        const inside = !!active && modalRef.current.contains(active)
+        if (inside && active !== modalRef.current && inSheet.some((el) => el !== active && active!.compareDocumentPosition(el) & beyond)) return
+        if (inside && active === modalRef.current && !e.shiftKey) return
+        e.preventDefault()
+        const next = at < 0 ? (e.shiftKey ? round.length - 1 : 0) : (at + step + round.length) % round.length
+        round[next].focus()
       }
       document.addEventListener('keydown', onKeyDown)
       return () => document.removeEventListener('keydown', onKeyDown)
@@ -247,6 +253,11 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
     }, [])
     const sheetFooter = useMemo(() => ({ node: footerNode, claim }), [footerNode, claim])
     const hasFooter = !!footer || claims > 0
+
+    // Large text: a title and pinned buttons that leave less than about a third of the screen for the content are not pinned; the whole sheet scrolls.
+    const [headRef, headHeight] = useElementHeight()
+    const [footRef, footHeight] = useElementHeight()
+    const unpinned = headHeight + footHeight > useWindowHeight() * 0.6
 
     // Swipe down on the handle to close (80 px or more). The Close button stays for anyone who cannot drag.
     const dragStart = useRef<number | null>(null)
@@ -304,6 +315,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               shadow-float
               max-h-[92dvh] md:max-h-[90dvh]
               flex flex-col
+              ${unpinned ? 'overflow-y-auto scroll-pt-4' : ''}
               ${sizeMaxWidthClass[size]}
               animate-[fable-sheet-up_var(--duration-base)_var(--ease-spring)] md:animate-[fable-scale-in_var(--duration-base)_var(--ease-spring)]
               ${className}
@@ -328,7 +340,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
             </div>
 
             {(title || showCloseButton) && (
-              <div data-sheet-header="" className="flex shrink-0 items-center gap-2 pt-2 pb-2 pl-[20px] pr-2">
+              <div ref={headRef} data-sheet-header="" className="flex shrink-0 items-center gap-2 pt-2 pb-2 pl-[20px] pr-2">
                 {title && (
                   <h2 id={titleId} ref={titleRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-heading text-[var(--text-primary)] outline-none">
                     {title}
@@ -351,10 +363,10 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
 
             {/* The page's banner is behind the sheet and inert, so the sheet says it too: offline, sign-in ended ("Sign in again"), still trying. */}
             <div className="shrink-0">
-              <OfflineBanner />
+              <OfflineBanner keepRegion />
             </div>
 
-            <div className={`min-h-0 flex-1 overflow-y-auto scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>
+            <div className={`${unpinned ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto'} scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>
               <SheetFooterContext.Provider value={sheetFooter}>
                 <ClearSheetKey>{children}</ClearSheetKey>
               </SheetFooterContext.Provider>
@@ -362,6 +374,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
 
             {/* Pinned under the scrolling body: what was passed as `footer`, then a SheetForm's button. */}
             <div
+              ref={footRef}
               data-sheet-footer=""
               hidden={!hasFooter}
               className={hasFooter ? 'shrink-0 space-y-3 border-t border-[var(--border-subtle)] px-[20px] pt-3 pb-[max(env(safe-area-inset-bottom),16px)]' : undefined}

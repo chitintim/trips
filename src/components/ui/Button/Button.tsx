@@ -107,7 +107,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const resolvedVariant = resolveVariant(variant)
-    const isDisabled = disabled || isLoading
+    // Busy is not `disabled`: a disabled button drops the focus to the page. It is marked unavailable instead and ignores taps.
+    const isDisabled = disabled
     const online = useOnline()
     const offline = write && !online
     const unusable = disabled || offline
@@ -148,7 +149,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       }
     })
     const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
-      if (offline) {
+      if (offline || isLoading) {
         e.preventDefault()
         return
       }
@@ -184,7 +185,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       transition-colors duration-150
       press-scale
       focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]
-      disabled:cursor-not-allowed ${missing && !disabled ? '' : 'disabled:opacity-50'} ${offline ? 'cursor-not-allowed opacity-50' : ''}
+      disabled:cursor-not-allowed ${missing && !disabled ? '' : 'disabled:opacity-50'} ${offline || isLoading ? 'cursor-not-allowed opacity-50' : ''}
       select-none
       ${fullWidth ? 'w-full' : ''}
     `
@@ -226,7 +227,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         aria-busy={showSpinner || undefined}
         data-tonal={tonal ? '' : undefined}
         data-write={write ? '' : undefined}
-        aria-disabled={offline || undefined}
+        aria-disabled={offline || isLoading || undefined}
         className={buttonClasses}
         {...props}
         aria-describedby={[props['aria-describedby'], missing && !unusable ? noteId : null].filter(Boolean).join(' ') || undefined}

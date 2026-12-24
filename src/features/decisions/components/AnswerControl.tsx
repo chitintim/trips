@@ -1,6 +1,7 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Input, OptionCard, PriceTag, Select, SelectionAvatars, useToast } from '../../../components/ui'
+import { scrollBehaviour } from '../../../components/ui/scrollBehaviour'
 import { useAnswer, useVotes, type OptionWithSelections, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { formatMoney } from '../../../lib/money'
 import { readableTitle } from '../../../lib/readableTitle'
@@ -80,7 +81,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
   useEffect(() => {
     if (!focusOptionId) return
     const el = rootRef.current?.querySelector<HTMLElement>(`[data-option-id="${CSS.escape(focusOptionId)}"]`)
-    el?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+    el?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehaviour() })
   }, [focusOptionId])
 
   const run = (action: Parameters<typeof answer>[0]['action']) => {
@@ -188,7 +189,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
           onSave={(rows) => run({ type: 'save_own', items: ownRowsToItems(rows) })}
         />
       ) : (
-        <div role={control.mode === 'single' ? 'radiogroup' : 'group'} aria-label={instruction} className="space-y-2">
+        <div role={control.mode === 'single' ? 'radiogroup' : 'group'} data-arrows="focus" aria-label={instruction} className="space-y-2">
           {control.rows.map((row) => {
             const who = voters(row.voterIds, row.dateLabel ?? row.title)
             const suggested = suggestionMeta(row.optionId)

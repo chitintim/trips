@@ -26,6 +26,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queries/queryKeys'
 import { effectiveTripStage } from '../lib/tripStage'
 import { useElementHeight, useWindowHeight } from '../lib/useElementHeight'
+import { stuckHeader } from '../features/plan/lib/stickiness'
 import {
   planDeepLink,
   deepLinkMustWait,
@@ -258,7 +259,7 @@ function TripDetailScreen() {
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [headerRef, headerHeight] = useElementHeight()
   // Large text can make the header a large part of the window: past a quarter it scrolls away, and nothing sticks under it.
-  const headerSticks = headerHeight <= useWindowHeight() * 0.25
+  const headerSticks = stuckHeader(headerHeight, useWindowHeight()) > 0 || headerHeight === 0
   const savedAt = useSavedCopyAt()
   const online = useOnline()
   const [searchOpen, setSearchOpen] = useState(false)

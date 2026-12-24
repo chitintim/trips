@@ -1,5 +1,5 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
-import { Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Banner, Button, Card, Icon, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
 import { useTodos } from '../../../lib/queries/useTodos'
 import { inScopeHeadcount } from '../../people/lib/inScopePeople'
@@ -9,7 +9,8 @@ import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useCreateSection } from '../../../lib/queries/usePlanning'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
-import { useElementHeight } from '../../../lib/useElementHeight'
+import { useElementHeight, useWindowHeight } from '../../../lib/useElementHeight'
+import { maySitStuck, stuckHeader } from '../lib/stickiness'
 import { usePlanItems } from '../lib/usePlanItems'
 import type { PlanItem } from '../lib/planItems'
 import { itemRef, resolveSelectedItem, type PlanItemRef } from '../lib/selectedItem'
@@ -23,6 +24,7 @@ import { OrganizeSheet } from './OrganizeSheet'
 import type { Trip } from '../../../types'
 import { buildStarterQuestion } from '../lib/planPayloads'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { useAuth } from '../../../hooks/useAuth'
 import { usePlanShare } from '../lib/usePlanShare'
 import { keepPlanView, readPlanView } from '../lib/planView'
@@ -71,6 +73,7 @@ export interface PlanTabProps {
  */
 export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const { data: participants } = useParticipants(trip.id)
+  const secrets = useTripSecrets(trip.id)
   const { items, isLoading, isError, refetch } = usePlanItems(trip.id)
 
   const questionList = useQuestionList(trip)
@@ -116,6 +119,13 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   // target needs the Questions lens, where its card lives (QuestionsView highlights it).
   const [handledNonce, setHandledNonce] = useState(0)
   const [lensBarRef, lensBarHeight] = useElementHeight()
+  // Large text: the bars stick only while what is stuck stays a small share of the window (stickiness.ts).
+  const [headerRef, headerHeight] = useElementHeight()
+  useLayoutEffect(() => headerRef(document.querySelector<HTMLElement>('[data-trip-header]')), [headerRef])
+  const windowHeight = useWindowHeight()
+  const headerStuck = stuckHeader(headerHeight, windowHeight)
+  const barSticks = maySitStuck(lensBarHeight, headerStuck, windowHeight)
+  const barStuck = barSticks ? lensBarHeight : 0
   useEffect(() => {
     if (!focus || isLoading || focus.nonce === handledNonce) return
     setHandledNonce(focus.nonce)
@@ -197,8 +207,8 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const banner = daysBannerText(needsAnswer)?.replace(/\s*\u2192$/, '') ?? null
 
   return (
-    <div className="relative space-y-4" style={{ '--subheader-h': `${lensBarHeight}px` } as CSSProperties}>
-      <div ref={lensBarRef} data-plan-lens-bar className="sticky top-[var(--header-h,0px)] z-30 -mx-4 bg-[var(--surface-page)] px-4 py-1">
+    <div className="relative space-y-4" style={{ '--subheader-h': `${barStuck}px` } as CSSProperties}>
+      <div ref={lensBarRef} data-plan-lens-bar className={`${barSticks ? 'sticky top-[var(--header-h,0px)]' : 'relative'} z-30 -mx-4 bg-[var(--surface-page)] px-4 py-1`}>
         <SegmentedControl
           fullWidth
           value={lens}
@@ -234,6 +244,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
           questionsBanner={banner}
           onOpenQuestions={() => setLens('questions')}
           onChanged={tell.announce}
+          stuckAbove={headerStuck + barStuck}
         />
       )}
       {lens === 'map' && (
@@ -249,7 +260,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
           Share the whole plan
         </Button>
       )}
-      {sharingPlan && <ShareMessageSheet title="Share the whole plan" message={share.plan()} onClose={() => setSharingPlan(false)} />}
+      {sharingPlan && <ShareMessageSheet title="Share the whole plan" message={share.plan()} secrets={secrets} onClose={() => setSharingPlan(false)} />}
       {isOrganizer && !readOnly && items.length > 0 && (
         <Button variant="secondary" fullWidth className="!mt-6" onClick={() => setOrganizeOpen(true)}>
           Organise with AI

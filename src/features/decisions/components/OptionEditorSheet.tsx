@@ -440,7 +440,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
             )}
 
             {(values.gridRow || values.gridColumn || option?.price_type === 'per_person_tiered') && (
-              <div className="-mx-4">
+              <div className="-mx-[16px]">
                 <Disclosure title="Grid layout" defaultOpen={!!(values.gridRow || values.gridColumn)}>
                   <div className="grid grid-cols-2 gap-3 px-4 [&>*]:min-w-0">
                     <Input

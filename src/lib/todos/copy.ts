@@ -3,6 +3,7 @@
  * place (proposal 3.3 / 3.4). Components and emails import from here instead
  * of re-typing copy. Pure.
  */
+import { getCurrencyExponent } from '../money/currencyExponent'
 import { formatDateShort, formatDay } from '../time/format'
 import { tripZone } from '../time/tripToday'
 import { isYmd } from '../time/ymd'
@@ -80,16 +81,17 @@ export function closesLabel(deadline: string, now: Date, tz: string = tripZone(n
 /** `£120`, `£4,698.61`, `¥15,000`: no decimals when the amount is whole. */
 export function formatMoney(amount: number, currency: string | null | undefined): string {
   const code = currency || 'GBP'
-  const whole = Math.abs(amount - Math.round(amount)) < 0.005
+  const decimals = getCurrencyExponent(code)
+  const whole = Math.abs(amount - Math.round(amount)) < 0.5 / 10 ** decimals
   try {
     return new Intl.NumberFormat('en-GB', {
       style: 'currency',
       currency: code,
-      minimumFractionDigits: whole ? 0 : undefined,
-      maximumFractionDigits: whole ? 0 : undefined,
+      minimumFractionDigits: whole ? 0 : decimals,
+      maximumFractionDigits: whole ? 0 : decimals,
     }).format(whole ? Math.round(amount) : amount)
   } catch {
-    return `${code} ${whole ? Math.round(amount) : amount.toFixed(2)}`
+    return `${code} ${whole ? Math.round(amount) : amount.toFixed(decimals)}`
   }
 }
 

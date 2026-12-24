@@ -17,6 +17,7 @@
  * Pure: no React, no Supabase. See src/lib/todos/copy.ts for every string and
  * deep link, and src/lib/answers/answers.ts for "has this person answered".
  */
+import { toMinorUnits } from '../money/minorUnits'
 import { tripToday, tripZone } from '../time/tripToday'
 import { addDays, diffDays, isOverdue } from '../time/ymd'
 import { endOfDayInZone, toInstant } from '../time/zones'
@@ -126,7 +127,8 @@ export const TODO_KIND_ORDER: TodoKind[] = [
 ]
 
 const DAY_MS = 86_400_000
-const BALANCE_EPSILON = 0.01
+/** A balance counts from one of the currency's own minor units: a penny, a yen, a fils. */
+const isOwed = (amount: number, currency: string | null) => amount > 0 && toMinorUnits(amount, currency || 'GBP') >= 1
 
 // ---------------------------------------------------------------------------
 // Date helpers. "Today" is the date on the TRIP's calendar (docs/TIME.md rule 4).
@@ -362,7 +364,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // freezes balances, so it is not this person's to-do (see `computeInfo`).
   if (ctx.finished && ctx.frozen && suggestedFromMe.length === 0) {
     const owed = settleOwed(ctx, userId)
-    if (owed >= BALANCE_EPSILON) {
+    if (isOwed(owed, trip.base_currency)) {
       out.push(
         finish(ctx, userId, {
           kind: 'pay',
@@ -752,7 +754,7 @@ function payerReceiptTodos(ctx: Ctx, userId: string): Todo[] {
 /** Organiser: the trip is over and someone owes money, and balances are not frozen, so the final amounts are not fixed yet. */
 function freezeTodos(ctx: Ctx, userId: string): Todo[] {
   if (!ctx.finished || ctx.frozen || !ctx.organiserIds.has(userId)) return []
-  const unblocks = ctx.s.participants.filter((p) => p.active !== false && settleOwed(ctx, p.user_id) >= BALANCE_EPSILON).length
+  const unblocks = ctx.s.participants.filter((p) => p.active !== false && isOwed(settleOwed(ctx, p.user_id), ctx.s.trip.base_currency)).length
   if (unblocks === 0) return []
   return [
     finish(ctx, userId, {
@@ -1034,7 +1036,7 @@ export function computeInfo(snapshot: TripSnapshot, userId: string, now: Date = 
   const ctx = buildCtx(snapshot, now)
   if (!ctx.byUser.has(userId) || !ctx.finished || ctx.frozen) return []
   const owed = settleOwed(ctx, userId)
-  if (owed < BALANCE_EPSILON) return []
+  if (!isOwed(owed, snapshot.trip.base_currency)) return []
   return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text: settleUpInfoText(formatMoney(owed, snapshot.trip.base_currency)) }]
 }
 

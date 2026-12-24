@@ -8,6 +8,8 @@ import { Modal } from '../Modal'
 import { SheetFooter } from '../Modal'
 import { TextArea } from '../TextArea'
 import { useToast } from '../Toast'
+import { ConfirmDiscardSheet } from '../ConfirmDiscardSheet'
+import { useUnsavedChangesGuard } from '../../../lib/forms'
 
 export interface ShareMessageSheetProps {
   onClose: () => void
@@ -35,6 +37,8 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
   const [emailError, setEmailError] = useState<string | null>(null)
   const { showToast } = useToast()
   const sharing = canShare()
+  // A message somebody has rewritten is not dropped without asking; an untouched one closes at once.
+  const { confirmClose, guardProps } = useUnsavedChangesGuard(text !== message)
   const missing = text.trim() ? null : { text: 'Write a message.', field: 'share-message' }
 
   // Links are left out of the look: an invite link has "code=" in it, and a trip's address is digits enough to hold a door code by chance.
@@ -68,18 +72,18 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
   }
 
   return (
-    <Modal isOpen onClose={onClose} title={title} size="md">
+    <>
+    <Modal isOpen onClose={() => confirmClose(onClose)} title={title} size="md">
       <div className="space-y-4">
         {intro && <p className="text-body text-[var(--text-secondary)]">{intro}</p>}
         <TextArea id="share-message" label="Message" value={text} onChange={(e) => {
           setText(e.target.value)
           setEmailError(null)
-        }} rows={6} helperText="Change anything you like. You send it yourself." />
-        {warn && (
-          <p role="status" className="text-meta text-[var(--text-warn)]">
-            This looks like a code or a password. Everyone who gets this message can read it.
-          </p>
-        )}
+        }} rows={6} aria-describedby={warn ? 'share-message-helper share-warning' : 'share-message-helper'} helperText="Change anything you like. You send it yourself." />
+        {/* Always here, so that it is read out when it appears. */}
+        <p id="share-warning" role="status" className={warn ? 'text-meta text-[var(--text-warn)]' : 'sr-only'}>
+          {warn ? 'This looks like a code or a password. Everyone who gets this message can read it.' : ''}
+        </p>
       </div>
       <SheetFooter>
         <div className="space-y-2">
@@ -104,5 +108,7 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
         </div>
       </SheetFooter>
     </Modal>
+    <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
+    </>
   )
 }

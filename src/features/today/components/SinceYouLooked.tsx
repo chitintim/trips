@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button, Card, Modal, Row, Section } from '../../../components/ui'
+import { focusThing } from '../../../components/ui/focusThing'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useSections, useVotes } from '../../../lib/queries/usePlanning'
@@ -163,7 +165,19 @@ export function SinceYouLooked({ trip }: { trip: Trip }) {
 
   if (!started || shown.length === 0) return null
 
-  const gotIt = () => {
+  /** The first of the rows that were folded away. */
+  const showMore = (button: HTMLElement) => {
+    const card = button.closest('section')
+    flushSync(() => setAll(true))
+    focusThing(card?.querySelectorAll<HTMLElement>('[data-testid="since-row"] button')[SHOWN])
+  }
+
+  const gotIt = (button: HTMLElement) => {
+    // The whole list goes: on to the next thing on the page, taken before it does.
+    const list = button.closest('section')
+    let after = list?.nextElementSibling ?? null
+    while (after && !after.querySelector('h2, h3, button, a[href]')) after = after.nextElementSibling
+    focusThing(after?.querySelector<HTMLElement>('h2, h3') ?? after?.querySelector<HTMLElement>('button, a[href]') ?? document.querySelector<HTMLElement>('main'))
     held.delete(key)
     tapped.current = false
     if (current) writeSeen(key, { at: Date.now(), picture: current })
@@ -195,13 +209,13 @@ export function SinceYouLooked({ trip }: { trip: Trip }) {
         ))}
         <div className="inset-line flex flex-wrap items-center justify-between gap-2 px-2 py-1">
           {!all && shown.length > SHOWN ? (
-            <Button size="sm" variant="quiet" onClick={() => setAll(true)}>
+            <Button size="sm" variant="quiet" onClick={(e) => showMore(e.currentTarget)}>
               Show {shown.length - SHOWN} more
             </Button>
           ) : (
             <span />
           )}
-          <Button size="sm" variant="quiet" onClick={gotIt}>
+          <Button size="sm" variant="quiet" onClick={(e) => gotIt(e.currentTarget)}>
             Got it
           </Button>
         </div>

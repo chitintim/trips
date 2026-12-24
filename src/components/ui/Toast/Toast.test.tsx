@@ -53,11 +53,15 @@ describe('ToastProvider', () => {
     expect(screen.getByRole('alert').textContent).not.toMatch(/Failed to fetch/)
   })
 
-  it('uses role=alert for errors and role=status for the rest', () => {
+  it('uses role=alert for errors, and one polite region for the rest', () => {
     mount()
     act(() => { show({ type: 'error', message: 'Bad' }); show({ type: 'success', message: 'Saved' }); show({ type: 'info', message: 'FYI' }) })
     expect(screen.getAllByRole('alert')).toHaveLength(1)
-    expect(screen.getAllByRole('status')).toHaveLength(2)
+    const region = document.querySelector('[aria-live="polite"]')!
+    expect(region.textContent).toContain('Saved')
+    expect(region.textContent).toContain('FYI')
+    expect(region.textContent).not.toContain('Bad')
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('an error stays 10 s, a success 5 s', () => {

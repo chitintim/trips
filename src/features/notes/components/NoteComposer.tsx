@@ -96,13 +96,12 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
             maxLength={NOTE_CONTENT_MAX_LENGTH}
             showCount
             autoFocus
+            aria-describedby={warn ? 'note-warning' : undefined}
           />
-          {warn && (
-            <p role="status" className="text-meta text-[var(--text-warn)]">
-              This looks like a code or a password. Everyone on the trip can read a note, people who aren't coming included.
-              {canManageTrip && ' Codes are safer under Good to have.'}
-            </p>
-          )}
+          {/* Always here, so that it is read out when it appears; the field names it while it shows. */}
+          <p id="note-warning" role="status" className={warn ? 'text-meta text-[var(--text-warn)]' : 'sr-only'}>
+            {warn ? `This looks like a code or a password. Everyone on the trip can read a note, people who aren't coming included.${canManageTrip ? ' Codes are safer under Good to have.' : ''}` : ''}
+          </p>
           <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input type="checkbox" checked={pinned} onChange={(e) => updateField('pinned', e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
             <span className="text-body text-[var(--text-primary)]">Keep at the top</span>

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button, Card, Icon, Input, Modal, Row, Section, type IconName } from '../../components/ui'
 import { CopyText } from '../../components/ui/CopyText'
+import { focusThing } from '../../components/ui/focusThing'
 import { useTimeline } from '../../lib/queries/useTimeline'
 import { useSections } from '../../lib/queries/usePlanning'
 import { useBookings } from '../../lib/queries/useBookings'
@@ -120,24 +122,35 @@ export function SearchSheet({ tripId, userId, today, onClose, onOpen }: SearchSh
     />
   )
 
+  /** The button goes with the tap: on to the first row it added. */
+  const showAll = (group: SearchGroup, button: HTMLElement) => {
+    const section = button.closest('section')
+    flushSync(() => setExpanded((prev) => new Set(prev).add(group)))
+    const row = section?.querySelectorAll<HTMLElement>('[data-row]')[PER_GROUP]
+    focusThing(row?.querySelector<HTMLElement>('button, a[href]') ?? row)
+  }
+
   return (
     <Modal isOpen onClose={onClose} title="Search this trip">
       <div className="space-y-4">
         <Input ref={field} type="search" aria-label="Search this trip" placeholder="A name, a place, a reference" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
-        <p role="status" className="sr-only">
-          {words.length > 0 && groups.length > 0 ? `${groups.reduce((n, g) => n + g.results.length, 0)} found` : ''}
-        </p>
+        {/* Always here, so that what appears in it is read out: the count, or that there is nothing. */}
+        <div role="status" className={words.length > 0 && groups.length === 0 ? 'space-y-1 break-words text-body text-[var(--text-secondary)]' : 'sr-only'}>
+          {words.length > 0 && groups.length === 0 ? (
+            <>
+              <p>{reading ? 'Still looking…' : `Nothing on this trip matches "${query.trim()}".`}</p>
+              {!reading && missing && <p className="text-meta text-[var(--text-muted)]">Some of this trip needs signal.</p>}
+            </>
+          ) : words.length > 0 ? (
+            `${groups.reduce((n, g) => n + g.results.length, 0)} found`
+          ) : null}
+        </div>
         {words.length === 0 ? (
           recent.length > 0 && (
             <Section title="Opened lately">
               <Card noPadding>{recent.map(resultRow)}</Card>
             </Section>
           )
-        ) : groups.length === 0 ? (
-          <div role="status" className="space-y-1 break-words text-body text-[var(--text-secondary)]">
-            <p>{reading ? 'Still looking…' : `Nothing on this trip matches "${query.trim()}".`}</p>
-            {!reading && missing && <p className="text-meta text-[var(--text-muted)]">Some of this trip needs signal.</p>}
-          </div>
         ) : (
           groups.map(({ group, results }) => {
             const all = expanded.has(group)
@@ -147,7 +160,7 @@ export function SearchSheet({ tripId, userId, today, onClose, onOpen }: SearchSh
                   {(all ? results : results.slice(0, PER_GROUP)).map(resultRow)}
                   {!all && results.length > PER_GROUP && (
                     <div className="row-line px-2 py-1">
-                      <Button variant="quiet" size="sm" onClick={() => setExpanded((prev) => new Set(prev).add(group))}>
+                      <Button variant="quiet" size="sm" onClick={(e) => showAll(group, e.currentTarget)}>
                         Show all {results.length}
                       </Button>
                     </div>

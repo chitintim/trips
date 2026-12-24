@@ -94,7 +94,7 @@ export function AppShell({ tabs, sidebarExtras = [], onAdd, sidebarHeader, heade
 
       {/* The bar's height is kept free here, so no page needs bottom padding of its own. */}
       <div className="min-w-0 flex-1 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom))] md:pb-0">
-        <OfflineBanner />
+        <OfflineBanner keepRegion />
         {header}
         {/* The page's one main landmark; also where focus lands when a sheet closes and its opener is gone. */}
         <main ref={main} id="content" tabIndex={-1} className="outline-none">

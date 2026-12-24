@@ -213,7 +213,7 @@ describe('required fields', () => {
   it('an event needs a title and a date', async () => {
     open(<EventEditorSheet isOpen onClose={vi.fn()} trip={tripRow as unknown as Trip} event={null} defaultDate="2027-01-10" />)
     // the button spins until it knows what this person may do
-    await waitFor(() => expect((screen.getByRole('button', { name: /add event/i }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByRole('button', { name: /add event/i }).getAttribute('aria-disabled')).toBeNull())
     refused(/add event/i, 'Add a title.')
     type(/^title/i, 'Lunch')
     type(/^date/i, '')

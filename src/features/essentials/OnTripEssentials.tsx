@@ -107,7 +107,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
                 Not under the heading's "All bookings", which needs its 8px. */}
             <div className={`flex flex-wrap items-center justify-between gap-x-2 pl-4 pr-2 ${stay.place || stay.where || stay.address ? (views.length > 0 ? '' : '-mt-2') : 'pt-3'}`}>
               <p className={`text-meta text-[var(--text-muted)] ${stay.place || stay.where || stay.address ? 'pt-2' : ''}`}>Where we’re staying</p>
-              <div className="ml-auto flex items-center gap-2">
+              <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                 {(stay.place || stay.where) && (
                   <a
                     className={LINK}
@@ -153,7 +153,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
           <CodeRow key={item.id} item={item} onEdit={onEdit} />
         ))}
         {unplaced && <p className="inset-line px-4 py-3 text-body text-[var(--text-primary)]">{UNPLACED_LINE}</p>}
-        {canAddCode && codes.length <= 2 && <Row write leading={<Icon name="add" />} title="Add a code or number" aria-haspopup="dialog" chevron={false} onClick={() => setEditing({ item: null })} />}
+        {canAddCode && codes.length <= 2 && <Row write data-testid="add-code" leading={<Icon name="add" />} title="Add a code or number" aria-haspopup="dialog" chevron={false} onClick={() => setEditing({ item: null })} />}
         {/* Who is coming today and what is first tomorrow, in one row. */}
         {(arrivals || tomorrow) && (
           <Row

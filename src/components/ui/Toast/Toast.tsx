@@ -1,4 +1,4 @@
-import { HTMLAttributes, forwardRef, useEffect, useRef } from 'react'
+import { HTMLAttributes, forwardRef, useEffect, useRef, useState } from 'react'
 import { TOAST_ANIMATION_CLASSES } from './toastLayout'
 import { Icon, type IconName } from '../Icon'
 import { IconButton } from '../IconButton'
@@ -44,6 +44,9 @@ export interface ToastProps extends HTMLAttributes<HTMLDivElement> {
    * dismisses the toast, so an Undo or a View cannot be pressed twice.
    */
   action?: { label: string; onClick: () => void }
+
+  /** The host is already a live region: the message takes no role of its own, so it is read once. */
+  inLiveRegion?: boolean
 }
 
 const TONE: Record<NonNullable<ToastProps['type']>, { icon: IconName; ink: string }> = {
@@ -67,6 +70,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
       onClose,
       duration,
       action,
+      inLiveRegion = false,
       className = '',
       ...props
     },
@@ -78,12 +82,14 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
     const hasClose = !!onClose
+    // While something in it has the focus it stays: a person on their way to "Undo" with a keyboard is not beaten by a clock.
+    const [held, setHeld] = useState(false)
     useEffect(() => {
-      if (duration && hasClose) {
+      if (duration && hasClose && !held) {
         const timer = setTimeout(() => onCloseRef.current?.(), duration)
         return () => clearTimeout(timer)
       }
-    }, [duration, hasClose])
+    }, [duration, hasClose, held])
 
     const tone = TONE[type]
 
@@ -91,7 +97,11 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
       <div
         ref={ref}
         // Errors and warnings interrupt a screen reader; "saved" and "FYI" wait their turn.
-        role={type === 'error' || type === 'warning' ? 'alert' : 'status'}
+        role={inLiveRegion ? undefined : type === 'error' || type === 'warning' ? 'alert' : 'status'}
+        onFocus={() => setHeld(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false)
+        }}
         className={`flex items-start gap-3 rounded-card bg-[var(--surface-sheet)] p-4 text-body text-[var(--text-primary)] shadow-float ${TOAST_ANIMATION_CLASSES} ${className}`.trim()}
         {...props}
       >
@@ -103,6 +113,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
           {action && (
             <button
               type="button"
+              data-toast-action=""
               onClick={() => {
                 action.onClick()
                 onClose?.()

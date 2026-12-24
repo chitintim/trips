@@ -169,7 +169,7 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
       <SheetForm onSubmit={handleMark} submitLabel="Mark booked" pending={markBooked.isPending}>
         <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(option.title).text}</p>
         <p className="text-body text-[var(--text-secondary)]">Tell the group it is booked. The “Book: …” to-do is ticked off.</p>
-        <div className="-mx-4">
+        <div className="-mx-[16px]">
           <Disclosure title="Add booking details" open={showDetails} onOpenChange={setShowDetails}>
             <div className="space-y-3 px-4">
               <Input label="Booking reference (optional)" value={reference} onChange={(e) => setReference(e.target.value)} fullWidth />

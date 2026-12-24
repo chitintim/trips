@@ -41,11 +41,12 @@ export function AreYouComingCard({ tripName, deadline, trip, late, places, youSa
         <Button write fullWidth onClick={() => onAnswer('in')}>
           {RSVP_BUTTON_LABELS.in}
         </Button>
-        <div className="flex gap-3">
-          <Button write fullWidth variant="secondary" onClick={() => onAnswer('cant-say-yet')}>
+        {/* Side by side where both fit; at large text one under the other, whole. */}
+        <div className="flex flex-wrap gap-3">
+          <Button write className="min-w-[min(7rem,100%)] flex-1" variant="secondary" onClick={() => onAnswer('cant-say-yet')}>
             {RSVP_BUTTON_LABELS['cant-say-yet']}
           </Button>
-          <Button write fullWidth variant="secondary" onClick={() => onAnswer('out')}>
+          <Button write className="min-w-[min(7rem,100%)] flex-1" variant="secondary" onClick={() => onAnswer('out')}>
             {RSVP_BUTTON_LABELS.out}
           </Button>
         </div>

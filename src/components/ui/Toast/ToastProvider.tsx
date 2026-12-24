@@ -41,27 +41,32 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
+  const urgent = (t: ToastEntry) => t.type === 'error' || t.type === 'warning'
+  const draw = (t: ToastEntry, inLiveRegion: boolean) => (
+    <div key={t.id} className="pointer-events-auto">
+      <Toast
+        type={t.type}
+        message={t.message}
+        description={t.description}
+        duration={t.duration}
+        inLiveRegion={inLiveRegion}
+        // An action is used once: the toast goes with the tap, so Undo cannot be tapped twice.
+        action={t.action && { label: t.action.label, onClick: () => { dismiss(t.id); t.action?.onClick() } }}
+        onClose={() => dismiss(t.id)}
+      />
+    </div>
+  )
+
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
       {createPortal(
-        <div
-          className={TOAST_CONTAINER_CLASSES}
-          aria-live="polite"
-        >
-          {toasts.map((t) => (
-            <div key={t.id} className="pointer-events-auto">
-              <Toast
-                type={t.type}
-                message={t.message}
-                description={t.description}
-                duration={t.duration}
-                // An action is used once: the toast goes with the tap, so Undo cannot be tapped twice.
-                action={t.action && { label: t.action.label, onClick: () => { dismiss(t.id); t.action?.onClick() } }}
-                onClose={() => dismiss(t.id)}
-              />
-            </div>
-          ))}
+        <div className={TOAST_CONTAINER_CLASSES}>
+          {/* Errors announce themselves (role="alert"); everything else is read from one region that is always there. Never both. */}
+          <div aria-live="polite" className="flex flex-col gap-2 empty:absolute">
+            {toasts.filter((t) => !urgent(t)).map((t) => draw(t, true))}
+          </div>
+          <div className="flex flex-col gap-2 empty:absolute">{toasts.filter(urgent).map((t) => draw(t, false))}</div>
         </div>,
         document.body
       )}

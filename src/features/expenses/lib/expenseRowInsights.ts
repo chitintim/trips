@@ -72,7 +72,7 @@ export interface ExpenseMetaSentenceInput {
  * a viewer who's tagged (participant_ids) but hasn't claimed their items
  * yet is NOT "not in this" (that reads as uninvolved, which is wrong --
  * they still owe a claim) -- and a receipt nobody has claimed at all reads
- * as "not claimed yet" rather than falsely implying nobody is involved.
+ * as "nobody has picked yet" rather than falsely implying nobody is involved.
  */
 export function buildExpenseMetaSentence({
   payerName,
@@ -88,8 +88,8 @@ export function buildExpenseMetaSentence({
 
   if (isItemized && !viewerIsPayer && !viewerInLiable) {
     const viewerTagged = !!viewerId && taggedUserIds.includes(viewerId)
-    if (viewerTagged) return `${payerLabel} paid · you haven't claimed yet`
-    if (liableUserIds.length === 0) return `${payerLabel} paid · not claimed yet`
+    if (viewerTagged) return `${payerLabel} paid · what did you have?`
+    if (liableUserIds.length === 0) return `${payerLabel} paid · nobody has picked yet`
     return `${payerLabel} paid · you're not in this`
   }
 

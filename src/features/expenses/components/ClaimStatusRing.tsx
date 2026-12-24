@@ -27,7 +27,7 @@ export function ClaimStatusRing({ percentClaimed, size = 28, className = '' }: C
       viewBox={`0 0 ${size} ${size}`}
       className={className}
       role="img"
-      aria-label={isFull ? 'All picked' : `${Math.round(clamped)}% claimed`}
+      aria-label={isFull ? 'All picked' : `${Math.round(clamped)}% picked`}
     >
       <circle
         cx={size / 2}

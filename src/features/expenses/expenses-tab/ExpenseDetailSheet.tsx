@@ -107,7 +107,7 @@ function ExpenseBody({ expense, trip, participantsByUserId, currentUserId, onClo
           </p>
           <p className="text-meta text-[var(--text-secondary)]">{splitWords(expense)}</p>
           {isPayer && notPickedMinor > 0 && (
-            <p className="text-meta text-[var(--text-secondary)]">{own(notPickedMinor)} more that nobody has claimed yet counts as yours for now.</p>
+            <p className="text-meta text-[var(--text-secondary)]">{own(notPickedMinor)} more that nobody has picked yet counts as yours for now.</p>
           )}
         </div>
         <div className="-mx-[16px]">

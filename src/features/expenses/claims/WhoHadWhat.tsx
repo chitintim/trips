@@ -433,7 +433,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
           <Button variant="secondary" onClick={() => void editItems()}>
             Edit items
           </Button>
-          <p className="mt-1 text-meta text-[var(--text-muted)]">Change names, prices or tax. Claims on items you don't change are kept.</p>
+          <p className="mt-1 text-meta text-[var(--text-muted)]">Change names, prices or tax. Items you didn't change stay as people picked them.</p>
         </div>
       )}
 

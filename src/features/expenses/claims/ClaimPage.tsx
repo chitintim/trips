@@ -278,7 +278,7 @@ export function ClaimPage() {
       // set_my_receipt_claims already rebuilds the leftovers on the server
       return true
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save your claims", description: describeOwnClaimError(err) })
+      showToast({ type: 'error', message: "Couldn't save your picks", description: describeOwnClaimError(err) })
       return false
     }
   }
@@ -327,7 +327,7 @@ export function ClaimPage() {
       showToast({ type: 'success', message: on ? 'Added to your items' : 'Taken off your items' })
       void afterOwnChange()
     } catch (err) {
-      showToast({ type: 'error', message: on ? "Couldn't add it" : "Couldn't take that off", description: describeClaimError(err, undefined, canRecord ? undefined : payerName) })
+      showToast({ type: 'error', message: on ? "Couldn't add it" : "Couldn't take it off", description: describeClaimError(err, undefined, canRecord ? undefined : payerName) })
     }
   }
 
@@ -587,7 +587,7 @@ export function ClaimPage() {
                           <p className="break-words text-meta text-[var(--text-secondary)]">{li.name_original}</p>
                         )}
                         <p className="break-words text-meta text-[var(--text-muted)]">
-                          {summary.available > 0 ? `${formatClaimQuantity(summary.available)} of ${formatClaimQuantity(li.quantity)} left` : 'all claimed'}
+                          {summary.available > 0 ? `${formatClaimQuantity(summary.available)} of ${formatClaimQuantity(li.quantity)} left` : 'all picked'}
                           {othersText ? ` · ${othersText}` : ''}
                         </p>
 

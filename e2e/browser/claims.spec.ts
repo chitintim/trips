@@ -129,7 +129,7 @@ test('a save that fails sends no reply and keeps the taps', async ({ page, mock 
   await page.goto(`/claim/${CLAIM_CODE}`)
   await page.getByRole('button', { name: 'One more Yakitori' }).click()
   await page.getByRole('button', { name: 'Save my items' }).click()
-  await expect(page.getByText("Couldn't save your claims")).toBeVisible()
+  await expect(page.getByText("Couldn't save your picks")).toBeVisible()
   expect(mock.writesTo('rpc/respond_to_receipt')).toHaveLength(0)
   await expect(page.getByRole('button', { name: 'Save my items' })).toBeVisible()
   await expect(page.getByText('You: 1/2')).toBeVisible()

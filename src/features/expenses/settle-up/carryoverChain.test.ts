@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import { carryoverCandidateMinor } from './carryoverDedupe'
+import { carriedOutAsLines } from '../../../lib/money/carried'
+import { positions } from '../../../lib/money/position'
 
 interface Trip { expenses: ExpenseWithDetails[]; settlements: Settlement[] }
 const ME = 'me'
@@ -86,6 +88,13 @@ function run(seed: number, currency: 'GBP' | 'JPY') {
       settled -= (row.from_user_id === SAM ? 1 : -1) * Math.round(Number(row.amount) * unit)
       log.push(`reversed on t${i}`)
     }
+    // Every trip's own figure (the headline, Settle up, and the database's ledger plus waiting payments) is what it would offer: nothing is asked for twice.
+    const rows = trips.map((_, n) => ({ id: `t${n}`, base_currency: currency }))
+    trips.forEach((t, n) => {
+      const lines = [...carried.filter((c) => c.trip_id === `t${n}`), ...carriedOutAsLines(`t${n}`, carried, rows, [ME, SAM])]
+      const stands = positions({ expenses: t.expenses, settlements: t.settlements, participantIds: [ME, SAM], baseCurrency: currency, carryovers: lines })
+      expect(stands.get(ME) ?? 0, `${seed}: t${n} asks for another figure: ${log.join(', ')}`).toBe(offered(trips, carried, n, currency))
+    })
     const total = trips.reduce((sum, _, n) => sum + offered(trips, carried, n, currency), 0)
     expect(total + settled, `${seed}: offered + settled is not what was owed: ${log.join(', ')}`).toBe(owed)
   }

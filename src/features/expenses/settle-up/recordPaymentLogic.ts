@@ -103,6 +103,8 @@ export function recordPaymentErrorMessage(err: unknown): string {
       return ARCHIVED_REFUSAL
     case 'account_deleted':
       return DELETED_REFUSAL
+    case 'three_decimal_base':
+      return e.message ?? "Settling up isn't available for trips in this currency yet."
     case 'client_id_taken':
       return "Couldn't record that payment. Close this and try again."
     case 'reload':

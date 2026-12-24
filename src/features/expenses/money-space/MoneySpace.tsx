@@ -9,7 +9,6 @@ import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
 import { KeptExpensesRow } from '../quick-capture/KeptExpensesRow'
 import { useHoldFocus } from '../lib/focus'
 import { settleUnavailable } from '../../../lib/money/settleSupport'
-import { movedLines, useCarriedAway } from '../settle-up/carriedAway'
 import { ADD_EXPENSE_LABEL } from '../quick-capture/addExpenseEntry'
 import { ExpenseDetailSheet } from '../expenses-tab/ExpenseDetailSheet'
 import { disputeSupported, isDisputed } from '../settle-up/paymentDispute'
@@ -180,7 +179,6 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
   const [recordOpen, setRecordOpen] = useState(false)
   const holdFocus = useHoldFocus()
-  const movedAway = useCarriedAway(trip.id)
 
   // "Did you pay?" holds the filled button unless a payment is waiting for you to confirm.
   const asking = !archived && !!pendingPayment && toConfirm.length === 0
@@ -234,7 +232,6 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         carryovers={carryovers}
         participants={participants}
         allParticipants={allParticipants}
-        moved={movedLines(movedAway, user?.id, nameOf)}
         currentUserId={user?.id}
         baseCurrency={trip.base_currency}
         frozen={isFrozen}

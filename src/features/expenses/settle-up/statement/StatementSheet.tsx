@@ -106,7 +106,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
                 {statement.payments.map((p) => (
                   <li key={`${p.id}:${p.direction}`} className="flex items-baseline justify-between gap-3 py-2 text-body">
                     <span className="min-w-0 flex-1 break-words text-[var(--text-primary)]">
-                      {p.kind === 'carryover' ? 'Carried over: ' : ''}
+                      {p.kind === 'carryover' ? (p.moved ? 'Moved to another trip: ' : 'Carried over: ') : ''}
                       {p.direction === 'sent' ? `Paid ${p.otherName}` : `${p.otherName} paid you`}
                       {p.date && <span className="text-meta text-[var(--text-muted)]"> · {formatDate(dayOf(p.date))}</span>}
                     </span>

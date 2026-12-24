@@ -45,7 +45,6 @@ import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
 import { settleUnavailable } from '../../../lib/money/settleSupport'
 import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
-import { hasMoved, movedLines, useCarriedAway } from './carriedAway'
 import { focusOn, scrollBehaviour, useHoldFocus } from '../lib/focus'
 import {
   buildSettleAllList,
@@ -202,7 +201,6 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // Nobody is asked to pay while either end of a suggested payment has one recorded twice: both may be real, and the row would ask a second time.
   const doubledPeople = new Set(doubled.flatMap((g) => [g.from, g.to]))
   const isDoubled = (from: string, to: string) => doubledPeople.has(from) || doubledPeople.has(to)
-  const movedAway = useCarriedAway(trip.id)
   const secrets = useTripSecrets(trip.id)
 
   // Freeze and Unfreeze (which leads to a refreeze) are also paused while a payment is flagged "hasn't arrived": a flagged
@@ -649,8 +647,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const toConfirm = currentSettlements.filter((s) => s.to_user_id === user?.id && s.status === 'marked_paid')
   const toPay = currentSettlements.filter((s) => s.status === 'suggested').sort((a, b) => Number(b.from_user_id === user?.id) - Number(a.from_user_id === user?.id))
   const history = currentSettlements.filter((s) => s.status !== 'suggested' && !toConfirm.includes(s))
-  const isHeld = (from: string, to: string) => isDoubled(from, to) || hasMoved(movedAway, from)
-  const myRowToPay = !archived && !settleOff ? toPay.find((s) => s.from_user_id === user?.id && !isHeld(s.from_user_id, s.to_user_id)) : undefined
+  const myRowToPay = !archived && !settleOff ? toPay.find((s) => s.from_user_id === user?.id && !isDoubled(s.from_user_id, s.to_user_id)) : undefined
 
   // What is still to be paid, whoever it is between: the listed payments when frozen, the suggested ones otherwise.
   const openPayments = isFrozen
@@ -676,7 +673,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       text: whoPaysWhomMessage({
         trip: trip.name,
         // a payment the screen holds back is not put in a message either
-        payments: openPayments.filter((p) => !isHeld(p.from, p.to)).map((p) => ({ from: firstName(p.from), to: firstName(p.to), amount: formatMoney(p.amount, p.currency) })),
+        payments: openPayments.filter((p) => !isDoubled(p.from, p.to)).map((p) => ({ from: firstName(p.from), to: firstName(p.to), amount: formatMoney(p.amount, p.currency) })),
         day: today,
         link: settleLink,
       }),
@@ -704,7 +701,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const listed = openPayments.length
 
   // With no connection the button is there and says "Needs signal": nothing is queued.
-  const canSayPaid = !settleOff && !isFrozen && !archived && !!user && mySuggested.some((t) => t.from === user.id && !isHeld(t.from, t.to))
+  const canSayPaid = !settleOff && !isFrozen && !archived && !!user && mySuggested.some((t) => t.from === user.id && !isDoubled(t.from, t.to))
   const sayPaid = (t: (typeof suggested)[number]) => {
     if (!user) return
     askAboutPayment(paymentOf(user.id, t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, 'Bank transfer'))
@@ -720,7 +717,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const freezeBlocked = freezeBlockedByDuplicates || freezeBlockedByDisputes || freezeBlockedByMissingRates
   const showFreeze = !settleOff && !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
   const iPay = isFrozen ? toPay.filter((s) => s.from_user_id === user?.id).map((s) => s.to_user_id) : suggested.filter((t) => t.from === user?.id).map((t) => t.to)
-  const myPaymentHeld = !!user && (doubledPeople.has(user.id) || hasMoved(movedAway, user.id) || (iPay.length > 0 && iPay.every((to) => isDoubled(user.id, to))))
+  const myPaymentHeld = !!user && (doubledPeople.has(user.id) || (iPay.length > 0 && iPay.every((to) => isDoubled(user.id, to))))
   const primary = settleUpPrimary({
     toConfirm: toConfirm.length > 0,
     payQuestion: !archived && !!pendingPayment,
@@ -749,7 +746,6 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     disputeOn,
     mismatches: pendingMismatchByPair,
     isDoubled,
-    hasMoved: (debtorId) => hasMoved(movedAway, debtorId),
     behalfBusy: settleOnBehalf.isPending || settleAllRunning,
     onBehalf: handleOnBehalf,
     onMarkPaid: setMarkPaidTargetId,
@@ -807,11 +803,6 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
               const line = countedOnceLine(g, trip.base_currency, user?.id, firstName)
               return line && <p key={g.key} className="text-meta text-[var(--text-warn)]">{line}</p>
             })}
-          {movedLines(movedAway, user?.id, firstName).map((line) => (
-            <p key={line} className="text-meta text-[var(--text-warn)]">
-              {line}
-            </p>
-          ))}
         </div>
       )}
 

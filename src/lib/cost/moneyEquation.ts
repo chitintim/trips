@@ -89,6 +89,8 @@ export interface CarriedOver {
   /** 'owed_by_you': you owe it; 'owed_to_you': you are owed it. */
   direction: 'owed_by_you' | 'owed_to_you'
   otherPartyName: string
+  /** Carried OUT of this trip into the trip named by `tripLabel`: it is owed there now. `direction` is already the one it counts with here. */
+  moved?: boolean
 }
 
 export interface PositionHeadline {
@@ -257,7 +259,8 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     .filter((c) => c.from_user_id === currentUserId || c.to_user_id === currentUserId)
     .map((c) => ({
       id: c.id,
-      tripLabel: input.carryoverTripNames?.[c.source_trip_id]?.trim() || 'another trip',
+      tripLabel: input.carryoverTripNames?.[c.movedTo ?? c.source_trip_id]?.trim() || 'another trip',
+      ...(c.movedTo ? { moved: true } : {}),
       amount: c.amount,
       direction: c.from_user_id === currentUserId ? ('owed_by_you' as const) : ('owed_to_you' as const),
       otherPartyName: nameOf(c.from_user_id === currentUserId ? c.to_user_id : c.from_user_id),
@@ -400,7 +403,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     terms.push({
       key: 'carried',
       id: `carried:${c.id}`,
-      label: `carried over from ${c.tripLabel}`,
+      label: c.moved ? `moved to ${c.tripLabel}` : `carried over from ${c.tripLabel}`,
       amount: c.amount,
       sign: c.direction === 'owed_to_you' ? '+' : '−',
     })

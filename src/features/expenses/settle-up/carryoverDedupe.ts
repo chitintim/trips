@@ -82,5 +82,5 @@ export function carryoverCandidateMinor(p: SourcePair): number {
   const merged = mergeSettlementsWithUsableCarryovers(counted, p.carriedIn, p.baseCurrency, ids)
   const row = computePairwiseBreakdown(p.expenses, merged, ids, p.currentUserId, p.baseCurrency).find((r) => r.userId === p.otherUserId)
   // No row means the pair nets to nothing here, which must not skip the subtraction: money carried out and then repaid here is owed back.
-  return computeRemainingCarryoverMinor(row?.netMinor ?? 0, p.carriedOut, p.currentUserId, p.otherUserId)
+  return computeRemainingCarryoverMinor(row?.netMinor ?? 0, p.carriedOut.filter((c) => c.currency === p.baseCurrency), p.currentUserId, p.otherUserId)
 }

@@ -37,14 +37,19 @@ export function positionParagraphs(eq: MoneyEquation): string[] {
 
   const afterWaiting = out.length
 
-  // Carried over: one sentence per trip and direction.
-  const carried = new Map<string, { label: string; owe: boolean; total: number }>()
+  // Carried over, or moved away: one sentence per trip and direction.
+  const carried = new Map<string, { label: string; owe: boolean; moved: boolean; total: number }>()
   for (const c of eq.carriedOver) {
     const owe = c.direction === 'owed_by_you'
-    const key = `${owe}:${c.tripLabel}`
-    carried.set(key, { label: c.tripLabel, owe, total: (carried.get(key)?.total ?? 0) + minor(c.amount) })
+    const moved = !!c.moved
+    const key = `${moved}:${owe}:${c.tripLabel}`
+    carried.set(key, { label: c.tripLabel, owe, moved, total: (carried.get(key)?.total ?? 0) + minor(c.amount) })
   }
-  for (const c of carried.values()) out.push(`${money(c.total)}${c.owe ? ' you owe' : ''} is carried over from ${c.label}.`)
+  for (const c of carried.values()) {
+    // A moved line counts the other way round from the debt it was.
+    if (c.moved) out.push(`${money(c.total)}${c.owe ? ' owed to you' : ' you owed'} was moved to ${c.label}.`)
+    else out.push(`${money(c.total)}${c.owe ? ' you owe' : ''} is carried over from ${c.label}.`)
+  }
 
   // A frozen trip reads "All square" over the odd penny its old sums left: say so, or the parts above would not come to nothing.
   if (minor(eq.position) === 0 && !eq.stale) {

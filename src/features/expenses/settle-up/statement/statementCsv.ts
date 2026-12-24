@@ -50,7 +50,7 @@ export function buildStatementCsv(statement: Statement, meta: { tripName: string
   }
   out.push('', row(['Payments']), row(['Date', 'Direction', 'With', 'Amount', 'Kind', 'Note']))
   for (const p of statement.payments) {
-    out.push(row([p.date, p.direction === 'sent' ? 'You paid' : 'You received', p.otherName, m(p.amountMinor), p.kind === 'carryover' ? 'Carried over' : 'Payment', p.note]))
+    out.push(row([p.date, p.direction === 'sent' ? 'You paid' : 'You received', p.otherName, m(p.amountMinor), p.kind === 'carryover' ? (p.moved ? 'Moved to another trip' : 'Carried over') : 'Payment', p.note]))
   }
   if (statement.waitingForConfirmation.length > 0) {
     out.push('', row(['Waiting to be confirmed (counted above)']), row(['Date', 'Direction', 'With', 'Amount', 'Note']))

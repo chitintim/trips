@@ -21,8 +21,6 @@ export interface MoneyPositionHeaderProps {
   /** Already-folded cross-trip carryovers for this trip (as fold target) -- folded into the SAME balance math settlements use, so this header agrees with Settle Up. */
   carryovers?: SettlementCarryover[]
   participants: ParticipantWithUser[]
-  /** Debts of this trip that were brought into another one, in words (see carriedAway.ts). */
-  moved?: string[]
   /** Active + removed participants, used only to NAME people who left but are still in the money. */
   allParticipants?: ParticipantWithUser[]
   currentUserId: string | undefined
@@ -59,8 +57,8 @@ function ledgerDateLabel(date: string): string {
 const COUNTED_ONCE = 'A payment that looks recorded twice is counted once.'
 
 /** What a non-expense ledger entry IS, viewer-relative: sign already encodes direction (+ = the current user paid / is owed more). */
-function ledgerEntryLabel(entry: PairwiseLedgerEntry, counterpartyName: string): string {
-  if (entry.kind === 'carryover') return 'Carried over from another trip'
+function ledgerEntryLabel(entry: PairwiseLedgerEntry, counterpartyName: string, carryovers: SettlementCarryover[]): string {
+  if (entry.kind === 'carryover') return carryovers.some((c) => c.movedTo && `carryover:${c.id}` === entry.id) ? 'Moved to another trip' : 'Carried over from another trip'
   const sent = entry.amountMinor >= 0
   const words = sent ? `You paid ${counterpartyName}` : `${counterpartyName} paid you`
   return entry.pending ? `${words} · waiting for ${sent ? counterpartyName : 'you'} to confirm` : words
@@ -87,7 +85,6 @@ function PositionCard({
   carryovers = [],
   participants,
   allParticipants = [],
-  moved = [],
   currentUserId,
   baseCurrency,
   frozen = false,
@@ -230,11 +227,6 @@ function PositionCard({
             </div>
           )}
           {view?.note && noteAddsSomething && <p className="text-meta text-[var(--text-secondary)]">{view.note}</p>}
-          {moved.map((line) => (
-            <p key={line} className="text-meta text-[var(--text-warn)]">
-              {line}
-            </p>
-          ))}
         </div>
 
         {missing > 0 && (
@@ -249,7 +241,7 @@ function PositionCard({
               Settle up
             </Button>
             {canRecord && (
-              <Button write variant="quiet" className="max-w-full flex-1" onClick={onRecordPayment ?? onSettleUp}>
+              <Button write variant="quiet" className="max-w-full flex-auto" onClick={onRecordPayment ?? onSettleUp}>
                 Record a payment
               </Button>
             )}
@@ -370,7 +362,7 @@ function PositionCard({
                             <div key={entry.id} className="flex items-baseline gap-2 text-meta">
                               <span className="w-12 shrink-0 tabular-nums text-[var(--text-muted)]">{ledgerDateLabel(entry.date)}</span>
                               <span className="min-w-0 flex-1 break-words text-[var(--text-secondary)]">
-                                {entry.kind === 'expense' ? entry.label : ledgerEntryLabel(entry, personName)}
+                                {entry.kind === 'expense' ? entry.label : ledgerEntryLabel(entry, personName, carryovers)}
                                 {entry.note && <span className="text-[var(--text-muted)]"> · {entry.note}</span>}
                               </span>
                               <span className={`shrink-0 font-medium tabular-nums ${entry.amountMinor >= 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>

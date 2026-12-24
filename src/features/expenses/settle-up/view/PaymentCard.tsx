@@ -22,8 +22,6 @@ import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
 
 /** Audit finding #8: the status badge used to render the raw database value. */
-export const MOVED_ROW = 'Some of this was moved to another trip. Pay that part there, and record only the rest here.'
-
 const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
 
 export interface PaymentContext {
@@ -45,8 +43,6 @@ export interface PaymentContext {
   mismatches: Map<string, number>
   /** A suggested payment between these two is held back: one of them has a payment that looks recorded twice. */
   isDoubled: (from: string, to: string) => boolean
-  /** Their debt here was brought into another trip: nothing here asks them for money. */
-  hasMoved: (debtorId: string) => boolean
   behalfBusy: boolean
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void
@@ -75,9 +71,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   )
   const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
 
-  const doubled = s.status === 'suggested' && !c.archived && c.isDoubled(s.from_user_id, s.to_user_id)
-  const moved = s.status === 'suggested' && !c.archived && c.hasMoved(s.from_user_id)
-  const held = doubled || moved
+  const held = s.status === 'suggested' && !c.archived && c.isDoubled(s.from_user_id, s.to_user_id)
 
   // Bug #14: a bare status told nobody whose turn it was. One caption per status and viewer.
   let caption: string | null = null
@@ -135,8 +129,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       ))}
       {difference && <Banner tone={difference.partOnly ? 'neutral' : 'warn'}>{difference.text}</Banner>}
-      {doubled && <DoubledPayment />}
-      {moved && <p className="text-meta text-[var(--text-warn)]">{MOVED_ROW}</p>}
+      {held && <DoubledPayment />}
       {!held && !c.settleOff && !c.archived && fromMe && s.status === 'suggested' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
           Mark paid

@@ -158,7 +158,8 @@ test('on the trip: the card, now and next and "Add expense" are on the first scr
 test('a payment to confirm is the next thing, and goes when it is confirmed elsewhere', async ({ page, mock }) => {
   const p = await sessionPage(page, mock, P.olivia, 'before', undefined, undefined, true)
   await p.goto(J)
-  await expect(card(p)).toContainText(/Confirm Jun paid you £150/)
+  // The driven clock paints late in WebKit (e2e/support/clock.ts), and this test has to move time on.
+  await expect(card(p)).toContainText(/Confirm Jun paid you £150/, { timeout: 20_000 })
   expect(await filled(p)).toEqual(['Confirm'])
   for (const s of mock.db.settlements.filter((x) => x.trip_id === D.japow && x.status === 'marked_paid')) s.status = 'confirmed'
   await later(p)

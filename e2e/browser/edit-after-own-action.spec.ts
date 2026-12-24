@@ -79,8 +79,8 @@ test('"That\'s everything", then Edit items: the first save goes through', async
 test('share the leftovers, then Edit items: the first save goes through', async ({ page, mock }) => {
   await moneyThenClaim(page, mock)
   await page.getByRole('button', { name: 'Sort out the rest' }).first().click()
-  await sheet(page).getByRole('radio', { name: /I'll cover it/ }).click()
-  await sheet(page).getByRole('button', { name: /I'll cover it|covers it/ }).last().click()
+  await sheet(page).getByRole('radio', { name: /I'll pay for it myself/ }).click()
+  await sheet(page).getByRole('button', { name: /I'll pay for it myself|pays for it/ }).last().click()
   await expect.poll(() => mock.writesTo('rpc/share_receipt_leftovers').filter((w) => !w.body.p_preview).length).toBe(1)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await editItems(page)

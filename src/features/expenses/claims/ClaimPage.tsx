@@ -12,6 +12,7 @@ import { useDocumentTitle } from '../../../hooks/useDocumentTitle'
 import { OfflineBanner } from '../../../components/layout/OfflineBanner'
 import { DISABLED_LOOK } from '../../../components/ui/blocked'
 import { MetaText } from '../../../components/ui/MetaText'
+import { loadView } from '../../../lib/queries/loadView'
 import { tripZone } from '../../../lib/time'
 import { formatDate } from '../../../lib/time'
 import { toMinorUnits } from '../../../lib/money'
@@ -52,7 +53,8 @@ export function ClaimPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { user } = useAuth()
-  const { data: resolution, isLoading, error, refetch } = useClaimLink(code)
+  const link = useClaimLink(code)
+  const { data: resolution, error, refetch } = link
   const { data: participants = [] } = useParticipants(resolution?.tripId)
   // ClaimPage is a standalone route (/claim/:code), not a child of MoneySpace,
   // so it fetches the trip's freeze state directly -- same isFrozen source
@@ -157,7 +159,10 @@ export function ClaimPage() {
 
   useDocumentTitle(resolution && trip ? `${resolution.expense.vendor_name || resolution.expense.description} – ${trip.name}` : null)
 
-  if (isLoading) {
+  // An error only when there is nothing to show (ruling 143, item 10); a link the server says is gone is an answer, not a failed refresh.
+  const loaded = loadView(link)
+  const gone = (error as { code?: string } | null)?.code === 'PGRST116'
+  if (loaded === 'loading') {
     return (
       <div className="min-h-screen bg-[var(--surface-page)]">
         <div className="mx-auto max-w-lg px-4 py-6">
@@ -167,12 +172,11 @@ export function ClaimPage() {
     )
   }
 
-  if (error || !resolution) {
+  if (loaded === 'failed' || gone || !resolution) {
     // A Postgres/PostgREST "no rows" (PGRST116, from the .single() lookup by
     // code) is genuinely a bad/expired link; anything else is a generic fetch
     // failure and gets a retry instead.
-    const errorCode = (error as { code?: string } | null)?.code
-    const isNotFound = !error || errorCode === 'PGRST116'
+    const isNotFound = gone || (!error && loaded === 'ready')
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] p-4">
         <Card className="max-w-md">

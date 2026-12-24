@@ -104,6 +104,8 @@ test('give them a place: nothing by opening the sheet; a second organiser hears 
 
 test('waiting on somebody who has not joined: said where "Reminded" was, and the message to everybody still names them', async ({ page, mock }) => {
   mock.notJoined.add(ID.nora)
+  // A place is free, so their own screen asks them to reply: that is why they are on the board at all.
+  mock.db.trips[0].capacity_limit = null
   await signIn(page, mock)
   await page.goto(`${T}?tab=console`)
   const panel = page.getByRole('dialog').last()
@@ -212,7 +214,7 @@ test('moving a trip with group messages on: a saved code keeps the sheet open wi
   await expect(box).toHaveValue(/ is now .+ instead of /)
   await box.fill('New dates. The door is 4471.')
   await tell.getByRole('button', { name: 'Put it in the next daily email' }).click()
-  await expect(page.getByText('That message has a saved code or number in it.', { exact: false })).toBeVisible()
+  await expect(tell.getByRole('alert')).toHaveText("This has a door code or booking number in it, so it can't go in an email. Take it out and try again. People who are going can see it in the app.")
   await expect(box).toHaveValue('New dates. The door is 4471.')
   refuse = false
   await box.fill('New dates, see the plan.')

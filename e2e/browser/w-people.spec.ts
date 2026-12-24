@@ -149,6 +149,8 @@ test('dropping out with no share of anything booked reads no booked figure', asy
 
 test('a name opens the person, and an organiser reminds them from there', async ({ page, mock }) => {
   await signIn(page, mock)
+  // A place is free, so their own screen asks them to reply: that is what they can be reminded about.
+  trip(mock).capacity_limit = null
   mock.db.notifications.push({ id: 'n1', trip_id: ID.tripPlan, user_id: ID.nora, kind: 'rsvp', channel: 'email', status: 'sent', sent_at: new Date(Date.now() - 3 * 86_400_000).toISOString() })
   travel(mock, ID.nora, 'arrival', '2027-01-23', '09:15:00', { airport_code: 'NRT', flight_ref: 'BA 5' })
   await page.goto(`${T}/people`)

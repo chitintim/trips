@@ -188,7 +188,7 @@ test('moving a trip people said yes to: who and what it touches; keeping the old
   await warn.getByRole('button', { name: 'Move the trip' }).click()
   const tell = named(page, 'Tell the group')
   await expect(tell.getByRole('textbox', { name: 'Message' })).toHaveValue(
-    new RegExp(`^Alpine Planning has moved to .+ \\(it was .+\\)\\. Please check your flights\\. http://[^ ]+/${ID.tripPlan}$`)
+    new RegExp(`^Alpine Planning is now .+ instead of .+\\. If you've booked anything, have a look that it still works\\. I've asked everybody again, so could you say if you can still come\\?\\nhttp://[^ ]+/${ID.tripPlan}$`)
   )
   expect(mock.writesTo('rest/trips').map((w) => w.body)).toEqual([{ start_date: day(67), end_date: day(74) }])
   expect(mock.writesTo('rpc/reset_trip_confirmations')).toHaveLength(1)
@@ -236,14 +236,17 @@ test('one reminder for everything Pat still owes, shared as written; a second on
   await tools.getByRole('button', { name: 'Send a reminder', exact: true }).click()
   const remind = named(page, 'Remind Pat Participant')
   const box = remind.getByRole('textbox', { name: 'Message' })
-  await expect(box).toHaveValue(/a few things/)
+  await expect(box).toHaveValue(/a few things left/)
   const text = await box.inputValue()
   console.log(text)
   const lines = text.split('\n')
-  expect(lines[0]).toBe('Hi Pat, a few things for Alpine Planning when you have five minutes:')
-  expect(lines[1]).toBe('• Your passport number for the villa (3 days late)')
-  expect(lines.filter((l) => l.startsWith('• ')).length).toBeLessThanOrEqual(4)
-  expect(lines.at(-1)).toMatch(new RegExp(`^(and \\d+ more|All) here: http://[^ ]+/${ID.tripPlan}\\?open=todos$`))
+  expect(lines[0]).toBe('Hi Pat, a few things left for Alpine Planning, when you have a minute:')
+  // The passport's number is not asked for in a chat, and nothing says how late anything is.
+  expect(lines[lines.length - 3]).toBe("• One thing that's best done in the app")
+  expect(lines[lines.length - 2]).toBe("They're all on your list here:")
+  expect(lines[lines.length - 1]).toMatch(new RegExp(`^http://[^ ?]+/${ID.tripPlan}$`))
+  expect(text).not.toMatch(/passport|late|overdue|\?open=/i)
+  expect(lines.filter((l) => l.startsWith('• ')).length).toBeLessThanOrEqual(6)
   expect(text).not.toMatch(/[£$€¥]|Everyone|00000000-0000-4000-8000-0000000006/)
   // Several things: the assistant has nothing to add.
   await expect(remind.getByRole('button', { name: 'Suggest other words' })).toHaveCount(0)
@@ -265,7 +268,7 @@ test('one reminder for everything Pat still owes, shared as written; a second on
   await expect(remind).toHaveCount(0)
 
   // The link in the message opens Pat's to-dos.
-  const link = new URL(lines.at(-1)!.split('here: ')[1])
+  const link = new URL(lines.at(-1)!)
   await page.goto(link.pathname + link.search)
   await expect(page.getByText('That link didn')).toHaveCount(0)
 })

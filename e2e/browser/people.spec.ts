@@ -156,7 +156,7 @@ test('the reply-by date says how long is left, in amber at the end', async ({ pa
   Object.assign(member(mock, ID.wanda), { waitlist_offer_expires_at: new Date(Date.now() + 30 * 3_600_000).toISOString() })
   await page.goto(`${T}/people`)
   const reply = page.getByText(/^Reply by .+ · .*(left|today)$/)
-  const offer = page.getByText('First in line · offer ends in 1 day')
+  const offer = page.getByText(/^First in line · offer ends in (29|30) hours$/)
   const warn = await page.evaluate(() => {
     const probe = document.createElement('span')
     probe.style.color = 'var(--text-warn)'

@@ -130,6 +130,8 @@ test('the box that makes a trip public says what that shows', async ({ page, moc
 
 test('dates not decided: the reply sheet says so instead of the placeholder dates', async ({ page, mock }) => {
   trip(mock).chase_settings = { dates_pending: true }
+  // Not sure yet, so the reply sheet opens on the three answers, where the trip is named.
+  Object.assign(member(mock, ID.pat), { confirmation_status: 'interested' })
   await signIn(page, mock, 'participant')
   await page.goto(`${T}/people`)
   await page.getByRole('button', { name: /^Change my reply/ }).click()

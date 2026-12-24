@@ -35,9 +35,24 @@ async function loseTheServer(page: Page, mock: MockBackend) {
 
 const headings = (page: Page) => page.locator('main h2, main h3, [role=dialog] h2, [role=dialog] h3').allInnerTexts()
 
+/** Everything has arrived: no grey bars left and the headings no longer change. (The network falls quiet before the last of it is drawn.) */
+async function settled(page: Page) {
+  await page.waitForLoadState('networkidle')
+  await expect(page.locator('[data-skeleton]').filter({ visible: true })).toHaveCount(0)
+  let last = ''
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await headings(page))
+      const same = now === last
+      last = now
+      return same
+    }, { intervals: [500, 500, 1000] })
+    .toBe(true)
+}
+
 /** The page as it was, with no "Couldn't load" anywhere. */
 async function keeps(page: Page, mock: MockBackend) {
-  await page.waitForLoadState('networkidle')
+  await settled(page)
   const before = await headings(page)
   expect(before.length).toBeGreaterThan(0)
   await loseTheServer(page, mock)
@@ -108,7 +123,11 @@ test('the calendar link sheet keeps what it knows', async ({ page, mock }) => {
   await p.getByRole('button', { name: /more|menu/i }).first().click()
   await p.getByRole('button', { name: /calendar/i }).or(p.getByRole('menuitem', { name: /calendar/i })).first().click()
   const sheet = p.getByRole('dialog', { name: 'Add to your calendar' })
-  await expect(sheet.getByRole('button', { name: /calendar link|Make a new link/ })).toBeVisible()
+  // WebKit under the installed clock hands the answer over only once time moves.
+  await expect(async () => {
+    await p.clock.fastForward('00:02')
+    await expect(sheet.getByRole('button', { name: /calendar link|Make a new link/ })).toBeVisible({ timeout: 500 })
+  }).toPass()
   await loseTheServer(p, mock)
   await expect(sheet.getByRole('alert')).toHaveCount(0)
   await expect(sheet.getByRole('button', { name: /calendar link|Make a new link/ })).toBeVisible()

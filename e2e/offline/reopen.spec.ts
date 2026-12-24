@@ -109,7 +109,8 @@ async function givenUp(page: Page, way: Way) {
 async function reopen(context: BrowserContext, path: string, way: Way) {
   const page = await context.newPage()
   await page.goto(path)
-  await expect(page.getByText(banner(way)).first()).toBeVisible({ timeout: 15_000 })
+  // a sheet that the address opens shows the line itself and hides the page's copy behind it: whichever can be seen
+  await expect(page.getByText(banner(way)).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 })
   await givenUp(page, way)
   await expect(page).not.toHaveURL(/login/)
   return page

@@ -42,6 +42,7 @@ export function SegmentedControl<T extends string = string>({
   ...props
 }: SegmentedControlProps<T>) {
   return (
+    // design-ok: the segments of one control are 4px apart (142, 3.2)
     <div
       role="tablist"
       onKeyDown={onTablistKeyDown}

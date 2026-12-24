@@ -1,3 +1,4 @@
+import { MetaText } from '../MetaText'
 import { HTMLAttributes } from 'react'
 import { Icon } from '../Icon'
 
@@ -90,7 +91,7 @@ export function Stepper({
       </div>
       {shown && (
         <p className="mt-1 text-meta font-medium text-[var(--text-primary)] sm:hidden">
-          Step {currentIndex + 1} of {steps.length} · {shown.label}
+          <MetaText text={`Step ${currentIndex + 1} of ${steps.length} · ${shown.label}`} />
         </p>
       )}
     </div>

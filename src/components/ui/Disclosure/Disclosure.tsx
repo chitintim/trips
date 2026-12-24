@@ -37,7 +37,7 @@ export function Disclosure({ title, meta, defaultOpen = false, open, onOpenChang
         </span>
         <Icon name={isOpen ? 'up' : 'down'} size={20} className="text-[var(--text-muted)]" />
       </button>
-      {isOpen && <div id={bodyId}>{children}</div>}
+      {isOpen && <div id={bodyId} className="pt-2">{children}</div>}
     </div>
   )
 }

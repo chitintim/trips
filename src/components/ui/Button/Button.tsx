@@ -314,6 +314,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     if (missing === undefined && !takesReason && !reason) return button
     // The same elements whether or not something is missing: a changed wrapper would remount the button and lose its focus.
     return (
+      // design-ok: 4px between a button and its own line of words
       <span className={`inline-flex min-w-0 flex-col ${block?.action ? 'gap-2' : 'gap-1'} ${fullWidth ? 'w-full' : ''} ${placing(className)}`}>
         {button}
         <span

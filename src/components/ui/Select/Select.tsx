@@ -1,5 +1,6 @@
 import { SelectHTMLAttributes, forwardRef, useId } from 'react'
 import { LABEL_CLASS } from '../labelClass'
+import { Button } from '../Button'
 import { Icon } from '../Icon'
 
 // ============================================================================
@@ -27,6 +28,9 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
    * Error message (also sets error state styling)
    */
   error?: string
+
+  /** An offer that fills the box in: a quiet button under it. */
+  suggestion?: { label: string; onClick: () => void }
 
   /**
    * Success state styling
@@ -65,6 +69,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
       helperText,
       error,
       success,
+      suggestion,
       size: _size,
       options,
       placeholder,
@@ -169,6 +174,12 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           <p id={helperId} className="mt-1 text-meta text-[var(--text-muted)]">
             {helperText}
           </p>
+        )}
+
+        {suggestion && (
+          <Button variant="quiet" size="sm" className="mt-2 max-w-full" disabled={disabled} onClick={suggestion.onClick}>
+            {suggestion.label}
+          </Button>
         )}
       </div>
     )

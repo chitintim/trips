@@ -4,6 +4,7 @@ import { canShare, shareText } from '../../../lib/share/share'
 import { copyText } from '../../../lib/share/copyText'
 import { holdsSecret, looksLikeCode } from '../../../lib/share/secrets'
 import { Button } from '../Button'
+import { ButtonStack } from '../ButtonStack'
 import { Modal } from '../Modal'
 import { SheetFooter } from '../Modal'
 import { TextArea } from '../TextArea'
@@ -86,7 +87,7 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
         </p>
       </div>
       <SheetFooter>
-        <div className="space-y-2">
+        <ButtonStack>
           <Button fullWidth missing={missing} onClick={sharing ? share : copy}>
             {sharing ? 'Share' : 'Copy message'}
           </Button>
@@ -105,7 +106,7 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
               Couldn't add it to the email. {emailError}
             </p>
           )}
-        </div>
+        </ButtonStack>
       </SheetFooter>
     </Modal>
     <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />

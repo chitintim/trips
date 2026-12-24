@@ -83,6 +83,7 @@ export function Markdown({ children, className = '' }: MarkdownProps) {
           td: ({ children }) => <td className="border border-[var(--border-subtle)] px-2 py-1 align-top">{children}</td>,
           input: ({ checked, disabled }) => (
             // GFM task-list checkboxes render read-only.
+            // design-ok: a task list's read-only mark, not a control
             <input type="checkbox" checked={checked ?? false} disabled={disabled ?? true} readOnly className="mr-2 align-middle accent-[var(--action)]" />
           ),
         }}

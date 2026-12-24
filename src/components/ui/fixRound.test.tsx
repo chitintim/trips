@@ -171,7 +171,8 @@ describe('words and lines', () => {
 
   it('the stepper names the current step under the dots', () => {
     render(<Stepper current="a" steps={[{ key: 'a', label: 'Invitation' }, { key: 'b', label: 'Code' }, { key: 'c', label: 'You' }]} />)
-    expect(screen.getByText('Step 1 of 3 · Invitation', { normalizer: (s) => s.replace(/\s+/g, ' ').trim() })).toBeTruthy()
+    // The dot is drawn by MetaText, so the line is read as a whole.
+    expect(screen.getByText('Invitation', { selector: '[data-meta-parts] span' }).closest('p')!.textContent!.replace(/\s+/g, ' ')).toBe('Step 1 of 3 · Invitation')
     expect(document.querySelectorAll('[data-step-line]')).toHaveLength(2)
   })
 

@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, type MissingField } from '../Button'
+import { ButtonStack } from '../ButtonStack'
 import { useCanWrite } from '../../../lib/useCanWrite'
 import type { Blocked } from '../blocked'
 import { SheetFooterContext } from '../Modal/sheetFooterContext'
@@ -142,7 +143,7 @@ export function SheetForm(props: SheetFormProps) {
     </Button>
   )
   const actions = (
-    <div className="flex flex-col gap-2">
+    <ButtonStack>
       {submitVariant === 'danger' && onCancel ? (
         // What cannot be undone has a plain way out next to it.
         <div className="flex items-start gap-3">
@@ -155,7 +156,7 @@ export function SheetForm(props: SheetFormProps) {
         submit
       )}
       {extraActions && <div className="flex flex-wrap items-center justify-center gap-2">{extraActions}</div>}
-    </div>
+    </ButtonStack>
   )
 
   return (

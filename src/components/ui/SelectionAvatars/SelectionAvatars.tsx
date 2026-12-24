@@ -275,7 +275,7 @@ export function SelectionAvatars({
           style={popoverStyle}
         >
           {/* Header */}
-          <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-sheet)] py-1 pl-4 pr-1">
+          <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-sheet)] py-2 pl-4 pr-2">
             <h3 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">
               Who {entityLabel} ({selections.length})
             </h3>

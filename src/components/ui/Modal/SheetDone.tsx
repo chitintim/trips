@@ -1,4 +1,5 @@
 import { Button } from '../Button'
+import { ButtonStack } from '../ButtonStack'
 import { SheetFooter } from './SheetFooter'
 
 export interface SheetDoneProps {
@@ -12,12 +13,12 @@ export interface SheetDoneProps {
 export function SheetDone({ onDone, primary = false }: SheetDoneProps) {
   return (
     <SheetFooter>
-      <div className="space-y-2">
+      <ButtonStack>
         <Button variant={primary ? 'primary' : 'secondary'} fullWidth onClick={onDone}>
           Done
         </Button>
         <p className="text-center text-meta text-[var(--text-muted)]">Changes save as you make them.</p>
-      </div>
+      </ButtonStack>
     </SheetFooter>
   )
 }

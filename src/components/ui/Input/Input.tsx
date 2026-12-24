@@ -1,5 +1,6 @@
 import { InputHTMLAttributes, forwardRef, useId, useState } from 'react'
 import { LABEL_CLASS } from '../labelClass'
+import { Button } from '../Button'
 import { inputHints } from './inputHints'
 import { DATE_LIKE_INPUT_CLASSES, INPUT_WRAPPER_CLASSES, emptyDateHint, isDateLikeType } from './inputClasses'
 
@@ -22,6 +23,9 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
    * Error message (also sets error state styling)
    */
   error?: string
+
+  /** An offer that fills the box in: a quiet button under it. */
+  suggestion?: { label: string; onClick: () => void }
 
   /**
    * Success state styling
@@ -60,6 +64,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       helperText,
       error,
       success,
+      suggestion,
       size: _size,
       leftAddon,
       rightAddon,
@@ -186,6 +191,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           <p id={helperId} className="mt-1 text-meta text-[var(--text-muted)]">
             {helperText}
           </p>
+        )}
+
+        {suggestion && (
+          <Button variant="quiet" size="sm" className="mt-2 max-w-full" disabled={disabled} onClick={suggestion.onClick}>
+            {suggestion.label}
+          </Button>
         )}
       </div>
     )

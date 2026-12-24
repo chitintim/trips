@@ -159,9 +159,9 @@ test('moving a trip people said yes to: who and what it touches; keeping the old
   const warn = named(page, 'Move the trip?')
   await expect(warn.getByText(/^3 people said yes to /)).toBeVisible()
   await expect(warn.getByText('Olive, Pat and Gina')).toBeVisible()
-  await expect(warn.getByText(/booking(s are| is) outside the new dates:/)).toBeVisible()
+  await expect(warn.getByText(/booking(s are| is) still on the old days:/)).toBeVisible()
   await expect(warn.getByText(/Chalet Marmottes/)).toBeVisible()
-  await expect(warn.getByText('Bookings and the plan stay on their days.')).toBeVisible()
+  await expect(warn.getByText("They won't move by themselves. You can change each one afterwards.")).toBeVisible()
   await expect(warn.getByRole('checkbox', { name: 'Ask everyone to reply again' })).not.toBeChecked()
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 800 })
@@ -288,9 +288,12 @@ test('one message to everybody who still owes a thing', async ({ page, mock }) =
   const tools = named(page, 'Organiser tools')
   await tools.getByRole('button', { name: 'By item' }).or(tools.getByRole('tab', { name: 'By item' })).or(tools.getByRole('radio', { name: 'By item' })).first().click()
   await tools.getByRole('button', { name: /Where are we staying/ }).click()
-  await tools.getByRole('button', { name: 'One message to everybody' }).click()
-  const box = named(page, 'Message everybody').getByRole('textbox', { name: 'Message' })
-  await expect(box).toHaveValue(new RegExp(`^Still waiting on .+ and \\w+ for: Where are we staying\\?\\. http://[^ ]+/${ID.tripPlan}\\?open=question:${ID.qStay}$`))
+  await tools.getByRole('button', { name: 'One message to the group' }).click()
+  const sheet = named(page, 'Message the group')
+  await expect(sheet.getByText(/^Still to do it: .+\. The message doesn't name anybody\.$/)).toBeVisible()
+  await expect(sheet.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    new RegExp(`^Hi all, if you haven't already, could you answer "Where are we staying\\?" for Alpine Planning when you get a minute\\? Your own list is in the app, so you can see if there's anything left for you\\.\\nhttp://[^ ?]+/${ID.tripPlan}$`)
+  )
 })
 
 test('plan the next one: settings filled in, people listed and nobody ticked, only the ticked one added', async ({ page, mock }) => {

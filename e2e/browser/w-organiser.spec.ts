@@ -242,7 +242,7 @@ test('one reminder for everything Pat still owes, shared as written; a second on
   const lines = text.split('\n')
   expect(lines[0]).toBe('Hi Pat, a few things left for Alpine Planning, when you have a minute:')
   // The passport's number is not asked for in a chat, and nothing says how late anything is.
-  expect(lines[lines.length - 3]).toBe("• One thing that's best done in the app")
+  expect(lines[lines.length - 3]).toBe('• 2 things that are best done in the app')
   expect(lines[lines.length - 2]).toBe("They're all on your list here:")
   expect(lines[lines.length - 1]).toMatch(new RegExp(`^http://[^ ?]+/${ID.tripPlan}$`))
   expect(text).not.toMatch(/passport|late|overdue|\?open=/i)

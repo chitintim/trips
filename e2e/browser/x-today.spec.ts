@@ -130,8 +130,6 @@ test('a place nobody gave: the card says why there are no codes', async ({ page,
   give(mock, null)
   await p.goto(J)
   await loaded(p)
-  // The hook that reads who has no place is W4's: until it is built this draws nothing.
-  test.skip((await essentials(p).getByText(/You said yes after replies closed/).count()) === 0, 'useUnplacedPeople is still a stub on this branch')
   await expect(essentials(p)).toContainText('An organiser has to give you your place before you can see door codes, tickets and how to pay people.')
 })
 

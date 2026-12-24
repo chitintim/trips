@@ -70,7 +70,7 @@ describe('useTripEmails', () => {
 describe('useUnplacedPeople', () => {
   it('reads the list, gives a place, and reads it again; somebody else having given it first is not an error', async () => {
     let ids = ['sam']
-    supabaseMock.rpc.mockImplementation(async (fn: string) => (fn === 'get_unplaced_people' ? { data: ids, error: null } : { data: false, error: null }))
+    supabaseMock.rpc.mockImplementation(async (fn: string) => (fn === 'get_unplaced_people' ? { data: ids.map((user_id) => ({ user_id })), error: null } : { data: false, error: null }))
     const h = renderHookWithProviders(() => useUnplacedPeople('t1'))
     await waitFor(() => expect(h.result.current.ids).toEqual(['sam']))
     ids = []

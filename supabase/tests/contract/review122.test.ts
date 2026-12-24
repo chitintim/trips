@@ -50,7 +50,7 @@ describe('review 122: joining, leaving and places, as the app calls them', () =>
     sb.signIn(ANNA)
     expect((await sb.from('trip_participants').update({ confirmation_status: 'confirmed' }).eq('trip_id', trip).eq('user_id', ANNA)).error).toBeNull()
     expect((await sb.rpc('get_trip_essentials', { p_trip_id: trip })).data).toBeNull()
-    expect(await rows('get_unplaced_people', { p_trip_id: trip })).toEqual([ANNA]) // one column: PostgREST answers a plain list
+    expect(await rows('get_unplaced_people', { p_trip_id: trip })).toEqual([{ user_id: ANNA }]) // RETURNS TABLE(user_id): an object a row, even with one column
     expect((await sb.rpc('grant_trip_place', { p_trip_id: trip, p_user_id: ANNA })).error?.hint).toBe('not_organizer')
     sb.signIn(ORG)
     expect((await sb.rpc('grant_trip_place', { p_trip_id: trip, p_user_id: ANNA })).data).toBe(true)
@@ -62,6 +62,24 @@ describe('review 122: joining, leaving and places, as the app calls them', () =>
     expect(people.map((p) => p.user_id).sort()).toEqual([ORG, ANNA, DAN].sort())
     sb.signIn(OUTSIDER)
     expect((await sb.rpc('get_trip_people', { p_trip_id: trip })).error?.hint).toBe('not_on_trip')
+    sb.reset()
+  })
+
+  it('the stand-in answers each kind of return type as PostgREST does', async () => {
+    await sb.admin(`create or replace function public._shape_table() returns table (user_id int) language sql as 'values (1), (2)'`)
+    await sb.admin(`create or replace function public._shape_out(out n int) language sql as 'select 1'`)
+    await sb.admin(`create or replace function public._shape_setof() returns setof int language sql as 'values (1), (2)'`)
+    await sb.admin(`create or replace function public._shape_scalar() returns int language sql as 'select 1'`)
+    await sb.admin(`create or replace function public._shape_void() returns void language sql as 'select'`)
+    await sb.admin(`grant execute on function public._shape_table(), public._shape_out(), public._shape_setof(), public._shape_scalar(), public._shape_void() to authenticated`)
+    sb.signIn(ORG)
+    const answer = async (name: string) => (await sb.rpc(name)).data
+    expect(await answer('_shape_table')).toEqual([{ user_id: 1 }, { user_id: 2 }])
+    expect(await answer('_shape_out')).toEqual({ n: 1 })
+    expect(await answer('_shape_setof')).toEqual([1, 2])
+    expect(await answer('_shape_scalar')).toBe(1)
+    expect(await answer('_shape_void')).toBeNull()
+    for (const n of ['table', 'out', 'setof', 'scalar', 'void']) await sb.admin(`drop function public._shape_${n}()`)
     sb.reset()
   })
 

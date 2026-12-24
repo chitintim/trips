@@ -25,13 +25,13 @@ export async function fetchTripEmails(tripId: string): Promise<Map<string, strin
   return new Map(data.map((r) => [r.user_id, r.email]))
 }
 
-/** One row of `get_unplaced_people`: a one-column function answers a plain list of ids. (A named type: scripts/list-client-rpcs.mjs reads no nested generics.) */
-type Unplaced = string | { user_id: string }
+/** One row of `get_unplaced_people`: an object, though it has one column (PostgREST does that for RETURNS TABLE). (A named type: scripts/list-client-rpcs.mjs reads no nested generics.) */
+type Unplaced = { user_id: string }
 
 export async function fetchUnplaced(tripId: string): Promise<string[]> {
   const { data, error } = await callRpc<Unplaced[]>('get_unplaced_people', { p_trip_id: tripId })
   if (error || !Array.isArray(data)) throw new Error(error?.message ?? "Couldn't read who has a place")
-  return data.map((r) => (typeof r === 'string' ? r : r.user_id))
+  return data.map((r) => r.user_id)
 }
 
 /** `grant_trip_place`. Rejects with a message to show. */

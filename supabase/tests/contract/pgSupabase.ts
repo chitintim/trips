@@ -3,6 +3,9 @@
  * against the REAL database functions, constraints, policies and triggers:
  *   rpc(name, args)   the argument NAMES choose the function (unknown or missing name = PGRST202), the JSON values are cast with json_to_record to the
  *                     declared types, and the call runs as `authenticated` with the signed-in person's claims (or `anon`);
+ *                     the answer has PostgREST's shape. A function returns objects when its type is composite or it has TABLE, OUT or INOUT arguments, EVEN WITH
+ *                     ONE COLUMN (PostgREST's SchemaCache `rettype_is_composite`): a row each for a set, one object otherwise. Any other set is a list of bare
+ *                     values, any other single answer a bare value, and void is null.
  *   from(table)       insert / upsert / update / delete / select with the filters the app uses; a column the table lacks is refused (PGRST204); values are cast
  *                     with json_populate_record; RETURNING only when `.select()` was asked for.
  * Every failed call is kept in `failures`, so a write whose error the app swallows still fails the test.
@@ -78,9 +81,10 @@ export class PgSupabase {
   private async signatures(name: string): Promise<Fn[]> {
     let found = this.fns.get(name)
     if (found) return found
-    const rows = await this.admin<{ names: string[] | null; types: string[]; nargs: number; defaults: number; set: boolean; returns: string; typtype: string }>(
+    const rows = await this.admin<{ names: string[] | null; types: string[]; nargs: number; defaults: number; set: boolean; returns: string; typtype: string; has_out: boolean }>(
       `select p.proargnames as names, array(select format_type(t, null) from unnest(p.proargtypes) with ordinality u(t, i) order by i) as types,
-              p.pronargs as nargs, p.pronargdefaults as defaults, p.proretset as set, format_type(p.prorettype, null) as returns, ty.typtype
+              p.pronargs as nargs, p.pronargdefaults as defaults, p.proretset as set, format_type(p.prorettype, null) as returns, ty.typtype,
+              coalesce(p.proargmodes::text[] && '{t,b,o}', false) as has_out
          from pg_proc p join pg_type ty on ty.oid = p.prorettype where p.pronamespace = 'public'::regnamespace and p.proname = $1`,
       [name],
     )
@@ -88,7 +92,7 @@ export class PgSupabase {
       args: r.types.map((type, i) => ({ name: r.names?.[i] ?? `$${i + 1}`, type, required: i < r.nargs - r.defaults })),
       set: r.set,
       returns: r.returns,
-      composite: r.typtype === 'c' || r.returns === 'record',
+      composite: r.typtype === 'c' || r.has_out,
     }))
     this.fns.set(name, found)
     return found
@@ -112,12 +116,11 @@ export class PgSupabase {
         try {
           data = await this.asCaller(async () => {
             if (fn.returns === 'void') { await this.db.query(`select ${call}${from ? ' from ' + from : ''}`, params); return null }
-            if (fn.set) {
-              const rows = (await this.db.query(`select to_jsonb(r) as v from ${from ? from + ', lateral ' : ''}${call} as r`, params)).rows as { v: unknown }[]
-              return rows.map((r) => r.v)
-            }
-            const rows = (await this.db.query(`select to_jsonb(${call}) as v${from ? ' from ' + from : ''}`, params)).rows as { v: unknown }[]
-            return rows[0]?.v ?? null
+            // `select * from f()` names a lone OUT or TABLE column as declared; `f() as r` alone would hand back its bare value
+            const row = fn.composite ? `(select * from ${call}) as r` : `${call} as r`
+            const source = from ? `${from}, lateral ${row}` : row
+            const rows = (await this.db.query(`select to_jsonb(r) as v from ${source}`, params)).rows as { v: unknown }[]
+            return fn.set ? rows.map((r) => r.v) : (rows[0]?.v ?? null)
           })
         } catch (e) {
           error = dbError(e)

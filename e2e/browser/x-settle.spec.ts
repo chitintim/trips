@@ -197,3 +197,10 @@ test('at 320px a name wraps only between words, and the amount keeps one line', 
   })
   expect(split).toEqual([])
 })
+
+test('payment details the viewer may not see: the row says whom to ask, never that none were added', async ({ page, mock }) => {
+  mock.hiddenPayees.add(ID.olive)
+  await open(page, mock)
+  await expect(page.getByRole('dialog').getByText("Ask an organiser for Olive's payment details.")).toBeVisible()
+  await expect(page.getByRole('dialog').getByText(/hasn't added/)).toHaveCount(0)
+})

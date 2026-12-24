@@ -66,7 +66,8 @@ export function Row({ title, meta, metaTone = 'muted', leading, control, trailin
     <>
       {leading && <span className={`flex shrink-0 items-center ${block ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'}`}>{leading}</span>}
       {/* With something on the right, a name keeps room for its longest word: on a narrow phone the amount goes under it instead. */}
-      <span className={`flex-1 ${trailing ? 'min-w-[min(6rem,100%)]' : 'min-w-0'}`}>
+      {/* Large text in a narrow row: under 12em the words take a whole line, under the icon and the chevron, rather than break in two. */}
+      <span className={`flex-1 @max-[12em]:order-last @max-[12em]:basis-full ${trailing ? 'min-w-[min(6rem,100%)]' : 'min-w-0'}`}>
         <span className={`block break-words text-body font-medium ${ink}`}>{typeof title === 'string' ? keepHyphenated(title) : title}</span>
         {block ? (
           <span id={reasonId} className={`flex items-start gap-1 text-pretty text-meta text-[var(--text-secondary)] ${tapped ? 'font-semibold' : ''}`}>
@@ -81,16 +82,17 @@ export function Row({ title, meta, metaTone = 'muted', leading, control, trailin
         )}
       </span>
       {trailing && <span className="ml-auto shrink-0 text-right text-body font-medium tabular-nums text-[var(--text-primary)]">{trailing}</span>}
-      {showChevron && <Icon name="forward" size={20} className="text-[var(--text-muted)]" />}
+      {showChevron && <Icon name="forward" size={20} className="text-[var(--text-muted)] @max-[12em]:ml-auto" />}
     </>
   )
   // With a button of its own on the right, the row keeps room for its words: at large text the button goes under them instead of squeezing them.
-  const inner = `flex min-h-14 ${action ? 'min-w-[min(6rem,70%)]' : 'min-w-0'} flex-1 items-center gap-3 py-3 ${trailing ? 'flex-wrap' : ''} text-left ${control ? '' : 'pl-4'} ${action ? '' : 'pr-4'}`
+  // Room around the words is in px: it does not grow with the text, the words do.
+  const inner = `flex min-h-14 ${action ? 'min-w-[min(6rem,70%)]' : 'min-w-0'} flex-1 items-center gap-[12px] py-3 @max-[12em]:flex-wrap ${trailing ? 'flex-wrap' : ''} text-left ${control ? '' : 'pl-[16px]'} ${action ? '' : 'pr-[16px]'}`
   const target = `${inner} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)] ${opens ? 'hover:bg-[var(--surface-sunken)]' : ''} disabled:cursor-not-allowed disabled:[&_span]:text-[var(--text-secondary)]`
   const aria = { 'aria-label': label, 'aria-expanded': rest['aria-expanded'], 'aria-haspopup': rest['aria-haspopup'] }
   const writes = write ? '' : undefined
   return (
-    <div id={id} data-row="" data-testid={rest['data-testid']} className={`row-line flex flex-wrap items-center ${className}`.trim()}>
+    <div id={id} data-row="" data-testid={rest['data-testid']} className={`row-line @container flex w-full flex-wrap items-center ${className}`.trim()}>
       {control && <span className="flex shrink-0 items-center px-2">{control}</span>}
       {block && opens ? (
         // A blocked link is a button too: it goes nowhere, stays focusable and repeats the reason.

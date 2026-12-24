@@ -29,7 +29,7 @@ export function Disclosure({ title, meta, defaultOpen = false, open, onOpenChang
           setInner(!isOpen)
           onOpenChange?.(!isOpen)
         }}
-        className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]"
+        className="flex min-h-14 w-full items-center gap-[12px] px-[16px] py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]"
       >
         <span className="min-w-0 flex-1">
           <span className="block break-words text-body font-medium text-[var(--text-primary)]">{title}</span>

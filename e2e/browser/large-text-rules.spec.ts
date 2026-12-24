@@ -42,10 +42,10 @@ async function pinned(page: Page) {
       if ((s.position !== 'sticky' && s.position !== 'fixed') || s.visibility !== 'visible' || el.closest('.toast-stack, .leaflet-container, [data-modal-root]')) continue
       const r = el.getBoundingClientRect()
       if (r.height < 2 || r.width < window.innerWidth / 2 || r.bottom <= 0 || r.top >= wh) continue
-      const atTop = s.top !== 'auto' && r.top <= parseFloat(s.top) + 1
-      const atBottom = s.bottom !== 'auto' && r.bottom >= wh - parseFloat(s.bottom) - 1
-      if (atTop) top = Math.max(top, r.bottom)
-      else if (atBottom) bottom = Math.max(bottom, wh - r.top)
+      // A sticky part counts while it is stuck; a fixed one always. (The computed `top` of a fixed bar at the foot is a number too, so go by where it is.)
+      if (s.position === 'sticky' && r.top > (parseFloat(s.top) || 0) + 1) continue
+      if (r.top < wh / 2) top = Math.max(top, r.bottom)
+      else bottom = Math.max(bottom, wh - r.top)
     }
     return { sheet: false, ok: true, body: 0, top: top / wh, all: (top + bottom) / wh }
   })
@@ -76,7 +76,8 @@ const wordFaults = (page: Page) =>
     const squeezed: string[] = []
     const out: string[] = []
     const cardOf = (el: Element) => el.closest<HTMLElement>('.rounded-card, [data-sheet-panel], main') ?? document.body
-    const inner = (card: HTMLElement) => card.clientWidth - parseFloat(getComputedStyle(card).paddingLeft) - parseFloat(getComputedStyle(card).paddingRight)
+    // The card's inside: its width less the usual 1rem at each side, which its rows or itself carry.
+    const inner = (card: HTMLElement) => card.clientWidth - 2 * parseFloat(getComputedStyle(document.documentElement).fontSize)
     for (const el of top.querySelectorAll<HTMLElement>('*')) {
       if (el.closest('.sr-only, .leaflet-container, nav[aria-label="Trip sections"], option, select, textarea') || !el.getClientRects().length || getComputedStyle(el).visibility !== 'visible') continue
       const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join(' ').trim()

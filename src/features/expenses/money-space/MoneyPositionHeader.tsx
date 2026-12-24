@@ -237,7 +237,7 @@ function PositionCard({
 
         {!square && (
           <div className="flex flex-wrap gap-2">
-            <Button write variant={settleIsSecondary ? 'secondary' : 'primary'} className="flex-1" onClick={onSettleUp}>
+            <Button write variant={settleIsSecondary ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
               Settle up
             </Button>
             {canRecord && (

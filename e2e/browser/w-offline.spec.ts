@@ -154,7 +154,7 @@ test('a slow start with signal never shows old data, and fresh data replaces a s
   await page.goto(`/${ID.tripPlan}`)
   await expect(page.getByText('Sauna').first()).toBeVisible()
   await expect(page.getByText(/saved copy|copy from/)).toHaveCount(0)
-  // the fresh copy is on the phone before the page is thrown away: a reload in the middle of the write is another test
+  // the fresh copy is on the phone before the page is thrown away, every time and not only on a slow machine
   await expect.poll(async () => (await savedRecords(page)).find((r) => r.tripId === ID.tripPlan)?.savedAt, { timeout: 15_000 }).toBe(Date.parse(AT_1400))
 
   // A dead spot, then signal again: somebody moved the plan meanwhile.
@@ -162,6 +162,9 @@ test('a slow start with signal never shows old data, and fresh data replaces a s
   await page.goto(`/${ID.tripPlan}`)
   await expect(page.getByText(/This is your copy from/)).toBeVisible({ timeout: 9_000 })
   mock.db.trip_timeline_events[1].title = 'Dinner'
+  // Time has passed. Under a stopped clock the fresh answer would be stamped no later than the copy, and the banner would rightly stay: that is what
+  // failed on CI's WebKit, where the machine was slow enough for the 14:00 copy to be written before the reload.
+  await page.clock.setFixedTime(new Date(AT_1800))
   await page.unroute(`${SUPABASE_URL}/**`)
   await expect(page.getByText('Dinner').first()).toBeVisible({ timeout: 25_000 })
   await expect(page.getByText(/This is your copy from/)).toHaveCount(0)

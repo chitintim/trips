@@ -47,6 +47,10 @@ describe('line 2: the next thing', () => {
     expect(kind({ todos: left })).toBe('nothing')
   })
 
+  it('a payment to confirm has the engine\'s own button word (147 HP 2)', () => {
+    for (const actionLabel of ['Answer', 'Look']) expect(nextThing({ ...none, todos: [todo('confirm_payment', 'p', { actionLabel })] }).button).toBe(actionLabel)
+  })
+
   it('names every question it stands for, with the time', () => {
     const next = nextThing({ ...none, todos: [todo('answer', 'a'), todo('answer', 'b'), todo('answer', 'c')] })
     expect(next).toMatchObject({ button: 'Answer 3 questions', meta: 'About 2 minutes', link: '?open=answer-all', ids: ['answer:a', 'answer:b', 'answer:c'] })

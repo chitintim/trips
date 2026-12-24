@@ -110,7 +110,7 @@ export function nextThing({ todos, offer, justJoined, daysToStart, organiser, wi
   })
 
   const confirm = first('confirm_payment')
-  if (confirm) return one('confirm', confirm, 'Confirm')
+  if (confirm) return one('confirm', confirm, confirm.actionLabel)
   const respond = first('respond_payment')
   if (respond) return one('respond', respond, 'Respond')
   const pay = first('pay')

@@ -227,13 +227,6 @@ async function hasResponse(admin: SupabaseClient, expenseId: string, userId: str
   return !!data
 }
 
-/** The recipient's response ('done' | 'not_there' | ...), or undefined when none; null when the lookup failed. */
-async function responseOf(admin: SupabaseClient, expenseId: string, userId: string): Promise<string | undefined | null> {
-  const { data, error } = await admin.from('expense_claim_responses').select('response').eq('expense_id', expenseId).eq('user_id', userId).maybeSingle()
-  if (error) return isMissingColumn(error) ? undefined : null
-  return data ? String((data as { response?: unknown }).response ?? '') : undefined
-}
-
 /**
  * Who may be emailed about a receipt. Removed people (no trip_participants row) never are. An EXPLICIT participant list on the receipt wins:
  * a person on it is on the receipt and is emailed like anyone else, declined / cancelled / inactive included (they still have a row).
@@ -547,8 +540,8 @@ export async function sendReceiptResultNotice(
   if (!Number.isInteger(opts.leftoverAmountMinor) || !Number.isInteger(opts.totalMinor) || opts.leftoverAmountMinor <= 0) return fail('zero_amount')
   const ctx = await loadContext(admin, opts.expenseId, opts.userId)
   if (!ctx.ok) return fail(ctx.reason)
-  const { expense, trip, recipient, facts, title, currency } = ctx
-  if (!recipient || !expense.paid_by) return fail('not_found')
+  const { expense, trip, payer, recipient, facts, title, currency } = ctx
+  if (!recipient || !payer || !expense.paid_by) return fail('not_found')
 
   const decision = decideReceiptNotice({
     type: 'result',
@@ -562,9 +555,6 @@ export async function sendReceiptResultNotice(
   if (opts.userId === expense.paid_by) return fail('same_person')
   if (!(await bothOnTrip(admin, trip.id, expense.paid_by, opts.userId))) return fail('not_found')
   if ((await participantEligibility(admin, trip.id, opts.userId, false, onExplicitList(expense, opts.userId))) !== 'ok') return fail('not_on_receipt')
-  const response = await responseOf(admin, expense.id, opts.userId)
-  if (response === null) return fail('state_failed')
-
   // Once per close; after a reopen and a second close only if the person's leftover amount changed (at most 2 per receipt).
   const prior = await priorNotices(admin, expense.id, opts.userId)
   if (!prior) return fail('state_failed')
@@ -586,7 +576,7 @@ export async function sendReceiptResultNotice(
       currency,
       leftoverMinor: opts.leftoverAmountMinor,
       totalMinor: opts.totalMinor,
-      recipientConfirmed: response === 'done',
+      payerName: displayFirstName(payer),
       closedEarly: closedEarly(expense.claim_deadline, expense.claims_closed_at),
       appUrl: receiptAppUrl(opts.appBaseUrl, trip.id, expense.id),
     })

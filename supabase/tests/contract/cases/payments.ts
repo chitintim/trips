@@ -107,6 +107,10 @@ describe('payments', () => {
   it('brings an old balance over from another trip', async () => {
     const old = await seedTrip([ANNA, BEN], { start: -40, end: -36, status: 'trip_completed' })
     const trip = await seedTrip()
+    // Ben really does owe it there: nobody, organiser or not, can bring over what is not owed
+    const dinner = uuid()
+    await sb.admin(`insert into public.expenses(id, trip_id, paid_by, amount, currency, description, payment_date) values ($1,$2,$3,12.5,'GBP','r',current_date - 38)`, [dinner, old, ORG])
+    await sb.admin(`insert into public.expense_splits(expense_id, user_id, amount) values ($1,$2,12.5)`, [dinner, BEN])
     sb.signIn(ORG)
     await mutate(() => useCreateSettlementCarryover(trip), buildCarryover({ sourceTripId: old, otherUserId: BEN, netAmount: 12.5, currency: 'GBP' }, ORG))
     expect((await moneyOf(trip)).carryovers).toHaveLength(1)

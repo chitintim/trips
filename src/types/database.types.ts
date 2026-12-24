@@ -2588,6 +2588,7 @@ export type Database = {
           accent_seed: string
           confirmed_count: number
           cost_currency: string
+          dates_pending?: boolean
           end_date: string
           estimated_cost: number
           location: string

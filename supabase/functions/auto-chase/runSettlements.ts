@@ -5,7 +5,8 @@
 // shows them (the amounts may be out of date), so they are never chased unless the trip is frozen again (NOTIFY-03). A marked-paid payment is a fact
 // somebody reported, so the receiver is still asked to confirm it.
 import { isSentRow } from './send.ts'
-import { confirmPaymentDescription, payDescription } from './chaseCopy.ts'
+import { confirmPaymentDescription, lookAlikePaymentDescription, payDescription } from './chaseCopy.ts'
+import { findDuplicatePayments } from '../_shared/money/position.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { makeItem, type CollectCtx } from './collectChase.ts'
 import { firstNameOf, readInWithFallback, readWithFallback } from './loaders.ts'
@@ -55,8 +56,22 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
   }
   const noticeSince = new Date(now.getTime() - PAYMENT_NOTICE_QUIET_HOURS * 3600_000).toISOString()
 
+  // Payments that look like the same one are one question, as in the app: one line for the oldest still to answer.
+  const recorded = markedPaidIds.length > 0
+    ? await readWithFallback<SettlementRow>(db, 'settlements', `${base}, receipt_disputed_at`, base, (q) => q.eq('trip_id', trip.id).in('status', ['marked_paid', 'confirmed']).order('id'))
+    : []
+  const lookAlikes = new Map<string, string[]>() // the oldest waiting row -> every waiting row of its group
+  const covered = new Set<string>()
+  for (const g of findDuplicatePayments(recorded as unknown as Parameters<typeof findDuplicatePayments>[0], trip.base_currency ?? 'GBP')) {
+    const waiting = g.rows.filter((r) => r.status === 'marked_paid' && !r.receipt_disputed_at).map((r) => r.id)
+    if (waiting.length < 2) continue
+    lookAlikes.set(waiting[0]!, waiting)
+    for (const id of waiting.slice(1)) covered.add(id)
+  }
+
   const out: ChaseItem[] = []
   for (const s of settlements) {
+    if (covered.has(s.id)) continue
     const chase = settlementChase(s)
     if (!chase) continue // confirmed, or the receiver already said "it hasn't arrived": nobody is chased
     const currency = s.currency ?? trip.base_currency ?? 'GBP'
@@ -65,8 +80,9 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
         title: `Pay ${nameById.get(s.to_user_id) ?? 'your share'} to settle up`,
       }))
     } else {
-      if (paidNoticeSentToday(notices, s.id, s.to_user_id, noticeSince)) continue
-      out.push(makeItem(trip, chase.userId, 'unconfirmed_settlement', 'settlement', s.id, confirmPaymentDescription(trip.name, s.amount, currency, nameById.get(s.from_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
+      const group = lookAlikes.get(s.id)
+      if ((group ?? [s.id]).some((id) => paidNoticeSentToday(notices, id, s.to_user_id, noticeSince))) continue
+      out.push(makeItem(trip, chase.userId, 'unconfirmed_settlement', 'settlement', s.id, (group ? lookAlikePaymentDescription : confirmPaymentDescription)(trip.name, s.amount, currency, nameById.get(s.from_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Confirm ${nameById.get(s.from_user_id) ?? 'the'} payment`,
       }))
     }

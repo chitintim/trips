@@ -242,6 +242,11 @@ const CASES: Case[] = [
   c('payments: to make, frozen', { pay: 2 }, { frozen: true }, {}, payments({ status: 'suggested' }, { status: 'suggested', amount: 3 })),
   c('payments: to confirm, not frozen', { confirm_payment: 1 }, {}, {}, payments({ from: BOSS, to: ME, status: 'marked_paid' })),
   c('payments: to confirm two, frozen', { confirm_payment: 2 }, { frozen: true }, {}, payments({ from: BOSS, to: ME, status: 'marked_paid' }, { from: BOSS, to: ME, status: 'marked_paid', amount: 2 })),
+  // payments that look like the same one are one thing to answer (review 143 item 4), in the badge as in the list
+  c('payments: the same twice', { confirm_payment: 1 }, {}, {}, payments({ from: BOSS, to: ME, status: 'marked_paid' }, { from: BOSS, to: ME, status: 'marked_paid' })),
+  c('payments: the same twice and another', { confirm_payment: 2 }, {}, {}, payments({ from: BOSS, to: ME, status: 'marked_paid' }, { from: BOSS, to: ME, status: 'marked_paid' }, { from: BOSS, to: ME, status: 'marked_paid', amount: 2 })),
+  c('payments: the same twice, one already arrived', { confirm_payment: 1 }, {}, {}, payments({ from: BOSS, to: ME, status: 'confirmed' }, { from: BOSS, to: ME, status: 'marked_paid' })),
+  c('payments: the same twice, one flagged', { confirm_payment: 1 }, {}, {}, payments({ from: BOSS, to: ME, status: 'marked_paid', disputed: true }, { from: BOSS, to: ME, status: 'marked_paid' })),
   c('payments: flagged as not arrived', {}, {}, {}, payments({ from: BOSS, to: ME, status: 'marked_paid', disputed: true })),
   c('payments: confirmed', {}, { frozen: true }, {}, payments({ from: BOSS, to: ME, status: 'confirmed' }, { status: 'confirmed' })),
   c('payments: mine, not arrived', { respond_payment: 1 }, {}, {}, payments({ status: 'marked_paid', disputed: true })),
@@ -328,6 +333,35 @@ describe('needs you: the dashboard and the trip agree', () => {
     const { shown, snapshot } = await engine(who, x.id)
     expect(byTheRule(shown, snapshot), 'the to-do engine').toEqual(x.engine ?? x.want)
   })
+})
+
+describe('needs you: look-alike payments, over generated trips', () => {
+  beforeAll(seedPeople)
+  it('the badge counts what the to-do list shows', async () => {
+    let state = 1234
+    const roll = (n: number) => { state = (state * 48271) % 2147483647; return state % n }
+    const made: string[] = []
+    for (let k = 0; k < 40; k++) {
+      made.push(await trip({}, { [OTHER]: { cs: 'confirmed' } }, async (id) => {
+        for (let r = 0; r < 3 + roll(6); r++) {
+          const status = ['marked_paid', 'marked_paid', 'marked_paid', 'confirmed', 'suggested'][roll(5)]!
+          await sql(`insert into settlements(trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by, receipt_disputed_at, created_at)
+                     values ($1, $2, $3, $4, 'GBP', $5, now(), $2, case when $6 then now() end, timestamptz '2026-01-01' + make_interval(hours => $7))`,
+            [id, roll(4) === 0 ? OTHER : BOSS, ME, roll(5) === 0 ? 7.5 : 7, status, status === 'marked_paid' && roll(6) === 0, roll(6) * 12])
+        }
+      }))
+    }
+    const seen = await dashboard(ME)
+    let grouped = 0
+    for (const id of made) {
+      const { shown, snapshot } = await engine(ME, id)
+      const rows = shown.filter((t) => t.kind === 'confirm_payment')
+      if (rows.some((t) => t.actionLabel === 'Look')) grouped++
+      expect(seen.get(id)!.attention_items.find((a) => a.kind === 'confirm_payment')?.n ?? 0, id).toBe(rows.length)
+      expect(snapshot.settlements.length).toBeGreaterThan(0)
+    }
+    expect(grouped).toBeGreaterThan(10)
+  }, 240_000)
 })
 
 describe('needs you: things the badge leaves to the trip', () => {

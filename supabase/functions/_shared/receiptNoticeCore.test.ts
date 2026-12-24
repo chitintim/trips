@@ -296,18 +296,18 @@ Deno.test('emails escape every piece of user text and keep subjects on one line'
   assertFalse(m.html.includes('<script>'))
   assertStringIncludes(m.html, '&lt;script&gt;')
   assertFalse(/[\r\n]/.test(m.subject))
-  const r = renderResultEmail({ recipientFirstName: evil, receiptTitle: evil, tripName: evil, currency: 'GBP', leftoverMinor: 300, totalMinor: 4500, appUrl: 'https://x/t?open=claim:e' })
+  const r = renderResultEmail({ payerName: evil, recipientFirstName: evil, receiptTitle: evil, tripName: evil, currency: 'GBP', leftoverMinor: 300, totalMinor: 4500, appUrl: 'https://x/t?open=claim:e' })
   assertFalse(r.html.includes('<script>'))
   assertFalse(/[\r\n]/.test(r.subject))
 })
 
 Deno.test('result email: the sentence, amounts in exact mode, app link only (no token link)', () => {
-  const m = renderResultEmail({ recipientFirstName: 'Marj', receiptTitle: 'Le Bistrot', tripName: 'La Tania', currency: 'GBP', leftoverMinor: 300, totalMinor: 4500, appUrl: 'https://trips.fontem.ai/t1?open=claim:e1' })
-  assertEquals(m.subject, '£3.00 of unclaimed items on Le Bistrot was added to you — La Tania')
-  assertStringIncludes(m.text, 'The deadline passed — £3.00 of unclaimed items from Le Bistrot was added to your share (now £45.00).')
+  const m = renderResultEmail({ payerName: 'Marcus', recipientFirstName: 'Marj', receiptTitle: 'Le Bistrot', tripName: 'La Tania', currency: 'GBP', leftoverMinor: 300, totalMinor: 4500, appUrl: 'https://trips.fontem.ai/t1?open=claim:e1' })
+  assertEquals(m.subject, '£3.00 from Le Bistrot was added to your part (La Tania)')
+  assertStringIncludes(m.text, 'Nobody picked some of the items on Le Bistrot, so they were shared out. £3.00 was added to your part, which is now £45.00.')
   assertStringIncludes(m.text, 'https://trips.fontem.ai/t1?open=claim:e1')
   assertFalse(m.text.includes('/receipt#t='))
-  const yen = renderResultEmail({ recipientFirstName: 'M', receiptTitle: 'R', tripName: 'T', currency: 'JPY', leftoverMinor: 5000, totalMinor: 12000, appUrl: 'u' })
+  const yen = renderResultEmail({ payerName: 'Marcus', recipientFirstName: 'M', receiptTitle: 'R', tripName: 'T', currency: 'JPY', leftoverMinor: 5000, totalMinor: 12000, appUrl: 'u' })
   assertStringIncludes(yen.text, '¥5,000')
 })
 

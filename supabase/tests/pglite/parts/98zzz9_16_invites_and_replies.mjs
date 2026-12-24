@@ -186,7 +186,7 @@
   // ---------------- the invitation preview
   {
     const keysBefore = ['trip_name', 'location', 'start_date', 'end_date', 'accent_seed', 'estimated_cost', 'cost_currency', 'confirmed_count', 'organizer_first_name']
-    const keys = [...keysBefore, 'places_left', 'is_full', 'reply_by', 'organizer_message']
+    const keys = [...keysBefore, 'places_left', 'is_full', 'reply_by', 'organizer_message', 'dates_pending']
     const t = await trip([[2, 'confirmed'], [3, 'waitlist'], [4, 'confirmed', { active: false }], [5, 'interested']], { cap: 3 })
     await own(`update users set full_name = 'Olive Organiser', first_name = 'Olive' where id=$1`, [P(1)])
     const code = (await call(P(1), `select code from create_trip_invitation($1)`, [t])).r.code
@@ -198,6 +198,16 @@
     // review 115 section 4: a message written before the box existed is hidden, and stays hidden when something else is saved
     eq('p16: the column starts false on every trip', (await one(`select count(*)::int n from trips where message_on_invite is distinct from false`)).n, 0)
     eq('p16: an existing message is hidden', j.organizer_message, null)
+    // T39: dates still being chosen. Only a true true counts, as in the app; anything else in the settings is "decided", never an error
+    eq('T39: nothing said: the dates are the dates', j.dates_pending, false)
+    for (const [label, settings, want] of [
+      ['pending', '{"dates_pending": true}', true], ['decided', '{"dates_pending": false}', false], ['a word', '{"dates_pending": "soon"}', false], ['the word true', '{"dates_pending": "true"}', false],
+      ['a number', '{"dates_pending": 1}', false], ['an object', '{"dates_pending": {}}', false], ['not an object', '[true]', false], ['nothing at all', null, false],
+    ]) {
+      await set(`chase_settings = $1::jsonb`, [settings])
+      eq(`T39: ${label}`, (await see())[0].dates_pending, want)
+    }
+    await set(`chase_settings = null`)
     await set(`confirmation_deadline = now() + interval '20 days'`)
     eq('p16: still hidden after the reply-by date alone is changed', (await see())[0].organizer_message, null)
     await set(`confirmation_deadline = null`)

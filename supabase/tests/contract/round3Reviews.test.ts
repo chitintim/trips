@@ -12,9 +12,7 @@ vi.mock('../../../src/lib/supabase', async () => {
 })
 
 import { computeBalances } from '../../../src/features/expenses/lib/balances'
-import { computePairwiseBreakdown } from '../../../src/features/expenses/money-space/moneyPosition'
-import { countWaiting } from '../../../src/lib/money/position'
-import { toMinorUnits } from '../../../src/lib/money/minorUnits'
+import { carryOffers } from '../../../src/features/expenses/settle-up/carryOffers'
 import type { SettlementCarryover } from '../../../src/lib/queries/useSettlements'
 import { moneyOf } from './live'
 import { ANNA, BEN, CAT, ORG, buildWorld, iso, one, sb, seedTrip, uuid } from './world'
@@ -115,16 +113,10 @@ describe('a carried balance, over random trips', () => {
       await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1, $2, 'organizer') on conflict (trip_id, user_id) do update set role = 'organizer', active = true`, [target, ANNA])
       for (let step = 0; step < 2; step++) {
         const { expenses, settlements, all } = await sums(source, base)
-        const rows = computePairwiseBreakdown(expenses, [...countWaiting(settlements, base), ...[]], PEOPLE, ANNA, base)
-        // what ANNA's screen offers: the pair's balance on the source, less and plus what has been carried between them already
-        for (const row of rows) {
-          let open = row.netMinor
-          for (const c of all) {
-            const pair = (c.from_user_id === ANNA && c.to_user_id === row.userId) || (c.from_user_id === row.userId && c.to_user_id === ANNA)
-            if (pair) open += (c.to_user_id === ANNA ? 1 : -1) * toMinorUnits(c.amount, base)
-          }
-          if (Math.abs(open) < 2) continue
-          const [from, to] = open > 0 ? [row.userId, ANNA] : [ANNA, row.userId]
+        // what ANNA's screen offers
+        const lines = all.map((c) => (c.source_trip_id === source ? { ...c, movedTo: c.trip_id } : c))
+        for (const [other, open] of carryOffers({ expenses, settlements, carryovers: lines, participantIds: PEOPLE, baseCurrency: base, frozen: false }, ANNA)) {
+          const [from, to] = open > 0 ? [other, ANNA] : [ANNA, other]
           sb.signIn(ANNA)
           const got = await hint(sb.rpc('add_settlement_carryover', { p_trip_id: target, p_source_trip_id: source, p_from_user_id: from, p_to_user_id: to, p_amount: Math.abs(open) / (base === 'JPY' ? 1 : 100), p_currency: base }))
           sb.reset()

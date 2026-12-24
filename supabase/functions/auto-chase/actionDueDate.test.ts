@@ -35,7 +35,7 @@ Deno.test('actionDueChipLabel: one label per horizon, matching the ladder', () =
   assertEquals(actionDueChipLabel('2026-07-22', '2026-07-22'), 'Due today')
   assertEquals(actionDueChipLabel('2026-07-23', '2026-07-22'), 'Due tomorrow')
   assertEquals(actionDueChipLabel('2026-07-29', '2026-07-22'), 'Due in 7 days')
-  assertEquals(actionDueChipLabel('2026-07-21', '2026-07-22'), 'Overdue')
+  assertEquals(actionDueChipLabel('2026-07-21', '2026-07-22'), 'Was due 21 Jul')
 })
 
 Deno.test('the day is the trip\'s day: 01:00 Saturday in Hong Kong is still Friday in London, so a Friday to-do is not yet overdue there', () => {

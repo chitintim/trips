@@ -26,21 +26,19 @@ const COLORS = {
   bg: '#f5f5f4', // stone-100 page background
   card: '#ffffff',
   brand: '#0f766e', // teal-700: header accent + button
-  overdueBg: '#fee2e2',
-  overdueText: '#b91c1c',
   dueSoonBg: '#fef3c7',
   dueSoonText: '#b45309',
   upcomingBg: '#e7e5e4',
   upcomingText: '#57534e',
 }
 
-export type StatusChipTone = 'overdue' | 'due-soon' | 'upcoming'
+export type StatusChipTone = 'due-soon' | 'upcoming'
 
 export interface DigestActionRow {
   title: string
   /** e.g. "Fri 1 Aug" or "Trip start (Sat 29 Aug)" */
   deadlineLabel: string
-  /** e.g. "Overdue", "Due tomorrow", "Due in 6 days" */
+  /** e.g. "Was due 5 Jan", "Due tomorrow", "Due in 6 days" */
   chipLabel: string
   chipTone: StatusChipTone
   /** Exact deep link to this to-do (`?open=todo:<id>`). Optional: older callers just show the title. */
@@ -122,7 +120,6 @@ export function escapeHtml(s: string): string {
 }
 
 function chipStyles(tone: StatusChipTone): { bg: string; fg: string } {
-  if (tone === 'overdue') return { bg: COLORS.overdueBg, fg: COLORS.overdueText }
   if (tone === 'due-soon') return { bg: COLORS.dueSoonBg, fg: COLORS.dueSoonText }
   return { bg: COLORS.upcomingBg, fg: COLORS.upcomingText }
 }
@@ -132,13 +129,16 @@ function renderChip(label: string, tone: StatusChipTone): string {
   return `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:${bg};color:${fg};font-size:12px;font-weight:600;white-space:nowrap;">${escapeHtml(label)}</span>`
 }
 
+/** The date column is left empty where the chip already says the day ("Was due 5 Jan"). */
+const dayBeside = (r: DigestActionRow): string => (r.chipLabel.startsWith('Was due') ? '' : r.deadlineLabel)
+
 function renderActionsTable(rows: DigestActionRow[]): string {
   const trs = rows
     .map(
       (r) => `
       <tr>
         <td style="padding:10px 12px 10px 0;border-bottom:1px solid ${COLORS.border};font-size:14px;color:${COLORS.ink};">${r.link ? `<a href="${escapeHtml(r.link)}" style="color:${COLORS.ink};text-decoration:underline;">${escapeHtml(r.title)}</a>` : escapeHtml(r.title)}</td>
-        <td style="padding:10px 12px 10px 0;border-bottom:1px solid ${COLORS.border};font-size:13px;color:${COLORS.muted};white-space:nowrap;">${escapeHtml(r.deadlineLabel)}</td>
+        <td style="padding:10px 12px 10px 0;border-bottom:1px solid ${COLORS.border};font-size:13px;color:${COLORS.muted};white-space:nowrap;">${escapeHtml(dayBeside(r))}</td>
         <td style="padding:10px 0;border-bottom:1px solid ${COLORS.border};text-align:right;">${renderChip(r.chipLabel, r.chipTone)}</td>
       </tr>`
     )
@@ -328,7 +328,7 @@ export function renderDigestEmail(rawInput: DigestEmailInput): RenderedEmail {
   const textSections = input.sections
     .map((s) => {
       const actionLines = s.actionRows.map(
-        (r) => `  • ${r.title} — ${r.deadlineLabel} (${r.chipLabel})${r.link ? `\n    ${r.link}` : ''}`
+        (r) => `  • ${r.title} — ${dayBeside(r) ? `${r.deadlineLabel} (${r.chipLabel})` : r.chipLabel}${r.link ? `\n    ${r.link}` : ''}`
       )
       const otherLines = s.otherLines.map((l) => `  • ${l.description}\n    ${l.link}`)
       const decisionLines = (s.decisions ?? []).flatMap((d, i) => [

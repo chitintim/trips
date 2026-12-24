@@ -30,7 +30,7 @@ BEGIN
   IF pg_temp.id('me') IS NULL OR pg_temp.id('m') IS NULL OR pg_temp.id('m2') IS NULL THEN
     RAISE EXCEPTION 'PROBE FAIL [setup: need a site admin and two users on neither test trip]';
   END IF;
-  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay', 'q', 'q2', 'qev', 'bk', 'any', 'ann', 'chk2', 'payn', 'payn2', 'payn3', 'es', 'esl', 'ec', 'ecl', 'ed', 'edl', 'nt', 'ntc', 'rc', 'rcl', 'mnote', 'sp', 'sp2', 'adhoc'] LOOP
+  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay', 'q', 'q2', 'qev', 'bk', 'any', 'ann', 'chk2', 'payn', 'payn2', 'payn3', 'es', 'esl', 'ec', 'ecl', 'ed', 'edl', 'nt', 'ntc', 'rc', 'rcl', 'mnote', 'sp', 'sp2', 'adhoc', 'owed', 'owede', 'owed2', 'owede2'] LOOP
     INSERT INTO _ids VALUES (k, gen_random_uuid());
   END LOOP;
   INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (pg_temp.id('trip'), pg_temp.id('m'), 'participant')
@@ -262,7 +262,12 @@ BEGIN
   PERFORM pg_temp.p('new.payment.asked_first', 'm', CASE WHEN v_ask THEN format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 1, p_note => null, p_client_id => %L::uuid, p_confirm_over => true, p_ask_duplicate => true)', t, me, pg_temp.id('payn3')) ELSE 'select 1' END,
     CASE WHEN v_ask THEN 'possible_duplicate' END);
   PERFORM pg_temp.p('new.payment.nothing_written', 'owner', format('select 1 where not exists (select 1 from public.settlements where client_id = %L)', pg_temp.id('payn3')));
-  PERFORM pg_temp.p('old.carryover', 'me', format('insert into public.settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values (%L,%L,%L,%L,1,''GBP'',%L)', t, pg_temp.id('src'), m, me, me));
+  -- a balance is brought over only when it is really owed (20261224140000): a trip of the probe's own where the member owes the organiser one pound
+  PERFORM pg_temp.p('old.carryover.debt.trip', 'owner', format('insert into public.trips(id,name,location,created_by,start_date,end_date) values (%L,''probe owed'',''x'',%L,current_date-10,current_date-9)', pg_temp.id('owed'), me));
+  PERFORM pg_temp.p('old.carryover.debt.people', 'owner', format('insert into public.trip_participants(trip_id,user_id) values (%L,%L), (%L,%L) on conflict (trip_id,user_id) do update set active = true', pg_temp.id('owed'), me, pg_temp.id('owed'), m));
+  PERFORM pg_temp.p('old.carryover.debt.expense', 'owner', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description) values (%L,%L,%L,1,''GBP'',''probe'')', pg_temp.id('owede'), pg_temp.id('owed'), me));
+  PERFORM pg_temp.p('old.carryover.debt.split', 'owner', format('insert into public.expense_splits(expense_id,user_id,amount) values (%L,%L,1)', pg_temp.id('owede'), m));
+  PERFORM pg_temp.p('old.carryover', 'me', format('insert into public.settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values (%L,%L,%L,%L,1,''GBP'',%L)', t, pg_temp.id('owed'), m, me, me));
 
 
   -- an expense's version, and the two direct write paths of the live front end that the version triggers of 20261223150000 touch
@@ -403,7 +408,12 @@ BEGIN
   PERFORM pg_temp.p('expense_allocation_links.update', 'owner', format('update public.expense_allocation_links set expires_at = now() + interval ''1 day'' where expense_id=%L', ei));
   PERFORM pg_temp.p('settlements.insert', 'owner', format('insert into public.settlements(id,trip_id,from_user_id,to_user_id,amount,currency,status,settled_at,created_by) values (%L,%L,%L,%L,1,''GBP'',''marked_paid'',now(),%L)', s, t, me, m, me));
   PERFORM pg_temp.p('settlements.update', 'owner', format('update public.settlements set notes = ''probe'' where id=%L', s));
-  PERFORM pg_temp.p('settlement_carryovers.insert', 'owner', format('insert into public.settlement_carryovers(id,trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values (%L,%L,%L,%L,%L,1,''GBP'',%L)', pg_temp.id('carry'), bn, t, me, m, me));
+  -- and one the other way round, into the new trip, where both have to be
+  PERFORM pg_temp.p('settlement_carryovers.debt.trip', 'owner', format('insert into public.trips(id,name,location,created_by,start_date,end_date) values (%L,''probe owed 2'',''x'',%L,current_date-10,current_date-9)', pg_temp.id('owed2'), me));
+  PERFORM pg_temp.p('settlement_carryovers.debt.people', 'owner', format('insert into public.trip_participants(trip_id,user_id) values (%L,%L), (%L,%L), (%L,%L) on conflict (trip_id,user_id) do update set active = true', pg_temp.id('owed2'), me, pg_temp.id('owed2'), m, bn, me));
+  PERFORM pg_temp.p('settlement_carryovers.debt.expense', 'owner', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description) values (%L,%L,%L,1,''GBP'',''probe'')', pg_temp.id('owede2'), pg_temp.id('owed2'), m));
+  PERFORM pg_temp.p('settlement_carryovers.debt.split', 'owner', format('insert into public.expense_splits(expense_id,user_id,amount) values (%L,%L,1)', pg_temp.id('owede2'), me));
+  PERFORM pg_temp.p('settlement_carryovers.insert', 'owner', format('insert into public.settlement_carryovers(id,trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values (%L,%L,%L,%L,%L,1,''GBP'',%L)', pg_temp.id('carry'), bn, pg_temp.id('owed2'), me, m, me));
   PERFORM pg_temp.p('settlement_carryovers.update', 'owner', format('update public.settlement_carryovers set amount = 2 where id=%L', pg_temp.id('carry')));
   PERFORM pg_temp.p('planning_sections.insert', 'owner', format('insert into public.planning_sections(id,trip_id,section_type,title) values (%L,%L,''activities'',''probe'')', sec, t));
   PERFORM pg_temp.p('planning_sections.update', 'owner', format('update public.planning_sections set title = ''probe 2'' where id=%L', sec));

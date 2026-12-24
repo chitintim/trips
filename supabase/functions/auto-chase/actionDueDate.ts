@@ -1,5 +1,6 @@
 // Pure date helpers for the to-do deadline reminders. A to-do's due date is a calendar DATE, so everything here compares calendar dates: `today` is
 // "today on the trip's calendar" (tripToday from _shared/time), never a UTC instant. That makes "tomorrow" mean the same thing the app shows.
+import { formatDateShort } from '../_shared/time/format.ts'
 import { diffDays, isYmd } from '../_shared/time/ymd.ts'
 
 /** A minimal shape of the fields we need off a trip_actions row. */
@@ -47,11 +48,11 @@ export function actionReminderStage(dueDate: string, today: string): ActionRemin
   return null
 }
 
-/** The status chip: "Overdue", "Due today", "Due tomorrow", "Due in 5 days". */
+/** The status chip: "Was due 5 Jan", "Due today", "Due tomorrow", "Due in 5 days". */
 export function actionDueChipLabel(dueDate: string, today: string): string {
   const n = daysUntilDue(dueDate, today)
   if (n === null) return 'Due soon'
-  if (n < 0) return 'Overdue'
+  if (n < 0) return `Was due ${formatDateShort(dueDate.slice(0, 10))}`
   if (n === 0) return 'Due today'
   if (n === 1) return 'Due tomorrow'
   return `Due in ${n} days`

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { composePlanItems, groupPlanItemsByDate } from './planItems'
 import { selectDaysItems } from './questionsModel'
 import { outUserIds, withoutOutTravel } from './travelGrouping'
-import { planDays, shownEventCategory } from './planList'
+import { deriveMilestones, planDays, shownEventCategory } from './planList'
 import { inScopeVotes } from '../../decisions/lib/autoDecide'
 
 const event = (id: string, title: string, date: string, time: string | null, extra: Record<string, unknown> = {}) => ({
@@ -65,5 +65,12 @@ describe('a train typed into the "Flight or train" box is not shown as a flight'
     expect(shownEventCategory(travelEvent('Florence arrives'))).toBe('flight')
     expect(shownEventCategory(travelEvent('Flight then train to Nagano'))).toBe('flight')
     expect(shownEventCategory({ title: 'Train museum', category: 'flight', metadata: null })).toBe('flight')
+  })
+})
+
+describe('a stay from a booking', () => {
+  it('says "Staying here", so the row does not read as a second check-in (T57)', () => {
+    const rows = deriveMilestones({ trip: { start_date: '2027-01-24', end_date: '2027-01-31' }, events: [], bookings: [{ id: 'b', title: 'Villa Shirakaba, 7 nights', status: 'confirmed', booking_date: '2027-01-24', end_date: '2027-01-31', vendor: 'hotel' }] } as never)
+    expect(rows.filter((r) => r.kind === 'accommodation_span').map((r) => [r.title, r.subtitle])).toEqual([['Villa Shirakaba, 7 nights', 'Staying here']])
   })
 })

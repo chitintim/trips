@@ -84,7 +84,7 @@ BEGIN
     v_r := pg_temp.rh_call(NULL, 'anon', v_pre);
     PERFORM pg_temp.rh_rec('2a.preview_anon', (v_r ->> 'ok')::boolean AND (v_r #>> '{r,places_left}') = '2' AND (v_r #>> '{r,is_full}') = 'false'
       AND (v_r #>> '{r,reply_by}') = (current_date + 10)::text AND (v_r -> 'r' ->> 'organizer_message') IS NULL, coalesce(v_r ->> 'code', 'an existing message is hidden'));
-    PERFORM pg_temp.rh_rec('2b.preview_keys', (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(v_r -> 'r') k) = ARRAY['accent_seed','confirmed_count','cost_currency','end_date','estimated_cost','is_full','location','organizer_first_name','organizer_message','places_left','reply_by','start_date','trip_name'],
+    PERFORM pg_temp.rh_rec('2b.preview_keys', (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(v_r -> 'r') k) = ARRAY['accent_seed','confirmed_count','cost_currency','dates_pending','end_date','estimated_cost','is_full','location','organizer_first_name','organizer_message','places_left','reply_by','start_date','trip_name'],
       'exactly these fields, and no total number of places');
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trips set message_on_invite = true where id = %L', v_trip));
     v_r := pg_temp.rh_call(NULL, 'anon', v_pre);

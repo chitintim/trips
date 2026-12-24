@@ -71,7 +71,7 @@ export async function handleTestDigest(
   }
 
   const unsubscribeUrl = await unsubscribeUrlFor({ userId: user_id, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
-  const lead = digestLead(rows.map((r) => ({ kind: r.row.chipTone === 'overdue' ? 'overdue_action' : 'action_due_7d', tripId: trip.id, tripName: trip.name, link: r.row.link as string, day: r.dueDate })), today)
+  const lead = digestLead(rows.map((r) => ({ kind: r.dueDate < today ? 'overdue_action' : 'action_due_7d', tripId: trip.id, tripName: trip.name, link: r.row.link as string, day: r.dueDate })), today)
   const rendered = renderDigestEmail({
     subject: lead.subject,
     cta: lead.button,

@@ -124,8 +124,8 @@ const paid = {
 
 Deno.test('paid email: subject, plain wording, both links, footer, no note line', () => {
   const m = renderPaidNotice(paid)
-  assertEquals(m.subject, 'Salim paid you £105.11 — Japow')
-  assertStringIncludes(m.html, 'Salim says they paid you £105.11 for Japow.')
+  assertEquals(m.subject, 'Did £105.11 from Salim arrive? (Japow)')
+  assertStringIncludes(m.html, 'Salim says they sent you £105.11 for Japow.')
   assertStringIncludes(m.html, 'Yes, I received it')
   assertStringIncludes(m.html, "I haven't received it")
   assertStringIncludes(m.html, 'href="https://trips.fontem.ai/confirm-payment#t=TOK&amp;a=yes"')
@@ -142,10 +142,10 @@ Deno.test('paid email: subject, plain wording, both links, footer, no note line'
 
 Deno.test('paid email recorded by an organiser says so truthfully', () => {
   const m = renderPaidNotice({ ...paid, recordedByName: 'Tim', receiverFirstName: 'Amy' })
-  assertStringIncludes(m.html, 'Tim recorded that Salim paid you £105.11 for Japow.')
-  assertStringIncludes(m.text, 'Tim recorded that Salim paid you £105.11 for Japow.')
-  assertFalse(m.html.includes('says they paid you'))
-  assertEquals(m.subject, 'Salim paid you £105.11 — Japow')
+  assertStringIncludes(m.html, 'Tim wrote down that Salim sent you £105.11 for Japow.')
+  assertStringIncludes(m.text, 'Tim wrote down that Salim sent you £105.11 for Japow.')
+  assertFalse(m.html.includes('says they sent you'))
+  assertEquals(m.subject, 'Did £105.11 from Salim arrive? (Japow)')
 })
 
 Deno.test('paid email escapes names, trip and note (user-entered text)', () => {
@@ -246,8 +246,9 @@ Deno.test('disputed notice: key, gates, cap', () => {
 
 Deno.test('disputed email: says it plainly, escapes, single-line subject', () => {
   const m = renderDisputedNotice({ payerFirstName: 'Salim', receiverName: 'Tim <b>', amount: 105.11, currency: 'GBP', tripName: 'Japow', tripUrl: 'https://trips.fontem.ai/t1' })
-  assertEquals(m.subject, "Tim <b> says they haven't received your £105.11 yet")
-  assertStringIncludes(m.text, "Tim <b> says they haven't received your £105.11 yet for Japow.")
+  assertEquals(m.subject, "Your £105.11 hasn't reached Tim <b> yet")
+  assertStringIncludes(m.text, "Your £105.11 hasn't reached Tim <b> yet")
+  assertStringIncludes(m.text, "If you haven't sent it yet, you can take it back in the app.")
   assertStringIncludes(m.html, 'Tim &lt;b&gt;')
   assertFalse(m.html.includes('Tim <b>'))
   assertFalse(/[\r\n]/.test(m.subject))
@@ -350,9 +351,9 @@ Deno.test('who may ask: re-ask and retract = payer or manager; in-app dispute = 
 
 Deno.test('re-ask email: two links, wording, escaping', () => {
   const m = renderReAskNotice({ ...paid, payerName: 'Sal<im>' })
-  assertEquals(m.subject, "Sal<im> says they've sent £105.11 — can you check again?")
-  assertStringIncludes(m.html, 'Sal&lt;im&gt; says they&#39;ve sent'.replace('&#39;', "'"))
-  assertStringIncludes(m.text, "can you check again?")
+  assertEquals(m.subject, "Sal<im> says they did send £105.11. Could you check again?")
+  assertStringIncludes(m.html, 'Sal&lt;im&gt; says they did send')
+  assertStringIncludes(m.text, "Could you check again?")
   assertStringIncludes(m.text, 'a=yes')
   assertStringIncludes(m.text, 'a=no')
   assertStringIncludes(m.html, 'a=no')

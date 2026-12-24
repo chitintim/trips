@@ -209,7 +209,7 @@ BEGIN
     RAISE EXCEPTION 'This trip is archived, so it can''t be changed. An organiser can unarchive it from the trip menu.' USING ERRCODE = 'P0001', HINT = 'archived';
   END IF;
   IF NOT public.group_updates_go_out(p_trip_id) THEN
-    RAISE EXCEPTION 'Emails aren''t being sent for this trip, so send the message yourself.' USING ERRCODE = 'P0001', HINT = 'not_sending';
+    RAISE EXCEPTION 'This trip doesn''t send emails, so share it yourself.' USING ERRCODE = 'P0001', HINT = 'not_sending';
   END IF;
   IF p_kind IS NULL OR p_kind NOT IN ('dates', 'plan', 'note', 'other') THEN
     RAISE EXCEPTION 'That message could not be saved. Try again.' USING ERRCODE = '22023', HINT = 'bad_input';
@@ -232,12 +232,12 @@ BEGIN
                 WHERE e.trip_id = p_trip_id
                   AND ((char_length(n.v) >= 3 AND strpos(lower(regexp_replace(v_body, '\s', '', 'g')), n.v) > 0)
                     OR (char_length(n.a) >= 3 AND strpos(lower(regexp_replace(v_body, '[^[:alnum:]]', '', 'g')), n.a) > 0))) THEN
-      RAISE EXCEPTION 'That message has a saved code or number in it. Take it out: people who are going can see it on Today.' USING ERRCODE = '22023', HINT = 'holds_code';
+      RAISE EXCEPTION 'This has a door code or booking number in it, so it can''t go in an email. Take it out and try again. People who are going can see it in the app.' USING ERRCODE = '22023', HINT = 'holds_code';
     END IF;
   END IF;
   -- "a day" is the trip's own calendar day
   IF (SELECT count(*) FROM public.trip_updates u WHERE u.trip_id = p_trip_id AND (u.created_at AT TIME ZONE v_zone)::date = (now() AT TIME ZONE v_zone)::date) >= 3 THEN
-    RAISE EXCEPTION 'Three messages have gone to the group today. Try again tomorrow.' USING ERRCODE = 'P0001', HINT = 'daily_limit';
+    RAISE EXCEPTION 'Three messages have gone out by email today, which is the most in a day. You can still share this one yourself.' USING ERRCODE = 'P0001', HINT = 'daily_limit';
   END IF;
   INSERT INTO public.trip_updates (id, trip_id, author, kind, body) VALUES (p_client_id, p_trip_id, v_uid, p_kind, v_body) RETURNING created_at INTO v_at;
   RETURN jsonb_build_object('id', p_client_id, 'created_at', v_at, 'replayed', false);

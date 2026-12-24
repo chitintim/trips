@@ -23,6 +23,7 @@
  * deep link, and src/lib/answers/answers.ts for "has this person answered".
  */
 import { toMinorUnits } from '../money/minorUnits.ts'
+import { findDuplicatePayments } from '../money/position.ts'
 import { tripToday, tripZone } from '../time/tripToday.ts'
 import { addDays, diffDays, isOverdue } from '../time/ymd.ts'
 import { endOfDayInZone, toInstant } from '../time/zones.ts'
@@ -73,8 +74,9 @@ import {
   closesLabel,
   anyOrganizerLabel,
   confirmPaymentTitle,
-  DISPUTE_AGE_NUDGE_DAYS,
   respondPaymentTitle,
+  lookAlikePaymentTitle,
+  LOOK_ALIKE_LABEL,
   formatMoney,
   formatDayMonth,
   orgBookTitle,
@@ -131,7 +133,6 @@ export const TODO_KIND_ORDER: TodoKind[] = [
   'org_setup',
 ]
 
-const DAY_MS = 86_400_000
 /** A balance counts from one of the currency's own minor units: a penny, a yen, a fils. */
 const isOwed = (amount: number, currency: string | null) => amount > 0 && toMinorUnits(amount, currency || 'GBP') >= 1
 
@@ -221,6 +222,14 @@ function firstName(p: SnapshotParticipant | undefined): string {
   if (!u) return 'someone'
   const first = u.first_name?.trim() || u.full_name?.trim().split(/\s+/)[0] || u.email?.split('@')[0]
   return first || 'someone'
+}
+
+/** First name, or the full name where two people on the trip share the first one. For the to-do titles. */
+function nameOf(ctx: Ctx, userId: string | undefined): string {
+  const p = userId ? ctx.namesById.get(userId) : undefined
+  const first = firstName(p)
+  const shared = [...ctx.namesById.values()].filter((x) => firstName(x).toLowerCase() === first.toLowerCase()).length > 1
+  return (shared && p?.user?.full_name?.trim()) || first
 }
 
 /** Display name for a participant (first name, then email local part, then "someone"). */
@@ -357,7 +366,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
       finish(ctx, userId, {
         kind: 'pay',
         entityId: st.id,
-        title: payTitle(firstName(ctx.namesById.get(st.to_user_id)), formatMoney(st.amount, st.currency ?? trip.base_currency)),
+        title: payTitle(nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
         due: null,
         link: DEEP_LINKS.payment(st.id),
       })
@@ -389,14 +398,11 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // (A flag on any other status is stale and ignored.)
   for (const st of settlements) {
     if (st.from_user_id !== userId || st.status !== 'marked_paid' || !st.receipt_disputed_at) continue
-    // Older than DISPUTE_AGE_NUDGE_DAYS: say how long it has been waiting (this is what organisers see in Waiting on).
-    const ageMs = ctx.now.getTime() - new Date(st.receipt_disputed_at).getTime()
-    const ageDays = ageMs > DISPUTE_AGE_NUDGE_DAYS * DAY_MS ? Math.floor(ageMs / DAY_MS) : null
     out.push(
       finish(ctx, userId, {
         kind: 'respond_payment',
         entityId: st.id,
-        title: respondPaymentTitle(firstName(ctx.namesById.get(st.to_user_id)), formatMoney(st.amount, st.currency ?? trip.base_currency), ageDays),
+        title: respondPaymentTitle(nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
         counterpartyId: st.to_user_id,
         due: null,
         link: DEEP_LINKS.payment(st.id),
@@ -406,19 +412,28 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
 
   // confirm_payment: someone says they paid me. Not once I have said it hasn't arrived: I have answered,
   // the next step is the payer's.
-  for (const st of settlements) {
-    if (st.to_user_id !== userId || st.status !== 'marked_paid' || st.receipt_disputed_at) continue
+  const toConfirm = new Set(settlements.filter((st) => st.to_user_id === userId && st.status === 'marked_paid' && !st.receipt_disputed_at).map((st) => st.id))
+  const confirm = (st: { id: string; from_user_id: string; amount: number; currency: string | null }, lookAlike: boolean) =>
     out.push(
       finish(ctx, userId, {
         kind: 'confirm_payment',
         entityId: st.id,
-        title: confirmPaymentTitle(firstName(ctx.namesById.get(st.from_user_id)), formatMoney(st.amount, st.currency ?? trip.base_currency)),
+        title: (lookAlike ? lookAlikePaymentTitle : confirmPaymentTitle)(nameOf(ctx, st.from_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
+        ...(lookAlike ? { actionLabel: LOOK_ALIKE_LABEL } : {}),
         counterpartyId: st.from_user_id,
         due: null,
         link: DEEP_LINKS.payment(st.id),
       })
     )
+  // Payments that look like the same one, two or more of them still to answer, are ONE thing to do: the oldest of them stands for the group.
+  const grouped = new Set<string>()
+  for (const g of findDuplicatePayments(settlements as Parameters<typeof findDuplicatePayments>[0], trip.base_currency)) {
+    const waiting = g.rows.filter((r) => toConfirm.has(r.id))
+    if (waiting.length < 2) continue
+    for (const r of waiting) grouped.add(r.id)
+    confirm(waiting[0]!, true)
   }
+  for (const st of settlements) if (toConfirm.has(st.id) && !grouped.has(st.id)) confirm(st, false)
 
   // claim: itemised receipts I am on and have not claimed anything from. Not
   // while balances are frozen (claims are locked), and not without a usable
@@ -681,14 +696,16 @@ function sentClaimTodo(ctx: Ctx, e: SnapshotExpense, userId: string): Todo | nul
   if (!receiptPeople(ctx, e).has(userId)) return null
   const due = e.claim_deadline ?? null
   const putDown = putDownRows(e, userId)
-  const base = { kind: 'claim' as const, entityId: e.id, due, link: DEEP_LINKS.claim(e.id), subtitle: claimSubtitle(e.description, due) }
+  // the receipt's name is on the second line only where the title does not say it: no row says one thing twice
+  const base = { kind: 'claim' as const, entityId: e.id, due, link: DEEP_LINKS.claim(e.id), subtitle: claimSubtitle(null, due) }
   if (putDown.length > 0) {
     const amount = Math.round(putDown.reduce((n, c) => n + Math.max(0, (c.amount_owed ?? 0) - (c.leftover_amount ?? 0)), 0) * 100) / 100
     const creators = [...new Set(putDown.map((c) => c.created_by as string))]
     const who = creators.includes(e.paid_by) ? e.paid_by : creators[0]
     return finish(ctx, userId, {
       ...base,
-      title: claimPutDownTitle(firstName(ctx.namesById.get(who)), amount > 0 ? formatMoney(amount, e.currency) : null, e.description),
+      subtitle: claimSubtitle(amount > 0 ? e.description : null, due),
+      title: claimPutDownTitle(nameOf(ctx, who), amount > 0 ? formatMoney(amount, e.currency) : null, e.description),
       actionLabel: CLAIM_CHECK_LABEL,
     })
   }
@@ -745,7 +762,8 @@ function payerReceiptTodos(ctx: Ctx, userId: string): Todo[] {
         id: `claim:${e.id}:payer`,
         entityId: `${e.id}:payer`,
         title: sortOutRestTitle(e.description, unassignedText, waiting),
-        subtitle: waiting > 0 ? `${waiting} ${waiting === 1 ? 'person has' : 'people have'} not replied` : null,
+        // when the title already counts the people who have not replied, nothing is added under it
+        subtitle: waiting > 0 && unassignedText ? `${waiting} ${waiting === 1 ? 'person has' : 'people have'} not replied` : null,
         actionLabel: SORT_OUT_LABEL,
         due: e.claim_deadline,
         link: DEEP_LINKS.claim(e.id),
@@ -1110,7 +1128,7 @@ export function computeWaitingOn(snapshot: TripSnapshot, now: Date = new Date(),
           kind: t.kind,
           group: t.group,
           entityId,
-          title: grouped ? confirmPaymentGroupTitle(firstName(ctx.namesById.get(t.counterpartyId!))) : t.title,
+          title: grouped ? confirmPaymentGroupTitle(nameOf(ctx, t.counterpartyId)) : t.title,
           link: grouped ? DEEP_LINKS.settle() : t.link,
           due: t.due,
           overdue: t.overdue,

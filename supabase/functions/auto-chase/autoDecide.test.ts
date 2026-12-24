@@ -159,9 +159,9 @@ const decidedSection = (over = {}) => ({
 Deno.test('buildDecisionAnnouncement: headline, price, booker and the exact deep link', () => {
   const a = buildDecisionAnnouncement(decidedSection(), 'https://trips.fontem.ai', 't1', 'Sam')!
   assertEquals(a.headline, '"Where to stay" — it\'s Hotel Kumo')
-  assertEquals(a.details, ['£120 per person', 'Sam is booking it'])
+  assertEquals(a.details, ['£120.00 per person', 'Sam is booking it'])
   assertEquals(a.link, 'https://trips.fontem.ai/t1?open=question:s1')
-  assertEquals(buildDecisionAnnouncement(decidedSection(), 'https://x', 't1', null)!.details, ['£120 per person'])
+  assertEquals(buildDecisionAnnouncement(decidedSection(), 'https://x', 't1', null)!.details, ['£120.00 per person'])
 })
 
 Deno.test('buildDecisionAnnouncement: not announced when open, Own choice, unstamped, or winner removed', () => {
@@ -174,7 +174,7 @@ Deno.test('buildDecisionAnnouncement: not announced when open, Own choice, unsta
 })
 
 Deno.test('decisionPriceLine: only a stated, single, honest figure', () => {
-  assertEquals(decisionPriceLine({ price: 480, currency: 'GBP', price_type: 'total_split' }), '£480 in total')
+  assertEquals(decisionPriceLine({ price: 480, currency: 'GBP', price_type: 'total_split' }), '£480.00 in total')
   assertEquals(decisionPriceLine({ price: 100, currency: 'GBP', price_type: 'per_person_tiered' }), null)
   assertEquals(decisionPriceLine({ price: null, currency: 'GBP', price_type: 'per_person_fixed' }), null)
   assertEquals(decisionPriceLine({ price: 0, currency: 'GBP', price_type: 'per_person_fixed' }), null)

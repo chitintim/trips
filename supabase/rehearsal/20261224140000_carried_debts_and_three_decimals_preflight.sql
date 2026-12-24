@@ -7,7 +7,7 @@ SELECT
   (SELECT md5(prosrc) FROM pg_proc WHERE oid = to_regprocedure('public.trip_ledger_minor(uuid)')) = '472a844a4933ded13c9348733ca0d4dd' AS ledger_is_expected,
   to_regprocedure('public.add_settlement_carryover(uuid,uuid,uuid,uuid,numeric,text)') IS NOT NULL AS money_functions_applied,
   to_regprocedure('public.guard_three_decimal_base()') IS NULL AND to_regprocedure('public.guard_carried_debt()') IS NULL
-    AND to_regprocedure('public._pair_owed_minor(uuid,uuid,uuid)') IS NULL AND to_regprocedure('public.scrub_client_error()') IS NULL AND to_regprocedure('public.trim_carried_proposals()') IS NULL AS names_free,
+    AND to_regprocedure('public._trip_position_minor(uuid)') IS NULL AND to_regprocedure('public.scrub_client_error()') IS NULL AND to_regprocedure('public.trim_carried_proposals()') IS NULL AS names_free,
   (SELECT count(*) FROM public.trips WHERE public.currency_exponent(base_currency) > 2) AS three_decimal_trips,
   (SELECT count(*) FROM public.expenses WHERE public.currency_exponent(currency) > 2) AS expenses_in_a_three_decimal_currency,
   (SELECT count(*) FROM public.settlement_carryovers) AS carried_lines,

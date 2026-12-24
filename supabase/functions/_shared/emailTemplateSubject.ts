@@ -27,20 +27,22 @@ interface KindWords {
   news?: true
 }
 
+/** Replying happens in the app, after signing in (review 143 item 16): the button says what pressing it will do. */
+const REPLY_BUTTON = 'Open Trips to reply'
 const question = (n: number, when: string | null) => `${n === 1 ? 'a question closes' : `${n} questions close`} ${when ?? 'soon'}`
 const todoDue = (n: number, when: string | null) => `${n === 1 ? 'a to-do is' : `${n} to-dos are`} due ${when ?? 'soon'}`
 
 const WORDS: Record<string, KindWords> = {
-  pending_rsvp: { rank: 0, phrase: (_n, when) => (when ? `reply by ${when}` : 'are you coming?'), button: "Say if you're coming" },
-  conditional_date_arrived: { rank: 1, phrase: () => 'are you coming?', button: "Say if you're coming" },
-  unvoted_poll: { rank: 2, phrase: question, button: 'Answer the question' },
-  unfilled_order: { rank: 2, phrase: question, button: 'Answer the question' },
+  pending_rsvp: { rank: 0, phrase: (_n, when) => (when ? `reply by ${when}` : 'are you coming?'), button: REPLY_BUTTON },
+  conditional_date_arrived: { rank: 1, phrase: () => 'are you coming?', button: REPLY_BUTTON },
+  unvoted_poll: { rank: 2, phrase: question, button: REPLY_BUTTON },
+  unfilled_order: { rank: 2, phrase: question, button: REPLY_BUTTON },
   t1_checkin: { rank: 3, phrase: () => 'check in for your flight', button: 'See the booking' },
-  overdue_action: { rank: 4, phrase: (n) => (n === 1 ? 'a to-do is overdue' : `${n} to-dos are overdue`), button: 'Open the to-do' },
+  overdue_action: { rank: 4, phrase: (n) => (n === 1 ? 'a to-do is still open' : `${n} to-dos are still open`), button: 'Open the to-do' },
   action_due_1d: { rank: 4, phrase: todoDue, button: 'Open the to-do' },
   action_due_7d: { rank: 4, phrase: todoDue, button: 'Open the to-do' },
-  unclaimed_items: { rank: 5, phrase: (n) => (n === 1 ? 'say what you had' : `say what you had on ${n} receipts`), button: 'Say what you had' },
-  unconfirmed_settlement: { rank: 6, phrase: (n) => (n === 1 ? 'a payment to check' : `${n} payments to check`), button: 'Check the payment' },
+  unclaimed_items: { rank: 5, phrase: (n) => (n === 1 ? 'what did you have?' : `${n} receipts to look at`), button: 'Pick what you had' },
+  unconfirmed_settlement: { rank: 6, phrase: (n) => (n === 1 ? 'did a payment arrive?' : `${n} payments to check`), button: 'Check the payment' },
   unpaid_settlement: { rank: 7, phrase: (n) => (n === 1 ? 'a payment to make' : `${n} payments to make`), button: 'See what to pay' },
   t14_missing_arrival: { rank: 8, phrase: () => 'add your travel', button: 'Add your travel' },
   unclaimed_todo: { rank: 9, phrase: (n) => (n === 1 ? 'a to-do needs someone' : `${n} to-dos need someone`), button: 'Open the to-do' },
@@ -53,7 +55,7 @@ const wordsFor = (kind: string): KindWords => WORDS[kind] ?? OTHER
 /** The to-do stages share one phrase per day. */
 const family = (kind: string): string => (kind === 'action_due_7d' || kind === 'action_due_1d' ? 'due' : kind === 'unfilled_order' ? 'unvoted_poll' : kind)
 
-/** "today", "tomorrow", "Friday" within the week, else "Mon 11 Jan"; null for a day already gone (the phrase says "overdue" itself). */
+/** "today", "tomorrow", "Friday" within the week, else "Mon 11 Jan"; null for a day already gone (the phrase says it is still open itself). */
 export function dayWords(day: string | null | undefined, today: string): string | null {
   if (!day) return null
   const n = diffDays(today, day)

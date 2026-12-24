@@ -13,6 +13,7 @@
 // Without an id nothing specific is claimed: the message stays general, as before.
 
 import { ValidationError } from '../_shared/errors.ts'
+import { isPrivateTitle } from '../_shared/share/privateTitle.ts'
 import type { BlockerType } from '../_shared/contracts/nudgeDraft.ts'
 
 export interface NudgeReader {
@@ -30,6 +31,8 @@ export interface VerifiedNudge {
   detail: string
 }
 
+/** For a question or receipt whose title is about a personal detail (141 section 5.2): the title is not sent to the model. */
+const PRIVATE = 'They have something left on their list.'
 const NOT_WAITING = "That isn't waiting on them any more, so there's nothing to remind them about."
 
 export async function verifyNudge(
@@ -61,6 +64,7 @@ export async function verifyNudge(
       const e = await reader.expense(entityId)
       const eligible = e && (e.participant_ids == null || e.participant_ids.includes(targetUserId))
       if (!e || e.trip_id !== tripId || !eligible || !['unallocated', 'pending_allocation'].includes(e.status ?? '')) throw new ValidationError(NOT_WAITING)
+      if (isPrivateTitle(e.description)) return { detail: PRIVATE }
       return { detail: `Receipt "${e.description}" (${e.currency} ${e.amount}) has items awaiting their claim.` }
     }
     case 'unvoted_poll': {
@@ -68,6 +72,7 @@ export async function verifyNudge(
       const s = await reader.section(entityId)
       if (!s || s.trip_id !== tripId || s.status === 'completed') throw new ValidationError(NOT_WAITING)
       if ((await reader.answersBy(entityId, targetUserId)) > 0) throw new ValidationError(NOT_WAITING)
+      if (isPrivateTitle(s.title)) return { detail: PRIVATE }
       return { detail: `Question "${s.title}" needs their answer${s.vote_deadline ? ` before ${s.vote_deadline}` : ''}.` }
     }
     case 'unbooked_won_poll': {

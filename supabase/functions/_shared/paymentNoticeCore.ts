@@ -329,12 +329,12 @@ export interface PaidNoticeInput {
 }
 
 export function paidNoticeSubject(i: Pick<PaidNoticeInput, 'payerName' | 'amount' | 'currency' | 'tripName'>): string {
-  return oneLine(`${i.payerName} paid you ${formatMoneyExact(i.amount, i.currency)} — ${i.tripName}`)
+  return oneLine(`Did ${formatMoneyExact(i.amount, i.currency)} from ${i.payerName} arrive? (${i.tripName})`)
 }
 
 const YES_LABEL = 'Yes, I received it'
 const NO_LABEL = "I haven't received it"
-const ASK_LINE = 'Once it has arrived, let us know. Nothing changes until you choose.'
+const ASK_LINE = "Has it arrived? If you're not sure, it can wait until you've looked."
 
 /** Shared body of the two receipt-request emails (first ask and re-ask): lead, optional note, two buttons, app link. */
 function renderReceiptRequest(i: PaidNoticeInput, lead: string, footerLine: string, subject: string, noteLabel: string): RenderedNotice {
@@ -366,21 +366,21 @@ function renderReceiptRequest(i: PaidNoticeInput, lead: string, footerLine: stri
 export function renderPaidNotice(i: PaidNoticeInput): RenderedNotice {
   const money = formatMoneyExact(i.amount, i.currency)
   const lead = i.recordedByName
-    ? `${i.recordedByName} recorded that ${i.payerName} paid you ${money} for ${i.tripName}.`
-    : `${i.payerName} says they paid you ${money} for ${i.tripName}.`
+    ? `${i.recordedByName} wrote down that ${i.payerName} sent you ${money} for ${i.tripName}.`
+    : `${i.payerName} says they sent you ${money} for ${i.tripName}.`
   const noteLabel = i.recordedByName ? 'Note' : `${i.payerName}'s note`
   const footerLine = `You're getting this because ${i.recordedByName ?? i.payerName} recorded a payment to you on ${i.tripName}. ${OFF_LINE}`
   return renderReceiptRequest(i, lead, footerLine, paidNoticeSubject(i), noteLabel)
 }
 
 export function reAskNoticeSubject(i: Pick<PaidNoticeInput, 'payerName' | 'amount' | 'currency'>): string {
-  return oneLine(`${i.payerName} says they've sent ${formatMoneyExact(i.amount, i.currency)} — can you check again?`)
+  return oneLine(`${i.payerName} says they did send ${formatMoneyExact(i.amount, i.currency)}. Could you check again?`)
 }
 
-/** "<Payer> says they've sent £X — can you check again?" Same two buttons, a NEW token. */
+/** "<Payer> says they did send £X. Could you check again?" Same two buttons, a NEW token. */
 export function renderReAskNotice(i: PaidNoticeInput): RenderedNotice {
   const money = formatMoneyExact(i.amount, i.currency)
-  const lead = `${i.payerName} says they've sent ${money} — can you check again? (${i.tripName})`
+  const lead = `${i.payerName} says they did send ${money}. Could you check again?`
   const footerLine = `You're getting this because ${i.payerName} paid you on ${i.tripName}. ${OFF_LINE}`
   return renderReceiptRequest({ ...i, recordedByName: null }, lead, footerLine, reAskNoticeSubject(i), `${i.payerName}'s note`)
 }
@@ -451,13 +451,13 @@ export interface DisputedNoticeInput {
 }
 
 export function disputedNoticeSubject(i: Pick<DisputedNoticeInput, 'receiverName' | 'amount' | 'currency'>): string {
-  return oneLine(`${i.receiverName} says they haven't received your ${formatMoneyExact(i.amount, i.currency)} yet`)
+  return oneLine(`Your ${formatMoneyExact(i.amount, i.currency)} hasn't reached ${i.receiverName} yet`)
 }
 
 export function renderDisputedNotice(i: DisputedNoticeInput): RenderedNotice {
   const money = formatMoneyExact(i.amount, i.currency)
-  const lead = `${i.receiverName} says they haven't received your ${money} yet for ${i.tripName}.`
-  const hint = 'It may still be on its way. If you have paid, it is worth checking the details with them.'
+  const lead = `Your ${money} hasn't reached ${i.receiverName} yet`
+  const hint = "It may still be on its way. If you sent it, check the details with them. If you haven't sent it yet, you can take it back in the app."
   const body = `
     <p style="margin:0 0 12px;font-size:15px;color:${INK};">Hi ${escapeHtml(i.payerFirstName)},</p>
     <p style="margin:0 0 8px;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>

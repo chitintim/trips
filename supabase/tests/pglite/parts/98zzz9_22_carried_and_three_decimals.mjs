@@ -113,7 +113,7 @@
   // who may move a debt, and how much
   const A2 = await mk('GBP', [2, 3, 4], { done: true }), mine = await mk('GBP', [3], { by: P(2) })
   await expense(A2, 3, [2, 3], 50)
-  const carry = (who, t, s, from, to, amount) => as(who, `select add_settlement_carryover($1,$2,$3,$4,$5,'GBP')`, [t, s, P(from), P(to), amount])
+  const carry = (who, t, s, from, to, amount, cur = 'GBP') => as(who, `select add_settlement_carryover($1,$2,$3,$4,$5,$6)`, [t, s, P(from), P(to), amount, cur])
   eq('S1: a debtor\'s own new trip cannot shrink more than is owed', said(await carry(P(2), mine, A2, 2, 3, 500)), 'carry_more_than_owed')
   eq('S1: nor turn the debt round', said(await carry(P(2), mine, A2, 3, 2, 500)), 'carry_more_than_owed')
   eq('S1: nor by the table', said(await as(P(2), `insert into settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values ($1,$2,$3,$4,500,'GBP',$4)`, [mine, A2, P(3), P(2)])), 'carry_more_than_owed')
@@ -122,10 +122,27 @@
   eq('S1: what IS owed may be moved by somebody who does not run that trip, to a trip both are on', said(await carry(P(2), mine, A2, 2, 3, 50)), 'ok')
   eq('S1: and then it is gone from the source', await net(A2, 2), 0)
 
+  {
+    // review 143 item 18: an organiser of BOTH trips, and a site admin, are held to the same two rules, by the function and by the table
+    const src = await mk('GBP', [2, 3], { done: true }), dst = await mk('GBP', [2, 3], { done: true }), without = await mk('GBP', [3])
+    await expense(src, 3, [2, 3], 10)
+    const BOSS = live.ADMIN
+    await own(`insert into trip_participants(trip_id,user_id,role) values ($1,$2,'organizer'), ($3,$2,'organizer')`, [dst, BOSS, without])
+    const direct = (who, t, from, to, amount) => as(who, `insert into settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values ($1,$2,$3,$4,$5,'GBP',$6)`, [t, src, P(from), P(to), amount, who])
+    for (const [label, who] of [['organiser of both', ORG], ['site admin', BOSS]]) {
+      eq(`S1: ${label}: nothing the other way round`, said(await carry(who, dst, src, 3, 2, 1)), 'carry_more_than_owed')
+      eq(`S1: ${label}: ... nor by the table`, said(await direct(who, dst, 3, 2, 1)), 'carry_more_than_owed')
+      eq(`S1: ${label}: nothing into a trip one of them is not on`, said(await carry(who, without, src, 2, 3, 10)), 'not_allowed')
+      eq(`S1: ${label}: ... nor by the table`, said(await direct(who, without, 2, 3, 10)), 'not_allowed')
+    }
+    eq('S1: and what is owed is taken', said(await carry(ORG, dst, src, 2, 3, 10)), 'ok')
+  }
+
   // every place that reads a trip's debt asks trip_ledger_minor: the sums over the two trips never change, whatever is carried (random)
   let seed = 7
   const rnd = n => { seed = (seed * 48271) % 2147483647; return seed % n }
   const bad = []
+  let moved = 0, refused = 0
   for (let s = 0; s < 40; s++) {
     const cur = ['GBP', 'JPY'][s % 2], unit = cur === 'JPY' ? 1 : 0.01
     const X = await mk(cur, [2, 3, 4], { done: true }), Y = await mk(cur, [2, 3, 4], { done: true })
@@ -133,12 +150,19 @@
     const before = []
     for (const n of [2, 3, 4]) before.push(await net(X, n) + await net(Y, n))
     const from = 2 + rnd(3), to = [2, 3, 4].filter(n => n !== from)[rnd(2)]
-    const x = await carry(ORG, Y, X, from, to, Number(((1 + rnd(3000)) * unit).toFixed(2)))
+    // what the source trip's positions support between the two: the most anybody, the organiser included, can bring over
+    const stands = async n => Number((await own(`select coalesce(sum(minor), 0) n from _trip_position_minor($1) where user_id = $2`, [X, P(n)]))[0].n)
+    const most = Math.max(0, Math.min(-await stands(from), await stands(to)))
+    eq(`S1: one unit more than that is refused (${s})`, said(await carry(ORG, Y, X, from, to, Number(((most + 1) * unit).toFixed(2)), cur)), 'carry_more_than_owed')
+    if (most === 0) { refused++; continue }
+    const x = await carry(ORG, Y, X, from, to, Number(((1 + rnd(most)) * unit).toFixed(2)), cur)
+    moved++
     const after = []
     for (const n of [2, 3, 4]) after.push(await net(X, n) + await net(Y, n))
     if (x.e || JSON.stringify(before) !== JSON.stringify(after)) bad.push({ s, cur, said: said(x), before, after })
   }
   eq('S1: over random pairs of trips, carrying changes nobody\'s total', bad.slice(0, 2), [])
+  ok('S1: enough of them had something to carry, and enough nothing', moved >= 8 && refused >= 8, { moved, refused })
 
   // a frozen source trip: its listed payments stop asking for what was carried (the attention list, the to-do and the payment reminder all read these rows)
   {

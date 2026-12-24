@@ -16,7 +16,8 @@
 //
 // Never reveals whether an address already has an account: an address that exists answers exactly like a new one
 // ({ status: 'verify', email_sent: true }) and in the same time; an existing UNCONFIRMED account gets a fresh confirmation
-// code, and a random password in place of whatever was set on it.
+// code, and a random password in place of whatever was set on it; an existing CONFIRMED account is sent the ordinary sign-in
+// code (signInWithOtp, never creating a user), which the same screen accepts (verifyOtp type 'email'). Its password is not touched here.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { sha256Hex } from '../_shared/paymentToken.ts'
 import { clientIp, isAllowedOrigin } from '../_shared/paymentNoticeCore.ts'
@@ -58,7 +59,13 @@ async function sendSignupCode(admin: SupabaseClient, email: string, existed: boo
       const { data: row } = await admin.from('users').select('id').eq('email', email).maybeSingle()
       if (!row?.id) return
       const { data: got } = await admin.auth.admin.getUserById(row.id as string)
-      if (!got?.user || got.user.email_confirmed_at) return // a confirmed account gets nothing
+      if (!got?.user) return
+      if (got.user.email_confirmed_at) {
+        // They already have an account: the ordinary sign-in code, so the code they type signs them in and the invitation is accepted by the normal path.
+        const { error: signInError } = await admin.auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
+        if (signInError) console.error('[invite-signup] sign-in code failed:', signInError.code ?? signInError.status ?? '')
+        return
+      }
       // Never confirmed: whoever made it may not own the address, so any password they chose is replaced before the owner confirms it.
       const { error: passwordError } = await admin.auth.admin.updateUserById(row.id as string, { password: `${crypto.randomUUID()}Aa1!` })
       if (passwordError) {

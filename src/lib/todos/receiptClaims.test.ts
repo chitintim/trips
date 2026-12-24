@@ -82,15 +82,15 @@ describe('claim to-do on a receipt sent to the table', () => {
     const s = snap([sent()])
     for (const uid of ['chai', 'ana']) {
       const [t] = todos(s, uid)
-      expect(t).toMatchObject({ kind: 'claim', title: 'Say what you had on Dinner at Kumo (£50)', due: FUTURE, link: '?open=claim:e1', overdue: false, actionLabel: 'Claim' })
-      expect(t.subtitle).toBe(`Dinner at Kumo · Reply by ${formatWeekdayDayMonth(FUTURE)}`)
+      expect(t).toMatchObject({ kind: 'claim', title: 'What did you have on Dinner at Kumo? (£50.00)', due: FUTURE, link: '?open=claim:e1', overdue: false, actionLabel: 'Pick' })
+      expect(t.subtitle).toBe(`Reply by ${formatWeekdayDayMonth(FUTURE)}`)
     }
     expect(formatWeekdayDayMonth(FUTURE)).toBe('Fri 20 Nov')
   })
 
   it('does NOT clear on the first self-made claim: it becomes "Finish ... tap That\'s everything"', () => {
     const [t] = todos(snap([sent()]), 'sam')
-    expect(t).toMatchObject({ kind: 'claim', title: `Finish Dinner at Kumo: tap "That's everything"`, actionLabel: 'Finish', due: FUTURE })
+    expect(t).toMatchObject({ kind: 'claim', title: 'Is that everything you had on Dinner at Kumo?', actionLabel: 'Finish', due: FUTURE })
   })
 
   it('clears when the person says "That\'s everything" (done) or "I wasn\'t there" (not_there)', () => {
@@ -104,11 +104,11 @@ describe('claim to-do on a receipt sent to the table', () => {
     const putDown = [{ user_id: 'chai', source: 'on_behalf', created_by: 'tim', line_item_id: 'l2', quantity_claimed: 1, amount_owed: 12 }]
     const s = snap([sent({ claims: [...base.claims, ...putDown] })])
     const [t] = todos(s, 'chai')
-    expect(t).toMatchObject({ kind: 'claim', title: 'Check what Tim put you down for — £12', actionLabel: 'Check' })
+    expect(t).toMatchObject({ kind: 'claim', title: 'Tim put you down for £12.00. Is that right?', actionLabel: 'Check' })
     expect(kinds(snap([sent({ claims: [...base.claims, ...putDown], responses: [{ user_id: 'chai', response: 'done' }] })]), 'chai')).toEqual([])
     // the share of the leftovers inside a put-down row is not part of "put you down for"
     const withLeftover = [{ ...putDown[0], quantity_claimed: 1.5, leftover_quantity: 0.5, amount_owed: 17, leftover_amount: 5 }]
-    expect(todos(snap([sent({ claims: [...base.claims, ...withLeftover] })]), 'chai')[0].title).toBe('Check what Tim put you down for — £12')
+    expect(todos(snap([sent({ claims: [...base.claims, ...withLeftover] })]), 'chai')[0].title).toBe('Tim put you down for £12.00. Is that right?')
   })
 
   it('the deadline only orders it: past deadline = overdue, still listed; no deadline = no due', () => {
@@ -116,7 +116,7 @@ describe('claim to-do on a receipt sent to the table', () => {
     expect(late).toMatchObject({ kind: 'claim', due: PAST, overdue: true })
     const [none] = todos(snap([sent({ claim_deadline: null })]), 'chai')
     expect(none.due).toBeNull()
-    expect(none.subtitle).toBe('Dinner at Kumo')
+    expect(none.subtitle).toBeNull()
   })
 
   it('stays even when every item is claimed or the status is allocated (the person still has to reply)', () => {
@@ -157,7 +157,7 @@ describe('receipts never sent keep today\'s behaviour', () => {
   it('claim to-do: no deadline, clears on the first self-made claim, payer exempt, link needed', () => {
     const s = snap([never()])
     const [t] = todos(s, 'chai')
-    expect(t).toMatchObject({ kind: 'claim', title: 'Say what you had on Dinner at Kumo (£50)', due: null, subtitle: null })
+    expect(t).toMatchObject({ kind: 'claim', title: 'What did you have on Dinner at Kumo? (£50.00)', due: null, subtitle: null })
     expect(kinds(s, 'sam')).toEqual([]) // Sam claimed
     expect(kinds(snap([never({ allocation_link: null })]), 'chai')).toEqual([])
     expect(kinds(snap([never({ status: 'allocated' })]), 'chai')).toEqual([])
@@ -173,7 +173,7 @@ describe('pre-migration snapshot (columns and table absent) is identical to toda
     const old = { ...base }
     delete (old as Partial<SnapshotExpense>).line_items
     const s = snap([old])
-    expect(todos(s, 'chai')).toMatchObject([{ kind: 'claim', due: null, title: 'Say what you had on Dinner at Kumo (£50)' }])
+    expect(todos(s, 'chai')).toMatchObject([{ kind: 'claim', due: null, title: 'What did you have on Dinner at Kumo? (£50.00)' }])
     expect(kinds(s, 'sam')).toEqual([])
     expect(kinds(s, 'tim')).toEqual([])
     // with lines and unassigned items, still nothing for the payer: the columns do not exist
@@ -195,7 +195,7 @@ describe('the payer', () => {
     const s = snap([unsent({ claims: [...base.claims, putDown] })])
     const [t] = todos(s, 'tim')
     expect(t).toMatchObject({ kind: 'claim', id: 'claim:e1:payer', title: 'Send Dinner at Kumo to the table', actionLabel: 'Send', link: '?open=claim:e1', due: null })
-    expect(t.subtitle).toBe('1 person put down · £8 unassigned')
+    expect(t.subtitle).toBe('1 person put down · £8.00 unassigned')
     // unassigned items alone are enough; a fully assigned receipt with nobody put down is not
     expect(kinds(snap([unsent()]), 'tim')).toEqual(['claim'])
     const everything = [
@@ -214,7 +214,7 @@ describe('the payer', () => {
 
   it('deadline passed and not applied: "Sort out the rest of ... - £X unassigned", due at the deadline', () => {
     const [t] = todos(snap([sent({ claim_deadline: PAST })]), 'tim')
-    expect(t).toMatchObject({ kind: 'claim', id: 'claim:e1:payer', title: 'Sort out the rest of Dinner at Kumo — £20 unassigned', due: PAST, overdue: true, actionLabel: 'Sort out', link: '?open=claim:e1' })
+    expect(t).toMatchObject({ kind: 'claim', id: 'claim:e1:payer', title: 'Dinner at Kumo: £20.00 nobody has picked', due: PAST, overdue: true, actionLabel: 'Sort out', link: '?open=claim:e1' })
   })
 
   it('deadline passed, nothing unassigned but people have not replied: still asked; all replied or closed: not', () => {
@@ -224,7 +224,7 @@ describe('the payer', () => {
       { user_id: 'sam', source: 'self', created_by: 'sam', line_item_id: 'l3', quantity_claimed: 2 },
     ]
     const late = (over: Partial<SnapshotExpense>) => snap([sent({ claim_deadline: PAST, claims: everything, ...over })])
-    expect(todos(late({}), 'tim')[0].title).toBe('Sort out the rest of Dinner at Kumo — 3 people have not replied')
+    expect(todos(late({}), 'tim')[0].title).toBe("Dinner at Kumo: 3 people haven't replied")
     const allIn = ['sam', 'chai', 'ana'].map((u) => ({ user_id: u, response: 'done' }))
     expect(kinds(late({ responses: allIn }), 'tim')).toEqual([])
     expect(kinds(snap([sent({ claim_deadline: PAST, claims_closed_at: NOW.toISOString() })]), 'tim')).toEqual([])
@@ -258,12 +258,12 @@ describe('the payer', () => {
     const justPassed = sent({ claim_deadline: new Date(NOW.getTime() - 15 * 3_600_000).toISOString() })
     expect(kinds(snap([justPassed]), 'tim')).toEqual([])
     const longPassed = sent({ claim_deadline: new Date(NOW.getTime() - 21 * 3_600_000).toISOString() })
-    expect(todos(snap([longPassed]), 'tim')[0].title).toContain('Sort out the rest')
+    expect(todos(snap([longPassed]), 'tim')[0].title).toBe('Dinner at Kumo: £20.00 nobody has picked')
   })
 
   it('"Sort out the rest" stays however old the receipt is', () => {
     const old = sent({ claim_deadline: PAST, created_at: new Date(Date.UTC(2026, 5, 1)).toISOString() })
-    expect(todos(snap([old]), 'tim')[0].title).toContain('Sort out the rest')
+    expect(todos(snap([old]), 'tim')[0].title).toBe('Dinner at Kumo: £20.00 nobody has picked')
   })
 })
 

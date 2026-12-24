@@ -164,7 +164,7 @@ Deno.test('chase-off trips: payment reminders only go out when the trip\'s remin
   const on = world({ trip_actions: [], settlements: [stale] })
   await on.run()
   assertEquals(on.sender.sent.map((m) => m.toEmail), ['sam@example.invalid'])
-  assertStringIncludes(on.sender.sent[0].text, 'Confirm Kai paid you £42.50')
+  assertStringIncludes(on.sender.sent[0].text, 'Did £42.50 from Kai arrive?')
 })
 
 Deno.test('frozen-only payments: a stale SUGGESTED payment is chased only while balances are frozen; a marked-paid one always', async () => {
@@ -176,7 +176,19 @@ Deno.test('frozen-only payments: a stale SUGGESTED payment is chased only while 
   frozen.at('2026-12-22T00:30:00Z') // Kai in Hong Kong: 08:30
   await frozen.run()
   assertEquals(frozen.sender.sent.map((m) => m.toEmail), ['kai@example.invalid'])
-  assertStringIncludes(frozen.sender.sent[0].text, 'Pay Sam £120 to settle up')
+  assertStringIncludes(frozen.sender.sent[0].text, '£120.00 to send Sam for')
+})
+
+Deno.test('payments that look like the same one are one line, asked as the to-do asks it; days apart they are two', async () => {
+  const paid = (at: string) => ({ id: newId(), trip_id: TRIP, from_user_id: KAI, to_user_id: SAM, amount: 30, currency: 'GBP', status: 'marked_paid', created_at: at, receipt_disputed_at: null })
+  const twice = world({ trip_actions: [], settlements: [paid('2026-12-10T10:00:00Z'), paid('2026-12-10T11:00:00Z')] })
+  await twice.run()
+  const text = twice.sender.sent[0].text
+  assertStringIncludes(text, 'Did you get one £30.00 from Kai, or two? (Japow)')
+  assertEquals(text.includes('arrive?'), false)
+  const apart = world({ trip_actions: [], settlements: [paid('2026-12-08T10:00:00Z'), paid('2026-12-10T11:00:00Z')] })
+  await apart.run()
+  assertEquals(apart.sender.sent[0].text.match(/Did £30\.00 from Kai arrive\?/g)?.length, 2)
 })
 
 Deno.test('quiet hours are read on the recipient\'s clock', async () => {

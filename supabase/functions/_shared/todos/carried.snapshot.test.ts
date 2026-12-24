@@ -26,6 +26,7 @@ const world = (carryovers: Array<Record<string, unknown>>, otherBase = 'GBP') =>
   })
 const line = (from: string, to: string, extra: Record<string, unknown> = {}) => ({ id: 'c1', trip_id: B, source_trip_id: A, from_user_id: from, to_user_id: to, amount: 50, currency: 'GBP', created_at: '2026-09-06T00:00:00Z', ...extra })
 // deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const balances = async (db: FakeDb, trip = A) => snapshotBalances((await fetchSnapshotData(db as any, trip))!, NOW)
 
 Deno.test('nothing carried: the debt is asked for', async () => {

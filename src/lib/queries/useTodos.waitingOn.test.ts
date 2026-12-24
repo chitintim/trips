@@ -38,8 +38,9 @@ describe('who is counted on the organiser’s board (review 141, 5.4)', () => {
     expect(shown.byItem.find((i) => i.kind === 'rsvp')?.userIds).toContain('none')
     expect(shown.totalTodos).toBe(shown.byPerson.reduce((n, p) => n + p.count, 0))
     expect(shown.totalPeople).toBe(shown.byPerson.length)
-    // the engine's own list, which the emails read, is unchanged
-    expect(computeWaitingOn(snapshot, now).byItem.find((i) => i.kind === 'task')?.userIds).toHaveLength(4)
+    // the engine's per-person list is unchanged; an item with an "of N" names only the people in that N (review 159 M1)
+    expect(computeWaitingOn(snapshot, now).byUser.get('none')?.map((t) => t.kind)).toContain('task')
+    expect(computeWaitingOn(snapshot, now).byItem.find((i) => i.kind === 'task')?.userIds).toEqual(['yes'])
   })
 
   it('counts beside a list what the list shows: held people are in neither (round 2 ruling)', () => {

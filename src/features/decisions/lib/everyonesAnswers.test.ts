@@ -9,6 +9,8 @@ const people: EAParticipant[] = [
   { user_id: 'gone', active: false, user: { full_name: 'Gone' } },
 ]
 
+const trip = { status: 'confirming_participants' as const, start_date: '2027-02-06', end_date: '2027-02-13', confirmation_enabled: false }
+
 describe('buildEveryonesAnswers', () => {
   it('group choice: lists who picked what, in rank order, and who has not answered', () => {
     const [a, b] = rankedStay.options
@@ -17,6 +19,7 @@ describe('buildEveryonesAnswers', () => {
       votes: [vote('v1', a.id, 'sam', 2), vote('v2', b.id, 'sam', 1), vote('v3', a.id, 'tim', 1)],
       passes: [],
       participants: people,
+      trip,
       fallbackCurrency: 'GBP',
     })
     expect(data.shape).toBe('group')
@@ -34,6 +37,7 @@ describe('buildEveryonesAnswers', () => {
       votes: [],
       passes: [{ section_id: rankedStay.id, user_id: 'amy', kind: 'no_preference' }],
       participants: people,
+      trip,
       fallbackCurrency: 'GBP',
     })
     const amy = data.people.find((p) => p.userId === 'amy')!
@@ -44,7 +48,7 @@ describe('buildEveryonesAnswers', () => {
   })
 
   it('own choice (legacy ski rental): order lines, per-item totals and group total', () => {
-    const data = buildEveryonesAnswers({ section: legacySkiRental('sam'), votes: [], passes: [], participants: people, fallbackCurrency: 'EUR' })
+    const data = buildEveryonesAnswers({ section: legacySkiRental('sam'), votes: [], passes: [], participants: people, trip, fallbackCurrency: 'EUR' })
     expect(data.shape).toBe('own')
     const sam = data.people.find((p) => p.userId === 'sam')!
     expect(sam.lines).toHaveLength(1)
@@ -59,7 +63,7 @@ describe('buildEveryonesAnswers', () => {
   })
 
   it('buildAnswersText includes totals and the not-answered list', () => {
-    const data = buildEveryonesAnswers({ section: legacySkiRental('sam'), votes: [], passes: [], participants: people, fallbackCurrency: 'EUR' })
+    const data = buildEveryonesAnswers({ section: legacySkiRental('sam'), votes: [], passes: [], participants: people, trip, fallbackCurrency: 'EUR' })
     const text = buildAnswersText('Ski rental', data)
     expect(text).toMatch(/^Ski rental - answers/)
     expect(text).toMatch(/Group total:/)
@@ -69,7 +73,7 @@ describe('buildEveryonesAnswers', () => {
   it('own choice with nothing priced: no £0 anywhere, no Group total', () => {
     const base = legacySkiRental('sam')
     const section = { ...base, options: base.options.map((o) => ({ ...o, price: null, metadata: null })) }
-    const data = buildEveryonesAnswers({ section, votes: [], passes: [], participants: people, fallbackCurrency: 'GBP' })
+    const data = buildEveryonesAnswers({ section, votes: [], passes: [], participants: people, trip, fallbackCurrency: 'GBP' })
     expect(data.groupTotals).toEqual({})
     expect(groupTotalText(data.groupTotals)).toBeNull()
     expect(data.itemTotals.every((t) => !t.priced)).toBe(true)

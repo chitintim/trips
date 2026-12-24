@@ -69,7 +69,8 @@ describe('Japow: upcoming trip, RSVP pending, question with no deadline', () => 
     expect(rsvp.actionLabel).toBe('Answer')
     expect(rsvp.link).toBe('?open=rsvp')
     expect(answer.title).toBe('Where are we staying?')
-    expect(answer.subtitle).toBe('Group choice · 0 of 3 answered')
+    // Chai has not replied: asked in the email, not in the count (review 159 M1).
+    expect(answer.subtitle).toBe('Group choice · 0 of 2 answered')
     expect(answer.due).toBeNull()
     expect(answer.overdue).toBe(false)
     expect(answer.link).toBe('?open=question:q-stay')
@@ -81,19 +82,18 @@ describe('Japow: upcoming trip, RSVP pending, question with no deadline', () => 
     expect(kinds(answered, 'sam')).toEqual([])
   })
 
-  it('organiser sees decide once everyone who is asked has answered (pending people are asked too)', () => {
+  it('organiser sees decide once everyone who is counted has answered: somebody who has not replied does not hold it up (159 M1)', () => {
+    const one = snap({ ...japow, votes: [{ option_id: 'q-stay-a', user_id: 'tim' }, { option_id: 'q-stay-a', user_id: 'chai' }] })
+    expect(computeTodos(one, 'tim', NOW).map((x) => x.kind)).toEqual([])
     const two = snap({ ...japow, votes: [{ option_id: 'q-stay-a', user_id: 'tim' }, { option_id: 'q-stay-a', user_id: 'sam' }] })
-    // Chai (no reply yet) still holds the to-do, so it is NOT "all answered".
-    expect(computeTodos(two, 'tim', NOW).map((x) => x.kind)).toEqual([])
     expect(kinds(two, 'chai')).toContain('answer')
-    const all = snap({ ...japow, votes: [...two.votes, { option_id: 'q-stay-a', user_id: 'chai' }] })
-    const t = computeTodos(all, 'tim', NOW)
+    const t = computeTodos(two, 'tim', NOW)
     expect(t.map((x) => x.kind)).toEqual(['org_decide'])
     expect(t[0].group).toBe('organiser')
-    expect(t[0].title).toBe('Decide: Where are we staying? (all 3 answered)')
+    expect(t[0].title).toBe('Decide: Where are we staying? (all 2 answered)')
   })
 
-  it('D8: whoever holds an answer to-do is exactly who is counted in "N of M answered"', () => {
+  it('D8: "N of M answered" counts everybody who holds the answer to-do, less those who have not replied (159 M1)', () => {
     const s = snap({
       ...japow,
       participants: [...japow.participants, person('wl', 'Wl', { confirmation_status: 'waitlist' }), person('no', 'No', { confirmation_status: 'declined' }), person('left', 'Left', { active: false })],
@@ -101,7 +101,7 @@ describe('Japow: upcoming trip, RSVP pending, question with no deadline', () => 
     const holders = s.participants.filter((p) => computeTodos(s, p.user_id, NOW).some((t) => t.kind === 'answer')).map((p) => p.user_id).sort()
     const todo = computeTodos(s, 'sam', NOW).find((t) => t.kind === 'answer')!
     expect(holders).toEqual(['chai', 'sam', 'tim', 'wl'])
-    expect(todo.progress).toEqual({ done: 0, total: holders.length })
+    expect(todo.progress).toEqual({ done: 0, total: 3 })
   })
 
   it('deadlines affect ordering and overdue only, never existence', () => {
@@ -116,7 +116,7 @@ describe('Japow: upcoming trip, RSVP pending, question with no deadline', () => 
     expect(t.map((x) => x.entityId)).toEqual(['late', 'soon', 'none'])
     expect(t[0].overdue).toBe(true)
     expect(t[0].subtitle).toContain('answers were due Tue 10 Nov')
-    expect(t[1].subtitle).toBe('Group choice · 0 of 3 answered · answer by Fri')
+    expect(t[1].subtitle).toBe('Group choice · 0 of 2 answered · answer by Fri')
   })
 
   it('RSVP off: no rsvp to-do and statuses are ignored', () => {
@@ -383,7 +383,7 @@ describe('tasks', () => {
     const withDeadline = snap({ ...base, sections: [question('own', 'Ski rental', { metadata: { decision_shape: 'personal' }, vote_deadline: new Date(Date.UTC(2026, 11, 20, 12)).toISOString() })] })
     const own = computeTodos(withDeadline, 'sam', NOW).find((t) => t.id === 'answer:own')!
     expect(own.actionLabel).toBe('Choose')
-    expect(own.subtitle).toBe('Choose your own · 0 of 3 done · answer by Sun 20 Dec')
+    expect(own.subtitle).toBe('Choose your own · 0 of 2 done · answer by Sun 20 Dec')
     expect(own.shape).toBe('own')
   })
 
@@ -592,7 +592,7 @@ describe('organiser kinds', () => {
       votes: [{ option_id: 'q-a', user_id: 'sam' }],
     })
     const t = computeTodos(s, 'tim', NOW).filter((x) => x.kind === 'org_decide')
-    expect(t[0].title).toBe('Decide: Where are we staying? (1 of 3 have answered)')
+    expect(t[0].title).toBe('Decide: Where are we staying? (1 of 2 have answered)')
     expect(t[0].overdue).toBe(true)
   })
 
@@ -661,7 +661,7 @@ describe('organiser kinds', () => {
       const open = withVotes(q({ vote_deadline: FUTURE }), votes)
       const t = computeTodos(open, 'tim', NOW).filter((x) => x.group === 'organiser')
       expect(t.map((x) => x.kind)).toEqual(['org_decide'])
-      expect(t[0].title).toBe('Decide: Where are we staying? (all 3 answered)')
+      expect(t[0].title).toBe('Decide: Where are we staying? (all 2 answered)')
       // not everyone has answered and the deadline is ahead: nothing yet
       expect(orgKinds(withVotes(q({ vote_deadline: FUTURE }), [['q-a', 'sam']]))).toEqual([])
     })
@@ -840,11 +840,12 @@ describe('computeWaitingOn', () => {
     const wo = computeWaitingOn(s, NOW)
     const q = wo.byItem.find((i) => i.id === 'answer:q')!
     expect(q.title).toBe('Where are we staying?')
-    expect(q.userIds.sort()).toEqual(['chai', 'sam'])
-    expect(q).toMatchObject({ done: 1, total: 3 })
+    // Chai has not replied: in neither the names nor the "of N" (review 159 M1); the to-do stays in Chai's own list.
+    expect(q.userIds).toEqual(['sam'])
+    expect(q).toMatchObject({ done: 1, total: 2 })
     const a = wo.byItem.find((i) => i.id === 'task:a')!
-    expect(a).toMatchObject({ done: 1, total: 3 })
-    expect(a.userIds.sort()).toEqual(['chai', 'sam'])
+    expect(a).toMatchObject({ done: 1, total: 2 })
+    expect(a.userIds).toEqual(['sam'])
   })
 
   it('is empty when nobody owes anything', () => {

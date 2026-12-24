@@ -6,6 +6,7 @@
  * answers engine, so the counts match the card and the to-dos.
  */
 import { answersFor, isAnswerer, isOwnChoice, passKindFor, type AnswerPass, type AnswerVote } from '../../../lib/answers/answers'
+import { countedPeople } from '../../../lib/todos/counted'
 import type { Json } from '../../../types/database.types'
 import { buildOrderLine, readOptionPricing, readOrderItemMetadata, sumOrderLinesByCurrency, type OrderLine } from './decisionShapes'
 import { formatMoney } from '../../../lib/money'
@@ -78,6 +79,8 @@ export interface EveryonesAnswers {
   people: PersonAnswerRow[]
   perOption: OptionAnswerSummary[]
   answeredCount: number
+  /** The people in the "of N". */
+  total: number
   passedCount: number
   waiting: PersonAnswerRow[]
   /** Own choices only. */
@@ -95,12 +98,16 @@ export function buildEveryonesAnswers(input: {
   passes?: ReadonlyArray<AnswerPass>
   participants: ReadonlyArray<EAParticipant>
   fallbackCurrency: string
+  trip: Parameters<typeof countedPeople>[1]
+  now?: Date
 }): EveryonesAnswers {
-  const { section, votes, passes, participants, fallbackCurrency } = input
+  const { section, votes, passes, participants, fallbackCurrency, trip, now } = input
   const own = isOwnChoice(section)
   const ranked = !own && section.voting_method === 'ranked'
   const answers = answersFor(section, { votes, passes })
-  const asked = participants.filter(isAnswerer)
+  // Listed: everybody still in the trip who has answered, and everybody counted. "N of M" is the counted only (lib/todos/counted).
+  const counted = new Set(countedPeople('question', trip, participants, now).map((p) => p.user_id))
+  const asked = participants.filter((p) => isAnswerer(p) && (counted.has(p.user_id) || answers.has(p.user_id)))
 
   const optionById = new Map(section.options.map((o) => [o.id, o]))
   const passText = PASS_LABEL[passKindFor(section)]
@@ -162,8 +169,9 @@ export function buildEveryonesAnswers(input: {
     ranked,
     people,
     perOption,
-    answeredCount: people.filter((r) => r.state === 'answered').length,
-    passedCount: people.filter((r) => r.state === 'passed').length,
+    answeredCount: people.filter((r) => r.state === 'answered' && counted.has(r.userId)).length,
+    passedCount: people.filter((r) => r.state === 'passed' && counted.has(r.userId)).length,
+    total: counted.size,
     waiting: people.filter((r) => r.state === 'waiting'),
     itemTotals,
     groupTotals,

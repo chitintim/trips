@@ -37,6 +37,7 @@ import {
   type AnswerIndex,
   type AnswerInputs,
 } from '../answers/answers'
+import { countedPeople } from './counted'
 import type { SectionVoterIds } from '../actionCompletion/sectionVoters'
 import { inScopePeople } from '../../features/people/lib/inScopePeople'
 import { withClosedSections } from '../../features/actions/lib/actionStatus'
@@ -176,6 +177,9 @@ interface Ctx {
   frozen: boolean
   held: Set<string>
   organiserIds: Set<string>
+  /** The people in the "of N" of a question, and of a to-do for everyone (./counted). */
+  asked: SnapshotParticipant[]
+  roster: SnapshotParticipant[]
 }
 
 function buildCtx(snapshot: TripSnapshot, now: Date): Ctx {
@@ -211,6 +215,8 @@ function buildCtx(snapshot: TripSnapshot, now: Date): Ctx {
     frozen: s.trip.settlement_snapshot != null,
     held: new Set(s.held ?? []),
     organiserIds,
+    asked: countedPeople('question', s.trip, s.participants, now),
+    roster: countedPeople('everyone', s.trip, s.participants, now),
   }
 }
 
@@ -285,7 +291,7 @@ function answerTodos(ctx: Ctx, userId: string): Todo[] {
     // Without passes an Own-choice question with no deadline cannot be cleared
     // by someone who wants nothing, so it is not a to-do (snapshot.passesAvailable).
     if (!isAnswerTodoCandidate(section, ctx.s.passesAvailable === true)) continue
-    const counts = answerCounts(section.id, ctx.index, ctx.s.participants, ctx.confirmationEnabled)
+    const counts = answerCounts(section.id, ctx.index, ctx.asked, ctx.confirmationEnabled)
     out.push(
       finish(ctx, userId, {
         kind: 'answer',
@@ -892,7 +898,7 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
       // Past its deadline the organiser only has to close answers (same sheet,
       // different words). Never "everyone answered": picks stay editable.
       if (isQuestionOpen(section) && deadlinePassed) {
-        const counts = answerCounts(section.id, ctx.index, ctx.s.participants, ctx.confirmationEnabled)
+        const counts = answerCounts(section.id, ctx.index, ctx.asked, ctx.confirmationEnabled)
         out.push(
           finish(ctx, userId, {
             ...g,
@@ -911,7 +917,7 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
     }
 
     if (isQuestionOpen(section)) {
-      const counts = answerCounts(section.id, ctx.index, ctx.s.participants, ctx.confirmationEnabled)
+      const counts = answerCounts(section.id, ctx.index, ctx.asked, ctx.confirmationEnabled)
       const allAnswered = counts.total > 0 && counts.answered >= counts.total
       if (!deadlinePassed && !allAnswered) continue
       // A tie is only called once answers are closed (deadline passed): same
@@ -1142,7 +1148,6 @@ export function computeWaitingOn(snapshot: TripSnapshot, now: Date = new Date(),
   }
   const sectionById = new Map<string, SnapshotSection>(snapshot.sections.map((s) => [s.id, s]))
   const actionById = new Map(snapshot.actions.map((a) => [a.id, a]))
-  const roster = snapshot.participants.filter((p) => !isOut(p))
   for (const item of items.values()) {
     if (item.kind === 'confirm_payment' && item.entityId.startsWith('from:')) item.detail = confirmPaymentGroupDetail(item.userIds.length)
     if (item.kind === 'claim') {
@@ -1157,19 +1162,21 @@ export function computeWaitingOn(snapshot: TripSnapshot, now: Date = new Date(),
     // Decide / tie / book can be done by ANY organiser; none of them individually owes it.
     if (item.kind === 'org_decide' || item.kind === 'org_tie' || item.kind === 'org_book') item.detail = anyOrganizerLabel(item.userIds.length)
     if (item.kind === 'answer' && sectionById.has(item.entityId)) {
-      const c = answerCounts(item.entityId, ctx.index, snapshot.participants, ctx.confirmationEnabled)
+      const c = answerCounts(item.entityId, ctx.index, ctx.asked, ctx.confirmationEnabled)
+      nameOnly(item, ctx.asked)
       item.title = sectionById.get(item.entityId)!.title
       item.done = c.answered
       item.total = c.total
     } else if (item.kind === 'task') {
       const a = actionById.get(item.entityId)
       if (a && !a.assigned_to && a.who_mode !== 'anyone') {
-        item.done = roster.filter((p) => isActionDoneFor(a, p.user_id, ctx.sectionVoters)).length
-        item.total = roster.length
+        nameOnly(item, ctx.roster)
+        item.done = ctx.roster.filter((p) => isActionDoneFor(a, p.user_id, ctx.sectionVoters)).length
+        item.total = ctx.roster.length
       }
     }
   }
-  const byItem = [...items.values()].sort((a, b) => {
+  const byItem = [...items.values()].filter((item) => item.userIds.length > 0).sort((a, b) => {
     if (a.overdue !== b.overdue) return a.overdue ? -1 : 1
     const ad = a.due ? dueMs(a.due, tripZone(snapshot.trip)) : Number.POSITIVE_INFINITY
     const bd = b.due ? dueMs(b.due, tripZone(snapshot.trip)) : Number.POSITIVE_INFINITY
@@ -1178,6 +1185,12 @@ export function computeWaitingOn(snapshot: TripSnapshot, now: Date = new Date(),
   })
 
   return { byPerson, byItem, byUser, totalPeople: byPerson.length, totalTodos: byPerson.reduce((n, p) => n + p.count, 0) }
+}
+
+/** An item with an "of N" names only the people in that N (./counted); whoever is held back keeps the to-do in their own list. */
+function nameOnly(item: WaitingOnItem, counted: ReadonlyArray<SnapshotParticipant>): void {
+  const ids = new Set(counted.map((p) => p.user_id))
+  item.userIds = item.userIds.filter((id) => ids.has(id))
 }
 
 /** In-scope headcount, re-exported so surfaces that print "N people" use the same rule. */

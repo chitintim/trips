@@ -14,6 +14,7 @@ import { useActions } from '../../../lib/queries/useActions'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
 import { NudgeDraftSheet } from '../../organizer/components/NudgeDraftSheet'
 import type { Blocker } from '../../organizer/lib/blockers'
+import { countedPeople } from '../../../lib/todos/counted'
 import { readFollowupActionId, resolveDecidedOptionId } from '../lib/closeDecision'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { planInitialChild, type ManageInitialChild } from '../lib/manageInitialChild'
@@ -175,11 +176,7 @@ function ManageBody({
   }
 
   const waitingPeople = (() => {
-    const waitingIds = new Set(
-      offerable(participants)
-        .filter((p) => p.active !== false && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled')
-        .map((p) => p.user_id)
-    )
+    const waitingIds = new Set(offerable(countedPeople('question', trip, participants)).map((p) => p.user_id))
     for (const id of [...waitingIds]) {
       const answered = votes.some((v) => v.user_id === id && section.options.some((o) => o.id === v.option_id))
       const selected = section.options.some((o) => o.selections.some((s) => s.user_id === id))
@@ -348,7 +345,7 @@ function ManageBody({
           )}
 
           {view === 'answers' && (
-            <EveryonesAnswers section={section} participants={participants} votes={votes} passes={passes} fallbackCurrency={trip.base_currency || 'GBP'} />
+            <EveryonesAnswers trip={trip} section={section} participants={participants} votes={votes} passes={passes} fallbackCurrency={trip.base_currency || 'GBP'} />
           )}
 
           {view === 'nudge' && (

@@ -92,7 +92,7 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
                   The shared leftovers are taken back and people can change their items again. Everyone's answers are kept. Pick the new reply time.
                 </p>
                 {deadlineChooser('New reply time')}
-                <div className="flex gap-2 justify-end">
+                <div className="flex flex-wrap gap-2 justify-end">
                   <Button variant="quiet" onClick={() => setReopenOpen(false)}>
                     Not now
                   </Button>
@@ -175,7 +175,7 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
       <Modal isOpen={extendOpen} onClose={() => setExtendOpen(false)} title={movesEarlier ? "Move the reply time earlier" : "Extend the reply time"}>
         <div className="space-y-3">
           {deadlineChooser('New reply time')}
-          <div className="flex gap-2 justify-end">
+          <div className="flex flex-wrap gap-2 justify-end">
             <Button variant="quiet" onClick={() => setExtendOpen(false)}>
               Not now
             </Button>

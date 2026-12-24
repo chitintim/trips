@@ -48,7 +48,7 @@ export function ShareRestNowSheet({
         </p>
         <LeftoverPreviewBox preview={preview} people={people} participants={participants} currency={expense.currency} showRule={false} />
         <p className="text-body text-[var(--text-muted)]">{LEFTOVER_RULE.replace(/^After that, a/, 'A')}</p>
-        <div className="flex gap-2 justify-end">
+        <div className="flex flex-wrap gap-2 justify-end">
           <Button variant="quiet" onClick={onClose}>
             Not now
           </Button>

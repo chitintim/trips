@@ -183,7 +183,7 @@ export function SplitStep({
         <p className="text-meta text-[var(--text-muted)]">Weighted by nights present. Change the weights below if needed.</p>
       )}
 
-      <div className="space-y-2">
+      <div id="expense-split-entries" className="space-y-2 rounded-control">
         {activeParticipants.map((p) => {
           const computed = preview.find((s) => s.userId === p.user_id)
           return (

@@ -1,4 +1,3 @@
-import { useOnline } from '../../../lib/useOnline'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Banner, Button, Icon, Modal, SegmentedControl, SheetFooter, useToast } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
@@ -108,7 +107,6 @@ export function ItemizedEditorScreen({
   headerProblems = [],
 }: ItemizedEditorScreenProps) {
   const { showToast } = useToast()
-  const online = useOnline()
   const [tab, setTab] = useState<'items' | 'adjustments'>('items')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
   const [pendingClear, setPendingClear] = useState<ClearClaimsPreview | null>(null)
@@ -133,6 +131,17 @@ export function ItemizedEditorScreen({
   const unreadable = adjustmentProblems(draft)
   const hasProblems = problems.length > 0 || unreadable.length > 0 || headerProblems.length > 0 || zeroTotal || noLines
   const hasClaimData = existingLineItems !== undefined && existingLineItems.length > 0
+
+  /** Why it cannot be saved, in the words already on the screen. */
+  const cannotSave = noOneChosen
+    ? NOBODY_CHOSEN
+    : noLines
+      ? 'Add at least one item before you save.'
+      : zeroTotal
+        ? (bigDiscount ?? ZERO_TOTAL_MESSAGE)
+        : problems.length > 0
+          ? 'Fix the items marked above to save.'
+          : (unreadable[0] ?? headerProblems[0] ?? null)
 
   const goEditItems = () => {
     setTab('items')
@@ -274,30 +283,18 @@ export function ItemizedEditorScreen({
         <p className="text-meta text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
         <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
         {leftNote}
-        {noOneChosen && (
-          <p id="itemized-who-error" role="alert" className="text-meta text-[var(--text-danger)]">
-            {NOBODY_CHOSEN}
-          </p>
-        )}
       </section>
 
       {claimDeadlineSlot != null && <div data-slot="claim-deadline">{claimDeadlineSlot}</div>}
 
-      {problems.length > 0 && (
-        <p role="alert" className="text-meta text-[var(--text-danger)]">
-          Fix the items marked above to save.
-        </p>
-      )}
-      {(zeroTotal || noLines) && (
-        <p role="alert" className="text-meta text-[var(--text-danger)]">
-          {noLines ? 'Add at least one item before you save.' : (bigDiscount ?? ZERO_TOTAL_MESSAGE)}
-        </p>
-      )}
-      {[...unreadable, ...headerProblems].map((m) => (
-        <p key={m} role="alert" className="text-meta text-[var(--text-danger)]">
-          {m}
-        </p>
-      ))}
+      {/* The first reason is written once, under the button; any others are listed here. */}
+      {[...unreadable, ...headerProblems]
+        .filter((m) => m !== cannotSave)
+        .map((m) => (
+          <p key={m} role="alert" className="text-meta text-[var(--text-danger)]">
+            {m}
+          </p>
+        ))}
       {saveError && (
         <p role="alert" className="text-body text-[var(--text-danger)]">
           {saveError}
@@ -316,14 +313,12 @@ export function ItemizedEditorScreen({
               write
               onClick={() => void handleSaveClick()}
               isLoading={isSaving || checking}
-              disabled={noOneChosen || hasProblems}
-              aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
+              blocked={cannotSave ? { text: cannotSave } : null}
             >
               Save, then who had what
             </Button>
           </div>
         </div>
-        {!online && <p className="text-center text-meta text-[var(--text-muted)]">Needs signal</p>}
       </SheetFooter>
 
       {showReceiptLightbox && receiptPath && (

@@ -306,7 +306,7 @@ export function ExpenseEditorWizard({
   /** Unanswered "which currency?": saving and itemising wait for the answer. */
   const questionOptions = { claimedItems: existingClaimCount, nameOf: (id: string) => participants.find((p) => p.user_id === id)?.user.full_name || 'A share' }
   const question = currencyQuestion(draft, questionOptions)
-  const blocked = question ? { text: CURRENCY_FIRST, field: CURRENCY_ANSWER_ID } : null
+  const waiting = question ? { text: CURRENCY_FIRST, field: CURRENCY_ANSWER_ID } : null
   const showQuestion = () => document.getElementById(CURRENCY_ANSWER_ID)?.focus()
   const answer = (id: AnswerId, agreed?: string) => {
     run({ type: 'answer', id, agreed })
@@ -1276,7 +1276,7 @@ export function ExpenseEditorWizard({
             ))}
           </div>
           <div className="-mx-[16px]">{receiptSlot}</div>
-          <Button type="submit" variant="primary" fullWidth write isLoading={isSaving} missing={participants.length === 0 ? { text: NOBODY_CHOSEN } : draft.description.trim().length === 0 ? { text: 'Say what it was for', field: 'expense-title' } : null}>
+          <Button type="submit" variant="primary" fullWidth write isLoading={isSaving} blocked={participants.length === 0 ? { text: NOBODY_CHOSEN } : null} missing={draft.description.trim().length === 0 ? { text: 'Say what it was for', field: 'expense-title' } : null}>
             Save details
           </Button>
         </form>
@@ -1537,7 +1537,7 @@ export function ExpenseEditorWizard({
         leftNote={peopleNote}
         onChange={patchDraft}
         currencyQuestion={question ? <CurrencyQuestion question={question} onAnswer={answer} /> : null}
-        blocked={blocked}
+        waiting={waiting}
         participants={shownPeople}
         goingIds={defaultTaggedIds}
         lastTime={again && { label: namesList(again.ids, user!.id, firstName, 'you'), onUse: () => patchDraft(again.patch) }}
@@ -1570,7 +1570,6 @@ export function ExpenseEditorWizard({
         isSaving={isSaving}
         onSubmit={() => void handleSubmit()}
         keep={keepable({ draft, session }) && !receiptFile && (!online || noAnswer) ? { offline: !online, onKeep: keep, onTryAgain: () => void handleSubmit() } : undefined}
-        needsSignal={!online && !(keepable({ draft, session }) && !receiptFile)}
         notKept={notKept}
         onDelete={isEditMode && editingExpense && canDeleteExpense({ userId: user?.id, paidBy: editingExpense.paid_by, isTripOrganizer, isSiteAdmin }) ? () => setConfirmingDelete(true) : undefined}
         timelineEvents={timelineEvents}

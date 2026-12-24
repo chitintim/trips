@@ -533,7 +533,7 @@ export function ClaimPage() {
             )}
 
             <Card noPadding>
-              <ul className="divide-y divide-[var(--border-subtle)]">
+              <ul id="claim-items" className="divide-y divide-[var(--border-subtle)]">
                 {lineItems.map((li) => {
                   const claimsForLine = claimsByLine.get(li.id) || []
                   const summary = summarizeLineClaims(li, claimsForLine, user?.id)
@@ -673,7 +673,13 @@ export function ClaimPage() {
                     {replyOpen && !isDirty ? (
                       <div ref={setFooterSlot} className="flex min-w-0 flex-1" />
                     ) : (
-                      <Button variant="primary" onClick={handleSave} isLoading={saveClaims.isPending} missing={isDirty ? null : { text: hasItems ? 'Nothing new to save.' : 'Tap the items you had first.' }}>
+                      <Button
+                        variant="primary"
+                        onClick={handleSave}
+                        isLoading={saveClaims.isPending}
+                        blocked={!isDirty && hasItems ? { text: 'Nothing new to save.' } : null}
+                        missing={!isDirty && !hasItems ? { text: 'Tap the items you had first.', field: 'claim-items' } : null}
+                      >
                         Save my items
                       </Button>
                     )}
@@ -710,7 +716,7 @@ export function ClaimPage() {
               {shareLine.name_english || shareLine.name_original} is split equally between the people you pick
               {shareEach && sharePick.length > 1 ? ` (${sharePick.length} ways, about ${formatMoneyMinor(Math.max(...shareEach.values()), currency)} each)` : ''}.
             </p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Who shared it">
+            <div id="share-people" className="flex flex-wrap gap-2 rounded-control" role="group" aria-label="Who shared it">
               {people.map((p) => {
                 const on = sharePick.includes(p.id)
                 const locked = shareLocked.has(p.id)
@@ -731,11 +737,11 @@ export function ClaimPage() {
             </div>
             {shareProblem && <p className="text-meta text-[var(--text-secondary)]" role="status">{shareProblem}</p>}
             {shareReplaces && !shareProblem && <p className="text-meta text-[var(--text-secondary)]">{REPLACES_OWN_ENTRIES_WARNING} Everyone you pick gets an equal share instead.</p>}
-            <div className="flex items-start justify-end gap-2">
+            <div className="flex flex-wrap items-start justify-end gap-2">
               <Button variant="quiet" onClick={() => setShareLineId(null)}>
                 Not now
               </Button>
-              <Button variant="primary" onClick={confirmShare} isLoading={setClaims.isPending} missing={shareProblem ? { text: 'Change who shared it first.' } : null}>
+              <Button variant="primary" onClick={confirmShare} isLoading={setClaims.isPending} missing={shareProblem ? { text: 'Change who shared it first.', field: 'share-people' } : null}>
                 {shareReplaces ? 'Replace and save' : 'Save'}
               </Button>
             </div>

@@ -69,14 +69,14 @@ export function LeftoversSheet({ isOpen, onClose, expense, participants, unclaim
           Nobody has picked it on {expense.vendor_name || expense.description}, so it counts as {payerName === 'You' ? 'yours' : `${payerName}'s`} for now.
         </p>
 
-        <div role="radiogroup" aria-label="Who pays the rest" className="space-y-2">
+        <div id="leftover-ways" role="radiogroup" aria-label="Who pays the rest" className="space-y-2 rounded-control">
           <OptionCard kind="one" selected={choice === 'everyone'} onClick={() => setChoice('everyone')} title="Share between everyone on the receipt (recommended)" meta={`${people.length} ${people.length === 1 ? 'person' : 'people'}`} />
           <OptionCard kind="one" selected={choice === 'person'} onClick={() => setChoice('person')} title={CHOICE_PERSON} meta="All of it goes to one person" />
           <OptionCard kind="one" selected={choice === 'payer'} onClick={() => setChoice('payer')} title={coverChoiceLabel(user?.id, expense.paid_by, payerName)} meta={payerName === 'You' ? 'You pay it. Nobody else is charged.' : `${payerName} pays it. Nobody else is charged.`} />
         </div>
 
         {choice === 'person' && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Give the rest to">
+          <div id="leftover-person" className="flex flex-wrap gap-2 rounded-control" role="group" aria-label="Give the rest to">
             {people.map((p) => (
               <Chip key={p.id} selected={personId === p.id} aria-label={p.fullName} title={p.fullName} onClick={() => setPersonId(p.id)} className="min-h-11 max-w-full break-words text-left">
                 {p.label}
@@ -87,7 +87,7 @@ export function LeftoversSheet({ isOpen, onClose, expense, participants, unclaim
 
         {previewArgs && <LeftoverPreviewBox preview={preview} people={people} participants={participants} currency={currency} showRule={choice === 'everyone'} />}
 
-        <div className="flex gap-2 justify-end">
+        <div className="flex flex-wrap gap-2 justify-end">
           <Button variant="quiet" onClick={onClose}>
             Not now
           </Button>
@@ -95,7 +95,7 @@ export function LeftoversSheet({ isOpen, onClose, expense, participants, unclaim
             variant="primary"
             onClick={confirm}
             disabled={!!previewArgs && preview.isLoading}
-            missing={canConfirm ? null : { text: choice === 'person' ? 'Choose who gets it.' : 'Choose who pays it.' }}
+            missing={canConfirm ? null : choice === 'person' ? { text: 'Choose who gets it.', field: 'leftover-person' } : { text: 'Choose who pays it.', field: 'leftover-ways' }}
             isLoading={share.isPending}
           >
             {confirmLabel}

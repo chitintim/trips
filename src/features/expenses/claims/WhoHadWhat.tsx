@@ -497,7 +497,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
                   <div className="space-y-1">
                     <p className="text-meta text-[var(--text-secondary)]">{confirmReset === li.id ? `${REPLACES_OWN_ENTRIES_WARNING} Start again?` : `Split unevenly: ${custom}`}</p>
                     {confirmReset === li.id ? (
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <Button variant="secondary" size="sm" onClick={() => setConfirmReset(null)}>
                           Keep
                         </Button>
@@ -545,7 +545,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] px-4 pt-2 pb-safe">
         <div className="mx-auto max-w-lg space-y-1 pb-3">
           <SaveStatus status={status} pending={dirtyLineIds.length} errorMsg={errorMsg} onRetry={() => void flush()} />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {undoStack.length > 0 && !disabled && (
               <Button variant="quiet" onClick={undo}>
                 Undo

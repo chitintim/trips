@@ -48,8 +48,8 @@ export interface OneScreenFormProps {
   topSlot?: ReactNode
   /** "Which currency?" when the figures and the chosen currency differ; sits under the amount. */
   currencyQuestion?: ReactNode
-  /** Set while that question stands: the pinned buttons say so instead of saving or itemising. */
-  blocked?: MissingField | null
+  /** Set while that question stands: the pinned buttons say what is missing instead of saving or itemising, and a tap goes to it. */
+  waiting?: MissingField | null
   /** Possible-duplicate warning text, if any. */
   duplicateNote?: string | null
   /** A receipt's items were read and nothing is chosen yet: these two are pinned at the foot in place of "Add". */
@@ -71,8 +71,6 @@ export interface OneScreenFormProps {
   storedRate?: { currency: string; date: string; amount: number; rate: number | null }
   /** A new plain expense with no signal (or no answer): it can be written down on this phone. */
   keep?: { offline: boolean; onKeep: () => void; onTryAgain: () => void }
-  /** No signal, and this cannot be kept. */
-  needsSignal?: boolean
   notKept?: boolean
   /** The people going: listed first, and what "Everyone going" ticks. */
   goingIds?: string[]
@@ -128,23 +126,29 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const minus = !isEdit && /^\s*[-−–]/.test(draft.amount) ? MINUS_ON_NEW : undefined
   if (minus) errors.amount = full.errors.amount = minus
   const refused = props.moneyBack?.text && !props.moneyBack.itemised && 'refusal' in props.moneyBack.result ? props.moneyBack.result.refusal : null
-  const problem: MissingField | null = props.peopleLoaded === false
-    ? { text: NOBODY_CHOSEN }
-    : props.blocked
-    ? props.blocked
+  // The split's line is closed until it is tapped: a tap goes to the line, and once it is open to what is wrong inside it.
+  const inSplit = (inside: string) => (open === 'split' ? inside : `${formId}-split`)
+  const problem: MissingField | null = props.waiting
+    ? props.waiting
     : refused
     ? { text: refused, field: 'expense-money-back' }
     : full.errors.amount
     ? { text: full.errors.amount, field: 'expense-amount' }
     : full.errors.title
       ? { text: full.errors.title, field: 'expense-title' }
-      : full.errors.vendor || full.errors.split || full.errors.people
-        ? { text: full.errors.vendor ?? full.errors.split ?? full.errors.people! }
-        : null
+      : full.errors.vendor
+        ? { text: full.errors.vendor, field: 'expense-title' }
+        : full.errors.split
+          ? { text: full.errors.split, field: inSplit('expense-split-entries') }
+          : full.errors.people
+            ? { text: full.errors.people, field: inSplit('expense-split-people') }
+            : null
+  /** The trip's people have not arrived: nothing on this screen can put that right. */
+  const notLoaded = props.peopleLoaded === false ? { text: NOBODY_CHOSEN } : null
   const splitProblem = errors.split ?? errors.people
 
   const line = (key: Exclude<OpenLine, null>, icon: IconName, value: string, body: ReactNode, meta?: string) => (
-    <div className="row-line">
+    <div id={`${formId}-${key}`} className="row-line">
       <Row
         leading={<Icon name={icon} />}
         title={value}
@@ -344,7 +348,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
           'swap',
           splitSummary(draft),
           <div className="space-y-4">
-            <div>
+            <div id="expense-split-people">
               <p className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">Who is it split between?</p>
               {props.goingIds && (
                 <div className="-mx-[12px] mb-2 flex flex-wrap gap-2">
@@ -449,7 +453,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         {props.keep ? (
           // Nothing is queued: it is written down here, and the person adds it when there is signal.
           <div>
-            <Button type="button" data-focus-next="" aria-describedby={props.keep.offline ? undefined : `${formId}-no-answer`} variant="primary" fullWidth missing={problem} onClick={props.keep.onKeep}>
+            <Button type="button" data-focus-next="" aria-describedby={props.keep.offline ? undefined : `${formId}-no-answer`} variant="primary" fullWidth blocked={notLoaded} missing={problem} onClick={props.keep.onKeep}>
               Keep on this phone
             </Button>
             {props.keep.offline ? (
@@ -463,7 +467,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         ) : props.choice ? (
           // The step's one job is to say how this is split: each way says what happens next, and both end in a saved expense.
           <div role="group" aria-label="How to split this receipt">
-            <Button type="button" variant="primary" fullWidth missing={props.blocked ?? null} aria-describedby={`${formId}-items`} onClick={props.choice.onItemise}>
+            <Button type="button" variant="primary" fullWidth missing={props.waiting ?? null} aria-describedby={`${formId}-items`} onClick={props.choice.onItemise}>
               {props.choice.label}
             </Button>
             <p id={`${formId}-items`} className="mb-4 mt-1 text-center text-meta text-[var(--text-muted)]">
@@ -478,11 +482,10 @@ export function OneScreenForm(props: OneScreenFormProps) {
           </div>
         ) : (
           // "Add" comes up where "Just split the total" was: the second tap of a double tap must not save.
-          <Button type="submit" form={formId} variant="primary" fullWidth write missing={problem} isLoading={isSaving} onClick={(e) => e.detail > 1 && e.preventDefault()}>
-            {problem ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
+          <Button type="submit" form={formId} variant="primary" fullWidth write blocked={notLoaded} missing={problem} isLoading={isSaving} onClick={(e) => e.detail > 1 && e.preventDefault()}>
+            {problem || notLoaded ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
           </Button>
         )}
-        {props.needsSignal && <p className="text-center text-meta text-[var(--text-muted)]">Needs signal</p>}
         </div>
       </SheetFooter>
     </form>

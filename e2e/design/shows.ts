@@ -7,7 +7,7 @@ export const SHOWS: Readonly<Record<number, Words>> = {
   2: ['Create your account'],
   3: ["You're invited"],
   4: ['Your trips','Japow 2027'],
-  5: ['Past trips'],
+  5: ['Past trips', 'Lisbon Long Weekend'],
   6: ['No trips yet'],
   10: ["Did Jun's £150.00 arrive?"],
   11: ['Answer 3 questions'],
@@ -152,7 +152,8 @@ export const SHOWN: Readonly<Record<string, Words>> = {
  * By number; the other side of each pair.
  */
 export const SAME: Readonly<Record<number, readonly number[]>> = {
-  131: [4], // six trips is the dashboard the design data gives everybody
+  5: [4], // on a desktop the past trips are in the window as it opens
+  131: [4, 5], // six trips is the dashboard the design data gives everybody
   173: [3],
   174: [2],
   186: [10], // the sidebar is a desktop thing

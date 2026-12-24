@@ -108,7 +108,6 @@ const FIRST: Screen[] = [
     viewer: 'participant',
     url: '/',
     desktop: true,
-    keepScroll: true,
     act: async (c) => {
       c.steps.push('scroll to Past trips (always on the page now)')
       await c.page.getByRole('heading', { name: /^Past trips/ }).evaluate((el) => el.scrollIntoView({ block: 'start' }))

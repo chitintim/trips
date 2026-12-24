@@ -22,7 +22,7 @@ export function NoteCard({ note, canDelete, onDelete, copy = false }: NoteCardPr
   const saving = isOptimisticId(note.id)
 
   return (
-    <div className="flex flex-wrap items-start gap-2 row-line p-4">
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-4 row-line p-4">
       <div className="text-room space-y-1">
         <p className="break-words text-meta text-[var(--text-muted)]">
           <MetaText

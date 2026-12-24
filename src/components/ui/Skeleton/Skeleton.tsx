@@ -1,4 +1,4 @@
-import { HTMLAttributes, forwardRef } from 'react'
+import { HTMLAttributes, forwardRef, useEffect, useState } from 'react'
 
 // ============================================================================
 // TYPES
@@ -28,6 +28,9 @@ export interface SkeletonProps extends HTMLAttributes<HTMLDivElement> {
    * Height override (any CSS height value), used by 'card'
    */
   height?: string | number
+
+  /** "Loading…", shown above the bars after 400ms: for the first placeholder of a page or a sheet. */
+  label?: string
 }
 
 // ============================================================================
@@ -38,45 +41,71 @@ const shimmer = 'animate-[fable-skeleton-pulse_1.5s_ease-in-out_infinite] bg-[va
 
 export const Skeleton = forwardRef<HTMLDivElement, SkeletonProps>(
   (
-    { variant = 'text', lines = 3, width, height, className = '', style, ...props },
+    { variant = 'text', lines = 3, width, height, label, className = '', style, ...props },
     ref
   ) => {
+    // A quick load says nothing: words that flash by are only noise.
+    const [late, setLate] = useState(false)
+    useEffect(() => {
+      if (!label) return
+      const timer = setTimeout(() => setLate(true), 400)
+      return () => clearTimeout(timer)
+    }, [label])
+    const words = label && late ? <p className="text-meta text-[var(--text-secondary)]">{label}</p> : <span className="sr-only">Loading</span>
     if (variant === 'avatar') {
-      return (
+      // Alone it is the status itself; with a label it stands under the words.
+      const bar = (
         <div
-          ref={ref}
-          role="status"
-          aria-label="Loading"
+          ref={label ? undefined : ref}
+          role={label ? undefined : 'status'}
+          aria-label={label ? undefined : 'Loading'}
           data-skeleton=""
           className={`rounded-full ${shimmer} ${className}`}
           style={{ width: width ?? 40, height: height ?? 40, ...style }}
-          {...props}
+          {...(label ? {} : props)}
         >
-          <span className="sr-only">Loading</span>
+          {!label && words}
         </div>
+      )
+      return label ? (
+        <div ref={ref} role="status" aria-label="Loading" {...props}>
+          {words}
+          {bar}
+        </div>
+      ) : (
+        bar
       )
     }
 
     if (variant === 'card') {
-      return (
+      // Alone it is the status itself; with a label it stands under the words.
+      const bar = (
         <div
-          ref={ref}
-          role="status"
-          aria-label="Loading"
+          ref={label ? undefined : ref}
+          role={label ? undefined : 'status'}
+          aria-label={label ? undefined : 'Loading'}
           data-skeleton=""
           className={`rounded-card ${shimmer} ${className}`}
           style={{ width: width ?? '100%', height: height ?? 120, ...style }}
-          {...props}
+          {...(label ? {} : props)}
         >
-          <span className="sr-only">Loading</span>
+          {!label && words}
         </div>
+      )
+      return label ? (
+        <div ref={ref} role="status" aria-label="Loading" {...props}>
+          {words}
+          {bar}
+        </div>
+      ) : (
+        bar
       )
     }
 
     if (variant === 'list') {
       return (
         <div ref={ref} role="status" aria-label="Loading" className={`overflow-hidden rounded-card bg-[var(--surface-raised)] ${className}`} style={style} {...props}>
-          <span className="sr-only">Loading</span>
+          {label && late ? <p className="px-4 pt-3 text-meta text-[var(--text-secondary)]">{label}</p> : words}
           {Array.from({ length: lines }).map((_, i) => (
             <div key={i} data-row="" className="row-line flex min-h-14 items-center gap-3 px-4 py-3">
               <div data-skeleton="" className={`h-6 w-6 shrink-0 rounded-full ${shimmer}`} />
@@ -93,7 +122,7 @@ export const Skeleton = forwardRef<HTMLDivElement, SkeletonProps>(
     // text
     return (
       <div ref={ref} role="status" aria-label="Loading" className={`space-y-2 ${className}`} style={style} {...props}>
-        <span className="sr-only">Loading</span>
+        {words}
         {Array.from({ length: lines }).map((_, i) => (
           <div
             key={i}

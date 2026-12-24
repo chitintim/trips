@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { Button, ButtonStack, CardFoot, CheckGroup, CheckRow, Disclosure, Input, Note, Select, SheetForm } from '.'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { Button, ButtonStack, CardFoot, CheckGroup, CheckRow, Chip, Disclosure, Input, Note, Select, SheetForm, Skeleton } from '.'
 
 describe('CheckRow and CheckGroup', () => {
   it('a row is one label of 44px with a 24px box, a title and a second line', () => {
@@ -105,5 +105,33 @@ describe('Note (142, 3.4)', () => {
     )
     expect(document.getElementById('short')!.className).toBe('text-meta text-[var(--text-secondary)]')
     expect(document.getElementById('long')!.className).toBe('text-body text-[var(--text-warn)]')
+  })
+})
+
+describe('chosen or not (142, 6.5)', () => {
+  it('a chip in a group where several can be chosen has a tick when chosen', () => {
+    const { rerender } = render(<Chip mark selected>Ski</Chip>)
+    expect(screen.getByRole('button', { name: 'Ski' }).querySelector('svg')).not.toBeNull()
+    rerender(<Chip mark>Ski</Chip>)
+    expect(screen.getByRole('button').querySelector('svg')).toBeNull()
+    rerender(<Chip selected>Ski</Chip>)
+    expect(screen.getByRole('button').querySelector('svg')).toBeNull()
+  })
+})
+
+describe('loading words (142, 6.1 row 8)', () => {
+  it('shows its label after 400ms, in place of the hidden word', () => {
+    vi.useFakeTimers()
+    for (const variant of ['text', 'card', 'list', 'avatar'] as const) {
+      const { unmount } = render(<Skeleton variant={variant} label="Loading…" />)
+      expect(screen.queryByText('Loading…')).toBeNull()
+      expect(screen.getByText('Loading')).toBeTruthy()
+      act(() => void vi.advanceTimersByTime(400))
+      expect(screen.getByText('Loading…').className).toContain('text-meta')
+      expect(screen.getByText('Loading…').className).not.toContain('sr-only')
+      expect(screen.queryByText('Loading')).toBeNull()
+      unmount()
+    }
+    vi.useRealTimers()
   })
 })

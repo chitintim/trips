@@ -30,6 +30,9 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'onCl
   size?: 'sm' | 'md'
 
   disabled?: boolean
+
+  /** A tick before the words when chosen: for a group where several can be chosen, so that chosen is told by more than a tint. */
+  mark?: boolean
 }
 
 // ============================================================================
@@ -37,7 +40,7 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'onCl
 // ============================================================================
 
 export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
-  ({ selected = false, onClick, onDismiss, icon, size: _size, disabled, className = '', children, ...props }, ref) => {
+  ({ selected = false, onClick, onDismiss, icon, size: _size, disabled, mark, className = '', children, ...props }, ref) => {
     // The look is the `chip` utility in src/index.css, shared with the wrapped tabs.
     const shared = 'chip transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:border-[var(--border-default)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)]'
     const chosen = selected ? '' : undefined
@@ -53,6 +56,7 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
         className={`text-left ${shared} ${onDismiss ? 'rounded-r-none border-r-0 pr-2' : className}`.trim()}
         {...props}
       >
+        {mark && selected && <Icon name="check" size={20} />}
         {icon && <span className="shrink-0" aria-hidden="true">{icon}</span>}
         <span className="min-w-0 break-words">{children}</span>
       </button>

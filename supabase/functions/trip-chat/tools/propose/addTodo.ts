@@ -1,4 +1,5 @@
 /** propose_add_todo: a to-do for me / a person / everyone / anyone. Executor: createTodo(buildActionColumns(...)). */
+import { modelDates } from '../../../_shared/tripDates.ts'
 import { z } from 'npm:zod@3'
 import { refuse, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
 import type { AddTodoBasis, AddTodoParams, AddTodoPreview } from './cards.ts'
@@ -102,7 +103,8 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   } else {
     if (v.due_date) return refuse('due_date is only for due="date".')
     if (v.due === 'before_trip') {
-      if (ctx.trip.start_date.slice(0, 10) < ctx.today) return refuse('The trip has already started, so "before the trip" has passed. Pick a date.')
+      const dates = modelDates(ctx.trip)
+      if (dates && dates.start < ctx.today) return refuse('The trip has already started, so "before the trip" has passed. Pick a date.')
       beforeTrip = true
     }
   }
@@ -141,7 +143,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     mode,
     who_label: whoLabel,
     who,
-    due_label: beforeTrip ? `Before the trip (${dayLabel(effectiveDue!, ctx.today)})` : dueDate ? dayLabel(dueDate, ctx.today) : null,
+    due_label: beforeTrip ? modelDates(ctx.trip) ? `Before the trip (${dayLabel(effectiveDue!, ctx.today)})` : 'Before the trip' : dueDate ? dayLabel(dueDate, ctx.today) : null,
     reminder_words: effectiveDue ? reminderWords(recipients, on, mode === 'anyone') : null,
     question_title: sectionTitle,
     content_origin: await originsFor(ctx, [{ field: 'title', text: v.title, sources: ['todo', 'option'] }]),

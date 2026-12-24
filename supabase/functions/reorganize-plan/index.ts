@@ -30,6 +30,7 @@ import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../
 import { chunkActions } from './chunkActions.ts'
 import { MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_ITEMS, referencedIdsAreKnown, snapshotIds, snapshotItemCount, type SnapshotIds } from './snapshotIds.ts'
 import { parseJsonAnswer } from '../_shared/promptedJson.ts'
+import { tripForSnapshot } from './snapshotTrip.ts'
 import { buildReorganizeRequest, withoutNulls } from './modelRequest.ts'
 import { MAX_PROPOSAL_ACTIONS, ProposalSchema, ProposedActionSchema, fromWireAction, type ProposedAction } from '../_shared/contracts/aiProposal.ts'
 
@@ -163,7 +164,7 @@ Deno.serve(async (req) => {
     // Compact structured snapshot, read under the caller's JWT (RLS scopes
     // it to what they can already see -- no service role involved).
     const [tripRes, sectionsRes, eventsRes] = await Promise.all([
-      supabaseClient.from('trips').select('name, location, start_date, end_date, base_currency').eq('id', tripId).single(),
+      supabaseClient.from('trips').select('name, location, start_date, end_date, base_currency, chase_settings').eq('id', tripId).single(),
       supabaseClient
         .from('planning_sections')
         .select('id, title, description, section_type, status, voting_method, vote_deadline, metadata, options(id, title, description, price, currency, price_type, status, metadata)')
@@ -204,13 +205,7 @@ Deno.serve(async (req) => {
     // The last timeline events are trimmed first to keep the call inside the caps; if the questions and options alone are over, the plan is too big for one pass.
     const timeline = (eventsRes.data ?? []).map((e) => ({ id: e.id, title: e.title, event_date: e.event_date, start_time: e.start_time, category: e.category }))
     const snapshot = {
-      trip: {
-        name: tripRes.data.name,
-        location: tripRes.data.location,
-        start_date: tripRes.data.start_date,
-        end_date: tripRes.data.end_date,
-        base_currency: tripRes.data.base_currency,
-      },
+      trip: tripForSnapshot(tripRes.data),
       sections,
       timeline_summary: timeline,
     }

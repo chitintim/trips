@@ -3,6 +3,7 @@
  * screen would let me edit it (its creator or an organiser). Done / not done is propose_tick_todo. Executor: updateTodo /
  * updateChecklistItem with the columns the edit form builds.
  */
+import { modelDates } from '../../../_shared/tripDates.ts'
 import { z } from 'npm:zod@3'
 import { loadData } from '../read/shared.ts'
 import { refuse, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
@@ -59,8 +60,8 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     if (!v.due_date || !isRealDate(v.due_date)) return refuse('due="date" needs due_date as a real YYYY-MM-DD date.')
     if (v.due_date < ctx.today) return refuse(`That date (${v.due_date}) has already passed. Today is ${ctx.today}.`)
   }
-  const start = ctx.trip.start_date.slice(0, 10)
-  if (v.due === 'before_trip' && start < ctx.today) return refuse('The trip has already started, so "before the trip" has passed. Pick a date.')
+  const dates = modelDates(ctx.trip)
+  if (v.due === 'before_trip' && dates && dates.start < ctx.today) return refuse('The trip has already started, so "before the trip" has passed. Pick a date.')
 
   const beforeTrip = row.deadline_kind === 'before_trip'
   const dueDate = beforeTrip ? null : row.due_date?.slice(0, 10) ?? null
@@ -69,7 +70,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   if (!title && sameDue) return refuse('That to-do is already like that, so there is nothing to change.')
 
   const label = (kind: EditTodoParams['due'], date: string | null) =>
-    kind === 'before_trip' ? `Before the trip (${dayLabel(start, ctx.today)})` : date ? dayLabel(date, ctx.today) : 'No date'
+    kind === 'before_trip' ? (dates ? `Before the trip (${dayLabel(dates.start, ctx.today)})` : 'Before the trip') : date ? dayLabel(date, ctx.today) : 'No date'
   const params: EditTodoParams = { source, id, title, due: sameDue ? 'keep' : v.due, due_date: !sameDue && v.due === 'date' ? v.due_date : null }
   // Who wrote the quoted text, from the trip's own rows: the to-do being changed, and a new title copied from somewhere.
   const origins = await originsFor(ctx, title ? [{ field: 'title', text: title, sources: ['todo', 'option', 'expense'] }] : [])

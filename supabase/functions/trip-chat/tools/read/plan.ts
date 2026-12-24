@@ -9,7 +9,7 @@ import { S, bookingStatusWords, dateArg, dateWords, eventCategoryWords, failed, 
 import { wrap } from './questions.ts'
 import { dateNote } from '../../../_shared/tripWindow.ts'
 import { boundedResult, offsetOf } from './budget.ts'
-import { datesUndecided } from '../../prompt.ts'
+import { modelDates } from '../../../_shared/tripDates.ts'
 
 const MAX_EVENTS = 80
 
@@ -40,6 +40,7 @@ export const getPlanTool: ToolModule = readTool({
       bookings: data.bookings as never,
       participants: data.allParticipants,
     })
+    const dates = modelDates(ctx.trip)
     const events = scheduled.filter((i) => inRange(i.date))
     const eventRows = events.map((item) => {
       const e = item.event as Record<string, any> | null
@@ -49,7 +50,7 @@ export const getPlanTool: ToolModule = readTool({
         category: e ? eventCategoryWords(shownEventCategory(e as never)) : 'Booked',
       }
       // Same wording as the Plan screen for a day before or after the trip (a normal part of the plan, not an error).
-      const outside = item.date ? dateNote(item.date.slice(0, 10), data.trip.start_date, data.trip.end_date) : null
+      const outside = item.date && dates ? dateNote(item.date.slice(0, 10), dates.start, dates.end) : null
       if (outside) row.outside_trip_dates = outside.text
       if (item.allDay) row.all_day = true
       const start = timeWords(item.startTime)
@@ -64,7 +65,8 @@ export const getPlanTool: ToolModule = readTool({
     // A thing with no day yet only answers a question about the whole plan.
     const unscheduledRows = a.date_from || a.date_to ? [] : notScheduled.map((i) => ({ title: wrap(i.title), status: i.stage === 'booked' ? 'Booked, no day yet' : 'Decided, not on a day yet' }))
     const markerRows = deriveMilestones({ trip: data.trip as never, bookings: data.bookings as never, events: data.timeline as never })
-      .filter((m) => inRange(m.date))
+      // the arrival and departure day markers are the trip's own dates: none while those are a placeholder
+      .filter((m) => (dates || (m.kind !== 'arrival_day' && m.kind !== 'departure_day')) && inRange(m.date))
       .sort((x, y) => x.date.localeCompare(y.date))
       .map((m) => ({ title: wrap(m.title), marker: m.subtitle, day: dateWords(m.date), ...(m.isSpan ? { until: dateWords(m.endDate) } : {}) }))
     const bookings = [...data.bookings]
@@ -84,7 +86,7 @@ export const getPlanTool: ToolModule = readTool({
     // Bookings (cancel-by deadlines, references) come first and are never starved by a long timeline.
     return {
       content: boundedResult(
-        { trip_dates: datesUndecided(ctx.trip) ? 'not decided yet' : `${dateWords(data.trip.start_date)} to ${dateWords(data.trip.end_date)}`, event_count: events.length, booking_count: bookings.length },
+        { trip_dates: dates ? `${dateWords(dates.start)} to ${dateWords(dates.end)}` : 'not decided yet', event_count: events.length, booking_count: bookings.length },
         [
           { key: 'bookings', rows: bookings, truncatedKey: 'bookings_truncated', noun: 'bookings', rest: 'ask again with date_from and date_to', share: 0.67 },
           ...(unscheduledRows.length > 0 ? [{ key: 'not_scheduled', rows: unscheduledRows, truncatedKey: 'not_scheduled_truncated', noun: 'unscheduled items', share: 0.2 }] : []),

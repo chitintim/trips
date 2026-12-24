@@ -102,6 +102,20 @@ describe('ToastProvider', () => {
     expect(screen.queryByText('Expense updated')).toBeNull()
   })
 
+  it('one that offers something to do is not swept away by a passing one; a failure takes its place at once', () => {
+    mount()
+    act(() => show({ type: 'success', message: 'Deleted', action: { label: 'Tell the group', onClick: () => {} } }))
+    act(() => show({ type: 'info', message: 'That item was removed' }))
+    expect(screen.getByRole('button', { name: 'Tell the group' })).toBeTruthy()
+    expect(screen.queryByText('That item was removed')).toBeNull()
+    act(() => { vi.advanceTimersByTime(5_001) })
+    expect(screen.queryByText('Deleted')).toBeNull()
+    expect(screen.getByText('That item was removed')).toBeTruthy()
+    act(() => show({ type: 'success', message: 'Added', action: { label: 'View', onClick: () => {} } }))
+    act(() => show({ type: 'error', message: 'Bad' }))
+    expect(screen.queryByText('Added')).toBeNull()
+  })
+
   it("an old toast's timer is not restarted when newer toasts arrive (UX-16)", () => {
     mount()
     act(() => show({ type: 'success', message: 'First' }))

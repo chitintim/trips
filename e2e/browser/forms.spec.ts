@@ -241,7 +241,7 @@ test('the save button says it is incomplete while something is missing, and fill
   const save = dialog(page).locator('button[type="submit"]')
   await expect(save).toHaveAttribute('data-incomplete', '')
   await expect(save).toBeEnabled()
-  await expect.poll(() => background(save)).toBe(await token(page, '--action-soft'))
+  await expect.poll(() => background(save)).toBe(await token(page, '--action'))
   await page.getByRole('textbox', { name: 'Amount' }).fill('12,50')
   await expect(save).toHaveAttribute('data-incomplete', '')
   await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')

@@ -36,9 +36,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // Errors never show database or network wording: whatever a screen passed is turned into plain words here (toastWords).
     const words = toastWords(options)
     const entry = { ...options, ...words, id, duration: toastDuration(options) }
-    // A new one replaces the old, so the same words again start their time afresh and never pile up. A message that stays until it is read
-    // (`duration: 0`, "Check what people owe") is not swept away by "Saved": the newest of the others waits for it to be closed.
-    setToasts((prev) => (prev[0]?.duration === 0 && entry.duration !== 0 ? [prev[0], entry] : [entry]))
+    // A new one replaces the old, so the same words again start their time afresh and never pile up. Two are not swept away by a passing one,
+    // which waits for them: a message that stays until it is read (`duration: 0`, "Check what people owe"), and one that offers something to do
+    // ("Undo", "Tell the group"), unless the new one is a failure.
+    setToasts((prev) => {
+      const shown = prev[0]
+      const holds = !!shown && ((shown.duration === 0 && entry.duration !== 0) || (!!shown.action && !entry.action && entry.type !== 'error' && entry.type !== 'warning'))
+      return holds ? [shown, entry] : [entry]
+    })
   }, [])
 
   const dismiss = useCallback((id: string) => {

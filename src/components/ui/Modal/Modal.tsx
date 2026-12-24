@@ -269,14 +269,16 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
     const sheetFooter = useMemo(() => ({ node: footerNode, claim }), [footerNode, claim])
     const hasFooter = !!footer || claims > 0
 
-    // Large text (review 142, 4.1): the title, the banner and the foot stay pinned only while what scrolls between them keeps half the window.
-    // The panel is at most 92% of it, so added up (the handle's 16px too) they may take 42%. Past that the whole sheet scrolls, title first.
+    // Large text (review 142, 4.1): the title, the banner and the foot are pinned only while, added up, they take at most half the window. With
+    // the text enlarged, what scrolls between them must keep half the window too, and the panel is at most 92% of it: they may take 42% (the
+    // handle's 16px counted). Past that the whole sheet scrolls, title first, buttons last.
     const [headRef, headHeight] = useElementHeight()
     const [bannerRef, bannerHeight] = useElementHeight()
     const [footRef, footHeight] = useElementHeight()
     const [panelRef, panelHeight] = useElementHeight()
     const windowHeight = useWindowHeight()
-    const unpinned = headHeight + bannerHeight + footHeight + 16 > windowHeight * 0.42
+    const enlarged = typeof document !== 'undefined' && parseFloat(getComputedStyle(document.documentElement).fontSize) >= 20
+    const unpinned = headHeight + bannerHeight + footHeight + (enlarged ? 16 : 0) > windowHeight * (enlarged ? 0.42 : 0.5)
 
     // One function for the life of the sheet: a new one on every drawing would report the panel gone and back each time.
     const setPanel = useCallback(

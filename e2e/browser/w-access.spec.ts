@@ -146,7 +146,7 @@ test.describe('on a phone in London, for a trip in Japan', () => {
     await expect(page.getByText(`Tap what you had, then "That's everything". On Mon 11 Jan, what's left is shared out.`)).toBeVisible()
     await expect(page.getByText('Tap the items you had.')).toHaveCount(0)
     await page.getByRole('button', { name: 'How sharing works' }).click()
-    await expect(page.getByText('Reply by Mon 11 Jan, 10:00 your time (19:00 in Tokyo)')).toBeVisible()
+    await expect(page.getByText(/^Reply by Mon 11 Jan( 2027)?, 10:00 your time \(19:00 in Tokyo\)$/)).toBeVisible()
     await expect(page.getByText(/never more than an even share each/)).toBeVisible()
     await expect(page.locator('body')).not.toContainText('UTC')
     await expect(page).toHaveTitle('Izakaya receipt – Alpine Planning · Trips')

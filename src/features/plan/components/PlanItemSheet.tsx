@@ -1,3 +1,4 @@
+import { PriceByParts } from '../../decisions/components/PriceByParts'
 import { MetaText } from '../../../components/ui/MetaText'
 import { datesUndecided } from '../../../lib/tripDates'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
@@ -7,7 +8,7 @@ import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Modal, ActionRow, Badge, Button, Icon, PriceTag, SelectionAvatars, useToast, type IconName } from '../../../components/ui'
+import { Modal, ActionRow, Badge, Button, Icon, SelectionAvatars, useToast, type IconName } from '../../../components/ui'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { useSections, useVotes, useDeleteOption } from '../../../lib/queries/usePlanning'
 import { useTimeline, useDeleteTimelineEvent } from '../../../lib/queries/useTimeline'
@@ -359,17 +360,7 @@ export function PlanItemSheet({
 
           {(price || item.booking || reference) && (
             <Fact icon="cash" label="Cost">
-              {price && (
-                <>
-                  {/* The basis is drawn here, part by part, so that no line starts or ends with a dot. */}
-                  <PriceTag price={{ ...price, basisLine: '' }} size="detail" />
-                  {price.basisLine && (
-                    <p className="text-meta text-[var(--text-muted)]">
-                      <MetaText text={price.basisLine} />
-                    </p>
-                  )}
-                </>
-              )}
+              {price && <PriceByParts price={price} size="detail" />}
               {item.booking && (
                 <div className="text-meta text-[var(--text-secondary)]">
                   {item.booking.amount != null && (

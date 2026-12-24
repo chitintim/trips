@@ -1,3 +1,4 @@
+import { PriceByParts } from './PriceByParts'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Input, OptionCard, PriceTag, Select, SelectionAvatars, useToast, CheckRow } from '../../../components/ui'
@@ -104,7 +105,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
     if (!option) return null
     if (renderPrice) return renderPrice(option, section)
     const p = priceOf(option)
-    return p ? <PriceTag price={p} /> : null
+    return p ? <PriceByParts price={p} /> : null
   }
 
   // The price as it goes into the option's spoken name. A caller that draws its own price says it in its own way.

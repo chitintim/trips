@@ -12,6 +12,7 @@ import { formatDateRange, formatDay, isYmd } from '../../lib/time'
 import { useSubmitGuard } from '../../lib/submitGuard'
 import { acceptInvitation, InvitationRefused } from './lib/acceptInvitation'
 import { invitationMessage } from './lib/plainText'
+import { CONTACTS_LOCKED } from '../../lib/contactsLocked'
 import { clearPendingSignup, readPendingSignup } from './lib/finalizeSignup'
 import { useRefreshIfStale } from './lib/useRefreshIfStale'
 import { PublicShell } from './PublicShell'
@@ -225,7 +226,11 @@ export function JoinTrip() {
             <ul className="space-y-1 border-t border-[var(--border-subtle)] pt-3 text-meta text-[var(--text-secondary)]">
               <li>Joining doesn't say you're coming. You answer that next.</li>
               <li>Free, and nothing to install.</li>
-              <li>People on this trip can see your name and picture. Organisers can also see your email address.</li>
+              <li>
+                {CONTACTS_LOCKED
+                  ? 'People on this trip can see your name and picture. Organisers can see your email address.'
+                  : 'People on this trip can see your name, picture and email address.'}
+              </li>
             </ul>
           )}
 

@@ -229,5 +229,8 @@ test('the link from an email opens Emails and reminders; the switch says what it
   await page.getByRole('button', { name: 'What others can see' }).click()
   const seen = page.getByRole('dialog', { name: 'What others can see' })
   await expect(seen.getByText('Your part of expenses')).toBeVisible()
+  // Until the column lockdown is applied (lib/contactsLocked) people on your trips can read your address, and the list says so.
+  await expect(seen.getByText('Your name, picture and email address')).toBeVisible()
+  await expect(seen.getByText(/Organisers of your trips/)).toHaveCount(0)
   await fitsEverywhere(page)
 })

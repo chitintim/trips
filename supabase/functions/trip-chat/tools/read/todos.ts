@@ -9,7 +9,8 @@ import { boundedResult } from './budget.ts'
 import type { ToolCtx, ToolModule } from '../types.ts'
 import { computeInfo, computeTodos, computeWaitingOn, personalTodos } from '../../../_shared/todos/computeTodos.ts'
 import { todoHref } from '../../../_shared/todos/copy.ts'
-import type { Todo, TodoKind } from '../../../_shared/todos/types.ts'
+import type { Todo, TodoKind, TripSnapshot } from '../../../_shared/todos/types.ts'
+import { datesUndecided } from '../../../_shared/tripDates.ts'
 import { S, dateWords, failed, loadSnapshot, nameOf, readTool, uuidArg, z } from './shared.ts'
 import { wrap } from './questions.ts'
 import { refuse } from '../types.ts'
@@ -66,10 +67,28 @@ function titleOf(todo: Todo): string {
   return MEMBER_TEXT_KINDS.has(todo.kind) ? wrap(todo.title) : todo.title
 }
 
+/**
+ * While the trip's dates are a placeholder, a due date worked out from them (travel details, a "before the trip" to-do) is not given to the model, and
+ * nothing is "overdue" by it. The engine itself keeps the dates: it needs them for the trip's stage.
+ */
+function dueWithheld(ctx: ToolCtx, snapshot: TripSnapshot): (kind: TodoKind, entityId: string) => boolean {
+  if (!datesUndecided(ctx.trip)) return () => false
+  const beforeTrip = new Set(snapshot.actions.filter((a) => a.deadline_kind === 'before_trip').map((a) => a.id))
+  return (kind, entityId) => kind === 'travel' || (kind === 'task' && beforeTrip.has(entityId))
+}
+
+const undated = <T extends { kind: TodoKind; entityId: string }>(items: T[], withheld: ReturnType<typeof dueWithheld>): T[] =>
+  items.map((t) => {
+    if (!withheld(t.kind, t.entityId)) return t
+    // the line under a task repeats the date ("You · due 19 Jan"): keep who, drop the rest
+    const subtitle = (t as { subtitle?: string }).subtitle
+    return { ...t, due: null, overdue: false, ...(subtitle ? { subtitle: subtitle.split(' · ')[0] } : {}) }
+  })
+
 async function myTodos(ctx: ToolCtx) {
   const snapshot = await loadSnapshot(ctx)
   if (!snapshot) return null
-  const todos = computeTodos(snapshot, ctx.userId, ctx.now)
+  const todos = undated(computeTodos(snapshot, ctx.userId, ctx.now), dueWithheld(ctx, snapshot))
   return { snapshot, todos }
 }
 
@@ -159,7 +178,16 @@ export const getWaitingOnTool: ToolModule = readTool({
     }
     const snapshot = await loadSnapshot(ctx)
     if (!snapshot) return failed()
-    const waiting = computeWaitingOn(snapshot, ctx.now)
+    const computed = computeWaitingOn(snapshot, ctx.now)
+    const withheld = dueWithheld(ctx, snapshot)
+    const waiting = {
+      ...computed,
+      byItem: undated(computed.byItem, withheld),
+      byPerson: computed.byPerson.map((p) => {
+        const todos = undated(p.todos, withheld)
+        return { ...p, todos, overdueCount: todos.filter((t) => t.overdue).length }
+      }),
+    }
     if (question_id) {
       const item = waiting.byItem.find((i) => i.kind === 'answer' && i.entityId === question_id)
       return {

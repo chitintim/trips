@@ -15,7 +15,7 @@ export interface SettlementFeedRowProps {
 
 /**
  * A payment between people, as a row among the day's expenses (it is not spending). A 'marked_paid' one (not yet confirmed by
- * the receiver) says it is waiting: hiding it would invite paying twice.
+ * the receiver) says it is not confirmed yet: hiding it would invite paying twice.
  */
 export function SettlementFeedRow({ settlement, participantsByUserId, baseCurrency, currentUserId, canManage = false }: SettlementFeedRowProps) {
   const nameOf = (userId: string): string => {
@@ -28,13 +28,12 @@ export function SettlementFeedRow({ settlement, participantsByUserId, baseCurren
   const involvesViewer = currentUserId === settlement.from_user_id || currentUserId === settlement.to_user_id
   // A memo is a note between payer and payee (and whoever runs the trip), not a group announcement.
   const memo = involvesViewer || canManage ? settlement.notes : null
-  const waiting = !pending ? null : currentUserId === settlement.to_user_id ? 'Waiting for you to confirm' : `Waiting for ${nameOf(settlement.to_user_id)} to confirm`
 
   return (
     <Row
       leading={<Icon name="swap" label="Payment" />}
-      title={`${nameOf(settlement.from_user_id)} paid ${currentUserId === settlement.to_user_id ? 'you' : nameOf(settlement.to_user_id)}`}
-      meta={[waiting ?? 'Payment', memo].filter(Boolean).join(' · ')}
+      title={`${nameOf(settlement.from_user_id)} ${pending ? 'sent' : 'paid'} ${currentUserId === settlement.to_user_id ? 'you' : nameOf(settlement.to_user_id)}`}
+      meta={[pending ? 'Not confirmed yet' : 'Payment', memo].filter(Boolean).join(' · ')}
       trailing={formatMoney(settlement.amount, settlement.currency || baseCurrency)}
     />
   )

@@ -5,6 +5,9 @@ export function focusOn(el: HTMLElement | null | undefined): void {
   if (!el) return
   if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
   el.focus({ preventScroll: true })
+  // Moved somewhere nobody can see is as good as lost: where the whole of it is off the screen, it is brought to the middle.
+  const box = el.getBoundingClientRect()
+  if (box.height > 0 && (box.bottom <= 0 || box.top >= window.innerHeight)) el.scrollIntoView({ block: 'center', behavior: 'auto' })
 }
 
 /** How a scroll the app makes itself moves: not at all for somebody who asked for less motion. */

@@ -73,7 +73,7 @@ export async function verifyNudge(
       const money = `${s.currency ?? ''} ${s.amount}`.trim()
       if (s.status === 'suggested' && s.from_user_id === targetUserId) return { detail: `They have an unpaid payment of ${money}.` }
       if (s.status === 'marked_paid' && s.to_user_id === targetUserId && !s.receipt_disputed_at) return { detail: `Someone says they have paid them ${money}, and they have not yet confirmed it arrived.` }
-      if (s.status === 'marked_paid' && s.from_user_id === targetUserId && s.receipt_disputed_at) return { detail: `They marked a payment of ${money} as paid, and the person it went to says it has not arrived.` }
+      if (s.status === 'marked_paid' && s.from_user_id === targetUserId && s.receipt_disputed_at) return { detail: `They sent ${money}, and the person it went to says it has not arrived.` }
       throw new ValidationError(NOT_WAITING)
     }
     case 'unclaimed_items': {

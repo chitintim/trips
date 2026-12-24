@@ -24,7 +24,7 @@ export interface DuplicatePaymentsNoticeProps {
 
 const maybeTwoLine = (payer: string) => `These are probably two separate payments: the second was asked for after the first was written down. Check with ${payer} before taking one off.`
 
-const STATUS_LABELS: Record<string, string> = { marked_paid: 'marked paid', confirmed: 'confirmed' }
+const STATUS_LABELS: Record<string, string> = { marked_paid: 'not confirmed yet', confirmed: 'received' }
 
 function formatDate(iso: string | null | undefined): string {
   return iso ? `${formatDateTime(iso, deviceZone())} (your time)` : 'unknown date'
@@ -83,7 +83,7 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
         // Earliest removable row by default (rows are oldest first); the organiser can pick the other.
         const selectedId = chosen[g.key] ?? removableRows[0]?.id ?? ''
         const counted = countedOnceLine(g, baseCurrency, viewerId, shortNameOf)
-        const heading = <MetaText parts={[`${nameOf(g.from)} paid ${nameOf(g.to)}`, formatMoney(g.amount, g.currency)]} />
+        const heading = <MetaText parts={[`${nameOf(g.from)} ${g.rows.some((r) => r.status === 'marked_paid') ? 'sent' : 'paid'} ${nameOf(g.to)}`, formatMoney(g.amount, g.currency)]} />
         const receiver = shortNameOf(g.to)
         const rows = g.rows.map((r) => ({ r, when: `Recorded ${formatDate(r.created_at)}`, status: STATUS_LABELS[r.status] ?? r.status }))
         return (

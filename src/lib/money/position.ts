@@ -103,12 +103,35 @@ export function positions({ expenses, settlements, participantIds, baseCurrency,
 }
 
 /**
- * The people who owe anything only because of money waiting for their confirmation (review 143 item 2): below zero now, and not below zero with the
- * waiting payments left out altogether. NOTHING is offered to, or asked of, one of them anywhere: Settle up, Today, the to-dos, reminder emails and
- * the assistant all ask this. A debt that stood before the waiting money is asked for as usual (141 M1).
+ * For each person who owes anything, the most of it that may be carried to another trip, in minor units: the smaller of what they owe by the position and
+ * what they would owe with the waiting payments made TO them left out, everything else counted as the position counts it (their own sent payments
+ * included); never below zero. So money somebody else says they sent them, not yet confirmed, is never turned into a debt on another trip. The database's
+ * twin is _carry_owed_minor (the carry-over guard); shared cases in supabase/functions/_shared/money/heldCases.json.
+ */
+export function carryableDebts(input: PositionInput): Map<string, number> {
+  const most = new Map<string, number>()
+  for (const [id, minor] of positions(input)) {
+    if (minor >= 0) continue
+    const without = input.settlements.filter((s) => !(s.status === 'marked_paid' && s.to_user_id === id))
+    const before = without.length < input.settlements.length ? (positions({ ...input, settlements: without }).get(id) ?? 0) : minor
+    most.set(id, Math.max(0, Math.min(-minor, -before)))
+  }
+  return most
+}
+
+/**
+ * The people who owe anything only because of money somebody else says they sent them, not yet confirmed (review 143 item 2, corrected by money review
+ * S1): below zero now, and not below zero with the waiting payments made TO them left out, that is, nothing of what they owe could be carried. NOTHING is
+ * offered to, or asked of, one of them anywhere: Settle up, Today, the to-dos, reminder emails and the assistant all ask this, and the database's twin is
+ * my_pay_held. A debt that stands without that money is asked for as usual, in full (141 M1).
  */
 export function heldPayers(input: PositionInput): Set<string> {
-  const now = positions(input)
-  const before = positions({ ...input, settlements: input.settlements.filter((s) => s.status !== 'marked_paid') })
-  return new Set([...now].filter(([id, minor]) => minor < 0 && (before.get(id) ?? 0) >= 0).map(([id]) => id))
+  return new Set([...carryableDebts(input)].filter(([, most]) => most === 0).map(([id]) => id))
+}
+
+/** The payments somebody says they sent `userId` that are not confirmed and that the figure counts (a look-alike pair once), in the trip's currency. */
+export function receivedWaiting<S extends { to_user_id: string; status: string | null }>(settlements: ReadonlyArray<S>, userId: string, baseCurrency: string): S[] {
+  // (the to-do engine's rows carry fewer columns than a full one; the count reads none of the missing ones)
+  const counted = countWaiting([...settlements] as unknown as Settlement[], baseCurrency)
+  return settlements.filter((s, i) => s.to_user_id === userId && counted[i]!.status !== s.status)
 }

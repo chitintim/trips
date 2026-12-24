@@ -8,7 +8,8 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../../lib/supabase'
 import { fetchSettlementCarryovers, type Settlement } from '../../../lib/queries/useSettlements'
 import { isEligibleCarryoverSourceTrip } from './carryoverDedupe'
-import { carryOffers } from './carryOffers'
+import { carryOffersFor, type CarryRefusal } from './carryOffers'
+import { isDeletedMember } from '../../../lib/deletedMember'
 import { fromMinorUnits } from '../../../lib/money/minorUnits'
 import type { ExpenseWithDetails, ExpenseLineItem, ExpenseItemClaim } from '../../../lib/queries/useExpenses'
 import type { Tables } from '../../../types/database.types'
@@ -22,6 +23,8 @@ export interface CarryoverCandidate {
   /** Positive: the other user owes the current user; negative: current user owes the other user. Base currency of the SOURCE trip. Already net of everything settled, sent or carried elsewhere. */
   netAmount: number
   currency: string
+  /** Why the database would refuse this from the current user; null = it can be added. A screen says it and offers no button. */
+  refused: CarryRefusal | null
 }
 
 type ClaimWithUser = ExpenseItemClaim & { user: Pick<User, 'id' | 'full_name' | 'avatar_url' | 'avatar_data'> }
@@ -35,20 +38,22 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
       if (!currentTripId || !currentUserId) return []
 
       const [{ data: currentParticipants }, { data: currentTripRow }] = await Promise.all([
-        supabase.from('trip_participants').select('user_id').eq('trip_id', currentTripId).eq('active', true),
+        supabase.from('trip_participants').select('user_id, role').eq('trip_id', currentTripId).eq('active', true),
         supabase.from('trips').select('base_currency').eq('id', currentTripId).single(),
       ])
       const currentTripUserIds = new Set((currentParticipants || []).map((p) => p.user_id))
       const targetBaseCurrency = currentTripRow?.base_currency
       if (!targetBaseCurrency) return []
+      const organises = (rows: ReadonlyArray<{ user_id: string; role?: string | null }> | null) => !!rows?.some((p) => p.user_id === currentUserId && p.role === 'organizer')
+      const organisesHere = organises(currentParticipants)
 
       const { data: myOtherTripRows } = await supabase
         .from('trip_participants')
-        .select('trip_id, trips!inner(id, name, status, base_currency, settlement_snapshot)')
+        .select('trip_id, trips!inner(id, name, status, base_currency, settlement_snapshot, archived_at)')
         .eq('user_id', currentUserId)
         .neq('trip_id', currentTripId)
 
-      type TripRow = Pick<Tables<'trips'>, 'id' | 'name' | 'status' | 'base_currency' | 'settlement_snapshot'>
+      type TripRow = Pick<Tables<'trips'>, 'id' | 'name' | 'status' | 'base_currency' | 'settlement_snapshot'> & { archived_at?: string | null }
       const otherTrips = ((myOtherTripRows || []) as unknown as Array<{ trip_id: string; trips: TripRow }>)
         .map((r) => r.trips)
         // Completed AND same base currency as the target trip -- carryovers
@@ -61,7 +66,7 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
       for (const trip of otherTrips) {
         const { data: participants } = await supabase
           .from('trip_participants')
-          .select('user_id, user:user_id (full_name)')
+          .select('user_id, role, user:user_id (full_name, deleted_at)')
           .eq('trip_id', trip.id)
           .eq('active', true)
 
@@ -112,7 +117,7 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
           expected_participants: [],
         }))
 
-        const offers = carryOffers(
+        const offers = carryOffersFor(
           {
             expenses,
             settlements: (settlementsRes.data || []) as unknown as Settlement[],
@@ -121,11 +126,17 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
             baseCurrency: trip.base_currency,
             frozen: !!trip.settlement_snapshot,
           },
-          currentUserId
+          currentUserId,
+          {
+            organisesHere,
+            organisesSource: organises(participants),
+            sourceArchived: !!trip.archived_at,
+            deleted: new Set((participants || []).filter((p) => isDeletedMember(p as never)).map((p) => p.user_id)),
+          }
         )
         for (const other of sharedParticipants) {
-          const openMinor = offers.get(other.user_id)
-          if (!openMinor) continue
+          const offer = offers.get(other.user_id)
+          if (!offer?.minor) continue
 
           const userInfo = (other as unknown as { user: { full_name: string | null } }).user
           candidates.push({
@@ -133,8 +144,9 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
             sourceTripName: trip.name,
             otherUserId: other.user_id,
             otherUserName: userInfo?.full_name || 'Someone',
-            netAmount: fromMinorUnits(openMinor, trip.base_currency),
+            netAmount: fromMinorUnits(offer.minor, trip.base_currency),
             currency: trip.base_currency,
+            refused: offer.refused,
           })
         }
       }

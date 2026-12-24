@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Card, Disclosure, Note, Row, Section, Skeleton, useToast } from '../../../components/ui'
 import { loadView } from '../../../lib/queries/loadView'
+import { useOnline } from '../../../lib/useOnline'
+import { useSavedCopyAt } from '../../../lib/offline/savedCopy'
 import { LookAlikeCard } from './view/LookAlikeCard'
 import { lookAlikeCards, receiverWords } from './confirmPayments'
 import { heldPayers } from './heldPayments'
@@ -94,6 +96,7 @@ import { SuggestedRows } from './view/SuggestedRows'
 import { ClosingCard } from './view/ClosingCard'
 import { FreezeSection, FrozenSection } from './view/FreezeSection'
 import { FreezeStep } from './view/FreezeStep'
+import { WaitingListed } from './view/WaitingListed'
 import { freezeListKey } from './view/freezeList'
 import { CarriedOver, OtherTripsDisclosure } from './view/OtherTrips'
 import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, downloadCsv } from '../lib/csvExport'
@@ -273,9 +276,12 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { current: currentSettlements, fromLastFreeze } = useMemo(() => partitionStaleSuggested(settlements, isFrozen), [settlements, isFrozen])
 
   const settleAllList = useMemo(
-    () => buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency),
+    () => {
+      const notAsked = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen })
+      return buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, notAsked)
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settlements, trip.base_currency, people]
+    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen]
   )
   const onBehalfRecords = useMemo(() => onBehalfRecordsBySettlement(activityEntries), [activityEntries])
   // Who may legitimately have asked for a receipt: active organizers and the trip creator (the payer is checked per payment).
@@ -542,6 +548,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   )
   const payees = payeesQuery.data
   const payeesFailed = loadView(payeesQuery) === 'failed'
+  const online = useOnline()
+  const savedAt = useSavedCopyAt()
+  const noSignal = !online || savedAt !== null
 
   const handleFoldInCarryover = async (candidate: (typeof carryoverCandidates)[number]) => {
     if (!user) return
@@ -607,7 +616,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   /** The pay buttons for something I owe: a frozen payment row, or a suggestion not yet frozen. */
   const payPanel = (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => {
     if (!user || archived || settleOff) return null
-    if (!payees) return payeesFailed ? <p className="text-meta text-[var(--text-muted)]">Their payment details couldn't be loaded.</p> : null
+    if (!payees) return payeesFailed && !noSignal ? <p className="text-meta text-[var(--text-muted)]">Their payment details couldn't be loaded.</p> : null
     return (
       <PayOptions
         payee={payees[toUserId] ?? EMPTY_PAYEE}
@@ -760,7 +769,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       focusOn(question)
     }, 50)
   }
-  const suggestedNowMinor = isFrozen ? undefined : (toUserId: string) => suggested.filter((t) => t.from === user?.id && t.to === toUserId).reduce((sum, t) => sum + toMinorUnits(t.amount, trip.base_currency), 0)
+  const suggestedNowMinor = isFrozen ? undefined : (toUserId: string) => offered.filter((t) => t.from === user?.id && t.to === toUserId).reduce((sum, t) => sum + toMinorUnits(t.amount, trip.base_currency), 0)
 
   const freezeBlocked = freezeBlockedByDuplicates > 0 || freezeBlockedByDisputes || freezeBlockedByMissingRates
   const showFreeze = !settleOff && !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
@@ -974,7 +983,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           <p className="text-body font-semibold text-[var(--text-primary)]">Everyone is all square</p>
           <p className="text-meta text-[var(--text-muted)]">
             {currentSettlements.some((s) => s.status === 'marked_paid')
-              ? 'Everything owed has been paid. Some payments are waiting to be confirmed.'
+              ? 'Everything owed has been sent. Some payments are not confirmed yet.'
               : 'Nobody owes anybody anything right now.'}
           </p>
         </Card>
@@ -1023,6 +1032,15 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </Section>
       )}
 
+      {isFrozen && (
+        <WaitingListed
+          rows={currentSettlements.filter((s) => s.status === 'suggested' && held.has(s.from_user_id))}
+          viewerId={user?.id}
+          nameOf={firstName}
+          settlements={settlements}
+        />
+      )}
+
       {fromLastFreeze.length > 0 && (
         <p className="text-meta text-[var(--text-muted)]" role="status">
           {PREVIOUS_FREEZE_LABEL}
@@ -1047,6 +1065,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         carryovers={carryovers}
         excluded={carryoverPartition}
         viewerId={user?.id}
+        held={!!user && held.has(user.id)}
         nameOf={(id) => nameById[id] ?? 'Someone'}
       />
 
@@ -1058,7 +1077,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           title="My payment details"
           meta={
             !payees ? (
-              payeesFailed ? "Couldn't load your payment details." : <Skeleton variant="text" lines={1} width={160} className="py-1" />
+              noSignal ? "Payment details aren't kept on this phone. They show when you're back online." : payeesFailed ? "Couldn't load your payment details." : <Skeleton variant="text" lines={1} width={160} className="py-1" />
             ) : myDetails.length === 0 ? (
               'Add these so people know how to pay you.'
             ) : (
@@ -1072,8 +1091,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
               </>
             )
           }
-          onClick={archived ? undefined : () => setPaymentDetailsOpen(true)}
-          aria-haspopup={archived ? undefined : 'dialog'}
+          onClick={archived || (!payees && noSignal) ? undefined : () => setPaymentDetailsOpen(true)}
+          aria-haspopup={archived || (!payees && noSignal) ? undefined : 'dialog'}
         />
         {!moneyLocked && carryoverCandidates.length > 0 && (
           <OtherTripsDisclosure candidates={carryoverCandidates} canFold={isTripOrganizer && !settleOff} folding={createCarryover.isPending} onFold={handleFoldInCarryover} />
@@ -1113,6 +1132,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           viewerId={user?.id}
           nameOf={shortNameOf}
           freezing={isFreezing}
+          held={held}
+          settlements={settlements}
           blocked={freezeBlockedByMissingRates ? missingRatesMessage(missingRateCount) : freezeBlockedByDuplicates ? freezeBlockedByLookAlikes(freezeBlockedByDuplicates) : freezeBlockedByDisputes ? DISPUTED_PAYMENT_PAUSE : null}
           onFreeze={handleFreeze}
         />

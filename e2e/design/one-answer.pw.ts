@@ -21,7 +21,8 @@ const NAME: Record<Who, string> = { priya: 'Priya', olivia: 'Olivia' }
 const other = (who: Who): Who => (who === 'priya' ? 'olivia' : 'priya')
 
 interface Answer {
-  says: 'owes' | 'owed' | 'square'
+  /** `held`: owes only because of money not yet confirmed; the amount is what somebody says they sent. */
+  says: 'owes' | 'owed' | 'square' | 'held'
   amount: string
   person?: string
 }
@@ -31,6 +32,7 @@ const MONEY = String.raw`£([\d,]+(?:\.\d\d)?)`
 const pounds = (text: string) => `£${text.includes('.') ? text : `${text}.00`}`
 /** The headline words of the app, wherever they are written. The first that matches is the answer of that text. */
 const HEADLINES: Array<[RegExp, Answer['says']]> = [
+  [new RegExp(`\\w+ says they sent you ${MONEY}`), 'held'],
   [new RegExp(`You've sent ${MONEY} more than you owe`), 'owed'],
   [new RegExp(`You've sent ${MONEY} too much`), 'owed'],
   [new RegExp(`[Yy]ou(?:'re| are) owed ${MONEY}`), 'owed'],
@@ -81,7 +83,7 @@ async function read(page: Page, mock: MockBackend, c: Case, who: Who): Promise<R
   await go(page, mock, `${J}/money`)
   const money = await lines(page.locator('main'))
   // Above the list: the cards of payments to confirm come first and name other sums, so from the headline on.
-  const head = /(You owe|You're owed|You've sent|All square).*?(?= Settle up| Open Settle up| How this adds up)/.exec(money)
+  const head = /(\w+ says they sent you|You owe|You're owed|You've sent|All square).*?(?= Settle up| Open Settle up| How this adds up)/.exec(money)
   expect(head, money.slice(0, 600)).not.toBeNull()
   put('money', headline(head![0], 'Money'), head![0])
 

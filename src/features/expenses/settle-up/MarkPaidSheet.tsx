@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, SheetForm, Input, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
+import { Button, Modal, SheetForm, Input, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useUpdateSettlementStatus, type Settlement } from '../../../lib/queries/useSettlements'
 import { todayLocal } from '../../../lib/localDate'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { buildMarkPaidDetails } from './paymentPayloads'
+import { useHeldAsk } from './useHeldAsk'
 
 export interface MarkPaidSheetProps {
   isOpen: boolean
@@ -40,6 +41,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   const { showToast } = useToast()
   const updateStatus = useUpdateSettlementStatus(tripId)
   const logTypedActivity = useTripActivityLog(tripId)
+  const notAsked = useHeldAsk(tripId, settlement?.from_user_id)
 
   const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }) // copy-ok: the name of a way to pay
   const [method, setMethod] = useState(initial.current.method)
@@ -78,6 +80,20 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
 
   if (!settlement) return null
 
+  // They owe only because of money not yet confirmed: there is nothing to mark as paid, whatever opened this.
+  if (notAsked) {
+    return (
+      <Modal isOpen={isOpen} onClose={onClose} title="Nothing to pay yet" size="sm">
+        <div className="space-y-4">
+          <p className="text-body text-[var(--text-primary)]">{notAsked}</p>
+          <Button variant="secondary" fullWidth onClick={onClose}>
+            Close
+          </Button>
+        </div>
+      </Modal>
+    )
+  }
+
   const resolvedMethod = method === 'Other' ? customMethod.trim() : method
 
   // The row this sheet targets is the thing that transitions (never a new
@@ -103,7 +119,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
             verb: 'settlement_marked_paid',
             entity: { type: 'settlement', id: settlement.id, label: `You → ${toName}` }, // design-ok: the activity log's wording
           })
-          showToast({ type: 'success', message: `Marked as paid — waiting for ${toName} to confirm.` })
+          showToast({ type: 'success', message: `Recorded, not confirmed yet. ${toName} is asked to confirm it.` })
           onClose()
         },
         onError: (err) => {
@@ -120,7 +136,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         onSubmit={handleSave}
         submitLabel="Mark as paid"
         pending={updateStatus.isPending}
-        blocked={alreadyMarked ? { text: 'This payment is already marked as paid.' } : null}
+        blocked={alreadyMarked ? { text: 'This payment is already recorded.' } : null}
         missing={
           method === 'Other' && !customMethod.trim()
             ? { text: 'Name the method.', field: 'mark-paid-method' }

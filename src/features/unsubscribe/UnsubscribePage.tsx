@@ -10,7 +10,7 @@ import { EMAIL_WORDS } from '../account/lib/emailWords'
 import { useUnsubscribe, type UnsubscribeState } from './useUnsubscribe'
 
 /** What is still sent once reminders alone are stopped, for a server that does not say (`stillComes`). */
-const STILL_SENT = 'Still sent: somebody paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.'
+const STILL_SENT = 'Still sent: somebody says they sent you money, a receipt to fill in, a place offered to you. Sign-in emails always come.'
 /** The server's `stillComes` when the link leaves nothing but these. */
 const ONLY_SIGN_IN = 'Sign-in emails always come.'
 

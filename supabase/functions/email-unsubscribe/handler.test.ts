@@ -49,7 +49,7 @@ Deno.test('the page asks first ("check" changes nothing), then stops and resumes
   }
   const { stillComes: still, ...first } = await ask('check')
   assertEquals(first, { ok: true, state: 'confirm', scope: 'trip', tripName: 'Japan <b>2027</b>', split: true })
-  assert(still.includes('somebody says they paid you'))
+  assert(still.includes('somebody says they sent you money'))
   assertEquals(calls, [])
   assertEquals((await ask('stop')).state, 'stopped')
   assertEquals((await ask('resume')).state, 'resumed')
@@ -102,7 +102,7 @@ Deno.test('every answer says what still comes, for each scope and switch', async
     const res = await handleUnsubscribe(json({ t, action: 'stop' }), deps(fakeStore({ choices: () => Promise.resolve(now) }).store))
     return (await res.json()).stillComes as string
   }
-  assertEquals(await still('all', { reminders: false, personal: true }), 'Emails still come when somebody says they paid you, when there is a receipt to fill in and when a place is offered to you. Sign-in emails always come.')
+  assertEquals(await still('all', { reminders: false, personal: true }), 'Emails still come when somebody says they sent you money, when there is a receipt to fill in and when a place is offered to you. Sign-in emails always come.')
   assertEquals(await still('all', { reminders: false, personal: false }), 'Sign-in emails always come.')
   assertEquals(await still('all', { reminders: false, personal: null }), 'Sign-in emails always come.') // before the second switch
   assertEquals(await still('personal', { reminders: true, personal: false }), 'Reminder emails still come, one a day at most. Sign-in emails always come.')
@@ -158,5 +158,5 @@ Deno.test('an old "all" link stops everything; a new reminder link stops reminde
   // what the page is told still comes, before anything is pressed: nothing but sign-in for the old link
   const ask = async (t: string) => (await (await handleUnsubscribe(json({ t, action: 'check' }), deps(fakeStore().store))).json()).stillComes as string
   assertEquals(await ask(old), 'Sign-in emails always come.')
-  assert((await ask(reminders)).includes('somebody says they paid you'))
+  assert((await ask(reminders)).includes('somebody says they sent you money'))
 })

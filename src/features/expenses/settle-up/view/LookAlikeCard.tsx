@@ -46,6 +46,12 @@ export function LookAlikeCard({ tripId, group, payerName, receiverName, primary,
   const all = fromMinorUnits(toMinorUnits(group.amount, group.currency) * n, group.currency)
   const someReceived = group.rows.some((r) => r.status === 'confirmed')
 
+  /** What was recorded, said once (the card is gone by then, and the heading it leaves may read as before). */
+  const recorded: Record<LookAlikeAnswer, string> = {
+    all: n === 2 ? 'Recorded: two arrived' : `Recorded: all ${n} arrived`,
+    one: 'Recorded: only one arrived',
+    none: n === 2 ? 'Recorded: neither has arrived' : 'Recorded: none have arrived',
+  }
   const answer = async (choice: LookAlikeAnswer) => {
     if (running.current) return
     running.current = true
@@ -62,6 +68,7 @@ export function LookAlikeCard({ tripId, group, payerName, receiverName, primary,
           return
         }
       }
+      showToast({ type: 'success', message: recorded[choice] })
     } finally {
       // read again whatever happened, so that what somebody else did in between is what is drawn (Money reads its payments with the expenses)
       await Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.settlements(tripId) }), queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })])

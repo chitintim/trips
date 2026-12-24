@@ -8,14 +8,23 @@ const db = vi.hoisted(() => ({
   carryovers: [] as Record<string, unknown>[],
   expenses: null as Record<string, unknown>[] | null,
   people: ['me', 'sam'],
+  // who organises which trip, and the source trip's state
+  organises: [] as string[],
+  source: {} as Record<string, unknown>,
+  deleted: [] as string[],
 }))
 
 vi.mock('../../../lib/supabase', () => {
   const rows = (table: string, filters: Record<string, unknown>) => {
     if (table === 'trips') return 'in:id' in filters ? [{ id: 'old', base_currency: 'GBP' }, { id: 'now', base_currency: 'GBP' }] : { base_currency: 'GBP' }
     if (table === 'trip_participants') {
-      if (filters['neq:trip_id']) return [{ trip_id: 'old', trips: { id: 'old', name: 'Sicily', status: 'trip_completed', base_currency: 'GBP' } }]
-      return db.people.map((id) => ({ user_id: id, user: { full_name: id === 'sam' ? 'Sam Jones' : id } }))
+      if (filters['neq:trip_id']) return [{ trip_id: 'old', trips: { id: 'old', name: 'Sicily', status: 'trip_completed', base_currency: 'GBP', ...db.source } }]
+      const trip = filters['eq:trip_id'] as string
+      return db.people.map((id) => ({
+        user_id: id,
+        role: id === 'me' && db.organises.includes(trip) ? 'organizer' : 'participant',
+        user: { full_name: id === 'sam' ? 'Sam Jones' : id, deleted_at: db.deleted.includes(id) ? '2026-01-01' : null },
+      }))
     }
     // Sam paid £100 for the two of us: I owe Sam £50
     if (table === 'expenses' && db.expenses) return db.expenses
@@ -48,7 +57,9 @@ describe('money from other trips with a payment waiting to be confirmed', () => 
     ['part of it sent: only the rest', [waiting('me', 'sam', 20)], [-30]],
     // Sam would owe the £30 only because of money they have not confirmed: nothing is carried until they have (147 HP 1)
     ['more than it sent: the difference waits for their answer', [waiting('me', 'sam', 80)], []],
-    ['one in the other direction adds to it', [waiting('sam', 'me', 10)], [-60]],
+    // Sam's £10, not confirmed by me, would add to what I owe there: only the £50 that stands without it is carried
+    ['one in the other direction, not confirmed: not carried', [waiting('sam', 'me', 10)], [-50]],
+    ['one in the other direction, confirmed: carried too', [{ ...waiting('sam', 'me', 10), status: 'confirmed' }], [-60]],
   ])('%s', async (_name, settlements, expected) => {
     db.settlements = settlements as Record<string, unknown>[]
     db.carryovers = []
@@ -100,5 +111,27 @@ describe('a source trip that is all square', () => {
     expect(result.current.data).toEqual([])
     db.people = ['me', 'sam']
     db.expenses = null
+  })
+})
+
+// What the database would refuse from the person looking is said on the candidate (carryRefusal), so that no screen offers it.
+describe('who may bring a balance over', () => {
+  const listed = { id: 'l1', trip_id: 'old', from_user_id: 'me', to_user_id: 'sam', amount: 50, currency: 'GBP', status: 'suggested' }
+  const frozen = { settlement_snapshot: {} }
+  it.each([
+    ['organises this trip, open source', ['now'], {}, [], [], null],
+    ['does not organise this trip', ['old'], {}, [], [], 'not_organiser'],
+    ['frozen source, organises both', ['now', 'old'], frozen, [listed], [], null],
+    ['frozen source, organises only this trip', ['now'], frozen, [listed], [], 'source_frozen'],
+    ['frozen source, organises neither', [], frozen, [listed], [], 'source_frozen'],
+    ['frozen source with nothing listed to change', ['now'], frozen, [], [], null],
+    ['archived source', ['now', 'old'], { archived_at: '2026-01-01' }, [], [], 'source_archived'],
+    ['the other has deleted their account', ['now', 'old'], {}, [], ['sam'], 'account_deleted'],
+  ])('%s', async (_name, organises, source, settlements, deleted, refused) => {
+    Object.assign(db, { people: ['me', 'sam'], expenses: null, carryovers: [], organises, source, settlements, deleted })
+    const { result } = renderHookWithProviders(() => useCarryoverCandidates('now', 'me'))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect((result.current.data ?? []).map((c) => [c.netAmount, c.refused])).toEqual([[-50, refused]])
+    Object.assign(db, { organises: [], source: {}, deleted: [] })
   })
 })

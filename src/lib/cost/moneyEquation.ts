@@ -39,7 +39,7 @@ import { computeMoneyPosition, type MoneyPositionKind } from '../../features/exp
 import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
-import { countWaiting, findDuplicatePayments, positions } from '../money/position'
+import { countWaiting, findDuplicatePayments, heldPayers, positions } from '../money/position'
 import { positionWords, type LookAlike, type PositionWordsInput, type Waiting } from '../money/positionWords'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
@@ -110,12 +110,14 @@ export interface PositionHeadline {
   kind: PositionHeadlineKind
   /** The amount in the headline (0 for settled). */
   amount: number
-  /** "You owe £120" | "£120.00 sent, waiting for Sam to confirm" | "You're owed £84" | "Sam says they sent you £84.00" | "All square" (lib/money/positionWords). */
+  /** "You owe £120" | "£120.00 sent, waiting for Sam to confirm" | "You're owed £84" | "Sam says they sent you £84.00" (also to a held person) | "All square" (lib/money/positionWords). */
   text: string
   /** What the figure is made of while something is waiting ("That's the £100.00 you owed, less …"), else null. */
   why: string | null
   /** What happens next, for somebody with no card to act on, else null. */
   next: string | null
+  /** For somebody who owes with unconfirmed money coming in: that the figure counts it, to be checked before paying. */
+  check?: string
   /** The "amounts have changed since they were frozen" line, when the headline is not that line itself. */
   stale?: string | null
 }
@@ -158,6 +160,8 @@ export interface MoneyEquation {
   kind: MoneyPositionKind
   /** Where the person stands (lib/money/position, review 115): below zero = you owe, above = you are owed, waiting payments counted both ways. THE figure for every "owe" and "owed". */
   position: number
+  /** They owe only because of money not yet confirmed (`heldPayers`): nothing is asked of them anywhere. */
+  held: boolean
   /** What the ledger says before pending payments are considered (amount for 'owe' / 'owed', else 0). */
   ledgerAmount: number
   /** Debts / credits carried in from other trips, described as such. */
@@ -342,7 +346,9 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     minor: toMinorUnits(p.amount, baseCurrency),
     disputed: !!p.disputed,
   }))
+  const held = heldPayers({ expenses, settlements, participantIds: participantUserIds, baseCurrency, carryovers, frozen: input.frozen }).has(currentUserId)
   const wordsInput: PositionWordsInput = {
+    held,
     currency: baseCurrency,
     // without the waiting payments, so that what is printed adds up to the figure (also where old pennies were settled by a freeze)
     ledgerMinor: standsMinor - minorOf(sentRows) + minorOf(receivedRows),
@@ -351,7 +357,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     lookAlikes: alike,
   }
   const words = positionWords(wordsInput)
-  const said = { text: words.headline, why: words.why, next: words.next }
+  const said = { text: words.headline, why: words.why, next: words.next, ...(words.check ? { check: words.check } : {}) }
 
   let headline: PositionHeadline
   if (overpaid > 0) headline = { kind: 'overpaid', amount: overpaid, ...said }
@@ -403,6 +409,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     net,
     position: fromMinorUnits(standsMinor, baseCurrency),
     kind,
+    held,
     ledgerAmount,
     carriedOver,
     excludedForeign,

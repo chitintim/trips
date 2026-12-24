@@ -3,9 +3,10 @@
  * 1.4 and 1.6). Words and grouping only: the position comes from lib/money/position, the sentences from lib/money/positionWords.
  */
 import { toMinorUnits } from '../../../lib/money/minorUnits'
-import { findDuplicatePayments, positions, type DuplicatePaymentGroup, type PositionInput } from '../../../lib/money/position'
+import { findDuplicatePayments, heldPayers, positions, type DuplicatePaymentGroup, type PositionInput } from '../../../lib/money/position'
 import { confirmWords } from '../../../lib/money/positionWords'
 import type { Settlement } from '../../../lib/queries/useSettlements'
+import { HELD_CONFIRM } from '../lib/heldWords'
 
 export interface ReceiverWords {
   first: string | null
@@ -24,7 +25,11 @@ export function receiverWords(input: PositionInput & { me: string; payment: Sett
   const paymentMinor = toMinorUnits(payment.amount, trip.baseCurrency)
   // a payment received and waiting comes off what the receiver is owed: without it they stand that much higher
   const words = confirmWords({ sender, currency: trip.baseCurrency, paymentMinor, beforeMinor: now + paymentMinor, nowMinor: now, expectedNothing, canDispute })
-  return words.first || words.outcome ? words : null
+  if (!words.first && !words.outcome) return null
+  // With another unconfirmed payment waiting, "You already owed" would name money that nobody is asked for.
+  if (!heldPayers(trip).has(me)) return words
+  const outcome = words.outcome && !words.outcome.includes(HELD_CONFIRM) ? `${words.outcome} ${HELD_CONFIRM}` : words.outcome
+  return { ...words, first: words.first?.includes('You already owed') ? null : words.first, outcome }
 }
 
 /** The look-alike groups that ask `me` something: a payment of the group is waiting for me and I have not said it has not arrived. */

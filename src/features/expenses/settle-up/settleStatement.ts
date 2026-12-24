@@ -31,7 +31,7 @@ export function settleStatement(input: {
   if (!equation || !view) return { headline: null, lines: [], showSettled: paymentsDone }
   const showSettled = paymentsDone && view.square
   const kind = equation.headline.kind
-  if (frozen && paymentsDone && (kind === 'owe' || kind === 'owed')) {
+  if (frozen && paymentsDone && !view.held && (kind === 'owe' || kind === 'owed')) {
     const amount = formatMoney(equation.headline.amount, equation.currency, { mode: 'exact' })
     return {
       headline: kind === 'owed' ? `You're still owed ${amount}` : `You still owe ${amount}`,
@@ -40,6 +40,6 @@ export function settleStatement(input: {
     }
   }
   if (view.square) return { headline: 'All square', lines: view.why ? [view.why] : [], showSettled }
-  const lines = [...positionParagraphs(equation), view.why, view.next, view.stale].filter((l): l is string => !!l)
+  const lines = [...positionParagraphs(equation), view.why, view.next, view.check, view.stale, view.held?.note].filter((l): l is string => !!l)
   return { headline: view.headline, lines, showSettled }
 }

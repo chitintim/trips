@@ -10,7 +10,14 @@ DROP TRIGGER IF EXISTS zz_trim_carried_proposals ON public.settlement_carryovers
 DROP FUNCTION IF EXISTS public.trim_carried_proposals();
 DROP TRIGGER IF EXISTS zz_guard_carried_debt ON public.settlement_carryovers;
 DROP FUNCTION IF EXISTS public.guard_carried_debt();
+DROP FUNCTION IF EXISTS public._carry_owed_minor(uuid, uuid);
 DROP FUNCTION IF EXISTS public._trip_position_minor(uuid);
+DROP FUNCTION IF EXISTS public._trip_position_minor(uuid, uuid);
+DROP TRIGGER IF EXISTS a_carry_caller ON public.settlement_carryovers;
+DROP FUNCTION IF EXISTS public.guard_carry_caller();
+DROP TRIGGER IF EXISTS a_deleted_money_caller ON public.expense_splits;
+DROP TRIGGER IF EXISTS a_deleted_money_caller ON public.settlements;
+DROP FUNCTION IF EXISTS public.guard_deleted_money_caller();
 DROP FUNCTION IF EXISTS public._pair_owed_minor(uuid, uuid, uuid);
 DROP POLICY IF EXISTS "Participants of the source trip can view carried balances" ON public.settlement_carryovers;
 DROP TRIGGER IF EXISTS zz_three_decimal_base ON public.trips;

@@ -9,6 +9,9 @@ import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import { computeRemainingSuggestions } from './settleUpLogic'
 import { heldPayers } from './heldPayments'
+import { firstNames } from './firstNames'
+import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
+import { buildMoneyPositionView } from '../money-space/moneyPositionView'
 import { buildSettleUpPeople } from './settleUpPeople'
 import { inTripCurrencyMinor, tripForeignRates } from './foreignPaid'
 import { amountText as moneyText } from './pay/providers'
@@ -128,6 +131,12 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
     const held = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers })
     return both.filter((t) => (t.from === user.id || t.to === user.id) && !held.has(t.from))
   }, [user, expensesData, expenses, settlements, carryovers, baseCurrency, participants, allParticipants])
+  // For somebody who owes only because of money not yet confirmed: what there is to confirm, and that there is nothing to pay back yet.
+  const held = useMemo(() => {
+    if (!user || !expensesData || !settlements) return null
+    const equation = explainMoneyPosition({ expenses, settlements, carryovers, participantUserIds: participants.map((p) => p.user_id), currentUserId: user.id, baseCurrency, names: firstNames(allParticipants, participants) })
+    return buildMoneyPositionView(equation).held
+  }, [user, expensesData, expenses, settlements, carryovers, baseCurrency, participants, allParticipants])
   const suggestedFor = (otherId: string, direction: PaymentDirection) => {
     const t = mySuggestions.find((s) => s.simplify && (direction === 'i_paid' ? s.from === user?.id && s.to === otherId : s.to === user?.id && s.from === otherId))
     return t ? moneyText(toMinorUnits(t.amount, baseCurrency), baseCurrency) : ''
@@ -234,7 +243,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             return
           }
           const figures = overDebtFigures(err)
-          if (figures) setWarning(overDebtWarning(figures.owesMinor, baseCurrency, form.direction, name))
+          // "you owe" would name money a held person is not asked for
+          if (figures) setWarning(held && iPaid ? `${held.ask} Record it anyway if it is right.` : overDebtWarning(figures.owesMinor, baseCurrency, form.direction, name))
           else setError(recordPaymentErrorMessage(err))
         },
       }
@@ -338,6 +348,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             // a figure that was filled in for one way round is not carried to the other
             onChange={(direction) => patch(form.amountText === suggestedFor(form.otherUserId, form.direction) && form.amountText ? { direction, amountText: suggestedFor(form.otherUserId, direction) } : { direction })}
           />
+
+          {held && form.direction === 'i_paid' && <p className="text-body text-[var(--text-secondary)]">{`${held.said}. ${held.ask}`}</p>}
 
           <Select
             id="rec-person"

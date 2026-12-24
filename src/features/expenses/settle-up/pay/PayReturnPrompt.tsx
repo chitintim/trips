@@ -100,7 +100,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
   }
   const done = () => {
     leave()
-    showToast({ type: 'success', message: `Marked as paid — waiting for ${toName} to confirm.` })
+    showToast({ type: 'success', message: `Recorded, not confirmed yet. ${toName} is asked to confirm it.` })
     onDone?.()
   }
   const failed = (err: unknown, confirmOver: boolean) => {

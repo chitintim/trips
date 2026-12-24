@@ -86,7 +86,7 @@ describe('explainMoneyPosition: Sicily', () => {
     expect(eq.headline).toEqual({
       kind: 'sent_waiting',
       amount: 4698.61,
-      text: '£4,698.61 sent, waiting for Alex to confirm',
+      text: '£4,698.61 sent to Alex, not confirmed yet',
       why: "That's everything you owed.",
       next: null,
     })

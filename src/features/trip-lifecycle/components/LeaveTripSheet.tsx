@@ -6,7 +6,8 @@ import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import { useAllParticipants, useTrip, type ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { loadView } from '../../../lib/queries/loadView'
 import { useSettleRows } from '../../people/lib/useSettleRows'
-import { positions } from '../../../lib/money/position'
+import { heldPayers, positions } from '../../../lib/money/position'
+import { heldIsDisputed } from '../../expenses/lib/heldWords'
 import { SETTLE_UP_LINK } from '../../expenses/money-space/moneyPositionView'
 import { personName } from '../../people/lib/personName'
 import { blockerSentences, type LeaveBlocker, type PersonBalance } from '../lib/lifecycle'
@@ -23,8 +24,10 @@ interface Props {
 }
 
 /** Where the person goes to clear what is in the way. Money comes first when several things are. */
-function nextStep(tripId: string, blockers: LeaveBlocker[]): { label: string; to: string } | null {
+function nextStep(tripId: string, blockers: LeaveBlocker[], held: boolean): { label: string; to: string } | null {
   const has = (...codes: LeaveBlocker['code'][]) => blockers.some((b) => codes.includes(b.code))
+  // a held person's thing to do is the payment waiting for them, which is at the top of Money
+  if (held && has('balance', 'open_payment')) return { label: 'Open Money', to: `/${tripId}/money` }
   if (has('balance', 'open_payment')) return { label: 'Settle up', to: `/${tripId}${SETTLE_UP_LINK}` }
   if (has('missing_rates')) return { label: 'Open Money', to: `/${tripId}/money` }
   if (has('last_organiser')) return { label: 'Open People', to: `/${tripId}/people` }
@@ -43,6 +46,13 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   // Somebody who has left is still on the old expenses, and is named.
   const { data: everyone } = useAllParticipants(tripId)
   const rows = useSettleRows(tripId)
+
+  // Who is asked for nothing until a payment has been answered (`heldPayers`): their sentences say that instead of what they owe.
+  const settlements = money?.settlements ?? []
+  const heldIds = money
+    ? heldPayers({ expenses: money.expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen: trip?.settlement_snapshot != null })
+    : new Set<string>()
+  const held = { ids: heldIds, disputed: heldIsDisputed(settlements, userId), disputedIds: new Set([...heldIds].filter((id) => heldIsDisputed(settlements, id))) }
 
   // Everyone's balance, only to name who to pay; whether the person may leave is the database's answer.
   let balances: PersonBalance[] | null = null
@@ -66,8 +76,8 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
     }
   }
 
-  const blockers = check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId, rows ?? []) : []
-  const next = blockers.length > 0 ? nextStep(tripId, check.data!.blockers) : null
+  const blockers = check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId, rows ?? [], held) : []
+  const next = blockers.length > 0 ? nextStep(tripId, check.data!.blockers, heldIds.has(userId)) : null
   const go = (to: string) => {
     onClose()
     navigate(to)

@@ -135,7 +135,7 @@ export const COPY = {
   askedAgainHelp: "We've emailed you a new link, or open the payment in the app.",
   openPayment: 'Open this payment in the app',
   // Neutral on purpose: the payer or an organizer may have moved it back, and the link cannot tell which.
-  retracted: (payer: string) => `${payer}'s payment is no longer marked as paid.`,
+  retracted: (payer: string) => `${payer}'s payment is no longer recorded as sent.`,
   told: (payer: string) => `You told ${payer} it hasn't arrived.`,
   toldHelp: (payer: string) => `We're waiting for ${payer} to respond. If it turns up, you can still confirm it in the app.`,
   yesButton: (p: PaymentSummary) => `Yes, I received ${p.formatted} from ${p.payerName}`,
@@ -150,6 +150,6 @@ export const COPY = {
   disputedLine: (payer: string) => `Thanks. We've told ${payer}.`,
   forLine: (receiver: string) => `For ${receiver}`,
   checkFirst: 'Check the money has arrived before you confirm.',
-  headline: (p: PaymentSummary) => `${p.payerName} says they paid you ${p.formatted} for ${p.tripName}`,
+  headline: (p: PaymentSummary) => `${p.payerName} says they sent you ${p.formatted} for ${p.tripName}`,
   openTrip: (tripName: string) => `Open ${tripName}`,
 } as const

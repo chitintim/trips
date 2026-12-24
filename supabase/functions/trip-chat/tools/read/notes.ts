@@ -10,6 +10,7 @@ import { isMissingSchemaError } from '../../../_shared/todos/snapshot.ts'
 import { formatDayMonth } from '../../../_shared/todos/copy.ts'
 import { earliestOwnTravelDate } from '../../../_shared/todos/deps/travelDetails.ts'
 import { addDays } from '../../../_shared/time/ymd.ts'
+import { modelDates } from '../../../_shared/tripDates.ts'
 import { S, dateWords, failed, loadData, personName, readTool, z } from './shared.ts'
 import { boundedResult } from './budget.ts'
 
@@ -44,8 +45,8 @@ export const getNotesTool: ToolModule = readTool({
 export const VALUE_PLACE = 'The value is on Today, under Good to have'
 
 /** The first day "Good to have" shows: a week before the start, or the day before the person's own earlier arrival. */
-async function onTodayFrom(ctx: ToolCtx): Promise<string> {
-  const weekBefore = addDays(ctx.trip.start_date.slice(0, 10), -7)
+async function onTodayFrom(ctx: ToolCtx, start: string): Promise<string> {
+  const weekBefore = addDays(start, -7)
   const data = await loadData(ctx)
   const own = data ? earliestOwnTravelDate(data.timeline as unknown as Parameters<typeof earliestOwnTravelDate>[0], ctx.userId) : null
   const dayBefore = own ? addDays(own.slice(0, 10), -1) : null
@@ -76,8 +77,13 @@ export const getEssentialsTool: ToolModule = readTool({
     const res = await ctx.client.from('trip_essentials').select('kind, label, sort').eq('trip_id', ctx.tripId).order('sort').order('label')
     if (res.error) return isMissingSchemaError(res.error) ? { content: { entries: [], note: 'Codes and numbers cannot be kept in the app yet.' } } : failed()
     const entries = ((res.data ?? []) as Array<{ kind: string; label: string }>).map((e) => ({ kind: KIND_WORDS[e.kind] ?? 'Other', name: tripData('an organiser', e.label) }))
-    if (ctx.today > ctx.trip.end_date.slice(0, 10)) return { content: { entries, note: 'Good to have is on Today only until the end of the trip.' } }
-    const from = await onTodayFrom(ctx)
+    const dates = modelDates(ctx.trip)
+    if (!dates) {
+      const note = entries.length === 0 ? 'Nothing has been added yet. An organiser can add it on Today, under Organising.' : 'It will be on Today, under Good to have, from a week before the trip. The dates are not decided yet.'
+      return { content: { entries, note } }
+    }
+    if (ctx.today > dates.end) return { content: { entries, note: 'Good to have is on Today only until the end of the trip.' } }
+    const from = await onTodayFrom(ctx, dates.start)
     const early = ctx.today < from
     if (entries.length === 0) return { content: { entries, note: `Nothing has been added yet. An organiser can add it on Today, under ${early ? 'Organising' : 'Good to have'}.` } }
     if (early) return { content: { entries, on_today_from: from, note: `It will be on Today, under Good to have, from ${formatDayMonth(from)}.` } }

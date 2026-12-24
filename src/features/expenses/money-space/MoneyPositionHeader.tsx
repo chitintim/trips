@@ -5,6 +5,7 @@ import { Banner, Button, Card, Disclosure, Icon, Modal, Note, Row, UserAvatar } 
 import { MetaText } from '../../../components/ui/MetaText'
 import { SumRows } from '../components/SumRows'
 import { heldPayers } from '../settle-up/heldPayments'
+import { pairAmount } from '../../../lib/money/positionWords'
 import { firstNames } from '../settle-up/firstNames'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { formatMoney } from '../lib/formatMoney'
@@ -226,7 +227,8 @@ function PositionCard({
     </>
   ) : square ? (
     expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'
-  ) : tripOver ? (
+  ) : tripOver && !view?.held && equation?.headline.kind !== 'sent_waiting' && equation?.headline.kind !== 'overpaid' ? (
+    // not said to somebody who has sent everything and is waiting, nor to a held person: there is nothing for them to pay
     'The trip is over. Settle up while everyone remembers.'
   ) : null
   // "Record a payment" sits beside "Settle up", so the list starts higher; where there is no button it is a row.
@@ -265,7 +267,9 @@ function PositionCard({
           )}
           {view?.why && <Note>{view.why}</Note>}
           {view?.next && <Note>{view.next}</Note>}
+          {view?.check && <Note>{view.check}</Note>}
           {view?.stale && <Note tone="warn">{view.stale}</Note>}
+          {view?.held?.note && <Note>{view.held.note}</Note>}
         </div>
       </div>
       {confirm}
@@ -278,7 +282,7 @@ function PositionCard({
 
         {!square && (
           <div className="flex flex-wrap gap-2">
-            <Button variant={settleIsSecondary ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
+            <Button variant={settleIsSecondary || view?.held ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
               Settle up
             </Button>
             {canRecord && (
@@ -377,7 +381,7 @@ function PositionCard({
                     <Note>
                       {toPayWords
                         ? `This is only what the two of you paid for each other. Settle up combines it all into fewer payments, so the amounts there are different: ${toPayWords}.`
-                        : "This is only what the two of you paid for each other. There's nothing left to pay."}
+                        : `This is only what the two of you paid for each other. ${view.held ? view.held.ask : "There's nothing left to pay."}`}
                     </Note>
                   </div>
                   {perPerson.map((row) => {
@@ -398,7 +402,7 @@ function PositionCard({
                         <Row
                           leading={<UserAvatar avatarData={person?.user} size="xs" alt="" />}
                           title={personName}
-                          meta={`${theyOweMe ? 'owes you' : 'you owe'} ${formatMoneyMinor(Math.abs(row.netMinor), baseCurrency)}`}
+                          meta={pairAmount(theyOweMe, formatMoneyMinor(Math.abs(row.netMinor), baseCurrency), !!view.held)}
                           metaTone={theyOweMe ? 'success' : 'muted'}
                           onClick={() => setExpandedPersonId((v) => (v === row.userId ? null : row.userId))}
                           aria-expanded={isOpen}
@@ -413,7 +417,9 @@ function PositionCard({
                                 text={
                                   theyOweMe
                                     ? `+ adds to what ${nameOf(row.userId)} owes you · − takes off it`
-                                    : `+ adds to what you owe ${nameOf(row.userId)} · − takes off it`
+                                    : view.held
+                                      ? `+ adds to what would go back to ${nameOf(row.userId)} · − takes off it`
+                                      : `+ adds to what you owe ${nameOf(row.userId)} · − takes off it`
                                 }
                               />
                             </p>

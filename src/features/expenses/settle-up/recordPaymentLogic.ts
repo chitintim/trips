@@ -57,7 +57,7 @@ export function recordButtonLabel(form: RecordPaymentForm, currency: string, oth
 /** The sentence under the form: what happens next, for whom. */
 export function recordHint(direction: PaymentDirection, otherName: string): string {
   return direction === 'i_paid'
-    ? `We'll email ${otherName} to ask them to confirm they received it. Until they do, it doesn't change the balances.`
+    ? `We'll email ${otherName} to ask them to confirm it arrived. It counts from now, shown as not confirmed yet.`
     : `This counts straight away: you are saying you received it, which only lowers what ${otherName} owes you.`
 }
 
@@ -65,7 +65,7 @@ export function recordedToast(status: string, direction: PaymentDirection, other
   if (replayed) return { message: 'Payment recorded', description: 'It was already saved.' }
   return status === 'confirmed' || direction === 'they_paid'
     ? { message: 'Payment recorded', description: `${otherName}'s payment is counted in the balances.` }
-    : { message: 'Payment recorded', description: `Waiting for ${otherName} to confirm they received it.` }
+    : { message: 'Payment recorded', description: `Not confirmed yet. ${otherName} is asked to confirm it.` }
 }
 
 /** The warning shown when the amount is more than the payer owes (plus 10%). */
@@ -86,7 +86,7 @@ export const GONE_LINE = 'So nothing has been saved. Record it now?'
 /** Where that payment stands. `receiverName` is null when the viewer is the one receiving it. */
 export function duplicateStatusLine(status: string, receiverName: string | null): string {
   if (status === 'confirmed') return 'It has been received and is counted in the balances.'
-  return receiverName === null ? 'It is waiting for you to confirm it. “It’s the same one” confirms it.' : `It is waiting for ${receiverName} to confirm it.`
+  return receiverName === null ? 'You haven’t confirmed it yet. “It’s the same one” confirms it.' : `${receiverName} hasn’t confirmed it yet.`
 }
 
 export const DELETED_REFUSAL = 'That person has deleted their account, so this can’t be recorded for them.'

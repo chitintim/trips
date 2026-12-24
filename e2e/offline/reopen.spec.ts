@@ -109,7 +109,8 @@ async function givenUp(page: Page, way: Way) {
 async function reopen(context: BrowserContext, path: string, way: Way) {
   const page = await context.newPage()
   await page.goto(path)
-  await expect(page.getByText(banner(way)).first()).toBeVisible({ timeout: 15_000 })
+  // a sheet that the address opens shows the line itself and hides the page's copy behind it: whichever can be seen
+  await expect(page.getByText(banner(way)).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 })
   await givenUp(page, way)
   await expect(page).not.toHaveURL(/login/)
   return page
@@ -172,6 +173,21 @@ for (const { name, expired } of SIGN_INS) {
     await openedThenOffline(context, page, servers, way)
     const people = await reopen(context, `/${ID.tripPlan}/people`, way)
     await stays(people, way, [/Olive/, /Gina/])
+  })
+}
+
+// Payment details are never written to the phone, so with no signal Settle up never has them: that is said once, quietly, and is not an error.
+for (const airplane of [true, false]) {
+  const way = { airplane, expired: false }
+  const how = airplane ? 'with no signal' : 'with a server that cannot be reached'
+  test(`reopened after a minute ${how}: Settle up keeps who pays whom and says once that payment details need signal`, async ({ context, page, servers }) => {
+    test.setTimeout(200_000)
+    await openedThenOffline(context, page, servers, way)
+    const money = await reopen(context, `/${ID.tripPlan}/money?open=settle`, way)
+    const sheet = money.getByRole('dialog')
+    await expect(sheet.getByText(/You pay Olive|Who pays whom/).first()).toBeVisible()
+    await expect(sheet.getByText("Payment details aren't kept on this phone. They show when you're back online.")).toHaveCount(1)
+    await expect.soft(money.getByText(/Couldn't load|couldn't be loaded/), 'no error over saved data').toHaveCount(0, { timeout: 1_000 })
   })
 }
 

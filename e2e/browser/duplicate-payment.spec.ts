@@ -35,7 +35,7 @@ const sent = (mock: MockBackend) => mock.writesTo('rpc/record_payment').map((w) 
 
 test('"It’s the same one": nothing more is written and nobody is emailed', async ({ page, mock }) => {
   const sheet = await record(page, mock)
-  await expect(sheet).toContainText('It is waiting for Olive to confirm it.')
+  await expect(sheet).toContainText('Olive hasn’t confirmed it yet.')
   await sheet.getByRole('button', { name: 'It’s the same one' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(sent(mock)).toHaveLength(1)

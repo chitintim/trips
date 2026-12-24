@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The "Record a payment" sheet: pick a person, type an amount, one tap records it once; "more than you owe" warns and then records on a second yes; frozen closes it.
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
@@ -49,6 +49,30 @@ describe('RecordPaymentSheet', () => {
     await waitFor(() => expect(screen.getByLabelText('Who did you pay?')).toBeTruthy())
     expect((screen.getByLabelText('Who did you pay?') as HTMLSelectElement).value).toBe('')
     expect((screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value).toBe('')
+    h.settlements = []
+  })
+
+  it('tells a held person there is nothing to pay back yet, and a person who owes nothing of the kind (release 3 review)', async () => {
+    h.settlements = [{ id: 'w1', from_user_id: 'sam', to_user_id: 'me', amount: 40, currency: 'GBP', status: 'marked_paid', created_at: '2026-08-02T10:00:00Z' }]
+    ui()
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain("Sam says they sent you £40.00. Nothing to pay back until you've confirmed it."))
+    cleanup()
+    h.settlements = []
+    ui()
+    expect(screen.getByRole('dialog').textContent).not.toContain('Nothing to pay back')
+  })
+
+  it.each([
+    ['a held person', [{ id: 'w1', from_user_id: 'sam', to_user_id: 'me', amount: 40, currency: 'GBP', status: 'marked_paid', created_at: '2026-08-02T10:00:00Z' }], "Nothing to pay back until you've confirmed it. Record it anyway if it is right."],
+    ['anybody else', [], 'That is more than the £40.00 you owe in total. Record it anyway if it is right.'],
+  ])('"more than you owe" to %s', async (_who, settlements, warning) => {
+    h.settlements = settlements
+    supabaseMock.rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', hint: 'over_debt', message: 'over', details: JSON.stringify({ owes_minor: 4000, amount_minor: 6000 }) } })
+    ui()
+    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '60' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Record that I paid/ }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(warning))
     h.settlements = []
   })
 
@@ -150,7 +174,7 @@ describe('RecordPaymentSheet: already on record (nothing is written until the pe
     ui(false, onClose)
     record()
     expect(await screen.findByText(TITLE)).toBeTruthy()
-    expect(screen.getByText('It is waiting for Sam to confirm it.')).toBeTruthy()
+    expect(screen.getByText('Sam hasn’t confirmed it yet.')).toBeTruthy()
     tap('It’s the same one')
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(calls().map((c) => c[0])).toEqual(['record_payment'])
@@ -172,7 +196,7 @@ describe('RecordPaymentSheet: already on record (nothing is written until the pe
     ui(false, onClose)
     record(true)
     await screen.findByText(TITLE)
-    expect(screen.getByText(/waiting for you to confirm it/)).toBeTruthy()
+    expect(screen.getByText(/You haven’t confirmed it yet/)).toBeTruthy()
     tap('It’s the same one')
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(calls()[1]).toMatchObject(['set_payment_status', { p_settlement_id: 'other', p_from: 'marked_paid', p_to: 'confirmed' }])

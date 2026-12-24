@@ -23,7 +23,8 @@
  * deep link, and src/lib/answers/answers.ts for "has this person answered".
  */
 import { toMinorUnits } from '../money/minorUnits.ts'
-import { findDuplicatePayments } from '../money/position.ts'
+import { findDuplicatePayments, receivedWaiting } from '../money/position.ts'
+import { countingSentence } from '../money/positionWords.ts'
 import { tripToday, tripZone } from '../time/tripToday.ts'
 import { addDays, diffDays, isOverdue } from '../time/ymd.ts'
 import { endOfDayInZone, toInstant } from '../time/zones.ts'
@@ -363,6 +364,8 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // balances are frozen (freezing creates them; unfreezing leaves them stale),
   // so an unfrozen trip never produces per-payment "Pay" rows. Somebody who owes only because of money not yet confirmed is asked for nothing.
   const held = ctx.held.has(userId)
+  // part of what they owe may be money they have not confirmed: said under the to-do, before they pay
+  const counting = countingFor(ctx, userId)
   const suggestedFromMe = ctx.frozen && !held ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
   for (const st of suggestedFromMe) {
     out.push(
@@ -370,6 +373,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
         kind: 'pay',
         entityId: st.id,
         title: payTitle(nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
+        ...(counting ? { subtitle: counting } : {}),
         due: null,
         link: DEEP_LINKS.payment(st.id),
       })
@@ -389,6 +393,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
           id: `pay:settle:${userId}`,
           entityId: `${trip.id}:${userId}`,
           title: settleUpTitle(formatMoney(owed, trip.base_currency)),
+          ...(counting ? { subtitle: counting } : {}),
           actionLabel: 'Settle up',
           due: null,
           link: DEEP_LINKS.settle(),
@@ -511,6 +516,17 @@ function disambiguatePayments(todos: Todo[], settlements: ReadonlyArray<Snapshot
  */
 function settleOwed(ctx: Ctx, userId: string): number {
   return -(ctx.s.balances?.[userId] ?? 0)
+}
+
+/** `countingSentence` for `userId`, when money they have not confirmed is inside their figure. */
+function countingFor(ctx: Ctx, userId: string): string | undefined {
+  const base = ctx.s.trip.base_currency
+  const received = receivedWaiting(ctx.s.settlements, userId, base)
+  if (received.length === 0) return undefined
+  return countingSentence(
+    received.map((s) => ({ personId: s.from_user_id, name: nameOf(ctx, s.from_user_id), minor: toMinorUnits(s.amount, base) })),
+    base
+  )
 }
 
 /**
@@ -782,8 +798,11 @@ function payerReceiptTodos(ctx: Ctx, userId: string): Todo[] {
 /** Organiser: the trip is over and someone owes money, and balances are not frozen, so the final amounts are not fixed yet. */
 function freezeTodos(ctx: Ctx, userId: string): Todo[] {
   if (!ctx.finished || ctx.frozen || !ctx.organiserIds.has(userId)) return []
-  const unblocks = ctx.s.participants.filter((p) => p.active !== false && isOwed(settleOwed(ctx, p.user_id), ctx.s.trip.base_currency)).length
+  const owing = ctx.s.participants.filter((p) => p.active !== false && isOwed(settleOwed(ctx, p.user_id), ctx.s.trip.base_currency))
+  const unblocks = owing.length
   if (unblocks === 0) return []
+  // of those, the ones with nothing to pay yet (`heldPayers`)
+  const unblocksHeld = owing.filter((p) => ctx.held.has(p.user_id)).length
   return [
     finish(ctx, userId, {
       group: 'organiser',
@@ -794,6 +813,7 @@ function freezeTodos(ctx: Ctx, userId: string): Todo[] {
       subtitle: FREEZE_BALANCES_SUBTITLE,
       actionLabel: 'Freeze',
       unblocks,
+      ...(unblocksHeld > 0 ? { unblocksHeld } : {}),
       due: null,
       link: DEEP_LINKS.settle(),
     }),
@@ -1065,7 +1085,7 @@ export function computeInfo(snapshot: TripSnapshot, userId: string, now: Date = 
   if (!ctx.byUser.has(userId) || !ctx.finished || ctx.frozen || ctx.held.has(userId)) return []
   const owed = settleOwed(ctx, userId)
   if (!isOwed(owed, snapshot.trip.base_currency)) return []
-  return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text: settleUpInfoText(formatMoney(owed, snapshot.trip.base_currency)) }]
+  return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text: settleUpInfoText(formatMoney(owed, snapshot.trip.base_currency), countingFor(ctx, userId)) }]
 }
 
 /**
@@ -1139,7 +1159,7 @@ export function computeWaitingOn(snapshot: TripSnapshot, now: Date = new Date(),
           overdue: t.overdue,
           userIds: [person.userId],
           todoIds: { [person.userId]: t.id },
-          ...(t.unblocks != null ? { detail: unblocksLabel(t.unblocks), unblocks: t.unblocks } : {}),
+          ...(t.unblocks != null ? { detail: unblocksLabel(t.unblocks, t.unblocksHeld), unblocks: t.unblocks } : {}),
           ...(t.shortTitle ? { shortTitle: t.shortTitle } : {}),
         })
       }

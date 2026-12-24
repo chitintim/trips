@@ -190,6 +190,9 @@
   await as(ORG, `select log_client_error('boom at /join/SECRETCODE123', 'at https://x.test/join/SECRETCODE123:1', 'error-boundary', '/join/SECRETCODE123')`)
   eq('log: no invite code is stored', (await own(`select count(*)::int n from client_errors where coalesce(url,'') || message || coalesce(stack,'') like '%SECRETCODE123%'`))[0].n, 0)
   eq('log: and the report is', (await own(`select url from client_errors where message like 'boom%'`))[0]?.url, '/join/<code>')
+  await as(ORG, `select log_client_error('claim failed at /claim/CLAIMCODE9', 'at https://x.test/claim/CLAIMCODE9:1', 'error-boundary', '/claim/CLAIMCODE9')`)
+  eq('log: no claim code is stored either', (await own(`select count(*)::int n from client_errors where coalesce(url,'') || message || coalesce(stack,'') like '%CLAIMCODE9%'`))[0].n, 0)
+  eq('log: and that report is', (await own(`select url from client_errors where message like 'claim failed%'`))[0]?.url, '/claim/<code>')
 
   // ------------------------------------------------------------------------------------------------- rollback
   if (exists) {

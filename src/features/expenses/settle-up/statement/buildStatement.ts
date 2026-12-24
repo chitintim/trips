@@ -11,7 +11,7 @@ import {
   withMoneyParticipants,
 } from '../../lib/balances'
 import { toMinorExact } from '../../../../lib/money/ledger'
-import { countWaiting, positions } from '../../../../lib/money/position'
+import { countWaiting, heldPayers, positions } from '../../../../lib/money/position'
 import type { ExpenseWithDetails } from '../../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../../lib/queries/useSettlements'
 
@@ -58,6 +58,8 @@ export interface StatementPendingPayment {
   otherName: string
   amountMinor: number
   currency: string
+  /** The receiver has said it hasn't arrived. */
+  disputed: boolean
   /** In the headline: false for another currency, and for the second of a look-alike pair. */
   counted: boolean
 }
@@ -83,6 +85,8 @@ export interface Statement {
   /** The figure to show as the headline: where the person stands (lib/money/position), the same as Money and Settle up. */
   headlineNetMinor: number
   matchesBalance: boolean
+  /** They owe only because of money not yet confirmed (`heldPayers`): worded as that, never as a sum they owe. */
+  held: boolean
 }
 
 export interface BuildStatementInput {
@@ -161,6 +165,7 @@ export function buildStatement(input: BuildStatementInput): Statement {
         amountMinor: toMinor(s.amount, s.currency || baseCurrency),
         currency: s.currency || baseCurrency,
         counted: countedIds.has(s.id),
+        disputed: !!s.receipt_disputed_at,
       }
     })
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
@@ -188,6 +193,7 @@ export function buildStatement(input: BuildStatementInput): Statement {
     receivedWaitingMinor: waitingSum('received'),
     headlineNetMinor: stands ?? netMinor,
     matchesBalance,
+    held: heldPayers({ expenses, settlements, participantIds: ids, baseCurrency, carryovers, frozen: input.frozen }).has(userId),
   }
 }
 

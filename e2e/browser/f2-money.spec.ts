@@ -59,6 +59,22 @@ test('"Only one arrived" confirms the first and says the second has not arrived'
   await expect(page.getByTestId('look-alike-card')).toHaveCount(0)
 })
 
+// Review 161 SHOULD-FIX 2 and 3: after an answer the keyboard is on something in view, and one message says what was recorded.
+for (const [button, said] of [
+  ['Two arrived, £10.00 in all', 'Recorded: two arrived'],
+  ['Only one arrived', 'Recorded: only one arrived'],
+  ['Neither has arrived', 'Recorded: neither has arrived'],
+] as const) {
+  test(`"${button}" by keyboard: the answer is said, and the focus stays in view`, async ({ page, mock }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await twice(page, mock)
+    await card(page).getByRole('button', { name: button }).press('Enter')
+    await expect(page.getByText(said)).toHaveCount(1)
+    await expect(page.getByTestId('look-alike-card')).toHaveCount(0)
+    await expect(page.locator(':focus')).toBeInViewport()
+  })
+}
+
 test('the second write fails: it is said, what is true now is drawn, and a second tap does not repeat the first', async ({ page, mock }) => {
   await twice(page, mock)
   mock.override({ match: (t) => t === 'rpc/dispute_payment', status: 500, body: { message: 'boom' }, times: 1 })
@@ -114,7 +130,7 @@ for (const who of ['priya', 'olivia'] as const) {
     await sentOn100(page, mock, who, 150)
     await page.getByRole('button', { name: 'Settle up', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'Settle up' })
-    await expect(sheet).toContainText(who === 'priya' ? "You've sent £50.00 more than you owe" : 'You owe £50.00')
+    await expect(sheet).toContainText(who === 'priya' ? "You've sent £50.00 more than you owe" : 'Priya says they sent you £150.00')
     await expect(sheet.getByRole('button', { name: "I've paid this" })).toHaveCount(0)
     await expect(sheet.getByRole('button', { name: 'Record a payment', exact: true }).and(sheet.locator(':not([data-row] *)'))).toHaveCount(0)
     await expect(sheet.getByRole('button', { name: 'Send a reminder' })).toHaveCount(0)
@@ -222,4 +238,18 @@ test('with no signal "Settle up" still opens', async ({ page, context, mock }) =
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Settle up' })).toBeVisible()
   await context.setOffline(false)
+})
+
+// Release 3 money review, S2: an old reminder's link to a payment, followed by somebody who now owes only because of money not yet confirmed.
+test('an old payment link opens the confirm step for a held person, never "Mark as paid"', async ({ page, mock }) => {
+  await sentOn100(page, mock, 'olivia', 150)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  const row = '00000000-0000-4000-9000-00000000f203'
+  Object.assign(mock.db.trips.find((t) => t.id === D.japow)!, { settlement_snapshot: {} })
+  mock.db.settlements.push({ ...mock.db.settlements[0]!, id: row, from_user_id: P.olivia, to_user_id: P.priya, amount: 50, status: 'suggested' })
+  await page.goto(`${J}/money?open=payment:${row}`)
+  await expect(page.getByText("Nothing to pay back until you've confirmed it.").first()).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Settle up' }).getByRole('button', { name: 'Confirm received' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Mark as paid' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Mark as paid' })).toHaveCount(0)
 })

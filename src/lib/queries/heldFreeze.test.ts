@@ -16,10 +16,10 @@ const detail = (expenses: unknown[], settlements: unknown[]) => {
 
 describe('under "Freeze balances"', () => {
   it('counts a held person apart', () => {
-    expect(detail([], [sent])).toBe('1 person has a payment waiting to be confirmed')
+    expect(detail([], [sent])).toBe('1 person has a payment not confirmed yet')
   })
   it('counts both kinds', () => {
-    expect(detail([room], [sent])).toBe('1 person has something to pay, 1 has a payment waiting to be confirmed')
+    expect(detail([room], [sent])).toBe('1 person has something to pay, 1 has a payment not confirmed yet')
   })
   it('keeps its words for people who really owe', () => {
     expect(detail([room], [])).toBe('1 person has something to pay')

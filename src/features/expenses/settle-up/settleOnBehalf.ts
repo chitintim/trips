@@ -72,10 +72,13 @@ export interface SettleAllList {
   totals: Array<{ currency: string; amount: number }>
 }
 
-/** Every unfinished payment (suggested or marked paid), oldest first, with the count and total per currency. */
-export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string): SettleAllList {
+/**
+ * Every unfinished payment (suggested or marked paid), oldest first, with the count and total per currency. A listed payment whose payer is `held`
+ * is nothing they owe, and is not offered to be recorded.
+ */
+export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, held: ReadonlySet<string> = new Set()): SettleAllList {
   const rows: SettleAllRow[] = settlements
-    .filter((s) => s.status === 'suggested' || s.status === 'marked_paid')
+    .filter((s) => (s.status === 'suggested' && !held.has(s.from_user_id)) || s.status === 'marked_paid')
     .slice()
     .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))
     .map((s) => ({
@@ -105,7 +108,7 @@ export function settleAllConfirmLabel(count: number): string {
 export const SETTLE_ALL_WARNING =
   "Only do this if these have really been paid. It records each as paid and received on their behalf, and it's logged under your name."
 
-export const STATUS_PHRASE: Record<SettleAllRow['status'], string> = { suggested: 'not yet paid', marked_paid: 'marked paid, not confirmed' }
+export const STATUS_PHRASE: Record<SettleAllRow['status'], string> = { suggested: 'not yet paid', marked_paid: 'sent, not confirmed yet' }
 
 /** True when there is at least one payment and every one is confirmed. */
 export function isEverythingSettled(settlements: Pick<Settlement, 'status'>[]): boolean {

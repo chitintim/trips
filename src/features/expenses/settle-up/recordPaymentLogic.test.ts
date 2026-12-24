@@ -58,7 +58,7 @@ describe('wording', () => {
   it('says what happens next for each side', () => {
     expect(recordHint('i_paid', 'Sam')).toContain("We'll email Sam")
     expect(recordHint('they_paid', 'Sam')).toContain('straight away')
-    expect(recordedToast('marked_paid', 'i_paid', 'Sam', false).description).toBe('Waiting for Sam to confirm they received it.')
+    expect(recordedToast('marked_paid', 'i_paid', 'Sam', false).description).toBe('Not confirmed yet. Sam is asked to confirm it.')
     expect(recordedToast('confirmed', 'they_paid', 'Sam', false).description).toContain('counted')
     expect(recordedToast('marked_paid', 'i_paid', 'Sam', true).description).toBe('It was already saved.')
   })

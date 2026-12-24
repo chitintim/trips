@@ -138,11 +138,19 @@ export const bringTitle = (item: string) => `🎒 Bring: ${item}`
 export const payTitle = (toName: string, amount: string) => `Pay ${toName} ${amount}`
 export const settleUpTitle = (amount: string) => `Settle up: you owe ${amount}`
 /** Informational line (NOT a to-do): the person owes money before balances are frozen. Paying now is their choice. */
-export const settleUpInfoText = (amount: string) => `You owe ${amount}. You can pay now, and if expenses change later, only the difference is left.`
+/** `counting`: `countingSentence`, for somebody whose figure counts money they have not confirmed. */
+export const settleUpInfoText = (amount: string, counting?: string) =>
+  counting ? `You owe ${amount}, c${counting.slice(1)}` : `You owe ${amount}. You can pay now, and if expenses change later, only the difference is left.`
 export const confirmPaymentGroupTitle = (fromName: string) => `Did ${fromName}'s payment arrive?`
 export const confirmPaymentGroupDetail = (n: number) => `${n} payments to confirm`
 /** Detail line of the organiser's freeze item: how many still owe (not who can act). */
-export const unblocksLabel = (n: number) => `${n} ${n === 1 ? 'person has' : 'people have'} something to pay`
+export const unblocksLabel = (n: number, held = 0) => {
+  const who = (k: number) => `${k} ${k === 1 ? 'person has' : 'people have'}`
+  // somebody who owes only because of money not yet confirmed has a payment to confirm, never something to pay
+  if (held === 0) return `${who(n)} something to pay`
+  const waiting = 'a payment not confirmed yet'
+  return n === held ? `${who(held)} ${waiting}` : `${who(n - held)} something to pay, ${held} ${held === 1 ? 'has' : 'have'} ${waiting}`
+}
 /** Heading above the names on a shared organiser item: they CAN do it, none of them individually owes it. */
 export const anyOrganizerLabel = (n: number) => `Any organiser can do this (${n})`
 export const freezeBalancesTitle = 'Freeze balances'

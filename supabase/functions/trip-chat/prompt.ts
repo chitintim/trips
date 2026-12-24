@@ -3,6 +3,7 @@
  * user); block 2 is per trip. Nothing per-user or per-turn lives here, so the
  * cache prefix (tools -> system) is stable. The per-turn digest is in context.ts.
  */
+import { modelDates } from '../_shared/tripDates.ts'
 import { addDays } from '../_shared/tripWindow.ts'
 import { formatDay } from '../_shared/time/format.ts'
 import { replyWordsFor, rsvpWords } from './tools/read/shared.ts'
@@ -43,15 +44,11 @@ export const STATIC_SYSTEM_WITHOUT_MORE = systemText(false)
 
 /** The trip's dates, or that there are none yet (the stored ones are then a placeholder and are not given to the model). */
 function dateLines(trip: ChatTrip): string {
-  if (datesUndecided(trip)) return '- Dates: not decided yet. Do not state or guess a date, a countdown or a weekday for this trip.'
-  const [from, to] = [trip.start_date.slice(0, 10), trip.end_date.slice(0, 10)]
+  const dates = modelDates(trip)
+  if (!dates) return '- Dates: not decided yet. Do not state or guess a date, a countdown or a weekday for this trip.'
+  const { start: from, end: to } = dates
   return `- Dates: ${formatDay(from, { year: true })} to ${formatDay(to, { year: true })} (${from} to ${to})
 - People often travel from ${formatDay(addDays(from, -7))} to ${formatDay(addDays(to, 7))}`
-}
-
-export function datesUndecided(trip: Pick<ChatTrip, 'chase_settings'>): boolean {
-  const settings = trip.chase_settings
-  return !!settings && typeof settings === 'object' && !Array.isArray(settings) && (settings as Record<string, unknown>).dates_pending === true
 }
 
 export function tripBlock(trip: ChatTrip, roster: RosterPerson[], stage: string, now: Date = new Date()): string {

@@ -164,3 +164,29 @@ describe('DeleteTripSheet', () => {
     expect(screen.queryByRole('button', { name: 'Delete for ever' })).toBeNull()
   })
 })
+
+// Somebody who owes only because of money not yet confirmed (release 3 review, S4 and S5): Ben says he paid Anna £40 and nothing else is on the trip.
+describe('held people on the lifecycle sheets', () => {
+  const person = (user_id: string, name: string) => ({ user_id, active: true, role: 'participant', user: { id: user_id, full_name: name } })
+  const set = () => {
+    money.people = [person('anna', 'Anna Able'), person('ben', 'Ben Best')]
+    money.data = { expenses: [], settlements: [{ id: 'w', trip_id: 't1', from_user_id: 'ben', to_user_id: 'anna', amount: 40, currency: 'GBP', status: 'marked_paid', created_at: '2027-01-01T00:00:00Z', receipt_disputed_at: null }] }
+  }
+
+  it('Leave: told once to confirm, and sent to Money', async () => {
+    set()
+    answer({ trip_leave_check: { can_leave: false, blockers: [{ code: 'open_payment', direction: 'receive', status: 'marked_paid', other_name: 'Ben', amount: 40, currency: 'GBP' }, { code: 'balance', net_minor: -4000, currency: 'GBP' }] } })
+    renderWithProviders(<LeaveTripSheet tripId="t1" tripName="Ski" userId="anna" baseCurrency="GBP" participants={money.people as never} onClose={vi.fn()} onLeft={vi.fn()} />)
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+    expect(screen.getByRole('alert').textContent).toBe('You can’t leave Ski yet.Ben says they sent you £40.00. Confirm it first.')
+    expect(screen.getByRole('button', { name: 'Open Money' })).toBeTruthy()
+  })
+
+  it('Archive: a payment waiting, not a payment to make', () => {
+    set()
+    renderWithProviders(<ArchiveTripSheet tripId="t1" tripName="Ski" archived={false} onClose={vi.fn()} />)
+    const said = screen.getByRole('dialog').textContent!
+    expect(said).toContain("A payment to Anna isn't confirmed yet")
+    expect(said).not.toContain('Anna pays Ben')
+  })
+})

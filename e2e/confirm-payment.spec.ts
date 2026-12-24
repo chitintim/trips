@@ -26,7 +26,7 @@ test.describe('confirm payment page', () => {
   test('valid link: shows whose payment it is, moves the token out of the URL, confirms', async ({ page }) => {
     const calls = await mock(page, { peek: { state: 'valid', payment }, post: { state: 'confirmed', payment } })
     await page.goto('/trips/confirm-payment?t=abc')
-    await expect(page.getByText('Salim says they paid you £105.11 for Japow')).toBeVisible()
+    await expect(page.getByText('Salim says they sent you £105.11 for Japow')).toBeVisible()
     await expect(page.getByText('For Tim')).toBeVisible()
     await expect(page.getByText('Check the money has arrived before you confirm.')).toBeVisible()
     // The token is no longer in the address bar, and the page asks not to send a referrer.
@@ -145,7 +145,7 @@ test.describe('confirm payment page', () => {
   test('retracted and disputed revisits', async ({ page }) => {
     await mock(page, { peek: { state: 'retracted', payment } })
     await page.goto('/trips/confirm-payment?t=abc')
-    await expect(page.getByText("Salim's payment is no longer marked as paid.")).toBeVisible()
+    await expect(page.getByText("Salim's payment is no longer recorded as sent.")).toBeVisible()
     await page.unroute('**/functions/v1/payment-confirm*')
     await mock(page, { peek: { state: 'disputed', payment } })
     await page.goto('/trips/confirm-payment?t=def')

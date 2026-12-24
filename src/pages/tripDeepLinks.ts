@@ -12,6 +12,8 @@
  * only has to apply the plan to its own state.
  */
 
+import { HELD_CONFIRM, HELD_DISPUTED } from '../features/expenses/lib/heldWords'
+
 export type SpaceId = 'today' | 'plan' | 'money' | 'people'
 
 export const SPACE_IDS: readonly SpaceId[] = ['today', 'plan', 'money', 'people']
@@ -155,7 +157,9 @@ export interface DeepLinkContext {
   answerSectionIds: ReadonlyArray<string>
   actionIds: ReadonlySet<string>
   checklistIds: ReadonlySet<string>
-  settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null }>
+  settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; receipt_disputed_at?: string | null }>
+  /** The viewer owes only because of money not yet confirmed (`heldPayers`): a payment link never opens "Mark as paid" for them. */
+  held?: boolean
   expenses: ReadonlyArray<{ id: string; claimCode: string | null; /** Who paid: the payer's claim link opens on "Who had what". */ paidBy?: string | null }>
   /** Timeline event ids and option ids (what `item:` can point at). */
   itemIds: ReadonlySet<string>
@@ -298,6 +302,12 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
       if (!st) return { space: 'money', open: { sheet: 'settle-up' }, toast: DEEP_LINK_TOASTS.payment }
       // The payer marks a suggested payment as paid in the MarkPaid sheet.
       if (st.from_user_id === ctx.userId && st.status === 'suggested') {
+        if (ctx.held) {
+          // nothing to pay yet: the thing to do is answer the payment that is waiting for them
+          const waiting = ctx.settlements.find((s) => s.to_user_id === ctx.userId && s.status === 'marked_paid' && !s.receipt_disputed_at)
+          if (waiting) return { space: 'money', open: { sheet: 'confirm-payment', settlementId: waiting.id }, toast: HELD_CONFIRM }
+          return { space: 'money', open: { sheet: 'settle-up' }, toast: HELD_DISPUTED }
+        }
         return { space: 'money', open: { sheet: 'mark-paid', settlementId: st.id } }
       }
       // The receiver's "confirm" opens its confirm step directly.

@@ -425,7 +425,7 @@ test.describe('receipts, settling up and the list', () => {
     await money(page, mock)
     await expect(page.getByText('Note from Pat: "Sent from the airport"')).toBeVisible()
     await expect(page.getByText(/so £[\d.,]+ of this is extra\./)).toBeVisible()
-    await expect(page.getByText('Waiting for you to confirm', { exact: true })).toBeVisible()
+    await expect(page.getByText('Not confirmed yet', { exact: true })).toBeVisible()
   })
 
   test('twenty expenses and an older payment: "Show earlier" reaches it', async ({ page, mock }) => {

@@ -39,7 +39,7 @@ describe('describeNotificationKind', () => {
   it('has wording for re-ask and retract', () => {
     const e = (verb: string) => ({ verb, entity: { label: 'A → B' }, actor: null }) as never
     expect(renderActivity(e('settlement_re_asked'), 'Sam').text).toContain('checked again')
-    expect(renderActivity(e('settlement_retracted'), 'Sam').text).toContain('marked as paid')
+    expect(renderActivity(e('settlement_retracted'), 'Sam').text).toContain('took back a sent payment')
   })
 })
 

@@ -7,7 +7,8 @@
 import { lookAlikeLead } from '../../../lib/money/lookAlikeLead'
 import { formatMoney } from '../../../lib/money/format'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
-import { positionSums, shareNoteWords, type SumRow } from '../../../lib/money/positionWords'
+import { positionSums, saysTheySent, shareNoteWords, type SumRow } from '../../../lib/money/positionWords'
+import { HELD_CONFIRM, HELD_DISPUTED } from '../lib/heldWords'
 import type { MoneyEquation } from '../../../lib/cost/moneyEquation'
 
 export type PositionTone = 'owe' | 'owed' | 'waiting' | 'settled'
@@ -26,6 +27,8 @@ export interface MoneyPositionView {
   next: string | null
   /** A frozen trip whose amounts have since changed. */
   stale: string | null
+  /** The figure counts money they have not confirmed, to be checked before paying (`countingSentence`). */
+  check: string | null
   /** `why` and `stale` as one line, for Today. */
   note: string | null
   tone: PositionTone
@@ -43,8 +46,27 @@ export interface MoneyPositionView {
   settleHintLink: string
   /** Only for the payer of receipts with unclaimed value; null for everyone else. */
   unclaimedNotice: UnclaimedNoticeView | null
+  /** Set when nothing is asked of them because what they owe is only money not yet confirmed (`heldPayers`). */
+  held: HeldView | null
   /** True only when truly settled (nothing owed either way, nothing waiting). */
   square: boolean
+}
+
+export interface HeldView {
+  /** "Ben says they sent you £40.00": also their headline. */
+  said: string
+  /** Why nothing is asked, in one sentence. */
+  ask: string
+  /** `ask`, where no confirm card on the same screen says it: after "It hasn't arrived", or with payments that look the same. */
+  note: string | null
+}
+
+function heldOfView(eq: MoneyEquation): HeldView | null {
+  if (!eq.held) return null
+  const received = eq.words.waiting.filter((p) => p.direction === 'received')
+  const disputed = received.length > 0 && received.every((p) => p.disputed)
+  const ask = disputed ? HELD_DISPUTED : HELD_CONFIRM
+  return { said: saysTheySent(received, eq.currency), ask, note: disputed || eq.words.lookAlikes.length > 0 ? ask : null }
 }
 
 export const duplicatePaymentsHint = (count: number) => `${lookAlikeLead(count)} look the same`
@@ -74,7 +96,8 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
   const money = (v: number) => formatMoney(v, cur, { mode: 'exact' })
   const h = eq.headline
   const square = h.kind === 'settled' && !eq.stale
-  const tone: PositionTone = square ? 'settled' : h.kind === 'owe' || h.kind === 'overpaid' ? 'owe' : h.kind === 'owed' ? 'owed' : 'waiting'
+  // a held person's headline is a sentence, not a figure owed
+  const tone: PositionTone = square ? 'settled' : eq.held ? 'waiting' : h.kind === 'owe' || h.kind === 'overpaid' ? 'owe' : h.kind === 'owed' ? 'owed' : 'waiting'
   const stale = h.stale ?? null
   const sums = sumsOf(eq)
 
@@ -87,6 +110,7 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
       : foreign.length === 1
         ? `${foreign[0]} isn't in this sum, because it's in another currency.`
         : `${foreign.slice(0, -1).join(', ')} and ${foreign[foreign.length - 1]} aren't in this sum, because they're in other currencies.`
+  const held = heldOfView(eq)
   const unclaimedNotice: UnclaimedNoticeView | null = eq.unclaimed
     ? {
         text: unclaimedNoticeText(money(eq.unclaimed.amount)),
@@ -103,16 +127,19 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     why: h.why,
     next: h.next,
     stale,
+    check: h.check ?? null,
     note: [h.why, stale].filter(Boolean).join(' ') || null,
     tone,
     sums,
     rows: sums[0]?.rows ?? [],
-    footnote: suggested,
+    // Settle up lists nothing for a held person, so nothing is said to be on its list
+    footnote: held ? held.ask : suggested,
     foreignNote,
     // the why line says a waiting look-alike pair itself (141, 1.3 rule 5)
     settleHint: eq.hasDuplicatePayments && eq.words.lookAlikes.length === 0 ? duplicatePaymentsHint(eq.lookAlikeCount) : null,
     settleHintLink: SETTLE_UP_LINK,
     unclaimedNotice,
+    held,
     square,
   }
 }

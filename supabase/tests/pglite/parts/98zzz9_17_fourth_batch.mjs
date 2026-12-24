@@ -85,7 +85,7 @@
   const own = async (sql, p) => { await reset(); await claims(null); return (await d.query(sql, p)).rows }
   const as = async (uid, sql, p) => {
     await reset(); await claims(uid)
-    await d.exec(`SET ROLE ${uid === 'svc' ? 'service_role' : uid === 'anon' ? 'anon' : 'authenticated'}`)
+    await d.exec(`SET storage.allow_delete_query = 'true'; SET ROLE ${uid === 'svc' ? 'service_role' : uid === 'anon' ? 'anon' : 'authenticated'}`)
     try { const r = await d.query(sql, p); return { r: r.rows[0], rows: r.rows, n: r.affectedRows ?? r.rows.length } } catch (e) { return { e } } finally { await reset(); await claims(null) }
   }
   const good = async (label, uid, sql, p) => { const x = await as(uid, sql, p); ok(label, !x.e, x.e && [x.e.code, x.e.hint, x.e.message]); return x }
@@ -202,8 +202,9 @@
     const sneak = await as(P(9), `select save_booking($1::jsonb, null, null, $2) j`, [JSON.stringify({ trip_id: other, title: 'Mine', document_url: file }), uuid()])
     eq('matrix: another trip cannot point a booking at the file', sneak.e?.hint, 'bad_file')
     for (const [k, n] of [['going', 2], ['left', 5], ['organiser of another trip', 9]]) {
-      await as(P(n), `delete from storage.objects where bucket_id = 'receipts' and name = $1`, [file])
-      eq(`matrix: ${k} cannot delete the file`, (await own(`select count(*)::int n from storage.objects where name = $1`, [file]))[0].n, 1)
+      // no error and no row: row security itself says no, not the platform's guard against a plain SQL delete
+      const x = await as(P(n), `delete from storage.objects where bucket_id = 'receipts' and name = $1`, [file])
+      eq(`matrix: ${k} cannot delete the file`, [x.e?.code ?? null, (await own(`select count(*)::int n from storage.objects where name = $1`, [file]))[0].n], [null, 1])
     }
   }
 

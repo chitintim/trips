@@ -39,7 +39,7 @@
   const own = async (sql, p) => { await dbx.exec('RESET ROLE'); await claims(null); return (await dbx.query(sql, p)).rows }
   const as = async (uid, sql, p) => {
     await dbx.exec('RESET ROLE'); await claims(uid)
-    await dbx.exec(`SET ROLE ${uid === 'svc' ? 'service_role' : uid === 'anon' ? 'anon' : 'authenticated'}`)
+    await dbx.exec(`SET storage.allow_delete_query = 'true'; SET ROLE ${uid === 'svc' ? 'service_role' : uid === 'anon' ? 'anon' : 'authenticated'}`)
     try { const r = await dbx.query(sql, p); return { r: r.rows[0], rows: r.rows, n: r.affectedRows ?? r.rowCount ?? r.rows.length } } catch (e) { return { e } } finally { await dbx.exec('RESET ROLE'); await claims(null) }
   }
   const refused = async (label, uid, hint, sql, p) => { const x = await as(uid, sql, p); ok(label, !!x.e && (x.e.hint === hint || x.e.code === hint), x.e ? [x.e.code, x.e.hint, x.e.message] : 'it was allowed'); return x }

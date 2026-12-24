@@ -12,6 +12,7 @@ import { useSections } from '../../lib/queries/usePlanning'
 import { useTimeline } from '../../lib/queries/useTimeline'
 import { useAllParticipants } from '../../lib/queries/useTrip'
 import { useUnplacedPeople } from '../../lib/queries/useTripContacts'
+import { useWindowHeight } from '../../lib/useElementHeight'
 import { useTripToday } from '../../lib/time'
 import { earliestOwnTravelDate } from '../people/lib/travelDetails'
 import { usePlanItems } from '../plan/lib/usePlanItems'
@@ -84,6 +85,10 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
   const soon = bookingsSoon(views, today)
     .filter((v) => v.id !== stay?.booking?.id)
     .slice(0, crowded ? 0 : codes.length > 0 || (arrivals && tomorrow) ? 1 : 2)
+  // Under 600px of window height the card keeps where you sleep and how you get in, and gives up what is said elsewhere (142 section 5.5):
+  // bookings are behind "All bookings" in the heading, tomorrow and arrivals are on Plan and People.
+  const windowHeight = useWindowHeight()
+  const short = windowHeight < 600 && !!stay && codes.length > 0
 
   if (!stay && views.length === 0 && codes.length === 0 && !canAddCode && !tomorrow && !arrivals && !unplaced) return null
 
@@ -102,11 +107,11 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
       <Card noPadding>
         {stay && (
           // 8px below the address, and between it and "Directions" and "Copy address", so a thumb hits one of them.
-          <div className="mb-2">
+          <div className={short ? 'mb-1' : 'mb-2'}>
             {/* The links' own empty top is taken back from the card's edge, which pays for the gaps: the card stays under half a phone.
                 Not under the heading's "All bookings", which needs its 8px. */}
             <div className={`flex flex-wrap items-center justify-between gap-x-2 pl-4 pr-2 ${stay.place || stay.where || stay.address ? (views.length > 0 ? '' : '-mt-2') : 'pt-3'}`}>
-              <p className={`text-meta text-[var(--text-muted)] ${stay.place || stay.where || stay.address ? 'pt-2' : ''}`}>Where we’re staying</p>
+              <p className={`text-meta text-[var(--text-muted)] ${!short && (stay.place || stay.where || stay.address) ? 'pt-2' : ''}`}>Where we’re staying</p>
               <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                 {(stay.place || stay.where) && (
                   <a
@@ -136,7 +141,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
             </button>
           </div>
         )}
-        {soon.map((v) => (
+        {(short ? [] : soon).map((v) => (
           <Row
             key={v.id}
             leading={<Icon name="ticket" />}
@@ -150,12 +155,12 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
         ))}
         {codes.length > 2 && <Row title={`Codes and numbers (${codes.length})`} chevron={false} aria-haspopup="dialog" onClick={() => setCodesOpen(true)} />}
         {inlineCodes.map((item) => (
-          <CodeRow key={item.id} item={item} onEdit={onEdit} />
+          <CodeRow key={item.id} item={item} onEdit={onEdit} compact={short} />
         ))}
         {unplaced && <p className="inset-line px-4 py-3 text-body text-[var(--text-primary)]">{UNPLACED_LINE}</p>}
         {canAddCode && codes.length <= 2 && <Row write data-testid="add-code" leading={<Icon name="add" />} title="Add a code or number" aria-haspopup="dialog" chevron={false} onClick={() => setEditing({ item: null })} />}
         {/* Who is coming today and what is first tomorrow, in one row. */}
-        {(arrivals || tomorrow) && (
+        {!short && (arrivals || tomorrow) && (
           <Row
             leading={<Icon name={tomorrow ? 'plan' : 'arrive'} />}
             title={tomorrow?.text ?? arrivals}

@@ -17,12 +17,14 @@ export const KINDS: ReadonlyArray<{ value: EssentialKind; label: string }> = [
 const ICON = { wifi: 'key', door: 'lock', contact: 'message', other: 'info' } as const
 
 /** One code or number with Copy. An organiser's tap opens it to change. */
-export function CodeRow({ item, onEdit }: { item: Essential; onEdit?: (item: Essential) => void }) {
+export function CodeRow({ item, onEdit, compact = false }: { item: Essential; onEdit?: (item: Essential) => void; compact?: boolean }) {
   return (
     <Row
       data-testid="code-row"
       leading={<Icon name={ICON[item.kind]} />}
       title={item.label}
+      // On a short screen the two lines sit closer, still 8px from the next row's "Copy".
+      className={compact ? '[&>button]:!py-1 [&>div]:!min-h-11 [&>div]:!py-1' : ''}
       meta={<span className="select-text">{item.value}</span>}
       chevron={false}
       onClick={onEdit ? () => onEdit(item) : undefined}

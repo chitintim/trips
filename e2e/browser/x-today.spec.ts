@@ -196,3 +196,18 @@ test('with a booked stay as well, the card is still under 45% of the screen', as
   expect(below.y - (above.y + above.height), 'the heading’s button and "Directions" stand apart').toBeGreaterThanOrEqual(8)
   expect((await essentials(p).boundingBox())!.height).toBeLessThanOrEqual(844 * 0.45)
 })
+
+// 142 section 5.5: under 600px of height the card keeps where you sleep and how you get in; bookings and tomorrow are said elsewhere.
+for (const [who, id, most] of [['a member', P.priya, 0.5], ['an organiser, with "Add a code or number"', P.olivia, 0.6]] as const) {
+  test(`on a small phone the card is at most ${most * 100}% of the window for ${who}`, async ({ page, mock }) => {
+    const p = await sessionPage(page, mock, id, 'during')
+    await p.setViewportSize({ width: 320, height: 568 })
+    give(mock, [CODE, { id: '00000000-0000-4000-8000-000000009003', kind: 'wifi', label: 'Wi-Fi', value: 'sakura2027' }])
+    await p.goto(J)
+    await loaded(p)
+    await expect(essentials(p)).toContainText('sakura2027')
+    await expect(essentials(p)).toContainText('Where we’re staying')
+    await expect(essentials(p)).not.toContainText(/Arriving today|Tomorrow|Ref /)
+    expect((await essentials(p).boundingBox())!.height).toBeLessThanOrEqual(568 * most)
+  })
+}

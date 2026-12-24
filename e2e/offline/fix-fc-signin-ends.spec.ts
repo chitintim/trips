@@ -154,8 +154,10 @@ test('another tab signs out', async ({ context, page, servers }) => {
   await other.goto('/')
   await signOut(other)
   await expect(page).toHaveURL(/\/login/, { timeout: 30_000 })
-  await expect.poll(() => dump(other), { timeout: 30_000 }).toMatchObject({ copies: 0, files: [] })
-  await expect.poll(async () => personal((await dump(other)).local)).toEqual([])
+  // The sign-in page is loaded afresh: a look taken while it loads is looked again.
+  await other.waitForLoadState('load')
+  await expect.poll(() => dump(other).catch(() => null), { timeout: 30_000 }).toMatchObject({ copies: 0, files: [] })
+  await expect.poll(() => dump(other).then((d) => personal(d.local), () => null)).toEqual([])
 })
 
 test('sign out with no server', async ({ context, page, servers }) => {
@@ -175,4 +177,21 @@ test('past 60 days, the copy and its files go', async ({ context, page, servers 
   await pinDate(context, '2027-04-25T00:12:00.000Z')
   await page.reload()
   await expect.poll(async () => dump(page), { timeout: 30_000 }).toMatchObject({ copies: 0, files: [] })
+})
+
+test('somebody else’s sign-in replaces it, with no sign-out and no refusal in between', async ({ context, page, servers }) => {
+  await opened(context, page, servers)
+  await secondPerson(page, servers)
+})
+
+test('the same person’s sign-in changing (as after a new password) removes nothing', async ({ context, page, servers }) => {
+  await opened(context, page, servers)
+  const before = await dump(page)
+  await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify({ ...sess(servers, LIVE), refresh_token: 'another' }) })
+  await page.reload()
+  await expect(page.getByText('Onsen').first()).toBeVisible()
+  const after = await dump(page)
+  expect(after.files).toEqual(before.files)
+  expect(after.copies).toBe(2)
+  expect(after.local).toContain(`draft:${ID.pat}:note`)
 })

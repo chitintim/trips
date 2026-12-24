@@ -19,6 +19,9 @@ import { PublicShell } from './PublicShell'
 import { INLINE_LINK, OUTLINED_LINK, PLAIN_LINK } from './linkStyles'
 
 
+/** How long "are they already on it?" may hold the button back. */
+const MEMBERSHIP_WAIT_MS = 4_000
+
 /**
  * Is this signed-in person already on the trip? The preview's accent_seed is the trip's id, and a person can only read
  * participant rows of trips they are on. Any failure counts as "no": the join button is safe to press either way.
@@ -49,7 +52,7 @@ export function JoinTrip() {
   const { code = '' } = useParams<{ code: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, session } = useAuth()
   const { data: profile } = useCurrentUserRow(user?.id)
   const [joining, setJoining] = useState(false)
   const guard = useSubmitGuard()
@@ -69,9 +72,20 @@ export function JoinTrip() {
   const membership = useQuery({
     queryKey: ['invitationMembership', tripId, user?.id],
     queryFn: () => isOnTrip(tripId!, user!.id),
-    enabled: !!tripId && !!user,
+    enabled: !!tripId && !!user && !!session,
     retry: false,
   })
+
+  // Neither question may hold the button back for long. A sign-in that is stored but cannot be renewed gives a person and no session: joining
+  // would be refused, so the way on is to sign in. A slow answer to "am I on it?" counts as no: joining is safe to press either way.
+  const unchecked = !!user && !session
+  const asking = !!user && !!session && membership.isLoading
+  const [gaveUp, setGaveUp] = useState(false)
+  useEffect(() => {
+    if (!asking) return
+    const timer = setTimeout(() => setGaveUp(true), MEMBERSHIP_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [asking])
 
   /**
    * One server call uses the code for the signed-in person and puts them on the trip, all or nothing (acceptInvitation): a failure part-way cannot burn the
@@ -99,17 +113,17 @@ export function JoinTrip() {
   const autoJoin = searchParams.get('auto') === '1' && readPendingSignup()?.code?.trim().toUpperCase() === code.toUpperCase()
   const autoJoinStarted = useRef(false)
   useEffect(() => {
-    if (!autoJoin || !user || !preview || autoJoinStarted.current) return
+    if (!autoJoin || !user || !session || !preview || autoJoinStarted.current) return
     autoJoinStarted.current = true
     void handleJoinAsAuthenticated()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoJoin, user, preview])
+  }, [autoJoin, user, session, preview])
 
   // A sign-up from this device whose answer was lost: the code now reads as used although the person may be on the trip. Asking again is safe
   // for the same person (acceptInvitation), so try once before saying the link is not valid.
   const recoverStarted = useRef(false)
   useEffect(() => {
-    if (isLoading || preview || !user || recoverStarted.current) return
+    if (isLoading || preview || !user || !session || recoverStarted.current) return
     if (readPendingSignup()?.code?.trim().toUpperCase() !== code.toUpperCase()) return
     recoverStarted.current = true
     void acceptInvitation(code)
@@ -120,7 +134,7 @@ export function JoinTrip() {
       .catch(() => {
         /* truly not usable: the page already says so, with a way to the person's trips */
       })
-  }, [isLoading, preview, user, code, navigate])
+  }, [isLoading, preview, user, session, code, navigate])
 
   if (isLoading) {
     return (
@@ -240,7 +254,16 @@ export function JoinTrip() {
             </Banner>
           )}
 
-          {user && membership.isLoading ? (
+          {/* Always here, so that the sentence is read out when it arrives. */}
+          <p role="status" className="text-body text-[var(--text-primary)] empty:hidden">
+            {unchecked ? 'We couldn’t check your sign-in just now.' : ''}
+          </p>
+
+          {unchecked ? (
+            <Button fullWidth onClick={() => navigate('/login', { state: { from: { pathname: `/join/${code.toUpperCase()}` } } })}>
+              Sign in to join
+            </Button>
+          ) : asking && !gaveUp ? (
             // Not yet known whether they are on the trip: no button to press until it is.
             <Skeleton variant="card" height={48} />
           ) : user && membership.data ? (

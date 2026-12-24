@@ -6,7 +6,7 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 
 vi.mock('../../lib/supabase', async () => (await import('../../test/supabaseMock')).supabaseModule())
 vi.mock('../../lib/reportError', () => ({ reportError: vi.fn() }))
-vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
+vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' }, session: { access_token: 't' } }) }))
 vi.mock('../../lib/queries', () => ({ useCurrentUserRow: () => ({ data: null }) }))
 
 import { supabaseMock, resetSupabaseMock } from '../../test/supabaseMock'

@@ -106,7 +106,7 @@ export function signupErrorMessage(code: SignupErrorCode): string {
     case 'bad_details':
       return 'Please fill in your name and email address.'
     case 'too_many':
-      return 'Too many tries. Please wait a few minutes and try again.'
+      return 'Too many tries. Please wait an hour and try again.'
     case 'network':
       return 'We couldn’t reach the server. Check your connection and try again.'
     default:

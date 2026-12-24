@@ -64,7 +64,7 @@ Source of truth: `schedule.ts`. "n" is the number of earlier emails that really 
 | unvoted_poll / unfilled_order | a question closes within 48 h | people who have not answered | daily email | `chase:<kind>:<question>:<user>:<n>` | 3 | summary |
 | pending_rsvp | reply-by day ends within 72 h (trip's clock) | pending or interested people | daily email | `chase:pending_rsvp:<trip>:<user>:<n>` | 3 | summary; a place is free; replies open |
 | conditional_date_arrived | the date a "not sure" person gave has come | that person | daily email | `chase:conditional_date_arrived:<trip>:<user>:<n>` | 3 | summary |
-| unpaid_settlement | a suggested payment older than 3 days | the payer | daily email | `chase:unpaid_settlement:<payment>:<user>:<n>` | 3 | summary; **only while balances are frozen** |
+| unpaid_settlement | a suggested payment older than 3 days | the payer | daily email | `chase:unpaid_settlement:<payment>:<user>:<n>` | 3 | summary; **only while balances are frozen**; not while what the payer owes is only money waiting to be confirmed |
 | unconfirmed_settlement | a payment marked paid, older than 3 days | the receiver | daily email | `chase:unconfirmed_settlement:<payment>:<user>:<n>` | 3 | summary; not if they were emailed about it in the last 20 h or disputed it |
 | t30_no_transport | 30 to 1 calendar days before the start (trip's clock), nothing for travel planned | organisers | daily email | `chase:t30_no_transport:<trip>:<user>:<n>` | 3 | summary |
 | t14_missing_arrival | 14 to 1 days before the start | confirmed people whose own travel details are missing | daily email | `chase:t14_missing_arrival:<trip>:<user>:<n>` | 3 | summary |

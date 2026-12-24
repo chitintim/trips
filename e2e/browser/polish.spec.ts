@@ -109,11 +109,11 @@ test('the map is dark in the dark theme, as painted and not only as styled', asy
 
 test('Today: a payment to confirm has its own button, the one filled button, and it opens the confirm step', async ({ page, mock }) => {
   await openScreen(page, mock, screen(18))
-  const confirm = page.getByRole('button', { name: 'Confirm', exact: true })
+  const confirm = page.getByRole('button', { name: 'Answer', exact: true })
   await expect(confirm).toBeVisible()
   expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
   const background = (name: string) => page.getByRole('button', { name, exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor)
-  expect(await background('Confirm')).not.toBe('rgba(0, 0, 0, 0)')
+  expect(await background('Answer')).not.toBe('rgba(0, 0, 0, 0)')
   expect(await background('Add expense')).toBe('rgba(0, 0, 0, 0)')
   await confirm.click()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Confirm received' })).toBeVisible()

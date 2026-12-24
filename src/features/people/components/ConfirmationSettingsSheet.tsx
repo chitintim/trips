@@ -311,7 +311,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
 
         {values.confirmationEnabled && (
           <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
+            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 [&>*]:min-w-0">
               <Input
                 id="reply-tracking-capacity"
                 label="Places (optional)"
@@ -335,11 +335,11 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
           </div>
         )}
 
-        <div className="-mx-4">
+        <div className="-mx-[16px]">
           <Disclosure title="More" open={showMore} onOpenChange={setMoreOpen}>
             <div className="space-y-4 px-4 pb-2">
             <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
+              <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 [&>*]:min-w-0">
                 <Input
                   id="reply-tracking-cost"
                   label={ROUGH_COST_LABEL}

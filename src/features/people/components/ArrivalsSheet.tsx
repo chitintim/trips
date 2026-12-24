@@ -29,7 +29,7 @@ export function ArrivalsSheet({ onClose, tripId, tripName, participants, trackin
         {list.days.length === 0 && <p className="text-body text-[var(--text-secondary)]">Nobody has added their travel yet.</p>}
         {list.days.map((day) => (
           <Section key={day.date} title={formatDay(day.date)} level={3}>
-            <Card noPadding className="-mx-4">
+            <Card noPadding className="-mx-[16px]">
               {day.rows.map((r) => (
                 <Row
                   key={`${r.userId}-${r.direction}`}

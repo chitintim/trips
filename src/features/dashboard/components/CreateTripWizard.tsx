@@ -458,7 +458,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
           )}
           <Input id="trip-name" label="Trip name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
             <Input id="trip-location" label="Location" value={location} onChange={(e) => setLocation(e.target.value)} required />
-          <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+          <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
               <Input id="trip-start" label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
               <Input id="trip-end" label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
             </div>
@@ -535,7 +535,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
             />
 
             {datesMode === 'fixed' ? (
-              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+              <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
               <Input id="trip-start" label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
               <Input id="trip-end" label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
             </div>
@@ -546,7 +546,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
                 </p>
                 {candidates.map((c, i) => (
                   <div key={i} className="flex items-end gap-2">
-                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+                    <div className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
                       <Input id={`trip-from-${i}`} label={i === 0 ? 'From' : undefined} aria-label={`From, choice ${i + 1}`} type="date" value={c.start} onChange={(e) => updateCandidate(i, { start: e.target.value })} />
                       <Input id={`trip-to-${i}`} label={i === 0 ? 'To' : undefined} aria-label={`To, choice ${i + 1}`} type="date" value={c.end} onChange={(e) => updateCandidate(i, { end: e.target.value })} />
                     </div>
@@ -598,7 +598,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
               <span className="text-body text-[var(--text-primary)]">Ask people if they&apos;re coming</span>
             </label>
             {askReplies && (
-              <div className="grid grid-cols-1 items-start gap-3 min-[360px]:grid-cols-2">
+              <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-start gap-3">
                 <Input id="trip-places" label="Places (optional)" type="number" min="1" inputMode="numeric" value={places} onChange={(e) => setPlaces(e.target.value)} placeholder="e.g. 8" />
                 <div className="space-y-1">
                   <Input id="trip-reply-by" label="Reply by (optional)" type="date" value={replyBy} onChange={(e) => setReplyBy(e.target.value)} />
@@ -610,7 +610,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
                 </div>
               </div>
             )}
-            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
               <Input id="trip-cost" label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="e.g. 450" />
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>

@@ -560,6 +560,7 @@ export function Signup() {
             <form onSubmit={handleValidateCode} className="space-y-4" noValidate>
               <Input
                 label="Invitation code"
+                className="!px-[8px]"
                 name="invitation-code"
                 type="text"
                 value={invitationCode}

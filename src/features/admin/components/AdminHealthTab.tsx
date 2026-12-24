@@ -98,8 +98,8 @@ export function AdminHealthTab() {
 
   return (
     <div className="space-y-4" data-testid="admin-health">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-body text-[var(--text-secondary)]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 text-body text-[var(--text-secondary)]">
           {data.overall === 'green' ? 'Everything looks healthy.' : data.overall === 'amber' ? 'A few things are worth a look.' : 'Something needs you.'}
         </p>
         <Button type="button" variant="quiet" size="sm" onClick={() => refetch()} disabled={isFetching}>

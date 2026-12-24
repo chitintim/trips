@@ -187,9 +187,9 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
               {avatarTab === 'emoji' && <AvatarBuilder value={avatarData} onChange={setAvatarData} disabled={loading} />}
             </div>
           ) : (
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <Avatar size="2xl" alt={user.full_name || user.email || 'You'} avatarUrl={user.avatar_url} avatarData={user.avatar_data} />
-              <Button type="button" variant="secondary" size="sm" onClick={() => setPictureOpen(true)}>
+              <Button type="button" variant="secondary" size="sm" className="max-w-full whitespace-normal" onClick={() => setPictureOpen(true)}>
                 Change photo
               </Button>
             </div>

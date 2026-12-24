@@ -84,7 +84,7 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
         value={view}
         onChange={(v) => setView(v as ConsoleView)}
         // Four words have to sit on one line at 320px, so the sides are tighter than usual.
-        className="[&>button]:min-h-11 [&>button]:flex-auto [&>button]:px-1"
+        className="flex-wrap gap-y-1 [&>button]:min-h-11 [&>button]:flex-auto [&>button]:px-1"
         options={[
           { value: 'waiting', label: 'Waiting on' },
           { value: 'bookings', label: 'Bookings' },

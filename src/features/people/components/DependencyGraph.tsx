@@ -37,7 +37,7 @@ export function DependencyGraph({ participants }: DependencyGraphProps) {
       {waiters.some((p) => graph.nodes.get(p.user_id)?.inCycle) && (
         <Banner tone="warn">Some people are waiting on each other. Neither will be marked Going until one of them decides.</Banner>
       )}
-      <Card noPadding className="-mx-4">
+      <Card noPadding className="-mx-[16px]">
         {waiters.map((p) => (
           <Row
             key={p.user_id}

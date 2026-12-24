@@ -137,7 +137,7 @@ export function InviteLinkPanel({ tripId, tripName, inviterName, asking = true, 
       )}
 
       {others.length > 0 && (
-        <div className="-mx-4">
+        <div className="-mx-[16px]">
           <Disclosure title={`Other links (${others.length})`}>
             <ul className="space-y-2 px-4">
               {others.map((l) => (

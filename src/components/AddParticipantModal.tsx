@@ -65,7 +65,7 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
 
         <section className={`border-t border-[var(--border-subtle)] ${pickerOpen ? 'space-y-3 pt-4' : ''}`}>
           {!pickerOpen ? (
-            <div className="-mx-4">
+            <div className="-mx-[16px]">
               <Row title="Add someone who already has an account" onClick={() => setPickerOpen(true)} />
             </div>
           ) : (

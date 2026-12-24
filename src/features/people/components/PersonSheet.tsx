@@ -156,7 +156,7 @@ function PersonTodos({ tripId, participant, currentUserId, readOnly, unjoined }:
   const blockers = nudge.map(todoToBlocker)
   return (
     <Section title="To-dos" count={todos.length} level={3}>
-      <Card noPadding className="-mx-4">
+      <Card noPadding className="-mx-[16px]">
         {todos.map((t) => (
           <Row key={t.id} title={shownTitle(t.title)} meta={t.subtitle || undefined} />
         ))}

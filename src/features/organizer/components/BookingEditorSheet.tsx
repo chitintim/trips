@@ -431,7 +431,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           placeholder="e.g. Chalet Les Marmottes"
           autoFocus
         />
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
           <Input id="booking-amount" label={values.status === 'paid' ? 'Amount paid' : 'Amount'} type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
           <Input
             label="Currency"
@@ -440,7 +440,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             placeholder={baseCurrency}
           />
         </div>
-        <div className="grid grid-cols-2 items-start gap-3">
+        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-start gap-3">
           <Input
             id="booking-date"
             label="Date of stay / travel"
@@ -508,7 +508,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           </div>
         )}
 
-        <div className="-mx-4 divide-y divide-[var(--border-subtle)]">
+        <div className="-mx-[16px] divide-y divide-[var(--border-subtle)]">
           <Disclosure title="Free cancellation" defaultOpen={filled.cancellation}>
             <div className="space-y-3 px-4 pb-4">
               <Input

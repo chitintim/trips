@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Banner, Button, Card, Disclosure, EmptyState, Icon, Modal, Row, Section, Skeleton, useToast } from '../../../components/ui'
+import { scrollBehaviour } from '../../../components/ui/scrollBehaviour'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useActions, useClaimAction, useDeleteAction, useTodoWhoSupport, useToggleActionDone } from '../../../lib/queries/useActions'
@@ -149,11 +150,11 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
       if (highlightId) {
         el = document.getElementById(`${ROW_ID_PREFIX}${highlightId}`) ?? document.getElementById(`${BRING_ROW_ID_PREFIX}${highlightId}`)
         if (!el) return
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        el.scrollIntoView({ block: 'center', behavior: scrollBehaviour() })
         el.classList.add(...HIGHLIGHT_CLASSES)
         off = setTimeout(() => el?.classList.remove(...HIGHLIGHT_CLASSES), HIGHLIGHT_MS)
       } else if (initialSegment === 'bring') {
-        document.getElementById(GRABS_SECTION_ID)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        document.getElementById(GRABS_SECTION_ID)?.scrollIntoView({ block: 'start', behavior: scrollBehaviour() })
       }
     }, 150)
     return () => {
@@ -237,7 +238,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
         navigate(`/${tripId}${source === 'checklist' ? DEEP_LINKS.bring(id) : DEEP_LINKS.todo(id)}`)
         return
       }
-      row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      row.scrollIntoView({ block: 'center', behavior: scrollBehaviour() })
       row.classList.add(...HIGHLIGHT_CLASSES)
       setTimeout(() => row.classList.remove(...HIGHLIGHT_CLASSES), HIGHLIGHT_MS)
     }

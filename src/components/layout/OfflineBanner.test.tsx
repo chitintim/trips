@@ -32,11 +32,11 @@ describe('bannerMessage', () => {
 describe('OfflineBanner', () => {
   it('renders nothing when all is well, and shows "still trying" then clears', () => {
     render(<OfflineBanner />)
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
     act(() => networkStatus.slowStarted())
     expect(screen.getByRole('status').textContent).toMatch(/still trying/i)
     act(() => networkStatus.slowEnded())
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
   })
   it('when the sign-in has ended, keeps the screen and offers a way back in a new tab', () => {
     render(<OfflineBanner />)
@@ -51,6 +51,6 @@ describe('OfflineBanner', () => {
     act(() => { window.dispatchEvent(new Event('offline')) })
     expect(screen.getByRole('status').textContent).toMatch(/no signal/i)
     act(() => { window.dispatchEvent(new Event('online')) })
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
   })
 })

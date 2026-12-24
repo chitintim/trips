@@ -44,6 +44,9 @@ export interface ToastProps extends HTMLAttributes<HTMLDivElement> {
    * dismisses the toast, so an Undo or a View cannot be pressed twice.
    */
   action?: { label: string; onClick: () => void }
+
+  /** The host is already a live region: the message takes no role of its own, so it is read once. */
+  inLiveRegion?: boolean
 }
 
 const TONE: Record<NonNullable<ToastProps['type']>, { icon: IconName; ink: string }> = {
@@ -67,6 +70,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
       onClose,
       duration,
       action,
+      inLiveRegion = false,
       className = '',
       ...props
     },
@@ -93,7 +97,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
       <div
         ref={ref}
         // Errors and warnings interrupt a screen reader; "saved" and "FYI" wait their turn.
-        role={type === 'error' || type === 'warning' ? 'alert' : 'status'}
+        role={inLiveRegion ? undefined : type === 'error' || type === 'warning' ? 'alert' : 'status'}
         onFocus={() => setHeld(true)}
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false)

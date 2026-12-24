@@ -96,7 +96,7 @@ export function AdminAssistantTab() {
           <p className="text-body text-[var(--text-secondary)]">What the assistant does across the whole site. Each trip can switch it off, and you can switch actions on for one trip below.</p>
 
           <div className="mt-4 space-y-4">
-            <div role="radiogroup" aria-label="Assistant mode" className="space-y-2">
+            <div role="radiogroup" data-arrows="focus" aria-label="Assistant mode" className="space-y-2">
               {MODE_OPTIONS.map((o) => (
                 <OptionCard key={o.value} kind="one" title={o.label} selected={data.mode === o.value} disabled={save.isPending} onClick={() => onMode(o.value)} />
               ))}

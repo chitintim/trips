@@ -51,7 +51,9 @@ export const Skeleton = forwardRef<HTMLDivElement, SkeletonProps>(
           className={`rounded-full ${shimmer} ${className}`}
           style={{ width: width ?? 40, height: height ?? 40, ...style }}
           {...props}
-        />
+        >
+          <span className="sr-only">Loading</span>
+        </div>
       )
     }
 
@@ -65,13 +67,16 @@ export const Skeleton = forwardRef<HTMLDivElement, SkeletonProps>(
           className={`rounded-card ${shimmer} ${className}`}
           style={{ width: width ?? '100%', height: height ?? 120, ...style }}
           {...props}
-        />
+        >
+          <span className="sr-only">Loading</span>
+        </div>
       )
     }
 
     if (variant === 'list') {
       return (
         <div ref={ref} role="status" aria-label="Loading" className={`overflow-hidden rounded-card bg-[var(--surface-raised)] ${className}`} style={style} {...props}>
+          <span className="sr-only">Loading</span>
           {Array.from({ length: lines }).map((_, i) => (
             <div key={i} data-row="" className="row-line flex min-h-14 items-center gap-3 px-4 py-3">
               <div data-skeleton="" className={`h-6 w-6 shrink-0 rounded-full ${shimmer}`} />
@@ -88,6 +93,7 @@ export const Skeleton = forwardRef<HTMLDivElement, SkeletonProps>(
     // text
     return (
       <div ref={ref} role="status" aria-label="Loading" className={`space-y-2 ${className}`} style={style} {...props}>
+        <span className="sr-only">Loading</span>
         {Array.from({ length: lines }).map((_, i) => (
           <div
             key={i}

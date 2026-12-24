@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 
 export interface OptionCardProps {
@@ -21,14 +21,42 @@ export interface OptionCardProps {
   label?: string
 }
 
+const ARROWS: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
+const radiosOf = (from: HTMLElement) => {
+  const group = from.closest<HTMLElement>('[role="radiogroup"]')
+  return { group, radios: group ? [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')] : [] }
+}
+
 /** A choice you tap: answers to a question, "Are you coming?". One outline, one mark, whole card is the target. */
 export function OptionCard({ title, meta, kind, selected = false, rank, onClick, disabled, footer, id, label }: OptionCardProps) {
   const metaId = useId()
+  const button = useRef<HTMLButtonElement>(null)
+  // Inside a radiogroup the cards are one Tab stop (the chosen one, else the first), and the arrows move between them.
+  useLayoutEffect(() => {
+    const own = button.current
+    if (!own || kind !== 'one') return
+    const { radios } = radiosOf(own)
+    if (radios.length === 0) return
+    const stop = radios.find((r) => r.getAttribute('aria-checked') === 'true') ?? radios[0]
+    for (const r of radios) r.tabIndex = r === stop ? 0 : -1
+  })
+  // Arrows choose as they move, as radios do; a group whose choice saves at once says `data-arrows="focus"` and they only move.
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const step = kind === 'one' ? ARROWS[e.key] : undefined
+    if (!step) return
+    const { group, radios } = radiosOf(e.currentTarget)
+    const at = radios.indexOf(e.currentTarget)
+    if (at < 0) return
+    e.preventDefault()
+    const next = radios[(at + step + radios.length) % radios.length]
+    next.focus()
+    if (group?.dataset.arrows !== 'focus') next.click()
+  }
   const mark = kind === 'one' || kind === 'many' || kind === 'rank'
   const aria = kind === 'one' ? { role: 'radio', 'aria-checked': selected } : kind === 'many' ? { role: 'checkbox', 'aria-checked': selected } : kind === 'go' ? {} : { 'aria-pressed': selected }
   return (
     <div id={id} className={`rounded-card outline -outline-offset-1 ${selected ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : `outline-1 ${kind === 'none' ? 'outline-[var(--border-default)]' : 'outline-[var(--border-control)]'}`}`}>
-      <button type="button" {...aria} aria-label={label} aria-describedby={label && meta ? metaId : undefined} onClick={onClick} disabled={disabled} className="flex min-h-14 w-full items-start gap-3 rounded-control px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50">
+      <button ref={button} type="button" onKeyDown={onKeyDown} {...aria} aria-label={label} aria-describedby={label && meta ? metaId : undefined} onClick={onClick} disabled={disabled} className="flex min-h-14 w-full items-start gap-3 rounded-control px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50">
         {mark && (
           <span
             aria-hidden="true"

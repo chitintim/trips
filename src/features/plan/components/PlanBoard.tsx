@@ -449,6 +449,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
           {addBefore}
           <EmptyState
             title="Nothing planned yet."
+            headingLevel={2}
             action={canAdd ? <Button write onClick={() => setAddOnDate(onTrip ? today : trip.start_date)}>Add something</Button> : undefined}
           />
           {addAfter}

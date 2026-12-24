@@ -31,22 +31,26 @@ export function OfflineBanner() {
   }, [])
 
   const text = bannerMessage({ offline: isOffline, sessionEnded: net.sessionEnded, slow: net.slow, savedAt })
-  if (!text) return null
   const showSignIn = !isOffline && net.sessionEnded
 
+  // The region is always there and its words change: one that arrives already filled may never be read out.
   return (
-    <div role="status" className="flex items-center gap-3 bg-[var(--surface-warn-soft)] px-4 py-2 text-meta text-[var(--text-warn)]">
-      <Icon name={isOffline ? 'offline' : 'warning'} size={20} />
-      <span className="flex-1 text-pretty">{text}</span>
-      {showSignIn && (
-        <a
-          href={appPath('login')}
-          target="_blank"
-          rel="noopener"
-          className="inline-flex min-h-11 items-center px-2 font-semibold underline underline-offset-2"
-        >
-          Sign in again
-        </a>
+    <div role="status">
+      {text && (
+        <div className="flex items-center gap-3 bg-[var(--surface-warn-soft)] px-4 py-2 text-meta text-[var(--text-warn)]">
+          <Icon name={isOffline ? 'offline' : 'warning'} size={20} />
+          <span className="flex-1 text-pretty">{text}</span>
+          {showSignIn && (
+            <a
+              href={appPath('login')}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex min-h-11 items-center px-2 font-semibold underline underline-offset-2"
+            >
+              Sign in again
+            </a>
+          )}
+        </div>
       )}
     </div>
   )

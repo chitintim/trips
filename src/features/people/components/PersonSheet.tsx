@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Banner, Modal, Button, Card, Row, Section, UserAvatar, useToast } from '../../../components/ui'
 import { MetaText } from '../../../components/ui/MetaText'
 import { NudgeDraftSheet } from '../../organizer/components/NudgeDraftSheet'
@@ -12,6 +12,9 @@ import { getMyExtraTravelLegs, getMyTravelEvents } from '../lib/travelDetails'
 import { travelLine } from '../lib/travelLine'
 import { ReplyForSheet } from './ReplyForSheet'
 import { SendTripLink } from './SendTripLink'
+import { keepFocus, rememberFocus } from '../lib/keepFocus'
+import { useTrip } from '../../../lib/queries/useTrip'
+import { tripToday } from '../../../lib/time'
 import { useTripEmails, useUnplacedPeople } from '../../../lib/queries/useTripContacts'
 import { useSubmitGuard } from '../../../lib/submitGuard'
 import { notJoinedSentence } from '../lib/contacts'
@@ -142,6 +145,9 @@ export function PersonSheet(props: PersonSheetProps) {
 function PersonTodos({ tripId, participant, currentUserId, readOnly, unjoined }: PersonSheetProps & { unjoined: boolean }) {
   const { waitingOn } = useWaitingOn(tripId)
   const [reminding, setReminding] = useState(false)
+  // Somebody waiting for a place has "Give them a place" as the sheet's one filled button: the reminder is then the outlined one.
+  const places = useUnplacedPeople(tripId)
+  const placeFirst = places.available && places.ids.includes(participant.user_id) && !readOnly
   const todos = waitingOn?.byPerson.find((p) => p.userId === participant.user_id)?.todos ?? []
   if (!waitingOn || todos.length === 0) return null
   // An organiser's own jobs (decide, book, set up) are never reminded about, and nobody reminds themselves.
@@ -157,7 +163,7 @@ function PersonTodos({ tripId, participant, currentUserId, readOnly, unjoined }:
       </Card>
       {blockers.length > 0 && (
         <div className="pt-2">
-          <Button fullWidth onClick={() => setReminding(true)}>
+          <Button fullWidth variant={placeFirst ? 'secondary' : 'primary'} onClick={() => setReminding(true)}>
             Send a reminder
           </Button>
         </div>
@@ -189,20 +195,42 @@ function Place({ tripId, userId, name, readOnly, primary }: { tripId: string; us
   // Given while the sheet was open (here or by another organiser): say so rather than have the lines just vanish.
   const [waited, setWaited] = useState(false)
   if (waiting && !waited) setWaited(true)
+  // Said once: by focus moving to the sentence when it was given from here, by the status region when somebody else gave it.
+  const [givenHere, setGivenHere] = useState(false)
+  const done = useRef<HTMLParagraphElement>(null)
+  const given = waited && !waiting
+  useEffect(() => {
+    if (given && givenHere) done.current?.focus()
+  }, [given, givenHere])
 
   const run = async () => {
+    const back = rememberFocus()
     setGiving(true)
+    setGivenHere(true)
     try {
       await give(userId)
-      showToast({ type: 'success', message: `${name} has their place` })
     } catch (err) {
+      setGivenHere(false)
+      back()
       showToast({ type: 'error', message: "Couldn't give them their place", description: err instanceof Error ? err.message : undefined })
     } finally {
       setGiving(false)
     }
   }
 
-  if (!waiting) return waited ? <p role="status" className="text-body text-[var(--text-primary)]">{name} has their place.</p> : null
+  const sentence = `${name} has their place.`
+  if (!waiting && !waited) return null
+  if (!waiting)
+    return (
+      <>
+        <p role="status" className="text-body text-[var(--text-primary)] empty:hidden">{givenHere ? '' : sentence}</p>
+        {givenHere && (
+          <p ref={done} tabIndex={-1} className="text-body text-[var(--text-primary)]">
+            {sentence}
+          </p>
+        )}
+      </>
+    )
   return (
     <div className="space-y-3">
       <p className="text-body text-[var(--text-primary)]">No door codes, tickets or payment details until you give them their place.</p>
@@ -218,8 +246,13 @@ function Place({ tripId, userId, name, readOnly, primary }: { tripId: string; us
 /** Only where the database can take it (useSetReplyFor). */
 function ReplyFor({ tripId, participant, notJoined }: { tripId: string; participant: ParticipantWithUser; notJoined: boolean }) {
   const { available, setReply } = useSetReplyFor(tripId)
+  const { data: trip } = useTrip(tripId)
   const [open, setOpen] = useState(false)
   if (!available) return null
+  // The database takes no reply for somebody else once the trip is over (set_reply_for), so none is offered.
+  if (trip && (trip.status === 'trip_completed' || trip.end_date < tripToday(trip))) {
+    return <p className="text-body text-[var(--text-secondary)]">This trip is over, so a reply can’t be written down for anybody now.</p>
+  }
   return (
     <>
       <Button variant="secondary" fullWidth onClick={() => setOpen(true)}>
@@ -251,6 +284,14 @@ function PersonActions({
   const { data: carryovers = [] } = useSettlementCarryovers(tripId)
 
   const [confirming, setConfirming] = useState(false)
+  // The step's buttons replace one another: focus goes to the safe one, and back to "Remove from trip" after "Keep them".
+  const keep = useRef<HTMLButtonElement>(null)
+  const remove = useRef<HTMLButtonElement>(null)
+  const role = useRef<HTMLButtonElement>(null)
+  const step = (next: boolean) => {
+    setConfirming(next)
+    keepFocus(() => (next ? keep : remove).current)
+  }
 
   // Fresh-state guarantee: reset the confirm step whenever a different
   // participant is opened, so a stale "confirming" state can never leak
@@ -284,11 +325,14 @@ function PersonActions({
   const blockRemoval = guard.blocked
   const whyNot = removalReason({ isSoleOrganizer, guard, firstName: isSelf ? '' : firstNameOf(participant.user) || 'this person' })
 
-  const handleRole = async (role: 'organizer' | 'participant') => {
+  const handleRole = async (next: 'organizer' | 'participant') => {
+    rememberFocus()
     try {
-      await setRole.mutateAsync({ userId: participant.user_id, role })
-      showToast({ type: 'success', message: role === 'organizer' ? `${name} is now an organiser` : `${name} is no longer an organiser` })
+      await setRole.mutateAsync({ userId: participant.user_id, role: next })
+      keepFocus(() => role.current)
+      showToast({ type: 'success', message: next === 'organizer' ? `${name} is now an organiser` : `${name} is no longer an organiser` })
     } catch (err) {
+      keepFocus(() => role.current)
       showToast({ type: 'error', message: "Couldn't change their role", description: err instanceof Error ? err.message : undefined })
     }
   }
@@ -304,11 +348,13 @@ function PersonActions({
       })
       return
     }
+    const back = rememberFocus()
     try {
       await setActive.mutateAsync({ userId: participant.user_id, active: false })
       showToast({ type: 'success', message: `${name} removed from the trip`, description: 'Their past expenses stay in the ledger. If you add them back they start again with no reply.' })
       onClose()
     } catch (err) {
+      back()
       showToast({ type: 'error', message: "Couldn't remove this person", description: err instanceof Error ? err.message : undefined })
     }
   }
@@ -348,6 +394,7 @@ function PersonActions({
             </p>
             {participant.role === 'organizer' ? (
               <Button
+                ref={role}
                 variant="secondary"
                 fullWidth
                 onClick={() => handleRole('participant')}
@@ -357,11 +404,11 @@ function PersonActions({
                 Step down as organiser
               </Button>
             ) : (
-              <Button variant="secondary" fullWidth onClick={() => handleRole('organizer')} isLoading={setRole.isPending}>
+              <Button ref={role} variant="secondary" fullWidth onClick={() => handleRole('organizer')} isLoading={setRole.isPending}>
                 Make organiser
               </Button>
             )}
-            <Button variant="danger-quiet" fullWidth onClick={() => setConfirming(true)} missing={whyNot ? { text: whyNot } : null}>
+            <Button ref={remove} variant="danger-quiet" fullWidth onClick={() => step(true)} missing={whyNot ? { text: whyNot } : null}>
               Remove from trip
             </Button>
           </div>
@@ -376,7 +423,7 @@ function PersonActions({
             <Button variant="danger" fullWidth onClick={handleRemove} isLoading={setActive.isPending}>
               Yes, remove {name}
             </Button>
-            <Button variant="secondary" fullWidth onClick={() => setConfirming(false)} disabled={setActive.isPending}>
+            <Button ref={keep} variant="secondary" fullWidth onClick={() => step(false)} disabled={setActive.isPending}>
               Keep them
             </Button>
           </div>

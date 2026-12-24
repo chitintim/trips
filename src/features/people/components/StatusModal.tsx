@@ -40,6 +40,7 @@ import { statusAfterImIn, toRulePeople } from '../lib/capacityRule'
 import { rsvpOutcomeToast } from '../lib/rsvpOutcome'
 import { RSVP_PROMPT, RSVP_BUTTON_LABELS, rsvpStatusLabel } from '../lib/rsvpLabels'
 import { BOOKED_COSTS_STAND, LATE_REPLY_NOTE, NOTE_IS_SHARED, SHARE_STANDS } from '../lib/rsvpTerms'
+import { useStepFocus } from '../lib/keepFocus'
 import { confirmationDeadlineDate } from '../lib/rsvpStanding'
 
 // ============================================================================
@@ -216,6 +217,7 @@ function StatusModalBody({
   const submitting = useRef(false)
 
   const [step, setStep] = useState<Step>(() => firstStep(initialAnswer, inBlocked, !!opened.offer))
+  useStepFocus(isOpen ? step : null)
 
   // This modal always edits the current user's own participant record (no
   // create mode) -- draft persistence is disabled so a stale autosave from

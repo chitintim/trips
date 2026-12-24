@@ -14,6 +14,7 @@ import { reminderMessage } from '../lib/reminderText'
 import { remindedToday } from '../lib/reminded'
 import { zoneOfTrip } from '../lib/tripClock'
 import type { Blocker } from '../lib/blockers'
+import { useStepFocus } from '../../people/lib/keepFocus'
 
 export interface NudgeDraftSheetProps {
   isOpen: boolean
@@ -71,6 +72,7 @@ function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers
   // Asked once, about what was so when the sheet opened.
   const [gate, setGate] = useState<'ask' | 'go' | null>(null)
   if (gate === null && !feed.isPending) setGate(reminded ? 'ask' : 'go')
+  useStepFocus(gate)
 
   const [suggesting, setSuggesting] = useState(false)
   const [note, setNote] = useState<string | null>(null)

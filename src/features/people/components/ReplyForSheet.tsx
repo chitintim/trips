@@ -7,6 +7,7 @@ import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import { useSubmitGuard } from '../../../lib/submitGuard'
 import { firstNameOf, personName } from '../lib/personName'
+import { keepFocus, rememberFocus } from '../lib/keepFocus'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
 import { NOTE_IS_SHARED } from '../lib/rsvpTerms'
 
@@ -53,8 +54,19 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
 
   const save = async () => {
     if (!choice) return
+    const back = rememberFocus()
     setSaving(true)
     try {
+      // Read again first: they may have answered for themselves since this list was read, and that must be seen, not written over.
+      if (navigator.onLine) {
+        await queryClient.refetchQueries({ queryKey: queryKeys.participants(tripId) })
+        const fresh = queryClient.getQueryData<ParticipantWithUser[]>(queryKeys.participants(tripId))?.find((p) => p.user_id === person.user_id)
+        if (fresh && JSON.stringify([fresh.confirmation_status, fresh.confirmation_note]) !== signature) {
+          setSaving(false)
+          back()
+          return
+        }
+      }
       const stored = await setReply(person.user_id, choice, note.trim() || undefined)
       await queryClient.invalidateQueries({ queryKey: queryKeys.participants(tripId) })
       showToast(
@@ -68,15 +80,17 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
       if (err instanceof Error && REFUSALS.has((err as Error & { hint?: string }).hint ?? '')) {
         setRefusal(err.message.replace(/\.?$/, '.'))
         setChoice(null)
+        keepFocus(() => document.getElementById('reply-for'))
         return
       }
+      back()
       showToast({ type: 'error', message: "Couldn't save their reply", description: err instanceof Error ? err.message : undefined })
     }
   }
 
   return (
     <Modal isOpen onClose={() => confirmClose(onClose)} title={`Reply for ${name}`} size="md">
-      <SheetForm onSubmit={() => guard.run(save)} submitLabel="Save reply" pending={saving} missing={choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
+      <SheetForm onSubmit={() => guard.run(save)} autoFocusSingleField={false} submitLabel="Save reply" pending={saving} missing={choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
         {refusal && (
           <Banner tone="warn" role="alert">
             {refusal}

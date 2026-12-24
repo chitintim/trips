@@ -94,6 +94,12 @@
    "flex flex-wrap", and what sits beside gets "ml-auto max-w-full", so it goes underneath instead of leaving one word a line. */
 @utility text-room { flex: 1 1 8em; min-width: min(8em, 100%); overflow-wrap: break-word; word-break: normal; }
 
+/* Two buttons sharing a row stack when either would have less than 6em (large text, review 142, 4.4). Only in a row that wraps: one that does not
+   would push them out of it. A caller's own min-width utility wins. */
+@layer components {
+  .flex-wrap > .flex-1:is(button, span:has(> button)) { min-width: min(6em, 100%); }
+}
+
 /* The line between two rows of a list: 16px in from both sides, level with the words, and none above the first. */
 @utility row-line {
   position: relative;

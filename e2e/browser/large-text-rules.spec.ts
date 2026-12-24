@@ -185,3 +185,23 @@ for (const nn of [99, 383]) {
     expect(found.covered).toEqual([])
   })
 }
+
+// 142, 4.4: two buttons side by side stack when either has less than 6em. The shared rule (index.css) does it for every row that wraps. No screen has
+// two short words like these today, so the row is put into the sheet here.
+test('at 320 x 568, text 200%: two buttons sharing a wrapping row each have 6em, or stack', async ({ page, mock }) => {
+  await open(page, mock, 54, 320, 568, 200)
+  const [a, b] = await page.evaluate(() => {
+    const row = document.createElement('div')
+    row.className = 'flex flex-wrap gap-2'
+    for (const word of ['Edit', 'Undo']) {
+      const button = document.createElement('button')
+      button.className = 'flex-1 px-4 py-3 text-body'
+      button.textContent = word
+      row.append(button)
+    }
+    document.querySelector('[data-sheet-body]')!.append(row)
+    return [...row.children].map((el) => ({ y: el.getBoundingClientRect().y, height: el.getBoundingClientRect().height, width: el.getBoundingClientRect().width, em: parseFloat(getComputedStyle(el).fontSize) }))
+  })
+  const stacked = b.y >= a.y + a.height - 1
+  expect(stacked || Math.min(a.width, b.width) >= 6 * a.em - 1, `side by side at ${Math.round(a.width)} and ${Math.round(b.width)}px, 6em is ${6 * a.em}px`).toBe(true)
+})

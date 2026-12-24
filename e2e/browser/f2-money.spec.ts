@@ -130,7 +130,7 @@ for (const who of ['priya', 'olivia'] as const) {
     await sentOn100(page, mock, who, 150)
     await page.getByRole('button', { name: 'Settle up', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'Settle up' })
-    await expect(sheet).toContainText(who === 'priya' ? "You've sent £50.00 more than you owe" : 'You owe £50.00')
+    await expect(sheet).toContainText(who === 'priya' ? "You've sent £50.00 more than you owe" : 'Priya says they sent you £150.00')
     await expect(sheet.getByRole('button', { name: "I've paid this" })).toHaveCount(0)
     await expect(sheet.getByRole('button', { name: 'Record a payment', exact: true }).and(sheet.locator(':not([data-row] *)'))).toHaveCount(0)
     await expect(sheet.getByRole('button', { name: 'Send a reminder' })).toHaveCount(0)

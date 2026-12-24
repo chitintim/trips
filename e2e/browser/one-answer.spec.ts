@@ -64,7 +64,7 @@ async function moneySays(page: Page, headline: string, amount: string, settle: s
   const total = await printedSums(sum)
   expect(total.amount).toBe(amount)
   // the total is the headline's: the same side of the debt
-  expect(headline.startsWith('You owe') ? 'You owe' : headline.startsWith("You're owed") ? "You're owed" : 'More than you owed').toBe(total.label)
+  expect(headline.includes('says they sent you') ? 'Would go back' : headline.startsWith('You owe') ? 'You owe' : headline.startsWith("You're owed") ? "You're owed" : 'More than you owed').toBe(total.label)
   await sum.getByRole('button', { name: 'Close' }).click()
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Settle up' })
@@ -117,7 +117,8 @@ const WAITING = [
   },
   {
     name: 'a payment larger than the debt (Priya sent £150.00)', from: 'priya', sent: 150, figure: '£50.00',
-    priya: "You've sent £50.00 more than you owe", olivia: 'You owe £50.00',
+    // Olivia is held: she is told what there is to confirm, and the sum's result is what would go back
+    priya: "You've sent £50.00 more than you owe", olivia: 'Priya says they sent you £150.00',
   },
 ] as const
 

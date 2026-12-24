@@ -206,7 +206,7 @@ async function check(currency: string, variant: Variant, assistant: Assistant, f
       // Remove a person, the person sheet and "You currently owe".
       same('13 removal guard', evaluateRemovalGuard({ userId: me, expenses, settlements: rows, carryovers, activeUserIds: activeIds, baseCurrency: currency, frozen }).netBalanceMinor ?? NaN)
       const csv = buildStatementCsv(statement, { tripName: 'Trip', personName: NAMES[me] })
-      const line = csv.split('\n').find((l) => l.startsWith('"Net, with payments waiting'))
+      const line = csv.split('\n').find((l) => l.startsWith('Total with the unconfirmed payments'))
       same('7 statement CSV', line ? toMinorUnits(Number(line.slice(line.lastIndexOf(',') + 1).replace("'", '')), currency) : NaN)
 
       same('8 What you paid and owe', toMinorUnits(computePersonalOverview(expenses, rows, activeIds, me, currency, '2026-01-01', '2026-01-05', carryovers, frozen).netBalanceMajor, currency))

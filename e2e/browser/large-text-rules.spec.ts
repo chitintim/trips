@@ -106,20 +106,20 @@ const wordFaults = (page: Page) =>
     return { squeezed, out, sideways }
   })
 
-// The screens of 4.4, and the tag of the package that owns what is left to do on each.
+// The screens of 4.4, and the tag of the package that owns what is left to do with each one's words (pinned parts pass everywhere).
 const PAGES: Array<{ nn: number; name: string; tag: string }> = [
-  { nn: 10, name: 'Today', tag: '' },
+  { nn: 10, name: 'Today', tag: '@X3' },
   { nn: 22, name: 'Plan', tag: '' },
-  { nn: 50, name: 'Money', tag: '' },
+  { nn: 50, name: 'Money', tag: '@X1' },
   { nn: 40, name: 'People', tag: '' },
   { nn: 57, name: 'a form sheet', tag: '' },
-  { nn: 79, name: 'the Ask sheet with a confirm card', tag: '' },
-  { nn: 63, name: 'Settle up', tag: '' },
+  { nn: 79, name: 'the Ask sheet with a confirm card', tag: '@X5' },
+  { nn: 63, name: 'Settle up', tag: '@X1' },
   { nn: 189, name: 'Search', tag: '' },
-  { nn: 77, name: 'Profile', tag: '' },
+  { nn: 77, name: 'Profile', tag: '@X5' },
   { nn: 3, name: 'Join', tag: '' },
-  { nn: 87, name: 'Admin, Health', tag: '' },
-  { nn: 170, name: 'Admin, Users', tag: '' },
+  { nn: 87, name: 'Admin, Health', tag: '@X5' },
+  { nn: 170, name: 'Admin, Users', tag: '@X5' },
 ]
 
 for (const [width, height, percent, all] of [
@@ -128,7 +128,7 @@ for (const [width, height, percent, all] of [
   [320, 568, 150, false],
 ] as const) {
   for (const p of PAGES) {
-    test(`${p.name} at ${width} x ${height}, text ${percent}%: pinned parts${all ? ', words' : ''} ${p.tag}`.trim(), async ({ page, mock }) => {
+    test(`${p.name} at ${width} x ${height}, text ${percent}%: pinned parts${all ? ', words' : ''} ${all ? p.tag : ''}`.trim(), async ({ page, mock }) => {
       await open(page, mock, p.nn, width, height, percent)
       expect(await barFaults(page), 'the bottom bar').toEqual([])
       if (all) {

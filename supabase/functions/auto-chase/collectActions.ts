@@ -126,7 +126,7 @@ export async function collectActions({ db, now, appBaseUrl, trip, participants }
       const days = daysUntilDue(dueDate, trip.today)
       if (days !== null && days <= UNCLAIMED_TODO_LEAD_DAYS) {
         for (const uid of organisers) {
-          out.push(makeItem(trip, uid, 'unclaimed_todo', 'trip_action', a.id, `Nobody has picked up "${a.title}" yet (${chip.toLowerCase()}, ${deadlineLabel})`, emailLink(appBaseUrl, trip.id, DEEP_LINKS.todo(a.id)), {
+          out.push(makeItem(trip, uid, 'unclaimed_todo', 'trip_action', a.id, `Nobody has picked up "${a.title}" yet (${chip.charAt(0).toLowerCase()}${chip.slice(1)}${chip.startsWith('Was due') ? '' : `, ${deadlineLabel}`})`, emailLink(appBaseUrl, trip.id, DEEP_LINKS.todo(a.id)), {
             dedupeKey: `chase:unclaimed_todo:${a.id}:${uid}:1`,
             title: `Nobody has picked up "${a.title}"`,
           }))

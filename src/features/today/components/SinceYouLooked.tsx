@@ -207,7 +207,7 @@ export function SinceYouLooked({ trip }: { trip: Trip }) {
         {(all ? shown : shown.slice(0, SHOWN)).map((c) => (
           <Row key={c.key} data-testid="since-row" title={c.text} onClick={() => open(c)} />
         ))}
-        <div className="inset-line flex flex-wrap items-center justify-between gap-2 px-2 py-1">
+        <div className="inset-line flex flex-wrap items-center justify-between gap-2 px-2 py-2">
           {!all && shown.length > SHOWN ? (
             <Button size="sm" variant="quiet" onClick={(e) => showMore(e.currentTarget)}>
               Show {shown.length - SHOWN} more

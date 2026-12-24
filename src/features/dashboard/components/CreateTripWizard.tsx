@@ -602,7 +602,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
             {askReplies && (
               <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-start gap-3">
                 <Input id="trip-places" label="Places (optional)" type="number" min="1" inputMode="numeric" value={places} onChange={(e) => setPlaces(e.target.value)} placeholder="e.g. 8" />
-                <div className="space-y-1">
+                <div className="space-y-2">
                   <Input id="trip-reply-by" label="Reply by (optional)" type="date" value={replyBy} onChange={(e) => setReplyBy(e.target.value)} />
                   {!replyBy && offer && (
                     <Button type="button" variant="quiet" size="sm" onClick={() => setReplyBy(offer)}>
@@ -617,7 +617,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>
             {fromTrip && bringable.length > 0 && (
-              <fieldset>
+              <fieldset className="space-y-2">
                 <legend className="text-meta font-medium text-[var(--text-muted)]">Bring people from {fromTrip.name}</legend>
                 {bringable.map((p) => (
                   <label key={p.user_id} className="flex min-h-11 cursor-pointer items-center gap-3">

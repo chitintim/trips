@@ -634,6 +634,9 @@ function check(before: World, after: World, name: string) {
     expect([after.stored, after.server, after.kept, after.done, after.mine], 'the signal stored, sent or kept something').toEqual([before.stored, before.server, before.kept, before.done, before.mine])
   }
 
+  // Spending dated before the trip never asks who had arrived.
+  if (draft.paymentDate < TRIP_START) expect(notThereOn(TRAVEL, draft.paymentDate, draft.participantIds, draft.leftOutAsked, TRIP_START), 'asked who was there for spending before the trip').toBeNull()
+
   // Every state can be drawn: the items screen's sums never throw.
   const drawn = itemsOf(after)
   buildSaveLines(drawn)
@@ -1653,6 +1656,8 @@ const sameAsLast = (ids: string[], shares?: number[]): Apply =>
   })
 /** Sam flies in after the day on the form. */
 const TRAVEL = [{ id: 't', category: 'flight', event_date: '2026-03-03', participant_ids: ['u2'], metadata: { travel_details: true, direction: 'arrival' }, title: 'Sam arrives', updated_at: '1' }] as never
+/** Between the date an event can set (20 Feb, bought ahead) and a new expense's own (1 Mar, on the trip and before Sam). */
+const TRIP_START = '2026-02-25'
 const tick = (ids: (w: World) => string[]): Apply =>
   onForm((w) => {
     const was = asSeen(draftOf(w), allowedIn(w)).participantIds
@@ -1686,11 +1691,11 @@ const ROUND3: Record<string, Apply> = {
   sameAsLastShares: sameAsLast(['u1', 'u2'], [1, 0.5]),
   leaveSamOut: onForm((w) => {
     if (w.editing) return null
-    const away = notThereOn(TRAVEL, draftOf(w).paymentDate, asSeen(draftOf(w), allowedIn(w)).participantIds, draftOf(w).leftOutAsked)
+    const away = notThereOn(TRAVEL, draftOf(w).paymentDate, asSeen(draftOf(w), allowedIn(w)).participantIds, draftOf(w).leftOutAsked, TRIP_START)
     if (!away) return null
     const next = tick((x) => leaveOutPatch(draftOf(x), away.userId).participantIds!)(w)!
     const marked = run(next, { type: 'edit', patch: { leftOutAsked: leaveOutPatch(draftOf(w), away.userId).leftOutAsked } })
-    expect(notThereOn(TRAVEL, draftOf(marked).paymentDate, ['u1', 'u2'], draftOf(marked).leftOutAsked), 'asked again after it was answered').toBeNull()
+    expect(notThereOn(TRAVEL, draftOf(marked).paymentDate, ['u1', 'u2'], draftOf(marked).leftOutAsked, TRIP_START), 'asked again after it was answered').toBeNull()
     return marked
   }),
   fewerShares: shareStep(-1),

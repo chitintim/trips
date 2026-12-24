@@ -71,7 +71,7 @@ test('not replied, place free: why to answer, the reply-by date in words, the pl
   Object.assign(planTrip(mock), { capacity_limit: 10, full_cost_link: 'https://docs.example.com/costs' })
   await page.goto(T)
   const card = page.getByTestId('are-you-coming-card')
-  await expect(card).toContainText('Your answer helps the organiser plan.')
+  await expect(card).toContainText('Your reply helps the organiser plan.')
   await expect(card.getByText(/^Reply by \w{3} \d+ \w{3} · \d+\sdays left$/)).toBeVisible()
   await expect(card).toContainText('3 of 10 places taken · 1 on the waitlist')
   // The same words on the reply-by row under "Who's coming".

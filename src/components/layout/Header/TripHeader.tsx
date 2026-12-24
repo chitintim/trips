@@ -23,14 +23,14 @@ export interface TripHeaderProps {
 const STACK = {
   withAsk: {
     row: '@max-[17.5em]:flex-wrap',
-    block: '@max-[17.5em]:order-first @max-[17.5em]:basis-full @max-[17.5em]:min-h-[44px] @max-[17.5em]:px-3',
+    block: '@max-[17.5em]:order-first @max-[17.5em]:basis-full @max-[17.5em]:min-h-[44px] @max-[17.5em]:px-3 @max-[17.5em]:mb-2',
     name: '@max-[17.5em]:line-clamp-none @max-[17.5em]:overflow-visible @max-[17.5em]:whitespace-normal',
     end: '@max-[17.5em]:ml-auto',
     tap: '@max-[17.5em]:h-full',
   },
   noAsk: {
     row: '@max-[14.5em]:flex-wrap',
-    block: '@max-[14.5em]:order-first @max-[14.5em]:basis-full @max-[14.5em]:min-h-[44px] @max-[14.5em]:px-3',
+    block: '@max-[14.5em]:order-first @max-[14.5em]:basis-full @max-[14.5em]:min-h-[44px] @max-[14.5em]:px-3 @max-[14.5em]:mb-2',
     name: '@max-[14.5em]:line-clamp-none @max-[14.5em]:overflow-visible @max-[14.5em]:whitespace-normal',
     end: '@max-[14.5em]:ml-auto',
     tap: '@max-[14.5em]:h-full',

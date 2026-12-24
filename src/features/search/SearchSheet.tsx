@@ -159,7 +159,7 @@ export function SearchSheet({ tripId, userId, today, onClose, onOpen }: SearchSh
                 <Card noPadding>
                   {(all ? results : results.slice(0, PER_GROUP)).map(resultRow)}
                   {!all && results.length > PER_GROUP && (
-                    <div className="row-line px-2 py-1">
+                    <div className="row-line px-2 py-2">
                       <Button variant="quiet" size="sm" onClick={(e) => showAll(group, e.currentTarget)}>
                         Show all {results.length}
                       </Button>

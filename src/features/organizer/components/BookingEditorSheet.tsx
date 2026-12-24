@@ -531,7 +531,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             </div>
           </Disclosure>
           <Disclosure title={optionChoices.length > 0 ? 'Place and question' : 'Place'} defaultOpen={filled.links}>
-            <div className="space-y-3 px-4 pb-4">
+            <div className="space-y-3 px-4 pt-2 pb-4">
               {pickedPlace || (values.placeId && place && place.id === values.placeId) ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <PlaceChip place={(pickedPlace ?? place)!} compact />

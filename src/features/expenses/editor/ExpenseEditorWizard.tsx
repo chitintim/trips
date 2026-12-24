@@ -497,7 +497,7 @@ export function ExpenseEditorWizard({
 
   // Offered on a new expense only, and never applied by itself.
   const again = isEditMode || !user ? null : lastTime(allExpenses, user.id, active, seen.participantIds)
-  const away = isEditMode ? null : notThereOn(timelineEvents, draft.paymentDate, seen.participantIds, draft.leftOutAsked)
+  const away = isEditMode ? null : notThereOn(timelineEvents, draft.paymentDate, seen.participantIds, draft.leftOutAsked, trip.start_date)
 
   const duplicates = useMemo(
     () =>

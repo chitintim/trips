@@ -45,13 +45,18 @@ export function namesList(ids: string[], me: string, nameOf: (id: string) => str
   return said
 }
 
-/** Somebody ticked who, by their own travel details, was not there on the day, and has not been asked about. */
+/**
+ * Somebody ticked who, by their own travel details, was not there on the day, and has not been asked about.
+ * Money paid before the trip starts (`tripStart`) is for things bought ahead: nobody is asked about it.
+ */
 export function notThereOn(
   events: TimelineEvent[],
   date: string,
   ticked: string[],
   answered: string[] = [],
+  tripStart: string | null = null,
 ): { userId: string; words: (name: string) => string } | null {
+  if (tripStart && date < tripStart) return null
   for (const userId of ticked) {
     if (answered.includes(userId)) continue
     const { arrival, departure } = getMyTravelEvents(events, userId)

@@ -95,7 +95,7 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
             </p>
             {counted && <p className="text-meta text-[var(--text-secondary)]">{counted}</p>}
             {maybeTwo(g) && <p className="text-meta text-[var(--text-warn)]">{MAYBE_TWO}</p>}
-            <ul className="space-y-1">
+            <ul className="space-y-2">
               {g.rows.map((r) => (
                 <li key={r.id}>
                   <label className="flex min-h-11 items-center gap-3 text-meta text-[var(--text-secondary)]">

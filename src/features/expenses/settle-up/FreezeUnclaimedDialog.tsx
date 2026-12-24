@@ -213,7 +213,7 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
               <li key={r.expenseId} className="rounded-control border border-[var(--border-subtle)] p-3 space-y-2">
                 <p className="text-body font-medium text-[var(--text-primary)]">{notClaimedLine(r)}</p>
                 <p className="text-meta text-[var(--text-muted)]">Paid by {payerName}</p>
-                <fieldset disabled={busy}>
+                <fieldset disabled={busy} className="space-y-2">
                   <legend className="sr-only">What happens to the rest of {r.description}</legend>
                   <label className="flex min-h-11 items-center gap-2 text-body text-[var(--text-primary)]">
                     <input type="radio" name={name} className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={choice?.mode === 'everyone'} onChange={() => setChoice(r.expenseId, everyoneChoice)} />

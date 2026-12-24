@@ -7,7 +7,7 @@ import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import { useSubmitGuard } from '../../../lib/submitGuard'
 import { firstNameOf, personName } from '../lib/personName'
-import { keepFocus, rememberFocus } from '../lib/keepFocus'
+import { rememberFocus } from '../lib/keepFocus'
 import { answeredThemselves, ONLY_THEY } from '../lib/ownAnswer'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
 import { NOTE_IS_SHARED } from '../lib/rsvpTerms'
@@ -82,7 +82,8 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
       if (err instanceof Error && REFUSALS.has(hint)) {
         setRefusal(hint === 'they_answered' ? `They have answered for themselves, ${ONLY_THEY}` : err.message.replace(/\.?$/, '.'))
         setChoice(null)
-        keepFocus(() => document.getElementById('reply-for'))
+        // the choice has to be made again, so the focus goes to it (the busy button keeps the focus, so nothing else would move it)
+        document.getElementById('reply-for')?.focus()
         return
       }
       back()

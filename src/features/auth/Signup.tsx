@@ -15,7 +15,7 @@ import { processAndUploadAvatar } from '../../lib/avatarUpload'
 import { type AvatarIconName } from '../../components/ui/Avatar'
 import { AvatarData, AnyAvatarData } from '../../types'
 import { AuthLayout } from './AuthLayout'
-import { HadAccount } from './HadAccount'
+import { HadAccount, InviteRefused } from './HadAccount'
 import { INLINE_LINK } from './linkStyles'
 import { validateEmail, validatePassword, validateRequired } from './lib/validation'
 import { finalizeSignup, storePendingSignup, clearPendingSignup } from './lib/finalizeSignup'
@@ -27,10 +27,11 @@ import {
   RESEND_COOLDOWN_SECONDS,
 } from './lib/inviteSignup'
 import { completeSignupVerification, hadAccount } from './lib/verifySignup'
+import { clearSignupFlow, markSignupFlowRecorded, readSignupFlow, signupFlow } from './lib/signupFlow'
 import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { reportError } from '../../lib/reportError'
 
-type Step = 'checking' | 'invitation' | 'details' | 'otp-verify' | 'welcome' | 'had-account'
+type Step = 'checking' | 'invitation' | 'details' | 'otp-verify' | 'welcome' | 'had-account' | 'refused'
 type AvatarTab = 'photo' | 'icons' | 'emoji'
 
 // Matches ProfileModal's DEFAULT_ICON (same default icon/color for both
@@ -128,6 +129,8 @@ export function Signup() {
   const [loading, setLoading] = useState(false)
 
   const existingAccount = useRef(false)
+  // Why the invitation was refused for good, once signed in (the 'refused' step).
+  const [refusal, setRefusal] = useState('')
 
   // Set when the auth user exists but finalizeAccount failed (profile
   // update / invitation consumption) -- drives the "Try again" button so
@@ -263,19 +266,29 @@ export function Signup() {
    */
   const finalizeAccount = async (userId: string) => {
     if (!invitation) return
+    /** The sign-up is over, whichever way: nothing of it is kept. */
+    const end = (next: Step) => {
+      setFinalizeRetryUserId(null)
+      clearPendingSignup()
+      clearSignupDraft()
+      clearSignupFlow()
+      setStep(next)
+    }
 
     // Somebody who already had an account keeps their name, picture and password: only the invitation is accepted, and they are told so.
     if (existingAccount.current) {
       const result = await finalizeSignup({ userId, code: invitationCode.trim(), profileUpdate: null })
-      if (!result.ok) {
-        setFinalizeRetryUserId(userId)
-        setOtpError(`${result.errors.join(' ')} Your account was created — tap Try again to finish setting it up.`)
+      if (result.refused) {
+        setRefusal(result.errors.join(' '))
+        end('refused')
         return
       }
-      setFinalizeRetryUserId(null)
-      clearPendingSignup()
-      clearSignupDraft()
-      setStep('had-account')
+      if (!result.ok) {
+        setFinalizeRetryUserId(userId)
+        setOtpError(`${result.errors.join(' ')} You’re signed in to your account. Tap Try again to ${invitation.trip_id ? 'join the trip' : 'finish'}.`)
+        return
+      }
+      end('had-account')
       return
     }
 
@@ -311,6 +324,11 @@ export function Signup() {
 
     const result = await finalizeSignup({ userId, code: invitationCode.trim(), profileUpdate: update })
 
+    if (result.refused) {
+      setRefusal(result.errors.join(' '))
+      end('refused')
+      return
+    }
     if (!result.ok) {
       // Visible error + retry instead of silently advancing to welcome
       // with a half-created account. The auth user already exists, so the
@@ -325,10 +343,7 @@ export function Signup() {
       return
     }
 
-    setFinalizeRetryUserId(null)
-    clearPendingSignup()
-    clearSignupDraft()
-    setStep('welcome')
+    end('welcome')
   }
 
   const handleRetryFinalize = async () => {
@@ -419,7 +434,9 @@ export function Signup() {
         setSignupError(signupErrorMessage('invalid_code'))
         return
       }
+      const flow = signupFlow(filled.email)
       const result = await requestInviteSignup({
+        flow: flow.token,
         code: invitationCode.trim(),
         email: filled.email.trim(),
         firstName: filled.firstName.trim(),
@@ -430,6 +447,7 @@ export function Signup() {
         setSignupError(signupErrorMessage(result.code))
         return
       }
+      if (result.recorded) markSignupFlowRecorded(filled.email)
       // So that clicking the emailed link instead of typing the code still finishes the job (AuthCallback reconciles it).
       storePendingSignup({
         invitationId: result.invitationId,
@@ -463,13 +481,16 @@ export function Signup() {
     setOtpNotice(null)
     setLoading(true)
     try {
+      const flow = signupFlow(email)
       const result = await requestInviteSignup({
+        flow: flow.token,
         code: invitationCode.trim(),
         email: email.trim(),
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         avatarData: avatarMetadataForSignup() ?? null,
       })
+      if (result.ok && result.recorded) markSignupFlowRecorded(email)
       if (!result.ok) setOtpError(signupErrorMessage(result.code))
       else if (!result.emailSent) setOtpError(resendErrorMessage(undefined))
       else setOtpNotice('We’ve sent you a new code.')
@@ -504,7 +525,7 @@ export function Signup() {
         {
           verifyOtp: async (addr, code) => {
             const { user, error } = await verifyEmailOtp(addr, code)
-            return { userId: user?.id ?? null, errorMessage: error?.message, existing: hadAccount(user) }
+            return { userId: user?.id ?? null, errorMessage: error?.message, existing: hadAccount(user, readSignupFlow(addr)) }
           },
           setPassword: async (pw) => {
             const { error } = await supabase.auth.updateUser({ password: pw })
@@ -530,15 +551,14 @@ export function Signup() {
     return <HadAccount tripId={invitation?.trip_id} onOpen={() => navigate(invitation?.trip_id ? `/${invitation.trip_id}` : '/', { replace: true })} />
   }
 
+  if (step === 'refused') {
+    return <InviteRefused existing={existingAccount.current} reason={refusal} onOpen={() => navigate('/', { replace: true })} />
+  }
+
   if (step === 'welcome') {
     return (
-      <>
-      {passwordNote && (
-        <p role="status" className="mx-auto max-w-md px-4 pt-4 text-center text-body text-[var(--text-secondary)]">
-          {passwordNote}
-        </p>
-      )}
       <Welcome
+        note={passwordNote}
         firstName={firstName}
         avatarUrl={savedAvatarUrl}
         avatarData={savedAvatarData}
@@ -548,7 +568,6 @@ export function Signup() {
         // Part 2 "Invite → join funnel").
         onContinue={() => navigate(invitation?.trip_id ? `/${invitation.trip_id}` : '/')}
       />
-      </>
     )
   }
 
@@ -578,6 +597,8 @@ export function Signup() {
 
   return (
     <AuthLayout
+      // The first screen keeps its own focus (the code box); each step after it takes the focus to its title.
+      step={step === 'details' || step === 'otp-verify' ? step : undefined}
       title={step === 'invitation' ? 'You’re invited' : step === 'otp-verify' ? 'Check your email' : 'Create your account'}
       subtitle={
         step === 'invitation'
@@ -734,7 +755,7 @@ export function Signup() {
                       helperText={passwordError ? undefined : 'At least 6 characters. Leave it empty to sign in with a code we email you.'}
                       error={passwordError ?? undefined}
                     />
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <Avatar
                         size="md"
                         alt="Your avatar"
@@ -742,7 +763,7 @@ export function Signup() {
                         avatarData={avatarTab === 'photo' ? undefined : compactAvatarPreview}
                         fallback={firstName ? firstName.charAt(0) : undefined}
                       />
-                      <p className="text-body text-[var(--text-secondary)]">Your picture</p>
+                      <p className="min-w-0 break-words text-body text-[var(--text-secondary)]">Your picture</p>
                     </div>
                     <SegmentedControl
                       size="sm"
@@ -866,7 +887,6 @@ export function Signup() {
                 placeholder="123456"
                 required
                 disabled={loading}
-                autoFocus
               />
               <Button
                 type="submit"

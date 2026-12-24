@@ -15,6 +15,7 @@ interface Mock {
   resendError?: { code?: string } | null
   existingUserId?: string | null
   existingConfirmed?: boolean
+  appMetadata?: Record<string, unknown>
 }
 
 function setup(m: Mock, background?: (work: Promise<unknown>) => void) {
@@ -44,7 +45,7 @@ function setup(m: Mock, background?: (work: Promise<unknown>) => void) {
       admin: {
         createUser(a: Record<string, unknown>) { calls.create.push(a); return Promise.resolve({ data: {}, error: m.createError ?? null }) },
         updateUserById(id: string, a: Record<string, unknown>) { calls.updates.push([id, a]); return Promise.resolve({ error: null }) },
-        getUserById() { return Promise.resolve({ data: { user: { email_confirmed_at: m.existingConfirmed ? '2026-01-01' : null } }, error: null }) },
+        getUserById() { return Promise.resolve({ data: { user: { email_confirmed_at: m.existingConfirmed ? '2026-01-01' : null, app_metadata: m.appMetadata } }, error: null }) },
       },
       resend(a: Record<string, unknown>) { calls.resend.push(a); return Promise.resolve({ error: m.resendError ?? null }) },
       signInWithOtp(a: Record<string, unknown>) { calls.otp.push(a); return Promise.resolve({ data: {}, error: m.resendError ?? null }) },
@@ -150,6 +151,38 @@ Deno.test('signup: existing UNCONFIRMED address gets a fresh code, same answer',
   // Whatever password was set on the unconfirmed account is replaced before its owner confirms it.
   assertEquals(calls.updates.length, 1)
   assertEquals([calls.updates[0][0], typeof calls.updates[0][1].password, Object.keys(calls.updates[0][1])], ['u9', 'string', ['password']])
+})
+
+// Behaviour review 159 S1: the page's mark says afterwards whether the account was already somebody's when the sign-up began.
+const FLOW = '0123456789abcdef0123456789abcdef'
+
+Deno.test('a sign-up mark is written on a new account and on one never confirmed, and never on a confirmed one', async () => {
+  const fresh = setup({ invitation: INV })
+  await fresh.run({ ...SIGNUP, flow: FLOW })
+  assertEquals(fresh.calls.create[0].app_metadata, { signup_flows: [FLOW] })
+  assertEquals(fresh.calls.updates.length, 0)
+
+  const unconfirmed = setup({ invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: false, appMetadata: { signup_flows: ['an-earlier-sign-up-00'] } })
+  await unconfirmed.run({ ...SIGNUP, flow: FLOW })
+  assertEquals(unconfirmed.calls.updates[0][1].app_metadata, { signup_flows: ['an-earlier-sign-up-00', FLOW] })
+
+  const confirmed = setup({ invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: true })
+  await confirmed.run({ ...SIGNUP, flow: FLOW })
+  assertEquals(confirmed.calls.updates, [], 'nothing at all is written on somebody’s account')
+})
+
+Deno.test('with a mark the answer is still one for every address; a mark that is not one is ignored', async () => {
+  const answers: string[] = []
+  for (const m of [{ invitation: INV }, { invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: false }, { invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: true }]) {
+    answers.push(await (await setup(m).run({ ...SIGNUP, flow: FLOW })).text())
+  }
+  assertEquals(new Set(answers).size, 1)
+  assertEquals(JSON.parse(answers[0]).flow_recorded, true)
+  for (const flow of ['short', 'x'.repeat(65), 'has spaces in it here', 42, null]) {
+    const bad = setup({ invitation: INV })
+    assertEquals((await (await bad.run({ ...SIGNUP, flow })).json()).flow_recorded, undefined)
+    assertEquals('app_metadata' in bad.calls.create[0], false)
+  }
 })
 
 Deno.test('signup: bad address, bad names, unknown createUser failure', async () => {

@@ -7,6 +7,7 @@ import { AnyAvatarData, User, Trip } from '../types'
 import { Avatar, Button, Card, Skeleton, UserAvatar } from './ui'
 import { formatDateRange } from '../lib/time'
 import { DATES_UNDECIDED, datesUndecided } from '../lib/tripDates'
+import { useStepTitle } from '../features/auth/useStepTitle'
 import { TripMark } from '../features/dashboard/components/TripMark'
 import type { TripWithCount } from '../lib/queries/useTrip'
 
@@ -22,6 +23,8 @@ interface WelcomeProps {
   avatarUrl?: string | null
   avatarData?: AnyAvatarData | null
   tripId?: string | null
+  /** Something the person must hear about their account (a password that could not be saved). */
+  note?: string | null
   onContinue: () => void
 }
 
@@ -34,7 +37,9 @@ interface Participant {
 /** A first name, or "Someone": never the address. */
 const getDisplayName = (person: User) => person.first_name?.trim() || person.full_name?.trim().split(/\s+/)[0] || 'Someone'
 
-export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }: WelcomeProps) {
+export function Welcome({ firstName, avatarUrl, avatarData, tripId, note, onContinue }: WelcomeProps) {
+  // This screen replaces the sign-up form: its title takes the focus (review 161 MF4).
+  const heading = useStepTitle('welcome')
   const [trip, setTrip] = useState<Trip | null>(null)
   const [participants, setParticipants] = useState<Participant[]>([])
   const [loading, setLoading] = useState(true)
@@ -103,7 +108,14 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
               />
             </div>
 
-            <h1 className="break-words text-title text-[var(--text-primary)]">Welcome, {firstName}</h1>
+            <h1 ref={heading} tabIndex={-1} aria-describedby={note ? 'welcome-note' : undefined} className="break-words text-title text-[var(--text-primary)]">
+              Welcome, {firstName}
+            </h1>
+            {note && (
+              <p id="welcome-note" className="break-words text-body text-[var(--text-secondary)]">
+                {note}
+              </p>
+            )}
 
             {loading ? (
               <div role="status" className="space-y-3">

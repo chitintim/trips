@@ -27,6 +27,23 @@ test('the claim page keeps what it has when a refresh fails', async ({ page, moc
   await expect(page.getByText("Couldn't open this receipt")).toHaveCount(0)
 })
 
+test('the freeze dialog keeps the preview it has when a refresh fails', async ({ page, mock }) => {
+  mock.override({ match: (t) => t === 'rpc/share_receipt_leftovers', body: { people: [{ user_id: ID.pat, amount: 7 }], unclaimed_total: 7 } })
+  await signIn(page, mock, 'organiser')
+  await page.goto(`/${ID.tripPlan}/money`)
+  await page.getByRole('button', { name: 'Settle up', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Freeze balances' }).click()
+  const preview = page.getByRole('dialog').last().getByText(/^Would add: /).first()
+  await expect(preview).toBeVisible()
+  mock.overrides.length = 0
+  mock.override({ match: (t) => t === 'rpc/share_receipt_leftovers', status: 500, body: { message: 'internal error' } })
+  const before = mock.log.length
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect.poll(() => mock.log.slice(before).filter((l) => l.startsWith('POST rpc/share_receipt_leftovers')).length).toBeGreaterThanOrEqual(1)
+  await page.waitForTimeout(500)
+  await expect(preview).toBeVisible()
+})
+
 test('a finished receipt says nothing about tapping items', async ({ page, mock }) => {
   Object.assign(receipt(mock), { claims_sent_at: '2027-01-01T10:00:00Z', claim_deadline: '2027-02-01T18:00:00Z', claims_closed_at: '2027-01-02T10:00:00Z' })
   await signIn(page, mock, 'participant')

@@ -163,5 +163,22 @@
     eq('held: somebody who is not on the trip is told nothing is held', (await as(P(9), `select my_pay_held($1) h`, [F])).rows?.[0]?.h, false)
     await own(`delete from settlement_carryovers`)
   }
+  // ------------------------------------------------------------------------------------------------- the same kind of leak in the deleted-account guard
+  {
+    const F = await mk([1, 2, 3]); await expense(F, 3, 137.42, 2)
+    const [{ id: E }] = await own(`select id from expenses where trip_id = $1`, [F])
+    await payment(F, 3, 1, 1, 'confirmed')
+    await own(`update users set deleted_at = now() where id = $1`, [P(2)])
+    const split = amount => as(P(9), `insert into expense_splits(expense_id,user_id,amount) values ($1,$2,$3)`, [E, P(2), amount])
+    const paid = amount => as(P(9), `insert into settlements(trip_id,from_user_id,to_user_id,amount,currency,status,created_by) values ($1,$2,$3,$4,'GBP','marked_paid',$5)`, [F, P(2), P(3), amount, P(9)])
+    for (const [table, probe] of [['expense_splits', split], ['settlements', paid]]) {
+      const got = []
+      for (const amount of [1, 137.42, 137.45, 9999]) got.push(JSON.stringify(whole(await probe(amount))))
+      const theirs = table === 'settlements' ? 'Only organizers can record a payment directly' : `new row violates row-level security policy for table "${table}"`
+      eq(`leak: a stranger writing ${table} for a deleted account learns no figure`, [...new Set(got)].map(x => JSON.parse(x)), [['42501', theirs, null, null]])
+    }
+    eq('leak: somebody on the trip is still told why', said(await as(P(1), `insert into expense_splits(expense_id,user_id,amount) values ($1,$2,500)`, [E, P(2)])), 'account_deleted')
+    await own(`update users set deleted_at = null where id = $1`, [P(2)])
+  }
   await d.close?.()
 }

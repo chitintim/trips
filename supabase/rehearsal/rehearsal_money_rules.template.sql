@@ -75,7 +75,7 @@ BEGIN
   IF v_s IS NULL THEN RETURN; END IF;
   BEGIN
     PERFORM pg_temp.rh_rec('1a.privileges', NOT has_function_privilege('authenticated', 'public._trip_position_minor(uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_carried_debt()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public._trip_position_minor(uuid,uuid)', 'EXECUTE')
-      AND NOT has_function_privilege('authenticated', 'public.guard_carry_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.trim_carried_proposals()', 'EXECUTE')
+      AND NOT has_function_privilege('authenticated', 'public.guard_carry_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_deleted_money_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.trim_carried_proposals()', 'EXECUTE')
       AND NOT has_function_privilege('authenticated', 'public.trip_ledger_minor(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.trip_ledger_minor(uuid)', 'EXECUTE'), 'database only');
     PERFORM pg_temp.rh_rec('1b.source_read_rule', (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'settlement_carryovers' AND policyname = 'Participants of the source trip can view carried balances') = 1, 'one rule');
 

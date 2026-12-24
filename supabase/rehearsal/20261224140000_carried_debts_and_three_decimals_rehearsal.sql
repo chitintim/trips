@@ -74,6 +74,9 @@ BEGIN
   IF to_regprocedure('public.add_settlement_carryover(uuid,uuid,uuid,uuid,numeric,text)') IS NULL THEN
     RAISE EXCEPTION 'money rules: apply 20261223150000 (the money functions) first';
   END IF;
+  IF to_regprocedure('public._account_is_deleted(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'money rules: apply 20261223120000 (data rights) first';
+  END IF;
   IF to_regclass('public.client_errors') IS NULL THEN
     RAISE EXCEPTION 'money rules: client_errors is missing; this is not the expected database';
   END IF;
@@ -531,6 +534,46 @@ REVOKE ALL ON FUNCTION public.trim_carried_proposals() FROM PUBLIC, anon, authen
 DROP TRIGGER IF EXISTS zz_trim_carried_proposals ON public.settlement_carryovers;
 CREATE TRIGGER zz_trim_carried_proposals AFTER INSERT ON public.settlement_carryovers FOR EACH ROW EXECUTE FUNCTION public.trim_carried_proposals();
 
+-- The same kind of leak in an earlier guard (20261223120000): guard_deleted_money runs before the row rules and compares what is written with the share or the
+-- balance a deleted account already has, so anybody signed in could find that figure by trying amounts. This runs first and gives somebody who cannot see the
+-- trip the refusal they get anyway, whatever the figure. Role, not sign-in, as in guard_carry_caller.
+CREATE OR REPLACE FUNCTION public.guard_deleted_money_caller()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_new jsonb := to_jsonb(NEW);
+  v_trip uuid;
+BEGIN
+  IF coalesce(current_setting('role', true), '') NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+  IF NOT (public._account_is_deleted((v_new ->> 'user_id')::uuid) OR public._account_is_deleted((v_new ->> 'from_user_id')::uuid)
+          OR public._account_is_deleted((v_new ->> 'to_user_id')::uuid)) THEN
+    RETURN NEW;
+  END IF;
+  IF TG_TABLE_NAME = 'expense_splits' THEN
+    SELECT e.trip_id INTO v_trip FROM public.expenses e WHERE e.id = (v_new ->> 'expense_id')::uuid;
+  ELSE
+    v_trip := (v_new ->> 'trip_id')::uuid;
+  END IF;
+  IF coalesce(public.can_view_trip(v_trip, auth.uid()), false) THEN
+    RETURN NEW;
+  END IF;
+  IF TG_TABLE_NAME = 'settlements' THEN
+    RAISE EXCEPTION 'Only organizers can record a payment directly' USING ERRCODE = '42501';
+  END IF;
+  RAISE EXCEPTION 'new row violates row-level security policy for table "expense_splits"' USING ERRCODE = '42501';
+END
+$$;
+REVOKE ALL ON FUNCTION public.guard_deleted_money_caller() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS a_deleted_money_caller ON public.expense_splits;
+CREATE TRIGGER a_deleted_money_caller BEFORE INSERT OR UPDATE OF amount, user_id ON public.expense_splits FOR EACH ROW EXECUTE FUNCTION public.guard_deleted_money_caller();
+DROP TRIGGER IF EXISTS a_deleted_money_caller ON public.settlements;
+CREATE TRIGGER a_deleted_money_caller BEFORE INSERT ON public.settlements FOR EACH ROW EXECUTE FUNCTION public.guard_deleted_money_caller();
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 4. No invite code in the error log
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -587,7 +630,7 @@ BEGIN
   IF v_s IS NULL THEN RETURN; END IF;
   BEGIN
     PERFORM pg_temp.rh_rec('1a.privileges', NOT has_function_privilege('authenticated', 'public._trip_position_minor(uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_carried_debt()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public._trip_position_minor(uuid,uuid)', 'EXECUTE')
-      AND NOT has_function_privilege('authenticated', 'public.guard_carry_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.trim_carried_proposals()', 'EXECUTE')
+      AND NOT has_function_privilege('authenticated', 'public.guard_carry_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_deleted_money_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.trim_carried_proposals()', 'EXECUTE')
       AND NOT has_function_privilege('authenticated', 'public.trip_ledger_minor(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.trip_ledger_minor(uuid)', 'EXECUTE'), 'database only');
     PERFORM pg_temp.rh_rec('1b.source_read_rule', (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'settlement_carryovers' AND policyname = 'Participants of the source trip can view carried balances') = 1, 'one rule');
 

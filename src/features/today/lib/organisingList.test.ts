@@ -20,7 +20,7 @@ describe('the Organising list', () => {
         stage,
         waitingPeople: 11,
       },
-      ['Villa: free cancellation ends', 'Book: Lift pass', 'Set the trip dates', 'Mark everything ready', 'Waiting on 11 people', 'Organiser tools'],
+      ['Villa: free cancellation ends', 'Book: Lift pass', 'Set the trip dates', 'Mark the trip ready to go', 'Waiting on 11 people', 'Organiser tools'],
     ],
     ['one person waiting', { waitingPeople: 1 }, ['Waiting on 1 person', 'Organiser tools']],
     ['archived: nothing that changes the trip', { winningDates: '3–10 May 2027', stage, readOnly: true }, ['Organiser tools']],
@@ -58,7 +58,7 @@ describe('the Organising list', () => {
   it.each([
     ['confirming_participants', "Start asking who's coming"],
     ['booking_details', 'Start planning'],
-    ['booked_awaiting_departure', 'Mark everything ready'],
+    ['booked_awaiting_departure', 'Mark the trip ready to go'],
   ] as const)('the stage row for %s says what it does', (to, title) => {
     expect(organisingList({ ...nothing, stage: { ...stage, to } })[0].title).toBe(title)
   })

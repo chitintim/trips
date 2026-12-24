@@ -22,7 +22,7 @@ export interface AreYouComingCardProps {
 }
 
 /** The first thing on Today for someone who has not said whether they are coming: the question and its three answers. */
-export function AreYouComingCard({ tripName, deadline, trip, late, places, youSaid, onAnswer }: AreYouComingCardProps) {
+export function AreYouComingCard({ deadline, trip, late, places, youSaid, onAnswer }: AreYouComingCardProps) {
   const now = useNow()
   // A passed reply-by day has its own sentence: "Replies closed" beside it would say the opposite.
   const replyBy = late ? null : replyByLine(deadline, trip ?? {}, now)
@@ -32,7 +32,7 @@ export function AreYouComingCard({ tripName, deadline, trip, late, places, youSa
         <div className="space-y-1">
           {youSaid && <p className="text-body font-medium text-[var(--text-primary)]">{youSaid}</p>}
           <h2 className="text-title text-[var(--text-primary)]">{RSVP_PROMPT}</h2>
-          {late && <p className="text-body text-[var(--text-secondary)]">The reply-by day for {tripName} has passed, but you can still tell the group.</p>}
+          {late && <p className="text-body text-[var(--text-secondary)]">You can still reply, even though the reply-by day has gone.</p>}
           <p className="text-body text-[var(--text-secondary)]">Your reply helps the organiser plan.</p>
           {replyBy && <p className={`text-meta font-medium ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>{replyBy.text}</p>}
           {places && <p className="text-meta text-[var(--text-muted)]">{places}</p>}

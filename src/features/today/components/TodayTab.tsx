@@ -331,7 +331,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         <YourCostCard trip={trip} />
         <Section title="Looking back">
           <Card noPadding>
-            <Row leading={<Icon name="flag" />} title="The recap is ready" meta="Totals, superlatives and the story of the trip" onClick={onOpenRecap} />
+            <Row leading={<Icon name="flag" />} title="The recap is ready" meta="What it cost, the biggest day and the story of the trip" onClick={onOpenRecap} />
             <PlanNextTripRow trip={trip} bare />
             <AnnouncementsSection trip={trip} isOrganizer={organiser} lookingBack />
             <Row data-testid="all-todos-row" leading={<Icon name="todos" />} title="Shared to-do history" onClick={() => onOpenActions('actions')} />

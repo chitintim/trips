@@ -10,7 +10,10 @@ import type { TimelineEvent } from '../../../types'
 
 export { withoutSecrets }
 
-export const LEFT_OUT = 'References are left out. Open the trip to see them.'
+/** Before the link, when something was left out of the words. */
+export const LEFT_OUT = "Booking numbers and codes aren't in this message. They're in the app:"
+/** Before the link, when nothing was. */
+export const LATEST = 'The latest is in the app:'
 
 export interface ShareLine {
   date: string | null
@@ -37,18 +40,24 @@ export function shareLine(line: ShareLine): string {
 
 const ordered = (lines: ReadonlyArray<ShareLine>) => [...lines].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || (a.time ?? '').localeCompare(b.time ?? ''))
 
+/** The words with what is secret taken out, the sentence that says which of the two it is, and the link alone on the last line. */
+function closed(words: string, link: string, secrets: ReadonlyArray<string | null | undefined>): string {
+  const sent = withoutSecrets(words, secrets)
+  return `${sent}\n\n${sent === words ? LATEST : LEFT_OUT}\n${link}`
+}
+
 /** One day or one thing: a heading, a line each, the link, and the sentence about what is left out. */
 export function dayMessage(tripName: string, lines: ReadonlyArray<ShareLine>, link: string, secrets: ReadonlyArray<string | null | undefined>): string {
   const date = lines[0]?.date
   const heading = date ? `${tripName}, ${formatDay(date)}` : tripName
-  return `${withoutSecrets([heading, ...ordered(lines).map(shareLine)].join('\n'), secrets)}\n\n${link}\n${LEFT_OUT}`
+  return closed([heading, ...ordered(lines).map(shareLine)].join('\n'), link, secrets)
 }
 
 export function planMessage(tripName: string, lines: ReadonlyArray<ShareLine>, link: string, secrets: ReadonlyArray<string | null | undefined>): string {
   const days = new Map<string, string[]>()
   for (const line of ordered(lines)) if (line.date) days.set(line.date, [...(days.get(line.date) ?? []), shareLine(line)])
   const body = [...days].map(([date, rows]) => [formatDay(date), ...rows].join('\n')).join('\n\n')
-  return `${withoutSecrets(`${tripName}: the plan\n\n${body}`, secrets)}\n\n${link}\n${LEFT_OUT}`
+  return closed(`${tripName}: the plan\n\n${body}`, link, secrets)
 }
 
 export interface PlanMoment {
@@ -68,16 +77,16 @@ export function isMoved(before: PlanMoment, after: PlanMoment): boolean {
 /** `after` null = it was removed. */
 export function changeMessage(input: { tripName: string; title: string; before: PlanMoment; after: PlanMoment | null; link: string; secrets?: ReadonlyArray<string | null | undefined> }): string {
   const { before, after } = input
-  const lead = `Change to ${input.tripName}: ${input.title}`
+  const lead = `${input.title} on ${input.tripName}`
   let said: string
   if (!after) {
-    said = `${lead} on ${formatDay(before.date)}${!before.allDay && before.startTime ? ` at ${clock(before.startTime)}` : ''} is off.`
+    said = `${lead}, ${formatDay(before.date)}${!before.allDay && before.startTime ? ` at ${clock(before.startTime)}` : ''}, is off.`
   } else {
     const endToo = clock(before.startTime) === clock(after.startTime) && clock(before.endTime) !== clock(after.endTime)
     const time = (m: PlanMoment) => (m.allDay ? 'all day' : !m.startTime ? '' : endToo && m.endTime ? `${clock(m.startTime)} to ${clock(m.endTime)}` : clock(m.startTime))
     const when = (m: PlanMoment) => [formatDay(m.date), time(m)].filter(Boolean).join(', ')
     const was = before.date === after.date && time(before) ? time(before) : when(before)
-    said = `${lead} is now ${when(after)} (was ${was}).`
+    said = `${lead} is now ${when(after)} (it was ${was}).`
   }
-  return `${withoutSecrets(said, input.secrets ?? [])} ${input.link}`
+  return `${withoutSecrets(said, input.secrets ?? [])}\n${input.link}`
 }

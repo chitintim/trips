@@ -104,14 +104,18 @@ function detailFor(line: YourCostLine, currency: string): string | null {
 }
 
 function rowFor(line: YourCostLine, currency: string): YourCostRowView {
+  // "paid" read as "you have paid this": somebody bought it, and whether you owe for it is what Money says.
+  const chip = line.notShared ? '' : line.certainty === 'paid' ? ALREADY_BOUGHT : CERTAINTY_WORD[line.certainty]
+  // Certainty is said once, in the chip (141 T34): the same word does not end the line beside it.
+  const basis = detailFor(line, currency)
+  const detail = basis === null ? null : basis === chip ? null : basis.endsWith(` · ${chip}`) ? basis.slice(0, -chip.length - 3) : basis
   return {
     id: line.id,
     label: line.kind === 'estimate' ? ROUGH_ESTIMATE_LABEL : line.label,
     amount: amountFor(line, currency),
-    // "paid" read as "you have paid this": somebody bought it, and whether you owe for it is what Money says.
-    chip: line.notShared ? '' : line.certainty === 'paid' ? ALREADY_BOUGHT : CERTAINTY_WORD[line.certainty],
+    chip,
     certainty: line.certainty,
-    detail: detailFor(line, currency),
+    detail,
     link: linkFor(line),
   }
 }

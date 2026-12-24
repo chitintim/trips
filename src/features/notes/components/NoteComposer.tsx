@@ -70,7 +70,7 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
       clearDraft()
       const tell = () => {
         // A message leaves the trip: a note with a saved code or reference is pointed to, not copied.
-        setGroupMessage({ tripId, message: saved ? `There's a new note on ${trip?.name ?? 'the trip'}: ${tripLink(tripId)}` : `${content}\n\n${tripLink(tripId)}` })
+        setGroupMessage({ tripId, message: saved ? `I've put a new note on ${trip?.name ?? 'the trip'}. It's in the app:\n${tripLink(tripId)}` : `${content}\n\n${tripLink(tripId)}` })
         // Today draws the sheet.
         if (window.location.pathname.replace(/\/$/, '').split('/').pop() !== tripId) navigate(`/${tripId}`)
       }
@@ -100,7 +100,7 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
           />
           {/* Always here, so that it is read out when it appears; the field names it while it shows. */}
           <p id="note-warning" role="status" className={warn ? 'text-meta text-[var(--text-warn)]' : 'sr-only'}>
-            {warn ? `This looks like a code or a password. Everyone on the trip can read a note, people who aren't coming included.${canManageTrip ? ' Codes are safer under Good to have.' : ''}` : ''}
+            {warn ? `This looks like a code or a password. Everyone on the trip can read a note, whether or not they're coming.${canManageTrip ? ' Codes are safer under Good to have.' : ''}` : ''}
           </p>
           <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input type="checkbox" checked={pinned} onChange={(e) => updateField('pinned', e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />

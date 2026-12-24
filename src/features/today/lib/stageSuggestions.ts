@@ -62,7 +62,7 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
       key: 'advance-gathering_interest-confirming_participants',
       to: 'confirming_participants',
       title: "Start asking who's coming",
-      detail: "RSVPs are on — move to “Who's coming” so the group knows replies are being collected.",
+      detail: "You're asking for replies, so move the trip to Who's coming.",
       kind: 'advance',
     }
   }
@@ -76,7 +76,7 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
         return {
           key: 'advance-confirming_participants-booking_details',
           to: 'booking_details',
-          title: 'Everyone has answered — move to booking',
+          title: 'Everyone has replied. Start planning?',
           detail: 'Everyone who is still in is going. Time to decide and book the details.',
           kind: 'advance',
         }
@@ -94,7 +94,7 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
         return {
           key: 'advance-confirming_participants-booking_details',
           to: 'booking_details',
-          title: 'Everyone has answered — move to booking',
+          title: 'Everyone has replied. Start planning?',
           detail:
             noPlace > 0
               ? `Everyone with a place has answered. ${noPlace} not sure or not replied, but the trip is full.`
@@ -109,8 +109,8 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
     return {
       key: 'advance-booking_details-booked_awaiting_departure',
       to: 'booked_awaiting_departure',
-      title: 'First booking recorded — mark as booked',
-      detail: 'A booking is on the tracker. Moving to "awaiting departure" switches everyone to countdown mode.',
+      title: "You've got a booking. Ready to go?",
+      detail: 'Mark the trip ready to go and everyone sees the countdown.',
       kind: 'advance',
     }
   }

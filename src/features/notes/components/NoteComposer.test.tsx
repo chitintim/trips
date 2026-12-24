@@ -65,7 +65,7 @@ describe('note composer', () => {
 })
 
 describe('a note that holds a code', () => {
-  const WARNING = /This looks like a code or a password\. Everyone on the trip can read a note, people who aren't coming included\./
+  const WARNING = /This looks like a code or a password\. Everyone on the trip can read a note, whether or not they're coming\./
   const type = (text: string) => fireEvent.change(screen.getByRole('textbox', { name: /Message/ }), { target: { value: text } })
 
   it('warns while typing, for a saved code or a guess, and never stops the post', () => {
@@ -100,7 +100,7 @@ describe('a note that holds a code', () => {
   it('the message to the group points to the note and does not carry a saved code', async () => {
     note.secrets = ['4471#']
     const message = await post('Front door is 4471#')
-    expect(message).toMatch(/^There's a new note on Niseko 2027: \S*\/t1$/)
+    expect(message).toMatch(/^I've put a new note on Niseko 2027\. It's in the app:\n\S*\/t1$/)
     expect(message).not.toContain('4471')
   })
 
@@ -119,6 +119,6 @@ describe('a note that holds a code', () => {
     expect(screen.getByText(WARNING)).toBeTruthy()
     fireEvent.click(button('Post'))
     fireEvent.click(await screen.findByRole('button', { name: 'Tell the group' }))
-    expect(renderHook(() => useGroupMessage('t1')).result.current).toMatch(/^There's a new note/)
+    expect(renderHook(() => useGroupMessage('t1')).result.current).toMatch(/^I've put a new note/)
   })
 })

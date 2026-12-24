@@ -129,7 +129,7 @@ export function CodeEditor({ trip, essentials, editing, onClose }: { trip: Codes
     )
   }
 
-  const missing = !label.trim() ? { text: 'Say what it is.', field: 'code-label' } : !value.trim() ? { text: 'Type the code or number.', field: 'code-value' } : null
+  const missing = !label.trim() ? { text: 'Give it a name, like "Front door".', field: 'code-label' } : !value.trim() ? { text: 'Type the code or number.', field: 'code-value' } : null
 
   return (
     <Modal isOpen onClose={() => confirmClose(onClose)} title={editing ? 'Change code or number' : 'Add a code or number'} size="md">

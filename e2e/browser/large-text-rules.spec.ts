@@ -54,7 +54,8 @@ async function pinned(page: Page) {
 /** The five words of the bottom bar: inside the bar, and clear of each other and of a count. */
 const barFaults = (page: Page) =>
   page.evaluate(() => {
-    const bar = document.querySelector<HTMLElement>('nav[aria-label="Trip sections"]')
+    // The phone's bar, not the sidebar of the same name.
+    const bar = document.querySelector<HTMLElement>('[data-nav-label]')?.closest('nav')
     if (!bar || getComputedStyle(bar).display === 'none') return []
     const words = [...bar.querySelectorAll<HTMLElement>('[data-nav-label]')]
     const boxes = [...words.map((el) => ({ name: el.textContent!, r: el.getBoundingClientRect() })), ...[...bar.querySelectorAll<HTMLElement>('[data-count]')].map((el) => ({ name: `count ${el.textContent}`, r: el.getBoundingClientRect() }))]

@@ -259,7 +259,7 @@ CREATE POLICY "Participants of the source trip can view carried balances" ON pub
 -- 3. Who may carry what
 -- ---------------------------------------------------------------------------------------------------------------------
 -- What p_from owes p_to on a trip, between the two of them only, in minor units of the trip currency, with the number of lines it was added from (for rounding):
--- p_from's shares and claims on what p_to paid, less the reverse; payments recorded or confirmed between them; balances carried into and out of the trip between them.
+-- p_from's shares and claims on what p_to paid, less the reverse; payments confirmed from p_from, and any sent by p_to; balances carried into and out of the trip between them.
 CREATE OR REPLACE FUNCTION public._pair_owed_minor(p_trip_id uuid, p_from uuid, p_to uuid)
 RETURNS TABLE (owed numeric, lines integer)
 LANGUAGE sql
@@ -284,7 +284,8 @@ AS $$
     UNION ALL
     SELECT CASE WHEN s.from_user_id = p_to THEN 1 ELSE -1 END * s.amount FROM public.settlements s, t
      WHERE s.trip_id = p_trip_id AND coalesce(s.status, 'confirmed') <> 'suggested' AND coalesce(s.currency, t.base) = t.base
-       AND ((s.from_user_id = p_from AND s.to_user_id = p_to) OR (s.from_user_id = p_to AND s.to_user_id = p_from))
+       -- this is a ceiling, not a balance: a payment still waiting never lowers it (the app counts a payment recorded twice once, and must not be refused for that)
+       AND ((s.from_user_id = p_from AND s.to_user_id = p_to AND coalesce(s.status, 'confirmed') = 'confirmed') OR (s.from_user_id = p_to AND s.to_user_id = p_from))
     UNION ALL
     SELECT CASE WHEN c.from_user_id = p_from THEN 1 ELSE -1 END * CASE WHEN c.trip_id = p_trip_id THEN 1 ELSE -1 END * c.amount FROM public.settlement_carryovers c, t
      WHERE (c.trip_id = p_trip_id OR c.source_trip_id = p_trip_id) AND c.currency = t.base

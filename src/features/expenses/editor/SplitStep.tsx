@@ -171,7 +171,7 @@ export function SplitStep({
       </div>
 
       {draft.category === 'accommodation' && (
-        <div className="space-y-1">
+        <div className="space-y-2">
           <Button variant="secondary" size="sm" disabled={locked} onClick={applyNightsWeighting} leftIcon={<Icon name="night" size={20} />}>
             Weight by nights present
           </Button>
@@ -242,7 +242,7 @@ export function SplitStep({
               )}
 
               {draft.splitMode === 'shares' && (
-                <div className="ml-auto flex items-center gap-1">
+                <div className="ml-auto flex items-center gap-2">
                   <button
                     type="button"
                     aria-label={`Fewer shares for ${p.user.full_name || 'Someone'}`}

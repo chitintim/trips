@@ -6,6 +6,7 @@ import type { LeftoverMode } from '../../../lib/queries/useExpenses'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Expense } from '../../../types'
 import { formatMoneyMinor } from '../lib/formatMoney'
+import { MetaText } from '../../../components/ui/MetaText'
 import { labelOfUser, type peopleOnReceipt } from './claimPeople'
 import { useReceiptPeople } from './useReceiptPeople'
 import { CHOICE_PERSON, coverChoiceLabel } from '../settle-up/unclaimedReceipts'
@@ -140,8 +141,12 @@ export function LeftoverPreviewBox({
                 <li key={s.userId} className="flex items-baseline justify-between gap-2 text-body">
                   <span className="min-w-0 break-words text-[var(--text-primary)]">{labelOfUser(s.userId, people, participants)}</span>
                   <span className="tabular-nums text-[var(--text-primary)]">
-                    +{formatMoneyMinor(s.amountMinor, currency)}
-                    {s.totalAfterMinor != null && <span className="text-meta text-[var(--text-muted)]"> · {formatMoneyMinor(s.totalAfterMinor, currency)} in all</span>}
+                    <MetaText
+                      parts={[
+                        `+${formatMoneyMinor(s.amountMinor, currency)}`,
+                        s.totalAfterMinor != null && <span className="text-meta text-[var(--text-muted)]">{formatMoneyMinor(s.totalAfterMinor, currency)} in all</span>,
+                      ]}
+                    />
                   </span>
                 </li>
               ))}

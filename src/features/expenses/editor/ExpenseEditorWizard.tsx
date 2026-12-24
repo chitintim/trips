@@ -600,7 +600,7 @@ export function ExpenseEditorWizard({
         if ((was.claims ?? []).length > 0 || was.line_items.length === 0) {
           clearDraft()
           handleClosed()
-          navigate(`/claim/${encodeURIComponent(items.code)}?assign=1`)
+          navigate(`/claim/${encodeURIComponent(items.code)}?assign=1`) // copy-ok: a route, not words
           return
         }
         const fx = (await fxForExpenseEdit({ stored: storedFxOf(was), currency: draft.currency, amountMajor: items.params.totalMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate: sent.manualRate })).send
@@ -1072,7 +1072,7 @@ export function ExpenseEditorWizard({
             const off =
               clearedUnsaid(said.current.changes, result.clearedUserIds, user.id, nameOf) ?? (saved && differsFromSaid(said.current.expected, saved, user.id, nameOf))
             // Somebody's amount is not the one that was agreed to: it stays up until it is read.
-            if (off) showToast({ type: 'warning', message: 'Check what people owe', description: off, duration: 0, action: { label: 'Open the expense', onClick: () => navigate(`/claim/${encodeURIComponent(result.code)}?assign=1`) } })
+            if (off) showToast({ type: 'warning', message: 'Check what people owe', description: off, duration: 0, action: { label: 'Open the expense', onClick: () => navigate(`/claim/${encodeURIComponent(result.code)}?assign=1`) } }) // copy-ok: a route, not words
           } catch {
             // The save is made; only the check of it was lost.
           }
@@ -1116,7 +1116,7 @@ export function ExpenseEditorWizard({
       // Straight on to "who had what" (the payer's phone at the table); the
       // claim screen shows it to the payer / organizers and the plain claim
       // list to anyone else.
-      if (goToWhoHadWhat) navigate(`/claim/${encodeURIComponent(goToWhoHadWhat)}?assign=1`)
+      if (goToWhoHadWhat) navigate(`/claim/${encodeURIComponent(goToWhoHadWhat)}?assign=1`) // copy-ok: a route, not words
       return true
     } catch (err) {
       // The receipt itself was saved and a later step failed: the form now sits on what was written, or the next Save would call it somebody else's.
@@ -1329,7 +1329,7 @@ export function ExpenseEditorWizard({
               fullWidth
               onClick={() => {
                 onClose()
-                navigate(`/claim/${encodeURIComponent(code)}`)
+                navigate(`/claim/${encodeURIComponent(code)}`) // copy-ok: a route, not words
               }}
             >
               Open Who had what

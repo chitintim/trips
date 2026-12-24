@@ -216,7 +216,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
             Change the item it belongs to.
           </p>
         ) : (
-          <div className="space-y-1">
+          <div className="space-y-2">
             <Input
               id="expense-money-back"
               label="How much came back?"

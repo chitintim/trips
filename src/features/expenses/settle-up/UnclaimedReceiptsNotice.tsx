@@ -22,7 +22,10 @@ export function UnclaimedReceiptsNotice({ receipts, canManageTrip, className }: 
           {receipts.map((r) => (
             <li key={r.expenseId}>
               {r.claimCode ? (
-                <Link to={`/claim/${r.claimCode}`} className="inline-flex min-h-11 items-center font-semibold text-[var(--text-action)] underline">
+                <Link
+                  to={`/claim/${r.claimCode}`} // copy-ok: a route, not words
+                  className="inline-flex min-h-11 items-center font-semibold text-[var(--text-action)] underline"
+                >
                   {notClaimedLine(r)}
                 </Link>
               ) : (

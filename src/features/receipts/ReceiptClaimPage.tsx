@@ -23,7 +23,10 @@ const LINK_CLASS = 'inline-flex min-h-11 items-center text-body font-semibold te
 
 function OpenApp({ receipt }: { receipt: ReceiptView | null }) {
   return receipt ? (
-    <Link to={`/${receipt.tripId}?open=claim:${receipt.expenseId}`} className={LINK_CLASS}>
+    <Link
+      to={`/${receipt.tripId}?open=claim:${receipt.expenseId}`} // copy-ok: a route, not words
+      className={LINK_CLASS}
+    >
       {COPY.openApp}
     </Link>
   ) : (

@@ -52,7 +52,7 @@ export function RebaseSheet({ result, by, choices, onChoose, onApply, onClose }:
       showCloseButton={false}
       closeOnBackdropClick={false}
       footer={
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-2">
           {/* Not complete is fixable here: filled, and the tap goes to the first choice still open. */}
           <Button
             type="button"

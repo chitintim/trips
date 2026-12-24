@@ -494,7 +494,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
                 </button>
 
                 {custom ? (
-                  <div className="space-y-1">
+                  <div className="space-y-2">
                     <p className="text-meta text-[var(--text-secondary)]">{confirmReset === li.id ? `${REPLACES_OWN_ENTRIES_WARNING} Start again?` : `Split unevenly: ${custom}`}</p>
                     {confirmReset === li.id ? (
                       <div className="flex flex-wrap gap-2">
@@ -543,7 +543,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
       </Card>
 
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] px-4 pt-2 pb-safe">
-        <div className="mx-auto max-w-lg space-y-1 pb-3">
+        <div className="mx-auto max-w-lg space-y-2 pb-3">
           <SaveStatus status={status} pending={dirtyLineIds.length} errorMsg={errorMsg} onRetry={() => void flush()} />
           <div className="flex flex-wrap items-center gap-2">
             {undoStack.length > 0 && !disabled && (
@@ -629,7 +629,7 @@ function SaveStatus({ status, pending, errorMsg, onRetry }: { status: string; pe
 
 function PersonChip({ pressed, onClick, label, disabled, wide, title, children }: { pressed: boolean; onClick: () => void; label: string; title?: string; disabled?: boolean; wide?: boolean; children: ReactNode }) {
   return (
-    <Chip selected={pressed} onClick={onClick} disabled={disabled} aria-label={label} title={title} className={`min-h-11 max-w-full break-words text-left ${wide ? 'border-dashed' : ''}`}>
+    <Chip mark selected={pressed} onClick={onClick} disabled={disabled} aria-label={label} title={title} className={`min-h-11 max-w-full break-words text-left ${wide ? 'border-dashed' : ''}`}>
       {children}
     </Chip>
   )

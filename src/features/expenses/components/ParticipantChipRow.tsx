@@ -26,6 +26,7 @@ export function ParticipantChipRow({ participants, selectedUserIds, onToggle, di
       {list.map((p) => (
         <Chip
           key={p.user_id}
+          mark
           selected={selectedUserIds.includes(p.user_id)}
           onClick={() => onToggle(p.user_id)}
           disabled={disabled}

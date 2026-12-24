@@ -2,7 +2,7 @@
 import { friendlyError, looksTechnical } from '../../../lib/errors/friendlyError'
 import { describeWriteError } from '../../../lib/writeRefusals'
 
-export const OUR_SIDE = 'Something went wrong on our side. What you typed is still here, so try again in a minute.'
+export const OUR_SIDE = 'Something went wrong on our side. What you typed is still here, so try again in a minute.' // copy-ok: the final words of M152
 
 export function saveFailureWords(err: unknown): string {
   const failure = friendlyError(err)

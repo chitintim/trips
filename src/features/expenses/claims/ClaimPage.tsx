@@ -10,6 +10,8 @@ import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { clearDraft, loadDraft, saveDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle'
 import { OfflineBanner } from '../../../components/layout/OfflineBanner'
+import { DISABLED_LOOK } from '../../../components/ui/blocked'
+import { MetaText } from '../../../components/ui/MetaText'
 import { tripZone } from '../../../lib/time'
 import { formatDate } from '../../../lib/time'
 import { toMinorUnits } from '../../../lib/money'
@@ -402,10 +404,10 @@ export function ClaimPage() {
         <Button variant="quiet" onClick={() => navigate(moneySpaceUrl(resolution.tripId))} leftIcon={<Icon name="back" size={20} />} className="max-w-full text-left">
           <span className="min-w-0 break-words">Back to {tripName}</span>
         </Button>
-        <div className="space-y-1">
+        <div className="space-y-2">
           <h1 className="break-words text-heading text-[var(--text-primary)]">{expense.vendor_name || expense.description}</h1>
           <p className="text-meta text-[var(--text-secondary)]">
-            {formatDate(expense.payment_date)} · Total {formatMoney(expense.amount, currency)} · paid by {payerName.toLowerCase() === 'you' ? 'you' : payerName}
+            <MetaText parts={[formatDate(expense.payment_date), `Total ${formatMoney(expense.amount, currency)}`, `paid by ${payerName.toLowerCase() === 'you' ? 'you' : payerName}`]} />
           </p>
           {expense.receipt_url && (
             <Button variant="quiet" onClick={() => setShowReceiptLightbox(true)} leftIcon={<Icon name="receipt" size={20} />}>
@@ -615,7 +617,7 @@ export function ClaimPage() {
                                 onClick={() => updateQuantity(li.id, Math.max(0, myQty - 1))}
                                 disabled={myQty <= 0}
                                 aria-label={`One fewer ${name}`}
-                                className="flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading disabled:opacity-40"
+                                className={`flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading ${DISABLED_LOOK}`}
                               >
                                 −
                               </button>
@@ -625,7 +627,7 @@ export function ClaimPage() {
                                 onClick={() => updateQuantity(li.id, Math.min(Math.floor(maxQty + 0.005), myQty + 1))}
                                 disabled={!canMore}
                                 aria-label={`One more ${name}`}
-                                className="flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading disabled:opacity-40"
+                                className={`flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading ${DISABLED_LOOK}`}
                               >
                                 +
                               </button>
@@ -723,6 +725,7 @@ export function ClaimPage() {
                 return (
                   <Chip
                     key={p.id}
+                    mark
                     selected={on}
                     title={p.fullName}
                     aria-label={`${p.id === user?.id ? 'Me' : p.fullName}${locked ? ', has to stay on this item' : ''}`}

@@ -235,7 +235,7 @@ function PositionCard({
 
   return (
     <Card noPadding>
-      <div className="px-[16px] pb-2 pt-3">
+      <div className="@container px-[16px] pb-2 pt-3">
         <div>
           <h2 data-focus-next="" className="break-words text-[var(--text-primary)]">
             {square ? (
@@ -243,7 +243,8 @@ function PositionCard({
             ) : parts ? (
               <>
                 <span className="block text-body font-medium">{parts[1]} </span>
-                <span className={`block text-title tabular-nums ${parts[1] === "You're owed" ? 'text-[var(--text-success)]' : ''}`}>{parts[2]}</span>
+                {/* where the figure would not fit beside itself (large text on a small phone) it is one size down, never broken */}
+                <span className={`block text-title tabular-nums @max-[9em]:text-heading ${parts[1] === "You're owed" ? 'text-[var(--text-success)]' : ''}`}>{parts[2]}</span>
               </>
             ) : (
               <span className="block text-heading">{view ? view.headline : '—'}</span>

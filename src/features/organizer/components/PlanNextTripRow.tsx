@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Card, Icon, Row } from '../../../components/ui'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { isTripFinished } from '../../../lib/answers/answers'
-import { CreateTripWizard } from '../../dashboard/components/CreateTripWizard'
+import { CreateTripWizard } from '../../../pages/TripDetailLater'
 import type { Trip } from '../../../types'
 
 /** "Plan the next one", for the organisers of a finished trip: the new-trip form, started from this one. `bare` for use inside a card. */

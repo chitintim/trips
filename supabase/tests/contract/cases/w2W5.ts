@@ -1,6 +1,4 @@
 /** Real calls that package W5 of round 3's second wave adds or changes. One case per call site, through the app's own function. */
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { act } from '@testing-library/react'
 import { useSetReplyFor } from '../../../../src/lib/queries/useSetReplyFor'
@@ -9,7 +7,6 @@ import { useUpdateTrip } from '../../../../src/lib/queries/useTrip'
 import { saveConfirmation, useSetParticipantRole } from '../../../../src/lib/queries/useConfirmations'
 import { queryKeys } from '../../../../src/lib/queries/queryKeys'
 import { confirmationSettingsPatch } from '../../../../src/features/people/lib/settingsPatch'
-import { ROOT } from '../../lib/base.mjs'
 import { ANNA, BEN, ORG, iso, one, sb, seedTrip } from '../world'
 import { mutate, queryClient, render, refused } from '../harness'
 

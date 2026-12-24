@@ -210,6 +210,7 @@ test('without signal Add still opens: an expense can be started, the rest says w
   await signIn(page, mock)
   await page.goto(T)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /ExpenseEditorWizard-[\w-]+\.js$/.test(e.name)))
   await context.setOffline(true)
   const add = page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true })
   await expect(add).not.toHaveAttribute('aria-disabled', 'true')

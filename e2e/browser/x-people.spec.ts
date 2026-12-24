@@ -5,7 +5,6 @@ import { APP_URL } from '../support/env'
 import type { MockBackend } from '../support/mock'
 import { test, expect, signIn, ID, day } from '../support/test'
 
-/** True only until the hooks over get_trip_emails and get_unplaced_people are built: while they are a stub, nothing they feed is drawn. */
 
 const T = `/${ID.tripPlan}`
 const sheet = (page: Page) => page.getByRole('dialog').last()

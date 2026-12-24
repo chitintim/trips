@@ -258,7 +258,8 @@ export function PlanItemSheet({
   const price = body === 'question' ? null : (optionPrice ?? item.price)
   const editDate = () => (item.idKind === 'event' ? setEditEventOpen(true) : setEditOptionOpen(true))
   const message = readOnly ? null : share.item(item)
-  const address = place?.address?.trim() || null
+  // A booking's own place is kept on the phone with it, so the address is there without signal.
+  const address = (place ?? view?.place)?.address?.trim() || null
   const canAddPlace = isOrganizer && !readOnly && !place && !event?.location?.trim() && (!!event || !!option)
   const showAtDoor = () =>
     setShowing({

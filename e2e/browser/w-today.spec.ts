@@ -76,7 +76,7 @@ test('an offered place: its end and "Take the place" are near the top, and it is
 })
 
 test('the offer runs out while the page is open: the card changes by itself', async ({ page, mock }) => {
-  const p = await sessionPage(page, mock, P.tom)
+  const p = await sessionPage(page, mock, P.tom, 'before', undefined, undefined, true)
   await p.goto(J)
   await expect(card(p).getByRole('button', { name: 'Take the place' })).toBeVisible()
   await p.waitForLoadState('networkidle')
@@ -87,7 +87,7 @@ test('the offer runs out while the page is open: the card changes by itself', as
 })
 
 test('the offer is withdrawn while the page is open: the card follows', async ({ page, mock }) => {
-  const p = await sessionPage(page, mock, P.tom)
+  const p = await sessionPage(page, mock, P.tom, 'before', undefined, undefined, true)
   await p.goto(J)
   await expect(card(p).getByRole('button', { name: 'Take the place' })).toBeVisible()
   await p.waitForLoadState('networkidle')
@@ -156,7 +156,7 @@ test('on the trip: the card, now and next and "Add expense" are on the first scr
 })
 
 test('a payment to confirm is the next thing, and goes when it is confirmed elsewhere', async ({ page, mock }) => {
-  const p = await sessionPage(page, mock, P.olivia)
+  const p = await sessionPage(page, mock, P.olivia, 'before', undefined, undefined, true)
   await p.goto(J)
   await expect(card(p)).toContainText(/Confirm Jun paid you £150/)
   expect(await filled(p)).toEqual(['Confirm'])

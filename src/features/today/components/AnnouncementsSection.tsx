@@ -98,7 +98,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
         <Modal isOpen onClose={() => setPendingDelete(null)} size="sm" title="Delete this note?">
           <div className="space-y-4">
             <p className="text-body text-[var(--text-secondary)]">This can't be undone.</p>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               <Button fullWidth variant="secondary" onClick={() => setPendingDelete(null)}>
                 Keep it
               </Button>

@@ -55,7 +55,7 @@ export function SuggestOptionRow({ tripId, sectionId, onAdded }: { tripId: strin
       <Input label="Your suggestion" value={title} maxLength={SUGGEST_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Hotel Aurora" autoFocus />
       {/* Not type="url": the browser's own check would refuse "www.villa.com" before ours runs. */}
       <Input label="Link (optional)" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://..." />
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button type="button" variant="quiet" size="sm" onClick={reset} disabled={suggest.isPending}>
           Not now
         </Button>

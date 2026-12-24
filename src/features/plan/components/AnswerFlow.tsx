@@ -220,7 +220,7 @@ function StepFooter({ trip, section, isLast, onNext }: { trip: Trip; section: Se
   const advance = canAdvance({ state, closed })
 
   return (
-    <div className="flex items-start gap-2 [&>*]:flex-1">
+    <div className="flex flex-wrap items-start gap-2 [&>*]:flex-1">
       {state === 'unanswered' && !closed && (
         <Button variant="secondary" onClick={onNext}>
           Skip for now

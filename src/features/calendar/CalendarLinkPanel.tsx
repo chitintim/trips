@@ -151,7 +151,7 @@ export function CalendarLinkPanel({
     footer = (
       <div className="space-y-3">
         <p className="text-body font-medium text-[var(--text-primary)]">Make a new link? The old one is turned off.</p>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <Button type="button" variant="secondary" fullWidth onClick={() => setConfirmNew(false)}>Keep the old one</Button>
           <Button type="button" variant="danger" fullWidth onClick={make}>Make new link</Button>
         </div>
@@ -161,7 +161,7 @@ export function CalendarLinkPanel({
     footer = (
       <div className="space-y-3">
         <p className="text-body font-medium text-[var(--text-primary)]">Turn it off? Calendars using it stop updating.</p>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <Button type="button" variant="secondary" fullWidth onClick={() => setConfirmOff(false)}>Keep it</Button>
           <Button type="button" variant="danger" fullWidth onClick={off}>Turn off</Button>
         </div>

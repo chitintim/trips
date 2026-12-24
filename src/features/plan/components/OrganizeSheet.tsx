@@ -165,7 +165,7 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
               </p>
             )}
 
-            <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-4">
+            <div className="flex flex-wrap justify-end gap-3 border-t border-[var(--border-subtle)] pt-4">
               <Button variant="quiet" onClick={reset}>
                 Run again
               </Button>

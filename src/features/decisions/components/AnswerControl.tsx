@@ -380,7 +380,7 @@ function OwnChoice({
                       <span id={`qty-${row.optionId}`} className="text-meta text-[var(--text-secondary)]">
                         Quantity
                       </span>
-                      <div className="flex items-center gap-2" role="group" aria-labelledby={`qty-${row.optionId}`}>
+                      <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby={`qty-${row.optionId}`}>
                         <Button variant="secondary" size="sm" className="w-11" aria-label={`Fewer ${row.title}`} disabled={row.quantity <= 1} onClick={() => update(row.optionId, { quantity: row.quantity - 1 })}>
                           −
                         </Button>

@@ -161,6 +161,7 @@ for (let it = 0; it < ITER; it++) {
   }
   { // 7. the same carried balance twice at once
     const t = await newTrip([[bob]]), src = await newTrip([[bob]])
+    await addExpense(src, org, bob, 10)   // bob owes five there: only what is owed is brought over
     const call = [org, `select add_settlement_carryover($1, $2, $3, $4, 5, 'GBP') id`, [t, src, bob, org]]
     const res = await race('carry x carry', [], call, call)
     ok('carry x carry: one row, the same answer', res.every(r => r.ok) && res[0].row.id === res[1].row.id && (await count(`select count(*)::int n from settlement_carryovers where source_trip_id = $1`, [src])) === 1, res)

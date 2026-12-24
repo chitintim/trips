@@ -39,7 +39,7 @@ $f$;
 @@MIGRATION@@
 -- ===== END MIGRATION =====
 
--- ===== the people: three EXISTING users who are on no trip and are not site admins. S owes P on the source trip; O organises the other trip only =====
+-- ===== the people: three EXISTING users who are on no trip and are not site admins. S owes P on the source trip; O organises both trips =====
 DO $rh$
 DECLARE
   v_src constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
@@ -56,7 +56,7 @@ BEGIN
     END IF;
     UPDATE public.trips SET archived_at = NULL, settlement_snapshot = NULL, settlement_snapshot_at = NULL, settlement_snapshot_by = NULL, base_currency = 'GBP' WHERE id IN (v_src, v_dst);
     INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_src, v_ids[1], 'participant'), (v_src, v_ids[2], 'participant'),
-      (v_dst, v_ids[1], 'participant'), (v_dst, v_ids[2], 'participant'), (v_dst, v_ids[3], 'organizer'), (v_src, v_ids[3], 'participant');
+      (v_dst, v_ids[1], 'participant'), (v_dst, v_ids[2], 'participant'), (v_dst, v_ids[3], 'organizer'), (v_src, v_ids[3], 'organizer');
     INSERT INTO public.expenses (id, trip_id, paid_by, amount, currency, description, payment_date) VALUES (v_exp, v_src, v_ids[2], 100, 'GBP', 'rehearsal', current_date);
     INSERT INTO public.expense_splits (expense_id, user_id, amount, base_currency_amount) VALUES (v_exp, v_ids[1], 50, 50), (v_exp, v_ids[2], 50, 50);
     INSERT INTO _rh_ctx VALUES ('src', v_src::text), ('dst', v_dst::text), ('s', v_ids[1]::text), ('p', v_ids[2]::text), ('o', v_ids[3]::text);
@@ -74,7 +74,7 @@ DECLARE
 BEGIN
   IF v_s IS NULL THEN RETURN; END IF;
   BEGIN
-    PERFORM pg_temp.rh_rec('1a.privileges', NOT has_function_privilege('authenticated', 'public._pair_owed_minor(uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_carried_debt()', 'EXECUTE')
+    PERFORM pg_temp.rh_rec('1a.privileges', NOT has_function_privilege('authenticated', 'public._trip_position_minor(uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_carried_debt()', 'EXECUTE')
       AND NOT has_function_privilege('authenticated', 'public.trip_ledger_minor(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.trip_ledger_minor(uuid)', 'EXECUTE'), 'database only');
     PERFORM pg_temp.rh_rec('1b.source_read_rule', (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'settlement_carryovers' AND policyname = 'Participants of the source trip can view carried balances') = 1, 'one rule');
 
@@ -96,6 +96,10 @@ BEGIN
     PERFORM pg_temp.rh_rec('3d.source_reads_it', v_r #>> '{r}' = '1', coalesce(v_r ->> 'code', v_r #>> '{r}'));
     DELETE FROM public.settlement_carryovers WHERE source_trip_id = v_src AND from_user_id = v_s;
     PERFORM pg_temp.rh_rec('3e.taken_back', (SELECT net_minor FROM public.trip_ledger_minor(v_src) WHERE user_id = v_s) = -5000, 'after');
+
+    -- an organiser of BOTH trips: still nothing nobody owes (P owes S nothing)
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format(v_carry, v_dst, v_src, v_p, v_s, 1));
+    PERFORM pg_temp.rh_rec('3f.organiser_of_both_is_checked_too', v_r ->> 'hint' = 'carry_more_than_owed', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
 
     v_r := pg_temp.rh_call(NULL, 'anon', 'select to_jsonb(1) from (select public.log_client_error(''rehearsal /join/SECRETREHEARSAL'', NULL, ''rehearsal'', ''/join/SECRETREHEARSAL'')) x');
     PERFORM pg_temp.rh_rec('4a.no_code_in_the_log', (SELECT count(*) = 1 FROM public.client_errors WHERE context = 'rehearsal' AND url = '/join/<code>' AND message NOT LIKE '%SECRET%'), coalesce(v_r ->> 'code', 'ok'));

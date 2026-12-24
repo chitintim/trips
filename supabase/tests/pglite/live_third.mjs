@@ -238,6 +238,7 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   ok('over the debt with nobody asked: the usual refusal, without a duplicate field', c.e?.hint === 'over_debt' && !('possible_duplicate' in JSON.parse(c.e.detail)), [c.e?.hint, c.e?.detail])
   eq('one record_payment only, closed to anon', (await own(`select pg_get_function_arguments(oid) like '%p_ask_duplicate%' x, has_function_privilege('anon', oid, 'EXECUTE') a from pg_proc where proname = 'record_payment' and pronamespace = 'public'::regnamespace`)), [{ x: true, a: false }])
   const src = await trip(51, [1, 10], { start: -30, end: -28 })
+  ok('owed on the source trip', !(await save(P(1), eid(51), exp(src, 1, 6), split([1, 3], [10, 3]))).e)
   const carry = amount => as(P(1), `select add_settlement_carryover($1,$2,$3,$4,$5,'GBP') id`, [t, src, P(10), P(1), amount])
   const first = await carry(3), again = await carry(3)
   eq('the same carry-over twice: one row, the same answer', [again.e?.message ?? null, again.r?.id === first.r?.id, (await one(`select count(*)::int n from settlement_carryovers where source_trip_id=$1`, [src])).n], [null, true, 1])

@@ -121,6 +121,11 @@ async function reminder(page: Page, mock: MockBackend, c: Case, about: Who): Pro
   const buttons = sheet(page).getByRole('button', { name: /^Send a reminder/ })
   const settle = await lines(sheet(page))
   if (!(await buttons.count())) {
+    // While part of this debt waits to be confirmed, the one being paid is asked to check it first and offered no reminder (141 P36).
+    if (c.id === 'waiting' && about === 'priya') {
+      expect(settle).toContain("Check Priya's £40.00 first.")
+      return { answer: 'none offered (check first)', says: 'square', amount: '', text: '' }
+    }
     // With a pair that looks recorded twice, Settle up offers nothing for either person until it is sorted out, and says so.
     if (/Is this one payment or two\?|look the same/.test(settle)) return { answer: 'none offered (look-alike)', says: 'square', amount: '', text: '' }
     expect(settle, 'no reminder button, so nothing should be owed to the sender by this person').not.toMatch(new RegExp(`${NAME[about]}[^£]{0,30} pays you`))
@@ -170,7 +175,10 @@ CASES.forEach((c, i) => {
         if (debtorRow && main.says === 'owes' && readings.reminder.amount !== main.amount) faults.push(`the reminder asks ${readings.reminder.amount}, Money says "${main.answer}"`)
         if (pair && readings.reminder.amount !== pair) faults.push(`the reminder asks ${readings.reminder.amount}, the Settle up row says ${pair}`)
       }
-      if (c.id !== 'design-trip' || who === 'priya') {
+      // Money owed only because of a payment not yet confirmed is said in words and offered in no row (review 143, item 2).
+      if (c.id === 'too-much') {
+        if (pair) faults.push(`the Settle up row offers ${pair} before the payment is confirmed`)
+      } else if (c.id !== 'design-trip' || who === 'priya') {
         if (main.says !== 'square' && pair !== main.amount) faults.push(`the Settle up row says ${pair ?? 'nothing'}, the headline ${main.amount}`)
         if (readings.sum.pair && readings.sum.pair !== main.amount) faults.push(`the sum says to pay ${readings.sum.pair}, the headline ${main.amount}`)
       }

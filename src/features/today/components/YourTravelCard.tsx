@@ -8,7 +8,7 @@ import { useTripToday } from '../../../lib/time'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { buildTravelCard } from '../lib/travelCardItems'
-import { CalendarLinkSheet } from '../../calendar/CalendarLinkPanel'
+import { CalendarLinkSheetLater } from '../../calendar/CalendarLinkLater'
 import type { Trip, TripStatus } from '../../../types'
 
 /**
@@ -65,7 +65,7 @@ export function YourTravelCard({ trip, effectiveStage, isComing }: { trip: Trip;
           </>
         )}
       </Card>
-      {model.kind === 'items' && <CalendarLinkSheet readOnly={readOnly} tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />}
+      {model.kind === 'items' && <CalendarLinkSheetLater readOnly={readOnly} tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />}
     </Section>
   )
 }

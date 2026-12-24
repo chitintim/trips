@@ -10,7 +10,7 @@ const lost = () => {
 }
 
 /** WebKit takes focus off a button that was disabled some time after the fact: look again. */
-const LOOK_AFTER_MS = [0, 60, 250]
+const LOOK_AFTER_MS = [0, 60, 250, 700, 1500]
 
 /** The looks still to come: a later use of a control replaces them, so that an old one never pulls focus back. */
 let pending: Array<ReturnType<typeof setTimeout>> = []

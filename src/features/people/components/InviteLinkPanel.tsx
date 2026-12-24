@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
+import { keepFocus, rememberFocus } from '../lib/keepFocus'
 import { Button, Disclosure, Skeleton, useToast } from '../../../components/ui'
 import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { describeInviteLink, inviteShareText, inviteUrl } from '../lib/inviteLink'
@@ -56,20 +57,40 @@ export function InviteLinkPanel({ tripId, tripName, inviterName, asking = true, 
     }
   }
 
-  const make = () =>
+  // Making or switching off a link replaces the button that was used: focus goes to the panel's first button.
+  const panel = useRef<HTMLDivElement>(null)
+  const first = () => panel.current?.querySelector<HTMLButtonElement>('button')
+
+  const make = () => {
+    rememberFocus()
     create.mutate(
       {},
       {
-        onSuccess: () => showToast({ type: 'success', message: 'Invite link made' }),
-        onError: (err) => showToast({ type: 'error', message: "Couldn't make the link", description: err instanceof Error ? err.message : undefined }),
+        onSuccess: () => {
+          keepFocus(first)
+          showToast({ type: 'success', message: 'Invite link made' })
+        },
+        onError: (err) => {
+          keepFocus(first)
+          showToast({ type: 'error', message: "Couldn't make the link", description: err instanceof Error ? err.message : undefined })
+        },
       }
     )
+  }
 
-  const switchOff = (l: TripInvitation) =>
+  const switchOff = (l: TripInvitation) => {
+    rememberFocus()
     revoke.mutate(l.id, {
-      onSuccess: () => showToast({ type: 'success', message: 'Link switched off', description: 'It no longer lets anyone in.' }),
-      onError: (err) => showToast({ type: 'error', message: "Couldn't switch it off", description: err instanceof Error ? err.message : undefined }),
+      onSuccess: () => {
+        keepFocus(first)
+        showToast({ type: 'success', message: 'Link switched off', description: 'It no longer lets anyone in.' })
+      },
+      onError: (err) => {
+        keepFocus(first)
+        showToast({ type: 'error', message: "Couldn't switch it off", description: err instanceof Error ? err.message : undefined })
+      },
     })
+  }
 
   const expires = (l: TripInvitation) => formatInstantDay(l.expires_at, deviceZone())
 
@@ -87,7 +108,7 @@ export function InviteLinkPanel({ tripId, tripName, inviterName, asking = true, 
   }
 
   return (
-    <div className="space-y-3">
+    <div ref={panel} className="space-y-3">
       {!asking && (
         <div className="space-y-2">
           <p className="text-body text-[var(--text-secondary)]">Anyone with this link can join the trip. You aren&apos;t asking if people are coming.</p>

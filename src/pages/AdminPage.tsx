@@ -669,7 +669,7 @@ function AdminInvitationsTab() {
           rows={found.rows}
           rowKey={(invitation) => invitation.invitation_id}
           columns={[
-            { key: 'code', header: 'Code', phone: 'title', cell: (invitation) => <span className="break-all font-mono">{invitation.code}</span> },
+            { key: 'code', header: 'Code', phone: 'title', cell: (invitation) => <span className="break-all font-mono md:break-normal md:whitespace-nowrap">{invitation.code}</span> },
             {
               key: 'status',
               header: 'Status',

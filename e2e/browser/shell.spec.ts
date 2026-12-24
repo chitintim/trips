@@ -228,7 +228,7 @@ test('Today carries the to-do count and reads it out', async ({ page, mock }) =>
   await signIn(page, mock)
   await page.goto(`${T}/money`)
   const today = todayTab(page)
-  await expect(today).toHaveAccessibleName(/^Today, \d+ to-dos?(, some overdue)?$/)
+  await expect(today).toHaveAccessibleName(/^Today, \d+ to-dos?(, some past their date)?$/)
   const count = (await today.getAttribute('aria-label'))!.match(/\d+/)![0]
   await expect(today.locator('[data-count]')).toHaveText(count)
   await today.click()

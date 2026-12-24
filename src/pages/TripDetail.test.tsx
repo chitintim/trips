@@ -278,7 +278,7 @@ describe('landmarks, titles and the bottom bar', () => {
     mount('/t1/money')
     await settle()
     const nav = screen.getAllByRole('navigation', { name: 'Trip sections' })[1]
-    const today = within(nav).getByRole('button', { name: 'Today, 9 to-dos, some overdue' })
+    const today = within(nav).getByRole('button', { name: 'Today, 9 to-dos, some past their date' })
     expect(today.querySelector('[data-count]')!.textContent).toBe('9')
     expect(today.querySelector('[data-count]')!.className).toContain('--danger')
   })

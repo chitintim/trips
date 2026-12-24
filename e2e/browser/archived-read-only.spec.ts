@@ -179,7 +179,7 @@ test('frozen balances: the trip under way offers no new expense from Today or fr
   await signIn(page, mock, 'participant')
   Object.assign(mock.db.trips.find((t) => t.id === ID.tripPlan)!, { settlement_snapshot: { transactions: [], balances: [], created_at: mock.clock }, settlement_snapshot_at: mock.clock, settlement_snapshot_by: ID.olive })
   await page.goto(T)
-  await expect(page.getByText('Balances frozen', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('Balances are frozen', { exact: false }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add expense' }).filter({ visible: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
   const add = page.getByRole('dialog', { name: 'Add' })

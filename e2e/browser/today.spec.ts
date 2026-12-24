@@ -62,7 +62,7 @@ test('not replied: the question first, the to-dos waiting in one line, and they 
   await expect(card).toHaveCount(0)
   // No reload: the held to-dos are on the page.
   await expect(todos(page).getByRole('checkbox', { name: 'Mark done: Bring your passport details' })).toBeVisible()
-  await expect(todos(page).getByText(/overdue/i)).toBeVisible()
+  await expect(todos(page).getByText(/was due/i)).toBeVisible()
   expect(problems.pageErrors).toEqual([])
 })
 

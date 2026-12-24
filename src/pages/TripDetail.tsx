@@ -684,7 +684,7 @@ function TripDetailScreen() {
       isActive: activeSpace === id,
       count,
       overdue: count !== undefined && todosOverdue,
-      ariaLabel: count !== undefined ? `${SPACE_META[id].label}, ${count} ${count === 1 ? 'to-do' : 'to-dos'}${todosOverdue ? ', some overdue' : ''}` : undefined,
+      ariaLabel: count !== undefined ? `${SPACE_META[id].label}, ${count} ${count === 1 ? 'to-do' : 'to-dos'}${todosOverdue ? ', some past their date' : ''}` : undefined,
       onClick: () => {
         // Tapping Today while on Today goes to the to-dos.
         if (id === 'today' && activeSpace === 'today') {

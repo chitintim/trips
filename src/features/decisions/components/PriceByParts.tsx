@@ -8,7 +8,7 @@ export function PriceByParts({ price, size, className = '' }: { price: NonNullab
   return (
     <span className={`flex min-w-0 flex-col ${className}`}>
       <PriceTag price={{ ...price, basisLine: '' }} size={size} />
-      <span className="text-meta text-[var(--text-muted)]">
+      <span className="text-meta text-[var(--text-secondary)]">
         <MetaText text={price.basisLine} />
       </span>
     </span>

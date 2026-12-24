@@ -1,9 +1,9 @@
 import { Modal, SheetDone } from '../../../components/ui'
 import { CONTACTS_LOCKED } from '../../../lib/contactsLocked'
 
-/** Say only what is true on the day: until the column lockdown is applied, people on your trips can read your address (lib/contactsLocked). */
-const seen = () => [
-  CONTACTS_LOCKED ? 'Your name and picture' : 'Your name, picture and email address',
+/** The address line is the same before and after the column lockdown (the app shows it to organisers only); who can read payment details is not (lib/contactsLocked). */
+const seen = [
+  'Your name and picture',
   'Your reply, and the note with it',
   'Your travel',
   'Your answers to questions',
@@ -18,11 +18,11 @@ export function WhatOthersSee({ onClose }: { onClose: () => void }) {
         <div>
           <p className="font-semibold">People on your trips can see</p>
           <ul className="list-disc space-y-1 pl-6">
-            {seen().map((line) => (
+            {seen.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-          {CONTACTS_LOCKED && <p className="mt-2">Organisers of your trips can also see your email address.</p>}
+          <p className="mt-2">Organisers of your trips can also see your email address.</p>
         </div>
         <div>
           <p className="font-semibold">They are not shown</p>

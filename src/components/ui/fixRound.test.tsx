@@ -150,9 +150,11 @@ describe('words and lines', () => {
     const now = Date.parse('2027-01-10T12:00:00Z')
     const at = (ms: number, kind: 'deadline' | 'offer' = 'deadline') => formatDeadlineLabel(new Date(now + ms).toISOString(), kind, now)
     const h = 3_600_000
+    // a day gone by is named on the reader's own calendar: at UTC+14 noon on the 8th is already the 9th
+    const readers = (ms: number) => { const d = new Date(now + ms); return `Was due ${d.getDate()} Jan` }
     expect([at(120 * h), at(30 * h), at(6 * h), at(h), at(20 * 60_000), at(-48 * h), at(-25 * h, 'offer'), at(-h)]).toEqual([
       '5\u00a0days left', '1\u00a0day left', '6\u00a0hours left', '1\u00a0hour left', '20\u00a0minutes left',
-      'Was due 8 Jan', 'Offer expired · 1\u00a0day ago', 'Was due 10 Jan',
+      readers(-48 * h), 'Offer expired · 1\u00a0day ago', readers(-h),
     ])
   })
 

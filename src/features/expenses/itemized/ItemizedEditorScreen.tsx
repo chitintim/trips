@@ -132,16 +132,17 @@ export function ItemizedEditorScreen({
   const hasProblems = problems.length > 0 || unreadable.length > 0 || headerProblems.length > 0 || zeroTotal || noLines
   const hasClaimData = existingLineItems !== undefined && existingLineItems.length > 0
 
-  /** Why it cannot be saved, in the words already on the screen. */
-  const cannotSave = noOneChosen
-    ? NOBODY_CHOSEN
-    : noLines
-      ? 'Add at least one item before you save.'
-      : zeroTotal
-        ? (bigDiscount ?? ZERO_TOTAL_MESSAGE)
-        : problems.length > 0
-          ? 'Fix the items marked above to save.'
-          : (unreadable[0] ?? headerProblems[0] ?? null)
+  // Why it cannot be saved, in the words already on the screen. What can be put right here is `missing` (a tap goes to it); the rest is `blocked`.
+  const itemsProblem = noLines
+    ? 'Add at least one item before you save.'
+    : zeroTotal
+      ? (bigDiscount ?? ZERO_TOTAL_MESSAGE)
+      : problems.length > 0
+        ? 'Fix the items marked above to save.'
+        : (unreadable[0] ?? null)
+  const missing = participants.length === 0 ? null : noOneChosen ? { text: NOBODY_CHOSEN, field: 'itemized-who' } : itemsProblem ? { text: itemsProblem, field: panelId } : null
+  const elsewhere = participants.length === 0 ? NOBODY_CHOSEN : !missing ? (headerProblems[0] ?? null) : null
+  const cannotSave = missing?.text ?? elsewhere
 
   const goEditItems = () => {
     setTab('items')
@@ -281,7 +282,9 @@ export function ItemizedEditorScreen({
           Who was at this meal?
         </h3>
         <p className="text-meta text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
-        <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
+        <div id="itemized-who" className="rounded-control">
+          <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
+        </div>
         {leftNote}
       </section>
 
@@ -313,7 +316,8 @@ export function ItemizedEditorScreen({
               write
               onClick={() => void handleSaveClick()}
               isLoading={isSaving || checking}
-              blocked={cannotSave ? { text: cannotSave } : null}
+              blocked={elsewhere ? { text: elsewhere } : null}
+              missing={missing}
             >
               Save, then who had what
             </Button>

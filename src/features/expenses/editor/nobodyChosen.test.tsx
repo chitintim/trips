@@ -168,7 +168,7 @@ describe('someone on the expense has since left the trip', () => {
   it('a receipt that lists only them can still be saved', async () => {
     await open({ editingExpense: receipt(['gone']) })
     await changePrice()
-    expect(saveButton().getAttribute('aria-disabled')).toBeNull()
+    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(false)
     await click('Save, then who had what')
     expect(sent()).toBe('kept')
   })
@@ -178,7 +178,7 @@ describe('someone on the expense has since left the trip', () => {
     await click(/Gus/)
     await click(/Alex/)
     await click(/Bea/)
-    expect(saveButton().getAttribute('aria-disabled')).toBe('true')
+    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(true)
   })
 
   it('a title-only edit of the header leaves the list alone', async () => {
@@ -233,12 +233,12 @@ describe('someone on the expense has since left the trip', () => {
     await open()
     await chooseItemised()
     expect(gusChip()).toBeNull()
-    expect(saveButton().getAttribute('aria-disabled')).toBe('true')
+    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(true)
   })
 
   it('Save stays off while the people have not loaded', async () => {
     await open({ editingExpense: receipt(), participants: [] })
-    expect(saveButton().getAttribute('aria-disabled')).toBe('true')
+    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(true)
   })
 
   it('a stored empty list is left as it is by an unchanged save', async () => {
@@ -324,6 +324,6 @@ describe('removing every line of a receipt with a tip', () => {
     await click('Remove line item')
     expect(screen.getByText('Add at least one item before you save.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /as service|discount$/ })).toBeNull()
-    expect(saveButton().getAttribute('aria-disabled')).toBe('true')
+    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(true)
   })
 })

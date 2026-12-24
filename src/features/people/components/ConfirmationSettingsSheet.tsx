@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
-import { Modal, Banner, Button, Disclosure, Input, TextArea, Select, SheetForm, useToast, LABEL_CLASS } from '../../../components/ui'
+import { Modal, Banner, Button, Disclosure, Input, TextArea, Select, SheetForm, useToast, LABEL_CLASS, CheckRow, CheckGroup, Note } from '../../../components/ui'
 import { useTrip, useUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useResetConfirmations, useMoveWaitlistToPending } from '../../../lib/queries/useConfirmations'
 import { confirmationSettingsPatch, waitlistOnTrackingOffQuestion } from '../lib/settingsPatch'
@@ -287,26 +287,25 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         </div>
 
         {!values.confirmationEnabled && trip?.confirmation_enabled && waitlistQuestion && (
-          <label className="flex cursor-pointer items-start gap-3 text-body text-[var(--text-primary)]">
-            <input type="checkbox" className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={moveWaitlistChoice} onChange={(e) => setMoveWaitlistChoice(e.target.checked)} />
-            <span>{waitlistQuestion} Places are not counted while people aren’t asked if they’re coming, so they would otherwise stay queued with no way to be offered a place.</span>
-          </label>
+          <CheckRow
+            type="checkbox"
+            checked={moveWaitlistChoice}
+            onChange={setMoveWaitlistChoice}
+            title={`${waitlistQuestion} Places are not counted while people aren’t asked if they’re coming, so they would otherwise stay queued with no way to be offered a place.`}
+          />
         )}
 
         {isReopening && values.confirmationEnabled && (
-          <fieldset className="space-y-2">
-            <legend className={LABEL_CLASS}>
-              {describeResetCount(existingCount)} from the previous round
-            </legend>
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body text-[var(--text-primary)]">
-              <input type="radio" name="reopen-mode" className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={reopenMode === 'keep'} onChange={() => setReopenMode('keep')} />
-              <span>Keep them (people stay Going)</span>
-            </label>
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body text-[var(--text-primary)]">
-              <input type="radio" name="reopen-mode" className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={reopenMode === 'fresh'} onChange={() => setReopenMode('fresh')} />
-              <span>Start fresh (everyone goes back to No reply yet; the reset sends no email, but normal reminders resume)</span>
-            </label>
-          </fieldset>
+          <CheckGroup legend={`${describeResetCount(existingCount)} from the previous round`}>
+            <CheckRow type="radio" name="reopen-mode" checked={reopenMode === 'keep'} onChange={() => setReopenMode('keep')} title="Keep them (people stay Going)" />
+            <CheckRow
+              type="radio"
+              name="reopen-mode"
+              checked={reopenMode === 'fresh'}
+              onChange={() => setReopenMode('fresh')}
+              title="Start fresh (everyone goes back to No reply yet; the reset sends no email, but normal reminders resume)"
+            />
+          </CheckGroup>
         )}
 
         {values.confirmationEnabled && (
@@ -385,24 +384,22 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
                           You've changed the words, so tick the box again if they should show on the invitation.
                         </p>
                       )}
-                      <label className="flex min-h-11 cursor-pointer items-center gap-3">
-                        <input
-                          type="checkbox"
-                          className="h-6 w-6 shrink-0 accent-[var(--action)]"
-                          checked={shownTick}
-                          aria-describedby="message-on-invite-help"
-                          onChange={(e) => {
-                            setTick(e.target.checked)
-                            setTickCleared(false)
-                          }}
-                        />
-                        <span className="text-body text-[var(--text-primary)]">Show this on the invitation too</span>
-                      </label>
-                      <p id="message-on-invite-help" className="text-meta text-[var(--text-secondary)]">
+                      <div role="group" aria-describedby="message-on-invite-help">
+                      <CheckRow
+                        type="checkbox"
+                        checked={shownTick}
+                        onChange={(checked) => {
+                          setTick(checked)
+                          setTickCleared(false)
+                        }}
+                        title="Show this on the invitation too"
+                      />
+                      <Note id="message-on-invite-help">
                         {shownTick
                           ? 'Anyone with the invite link can read this message, including later changes. Leave out addresses, codes and phone numbers.'
                           : 'Only people on the trip see it.'}
-                      </p>
+                      </Note>
+                      </div>
                       {shownTick && values.confirmationMessage.trim().length > 500 && (
                         <p className="text-meta text-[var(--text-secondary)]">The invitation shows the first 500 characters.</p>
                       )}
@@ -446,7 +443,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
             {trip?.confirmation_enabled && existingCount > 0 && (
               <div className="space-y-2">
                 <p className="text-body text-[var(--text-secondary)]">
-                  Booking fell through? Reset {describeResetCount(existingCount)} and start a new round.
+                  Need to ask everybody again? This clears the {describeResetCount(existingCount)} you have.
                 </p>
                 <Button variant="danger-outline" fullWidth onClick={() => setResetOpen(true)}>
                   Reset replies

@@ -19,12 +19,12 @@ vi.mock('../../../lib/queries/useTodos', () => ({
 }))
 vi.mock('../../../lib/queries/useSetReplyFor', () => ({ useSetReplyFor: () => ({ available: false, setReply: vi.fn() }) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: { expenses: [], settlements: [] } }) }))
-vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlementCarryovers: () => ({ data: [] }) }))
+vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlementCarryovers: () => ({ data: [] }), useSettlements: () => ({ data: [] }) }))
 vi.mock('../../../lib/queries/useConfirmations', () => ({
   useSetParticipantActive: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSetParticipantRole: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
-vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: { name: 'Niseko', confirmation_enabled: true } }), useCurrentUserRow: () => ({ data: null }) }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: { name: 'Niseko', confirmation_enabled: true } }), useCurrentUserRow: () => ({ data: null }), useParticipants: () => ({ data: [] }), useAllParticipants: () => ({ data: [] }) }))
 vi.mock('../lib/useTripInvitations', () => ({ useTripInvitations: () => ({ data: [], isFetching: false, refetch: async () => ({ data: [] }) }) }))
 
 import { renderWithProviders } from '../../../test/renderWithProviders'

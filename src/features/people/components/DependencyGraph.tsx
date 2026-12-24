@@ -11,7 +11,7 @@ interface DependencyGraphProps {
 const names = (list: string[]) => (list.length <= 1 ? (list[0] ?? '') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`)
 
 /**
- * "Replies that depend on others": one line for each person whose answer depends on other people (conditional_type 'users'/'both'). The person whose answer would
+ * "Coming if somebody else is": one line for each person whose answer depends on other people (conditional_type 'users'/'both'). The person whose answer would
  * unblock the most others is named above, and people waiting on each other are pointed out.
  */
 export function DependencyGraph({ participants }: DependencyGraphProps) {
@@ -35,7 +35,7 @@ export function DependencyGraph({ participants }: DependencyGraphProps) {
         </Banner>
       )}
       {waiters.some((p) => graph.nodes.get(p.user_id)?.inCycle) && (
-        <Banner tone="warn">Some people are waiting on each other. Neither will be marked Going until one of them decides.</Banner>
+        <Banner tone="warn">Some people are waiting for each other, so somebody has to say yes first.</Banner>
       )}
       <Card noPadding className="-mx-[16px]">
         {waiters.map((p) => (

@@ -4,6 +4,9 @@ import { useAllParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { formatDateTime, zoneTimeLabel } from '../../../lib/time'
 import { zoneOfTrip } from '../lib/tripClock'
 import { describeNotificationKind } from '../lib/activity'
+import { parseChaseSettings } from '../lib/chaseSettings'
+import { loadView } from '../../../lib/queries/loadView'
+import { MetaText } from '../../../components/ui/MetaText'
 import { useTripEmails } from '../../../lib/queries/useTripContacts'
 import { NO_ADDRESSES, addressesBeside } from '../../people/lib/contacts'
 import { SendTripLink } from '../../people/components/SendTripLink'
@@ -25,8 +28,11 @@ export interface EmailsPanelProps {
 export function EmailsPanel({ tripId }: EmailsPanelProps) {
   const [limit, setLimit] = useState(EMAIL_LOG_PAGE)
   const { data: trip } = useTrip(tripId)
-  const { data: rows, isLoading: rowsLoading, isError, isFetching, refetch } = useEmailLog(tripId, limit)
-  const { data: participants, isLoading: participantsLoading } = useAllParticipants(tripId)
+  const log = useEmailLog(tripId, limit)
+  const { data: rows, isFetching, refetch } = log
+  const everyone = useAllParticipants(tripId)
+  const { data: participants, isLoading: participantsLoading } = everyone
+  const view = loadView(log)
   const [kindFilter, setKindFilter] = useState<string>('all')
   const [onlyNotSent, setOnlyNotSent] = useState(false)
   const emails = useTripEmails(tripId)
@@ -60,6 +66,8 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
 
   const filtered = kindFilter === 'all' ? visible : visible.filter((n) => describeNotificationKind(n.kind).label === kindFilter)
   const zone = zoneOfTrip(trip)
+  const chase = trip ? parseChaseSettings(trip.chase_settings) : null
+  const remindersOff = !!chase && (!chase.enabled || chase.paused)
   // "Send the trip link" once per person, beside their newest email that was held back because they had not joined, while that is still so.
   const linkRows = new Map<string, string>()
   for (const n of filtered) {
@@ -67,9 +75,9 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
     if (n.detail === 'not_joined' && emailLogStatus(n).notSent && stillOut && !linkRows.has(n.user_id)) linkRows.set(n.user_id, n.id)
   }
 
-  if (rowsLoading || participantsLoading) return <Skeleton variant="list" lines={5} />
+  if (view === 'loading' || participantsLoading) return <Skeleton variant="list" lines={5} />
 
-  if (isError && !rows) {
+  if (view === 'failed') {
     return (
       <EmptyState
         title="Couldn't load the emails"
@@ -92,6 +100,7 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
       <p className="text-meta text-[var(--text-muted)]">
         The reminder emails for this trip, newest first. Times are on the trip&apos;s clock ({zoneTimeLabel(zone)}).
       </p>
+      {remindersOff && <p className="text-body text-[var(--text-primary)]">Reminder emails are off now. These went out before.</p>}
 
       {(kindOptions.length > 2 || notSentCount > 0) && (
         <div className="flex flex-wrap items-center gap-2">
@@ -131,11 +140,11 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
                 meta={
                   <>
                     {address && <span className="block break-all">{address}</span>}
-                    {label}
-                    {n.title && <> · &quot;{n.title}&quot;</>}
                     <span className="block">
-                      {formatDateTime(n.sent_at, zone)}
-                      {status.reason && <> · {status.reason}</>}
+                      <MetaText parts={[label, n.title ? `"${n.title}"` : null]} />
+                    </span>
+                    <span className="block">
+                      <MetaText parts={[formatDateTime(n.sent_at, zone), status.reason]} />
                     </span>
                   </>
                 }

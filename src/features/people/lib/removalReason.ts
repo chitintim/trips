@@ -1,15 +1,40 @@
 import type { RemovalGuardResult } from './removalGuard'
+import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
+
+const list = (parts: string[]) => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
 
 /**
  * The one line under "Remove from trip" when it cannot be done (null when it can). The rules are removalGuard's and the last-organiser rule; this only says
- * which one to put right first. `firstName` is '' for yourself.
+ * which one to put right first, and for money what is still open and with whom (`rows`: that person's rows in Settle up). `firstName` is '' for yourself.
  */
-export function removalReason({ isSoleOrganizer, guard, firstName }: { isSoleOrganizer: boolean; guard: RemovalGuardResult; firstName: string }): string | null {
+export function removalReason({
+  isSoleOrganizer,
+  guard,
+  firstName,
+  currency,
+  rows,
+}: {
+  isSoleOrganizer: boolean
+  guard: RemovalGuardResult
+  firstName: string
+  currency: string
+  rows: ReadonlyArray<{ name: string; minor: number }>
+}): string | null {
   if (isSoleOrganizer) return 'Make someone else an organiser first.'
   if (guard.loading) return 'Checking the balance…'
-  const settle = firstName ? `Settle up with ${firstName} first.` : 'Settle up first.'
-  if (guard.hasBalance) return settle
+  const money = (minor: number) => formatMoneyMinor(minor, currency)
+  if (guard.hasBalance) {
+    if (!firstName) return 'Settle up first.'
+    const net = guard.netBalanceMinor ?? 0
+    const owes = net < 0
+    const to = list(rows.map((r) => `${money(r.minor)} ${owes ? 'to' : 'from'} ${r.name}`))
+    const open = owes ? `${firstName} still has ${money(-net)} to pay` : `${firstName} is still due ${money(net)}`
+    return `${open}${to ? `: ${to}` : ''}. Once that's settled you can remove them.`
+  }
   if (guard.hasUnconvertedExpenses) return 'Add the missing exchange rates first.'
-  if (guard.hasOpenSettlement) return settle
+  if (guard.hasOpenSettlement) {
+    if (!firstName) return 'Settle up first.'
+    return `${firstName} has a payment that isn't finished yet. Once it's confirmed you can remove them. If the list is out of date, unfreeze and freeze again in Settle up.`
+  }
   return null
 }

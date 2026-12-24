@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Modal, Button, Icon, IconButton, Input, SegmentedControl, Select, SheetForm, Stepper, useToast, ConfirmDiscardSheet, type MissingField } from '../../../components/ui'
+import { Modal, Button, CheckGroup, CheckRow, Icon, IconButton, Input, SegmentedControl, Select, SheetForm, Stepper, useToast, ConfirmDiscardSheet, type MissingField } from '../../../components/ui'
 import { useCreateTrip, useParticipants, useTrip, useUpdateTrip } from '../../../lib/queries/useTrip'
 import { useAddParticipant, useResetConfirmations } from '../../../lib/queries/useConfirmations'
 import { useGroupUpdate } from '../../../lib/queries/useGroupUpdate'
@@ -266,7 +266,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const basicsMissing: MissingField | null = basicsReason ? { text: basicsReason, field: name.trim() ? 'trip-location' : 'trip-name' } : null
   const badChoice = candidates.findIndex((c, i) => !validRange(c) && (i < 2 || !!c.start || !!c.end))
   const datesField =
-    datesMode === 'vote' && !editTrip ? (badChoice < 0 ? undefined : `trip-${candidates[badChoice].start ? 'to' : 'from'}-${badChoice}`) : startDate ? 'trip-end' : 'trip-start'
+    datesMode === 'vote' && !editTrip ? (badChoice < 0 ? 'trip-from-0' : `trip-${candidates[badChoice].start ? 'to' : 'from'}-${badChoice}`) : startDate ? 'trip-end' : 'trip-start'
   const datesMissing: MissingField | null = datesReason ? { text: datesReason, field: datesField } : null
 
   const goNext = () => {
@@ -325,15 +325,18 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
         if (fresh.data && takeIn(fresh.data as unknown as Trip)) return
       }
       await updateTrip.mutateAsync(changed as TripUpdate)
+      let askedAgain = false
       if (askAgain) {
         try {
           await reset_.mutateAsync({})
+          askedAgain = true
         } catch {
           showToast({ type: 'error', message: "Saved. Couldn't ask everyone to reply again.", description: 'Use Reset replies on People.' })
         }
       }
-      showToast({ type: 'success', message: 'Trip updated' })
-      if (movedDates) setTold(movedMessage(name.trim(), { start: startDate, end: endDate }, { start: was.start_date, end: was.end_date }, tripLink(editTrip.id)))
+      // When the message sheet opens by itself its first line says what happened: no toast over it.
+      if (movedDates) setTold(movedMessage(name.trim(), { start: startDate, end: endDate }, { start: was.start_date, end: was.end_date }, tripLink(editTrip.id), askedAgain))
+      else showToast({ type: 'success', message: 'Trip updated' })
       setMoving(false)
       onSuccess?.()
       onClose()
@@ -436,15 +439,18 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   )
 
   const publicToggle = (
-    <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
-      <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-      <span className="text-body text-[var(--text-primary)]">Make this trip publicly visible (anyone with an account can see and ask to join)</span>
-    </label>
+    <CheckRow
+      type="checkbox"
+      checked={isPublic}
+      onChange={setIsPublic}
+      title="Make this trip publicly visible"
+      hint="Other accounts see only its name, place, dates and how many are going. They can’t open it or join from it."
+    />
   )
 
   // Outside the form: the form closes on save, the message to the group stays.
   const tellGroup = told && (
-    <ShareMessageSheet secrets={secrets} title="Tell the group" message={told} emailGroup={emailGroup} onClose={() => setTold(null)} />
+    <ShareMessageSheet secrets={secrets} title="Tell the group" intro="Dates changed. Nobody has been told yet." message={told} emailGroup={emailGroup} onClose={() => setTold(null)} />
   )
 
   if (editTrip) {
@@ -476,10 +482,9 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
             helperText={stageHint}
           />
           {backwards && (
-            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-card bg-[var(--surface-warn-soft)] p-3 text-body text-[var(--text-primary)]">
-              <input id="trip-back-ack" type="checkbox" checked={ackBackwards} onChange={(e) => setAckBackwards(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-              <span>The dates already put this trip further along than that. Tick to move it back anyway.</span>
-            </label>
+            <div className="rounded-card bg-[var(--surface-warn-soft)] px-3 py-1">
+              <CheckRow id="trip-back-ack" type="checkbox" checked={ackBackwards} onChange={setAckBackwards} title="The dates already put this trip further along than that. Tick to move it back anyway." />
+            </div>
           )}
           {publicToggle}
         </SheetForm>
@@ -595,21 +600,18 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
                 />
               </div>
             )}
-            <label className="flex min-h-11 cursor-pointer items-center gap-3">
-              <input type="checkbox" checked={askReplies} onChange={(e) => setAskReplies(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-              <span className="text-body text-[var(--text-primary)]">Ask people if they&apos;re coming</span>
-            </label>
+            <CheckRow type="checkbox" checked={askReplies} onChange={setAskReplies} title="Ask people if they're coming" />
             {askReplies && (
               <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-start gap-3">
                 <Input id="trip-places" label="Places (optional)" type="number" min="1" inputMode="numeric" value={places} onChange={(e) => setPlaces(e.target.value)} placeholder="e.g. 8" />
-                <div className="space-y-2">
-                  <Input id="trip-reply-by" label="Reply by (optional)" type="date" value={replyBy} onChange={(e) => setReplyBy(e.target.value)} />
-                  {!replyBy && offer && (
-                    <Button type="button" variant="quiet" size="sm" onClick={() => setReplyBy(offer)}>
-                      Use {formatDay(offer)}, in two weeks
-                    </Button>
-                  )}
-                </div>
+                <Input
+                  id="trip-reply-by"
+                  label="Reply by (optional)"
+                  type="date"
+                  value={replyBy}
+                  onChange={(e) => setReplyBy(e.target.value)}
+                  suggestion={!replyBy && offer ? { label: `Use ${formatDay(offer)}, in two weeks`, onClick: () => setReplyBy(offer) } : undefined}
+                />
               </div>
             )}
             <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
@@ -617,20 +619,17 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>
             {fromTrip && bringable.length > 0 && (
-              <fieldset className="space-y-2">
-                <legend className="text-meta font-medium text-[var(--text-muted)]">Bring people from {fromTrip.name}</legend>
+              <CheckGroup legend={`Bring people from ${fromTrip.name}`}>
                 {bringable.map((p) => (
-                  <label key={p.user_id} className="flex min-h-11 cursor-pointer items-center gap-3">
-                    <input
-                      type="checkbox"
-                      checked={bring.includes(p.user_id)}
-                      onChange={(e) => setBring((ids) => (e.target.checked ? [...ids, p.user_id] : ids.filter((id) => id !== p.user_id)))}
-                      className="h-6 w-6 shrink-0 accent-[var(--action)]"
-                    />
-                    <span className="min-w-0 break-words text-body text-[var(--text-primary)]">{p.user?.full_name || 'Someone'}</span>
-                  </label>
+                  <CheckRow
+                    key={p.user_id}
+                    type="checkbox"
+                    checked={bring.includes(p.user_id)}
+                    onChange={(checked) => setBring((ids) => (checked ? [...ids, p.user_id] : ids.filter((id) => id !== p.user_id)))}
+                    title={p.user?.full_name || 'Someone'}
+                  />
                 ))}
-              </fieldset>
+              </CheckGroup>
             )}
           </SheetForm>
         )}

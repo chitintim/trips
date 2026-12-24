@@ -4,8 +4,9 @@ import { useLocation } from 'react-router-dom'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
-import { Button, Card, EmptyState, Icon, Modal, ProgressBar, Row, Skeleton, type IconName } from '../../../components/ui'
+import { Button, ButtonStack, Card, EmptyState, Icon, Modal, ProgressBar, Row, Skeleton, type IconName } from '../../../components/ui'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
+import { loadView } from '../../../lib/queries/loadView'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
@@ -56,7 +57,7 @@ const MY_REPLY: Record<Exclude<RsvpChip, 'no-reply'>, { title: string; icon: Ico
 
 /**
  * The People tab: who's going, in one list, with your own reply and travel at the top. The waitlist is a group in that list; tapping a name opens
- * the person. "Arrivals and departures", "Replies that depend on others" (when somebody is waiting) and "Replies and places" (organisers; also in
+ * the person. "Arrivals and departures", "Coming if somebody else is" (when somebody is waiting) and "Replies and places" (organisers; also in
  * the trip menu) open in sheets.
  *
  * Everything about replies is gated on trip.confirmation_enabled (via isConfirmationEnabled): without it this is a plain list of people and your travel.
@@ -64,13 +65,12 @@ const MY_REPLY: Record<Exclude<RsvpChip, 'no-reply'>, { title: string; icon: Ico
 // one-primary: the filled "Invite someone" shows only once you have replied; the "Are you coming?" card only before.
 export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const { user } = useAuth()
-  const { data: trip, isLoading: tripLoading, isError: tripError, refetch: refetchTrip } = useTrip(tripId)
-  const {
-    data: participants,
-    isLoading: participantsLoading,
-    isError: participantsError,
-    refetch: refetchParticipants,
-  } = useParticipants(tripId)
+  const tripQuery = useTrip(tripId)
+  const participantsQuery = useParticipants(tripId)
+  const { data: trip, refetch: refetchTrip } = tripQuery
+  const { data: participants, refetch: refetchParticipants } = participantsQuery
+  // An error only when there is nothing to show: a saved copy stays up when a refresh fails.
+  const view = loadView(tripQuery, participantsQuery)
 
   const { data: timelineEvents = [] } = useTimeline(tripId)
 
@@ -116,12 +116,12 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
 
   // A link about the waitlist lands here and scrolls to the group, once it is drawn.
   const { hash } = useLocation()
-  const ready = !tripLoading && !participantsLoading && !!trip
+  const ready = view === 'ready' && !!trip
   useEffect(() => {
     if (ready && hash === '#waitlist') document.getElementById('waitlist')?.scrollIntoView?.()
   }, [ready, hash])
 
-  if (tripLoading || participantsLoading) {
+  if (view === 'loading') {
     return (
       <div className="space-y-6">
         <Skeleton variant="text" lines={2} />
@@ -135,7 +135,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
     )
   }
 
-  if (tripError || participantsError || !trip) {
+  if (view === 'failed' || !trip) {
     return (
       <div>
         <EmptyState
@@ -238,7 +238,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
       {askNow && me && (
         <Card className="space-y-3" data-testid="people-reply">
           <h3 className="text-heading text-[var(--text-primary)]">{RSVP_PROMPT}</h3>
-          <div className="space-y-2">
+          <ButtonStack>
             <Button fullWidth onClick={() => openStatus(me, 'in')}>
               {RSVP_BUTTON_LABELS.in}
             </Button>
@@ -248,7 +248,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
             <Button fullWidth variant="secondary" onClick={() => openStatus(me, 'out')}>
               {RSVP_BUTTON_LABELS.out}
             </Button>
-          </div>
+          </ButtonStack>
         </Card>
       )}
 
@@ -286,8 +286,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
           {showWaiting && (
             <Row
               leading={<Icon name="people" />}
-              title="Replies that depend on others"
-              meta={waitingCount === 1 ? '1 person is waiting' : `${waitingCount} people are waiting`}
+              title="Coming if somebody else is"
+              meta={waitingCount === 1 ? '1 person' : `${waitingCount} people`}
               onClick={() => setWaitingOpen(true)}
               aria-haspopup="dialog"
             />
@@ -350,7 +350,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         />
       )}
 
-      <Modal isOpen={waitingOpen} onClose={() => setWaitingOpen(false)} title="Replies that depend on others" size="md">
+      <Modal isOpen={waitingOpen} onClose={() => setWaitingOpen(false)} title="Coming if somebody else is" size="md">
         <DependencyGraph participants={people} />
       </Modal>
 

@@ -159,9 +159,9 @@ test('moving a trip people said yes to: who and what it touches; keeping the old
   const warn = named(page, 'Move the trip?')
   await expect(warn.getByText(/^3 people said yes to /)).toBeVisible()
   await expect(warn.getByText('Olive, Pat and Gina')).toBeVisible()
-  await expect(warn.getByText(/booking(s are| is) outside the new dates:/)).toBeVisible()
+  await expect(warn.getByText(/booking(s are| is) still on the old days:/)).toBeVisible()
   await expect(warn.getByText(/Chalet Marmottes/)).toBeVisible()
-  await expect(warn.getByText('Bookings and the plan stay on their days.')).toBeVisible()
+  await expect(warn.getByText("They won't move by themselves. You can change each one afterwards.")).toBeVisible()
   await expect(warn.getByRole('checkbox', { name: 'Ask everyone to reply again' })).not.toBeChecked()
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 800 })
@@ -188,7 +188,7 @@ test('moving a trip people said yes to: who and what it touches; keeping the old
   await warn.getByRole('button', { name: 'Move the trip' }).click()
   const tell = named(page, 'Tell the group')
   await expect(tell.getByRole('textbox', { name: 'Message' })).toHaveValue(
-    new RegExp(`^Alpine Planning has moved to .+ \\(it was .+\\)\\. Please check your flights\\. http://[^ ]+/${ID.tripPlan}$`)
+    new RegExp(`^Alpine Planning is now .+ instead of .+\\. If you've booked anything, have a look that it still works\\. I've asked everybody again, so could you say if you can still come\\?\\nhttp://[^ ]+/${ID.tripPlan}$`)
   )
   expect(mock.writesTo('rest/trips').map((w) => w.body)).toEqual([{ start_date: day(67), end_date: day(74) }])
   expect(mock.writesTo('rpc/reset_trip_confirmations')).toHaveLength(1)
@@ -236,14 +236,17 @@ test('one reminder for everything Pat still owes, shared as written; a second on
   await tools.getByRole('button', { name: 'Send a reminder', exact: true }).click()
   const remind = named(page, 'Remind Pat Participant')
   const box = remind.getByRole('textbox', { name: 'Message' })
-  await expect(box).toHaveValue(/a few things/)
+  await expect(box).toHaveValue(/a few things left/)
   const text = await box.inputValue()
   console.log(text)
   const lines = text.split('\n')
-  expect(lines[0]).toBe('Hi Pat, a few things for Alpine Planning when you have five minutes:')
-  expect(lines[1]).toBe('• Your passport number for the villa (3 days late)')
-  expect(lines.filter((l) => l.startsWith('• ')).length).toBeLessThanOrEqual(4)
-  expect(lines.at(-1)).toMatch(new RegExp(`^(and \\d+ more|All) here: http://[^ ]+/${ID.tripPlan}\\?open=todos$`))
+  expect(lines[0]).toBe('Hi Pat, a few things left for Alpine Planning, when you have a minute:')
+  // The passport's number is not asked for in a chat, and nothing says how late anything is.
+  expect(lines[lines.length - 3]).toBe('• 2 things that are best done in the app')
+  expect(lines[lines.length - 2]).toBe("They're all on your list here:")
+  expect(lines[lines.length - 1]).toMatch(new RegExp(`^http://[^ ?]+/${ID.tripPlan}$`))
+  expect(text).not.toMatch(/passport|late|overdue|\?open=/i)
+  expect(lines.filter((l) => l.startsWith('• ')).length).toBeLessThanOrEqual(6)
   expect(text).not.toMatch(/[£$€¥]|Everyone|00000000-0000-4000-8000-0000000006/)
   // Several things: the assistant has nothing to add.
   await expect(remind.getByRole('button', { name: 'Suggest other words' })).toHaveCount(0)
@@ -265,7 +268,7 @@ test('one reminder for everything Pat still owes, shared as written; a second on
   await expect(remind).toHaveCount(0)
 
   // The link in the message opens Pat's to-dos.
-  const link = new URL(lines.at(-1)!.split('here: ')[1])
+  const link = new URL(lines.at(-1)!)
   await page.goto(link.pathname + link.search)
   await expect(page.getByText('That link didn')).toHaveCount(0)
 })
@@ -288,9 +291,12 @@ test('one message to everybody who still owes a thing', async ({ page, mock }) =
   const tools = named(page, 'Organiser tools')
   await tools.getByRole('button', { name: 'By item' }).or(tools.getByRole('tab', { name: 'By item' })).or(tools.getByRole('radio', { name: 'By item' })).first().click()
   await tools.getByRole('button', { name: /Where are we staying/ }).click()
-  await tools.getByRole('button', { name: 'One message to everybody' }).click()
-  const box = named(page, 'Message everybody').getByRole('textbox', { name: 'Message' })
-  await expect(box).toHaveValue(new RegExp(`^Still waiting on .+ and \\w+ for: Where are we staying\\?\\. http://[^ ]+/${ID.tripPlan}\\?open=question:${ID.qStay}$`))
+  await tools.getByRole('button', { name: 'One message to the group' }).click()
+  const sheet = named(page, 'Message the group')
+  await expect(sheet.getByText(/^Still to do it: .+\. The message doesn't name anybody\.$/)).toBeVisible()
+  await expect(sheet.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    new RegExp(`^Hi all, if you haven't already, could you answer "Where are we staying\\?" for Alpine Planning when you get a minute\\? Your own list is in the app, so you can see if there's anything left for you\\.\\nhttp://[^ ?]+/${ID.tripPlan}$`)
+  )
 })
 
 test('plan the next one: settings filled in, people listed and nobody ticked, only the ticked one added', async ({ page, mock }) => {

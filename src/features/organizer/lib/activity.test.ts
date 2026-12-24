@@ -3,7 +3,7 @@ import { describeNotificationKind, renderActivity } from './activity'
 
 describe('describeNotificationKind', () => {
   it('returns known labels/icons for auto-chase kinds', () => {
-    expect(describeNotificationKind('overdue_action')).toEqual({ icon: 'warning', label: 'Overdue to-do' })
+    expect(describeNotificationKind('overdue_action')).toEqual({ icon: 'warning', label: 'To-do past its date' })
     expect(describeNotificationKind('action_due_7d').label).toBe('To-do due in 7 days')
     expect(describeNotificationKind('action_due_1d').label).toBe('To-do due tomorrow')
   })

@@ -8,6 +8,8 @@ import { attentionLine } from '../lib/attention'
 import { KeptOnPhone } from './KeptOnPhone'
 import { TripMark } from './TripMark'
 import { datesUndecided } from '../lib/datesUndecided'
+import { DATES_UNDECIDED } from '../../../lib/tripDates'
+import { MetaText } from '../../../components/ui/MetaText'
 
 interface TripCardProps {
   trip: TripWithCount
@@ -35,9 +37,8 @@ export function TripCard({ trip }: TripCardProps) {
   const status = (
     <div className="flex flex-wrap items-center gap-2" data-testid="trip-status">
       {badge}
-      <p className="text-body text-[var(--text-secondary)]">
-        {when && <span className="font-semibold text-[var(--text-primary)]">{when} · </span>}
-        {confirmedCountLabel(trip)}
+      <p className="min-w-0 text-body text-[var(--text-secondary)]">
+        <MetaText parts={[when && <span className="font-semibold text-[var(--text-primary)]">{when}</span>, confirmedCountLabel(trip)]} />
       </p>
     </div>
   )
@@ -49,13 +50,17 @@ export function TripCard({ trip }: TripCardProps) {
           <div className="min-w-0 flex-1">
             <h3 className="break-words text-heading text-[var(--text-primary)]">{trip.name}</h3>
             <p className="break-words text-meta text-[var(--text-muted)]">{trip.location}</p>
-            <p className="text-meta text-[var(--text-muted)]">{undecided ? 'Dates not decided yet' : formatDateRange(trip.start_date, trip.end_date)}</p>
+            <p className="text-meta text-[var(--text-muted)]">{undecided ? DATES_UNDECIDED : formatDateRange(trip.start_date, trip.end_date)}</p>
           </div>
           <Icon name="forward" size={20} className="self-center text-[var(--text-muted)]" />
         </div>
         <div className="space-y-1">
           {status}
-          {what && <p className="break-words text-body text-[var(--text-secondary)]">{what}</p>}
+          {what && (
+            <p className="break-words text-body text-[var(--text-secondary)]">
+              <MetaText text={what} />
+            </p>
+          )}
           <KeptOnPhone tripId={trip.id} />
         </div>
       </Link>

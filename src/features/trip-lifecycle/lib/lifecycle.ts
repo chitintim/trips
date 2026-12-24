@@ -2,8 +2,7 @@
  * Archive, hide, leave and delete (supabase/migrations/20261223110000_trip_lifecycle.sql). The database decides what is allowed; this file only reads the
  * columns the generated types do not know yet and puts the database's answers into plain words.
  */
-import { minimizeTransactions } from '../../../lib/debtMinimization'
-import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
+import { toMinorUnits } from '../../../lib/money'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
 
 export function isArchived(trip: object | null | undefined): boolean {
@@ -49,7 +48,13 @@ export interface PersonBalance {
  * One sentence per thing in the way. Whether something is in the way is the database's answer (received payments only); the amounts said are
  * each person's position (`balances`, waiting payments counted: lib/money/position), which also lets a balance name who to pay.
  */
-export function blockerSentences(blockers: LeaveBlocker[], balances: PersonBalance[] | null, userId: string): string[] {
+export function blockerSentences(
+  blockers: LeaveBlocker[],
+  balances: PersonBalance[] | null,
+  userId: string,
+  /** Settle up's own rows (`people/lib/settleRows`), for "to whom". */
+  rows: ReadonlyArray<{ from: string; to: string; fromName: string; toName: string; minor: number }> = [],
+): string[] {
   return blockers.flatMap((b) => {
     switch (b.code) {
       case 'not_member':
@@ -72,18 +77,13 @@ export function blockerSentences(blockers: LeaveBlocker[], balances: PersonBalan
         const net = stands ?? Number(b.net_minor)
         // Nothing left once the waiting payments are counted: "hasn't confirmed your payment yet" says all there is to say.
         if (net === 0) return []
-        const named = balances
-          ? minimizeTransactions(
-              balances.map((p) => ({ userId: p.userId, name: p.name, netBalance: fromMinorUnits(p.netBalanceMinor, currency) })),
-              fromMinorUnits(1, currency),
-            ).filter((t) => (net < 0 ? t.from === userId : t.to === userId))
-          : []
+        const named = rows.filter((t) => (net < 0 ? t.from === userId : t.to === userId))
         if (named.length === 0) {
           const money = formatMoneyMinor(Math.abs(net), currency)
           return [net < 0 ? `You still owe ${money}. Settle up first.` : `You are still owed ${money}. Settle up first.`]
         }
         return named.map((t) => {
-          const money = formatMoneyMinor(toMinorUnits(t.amount, currency), currency)
+          const money = formatMoneyMinor(t.minor, currency)
           return net < 0 ? `You still owe ${t.toName} ${money}. Settle up first.` : `${t.fromName} still owes you ${money}. Settle up first.`
         })
       }

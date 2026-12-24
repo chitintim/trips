@@ -9,7 +9,7 @@ describe('the line under "Needs you"', () => {
   })
 
   it('names at most two, most urgent first, whatever order they come in, and counts the rest', () => {
-    expect(attentionLine([{ kind: 'todos', n: 2 }, { kind: 'offer', n: 1 }])).toBe('A place is offered to you · 2 overdue to-dos')
+    expect(attentionLine([{ kind: 'todos', n: 2 }, { kind: 'offer', n: 1 }])).toBe('A place is offered to you · 2 to-dos past their date')
     expect(
       attentionLine([
         { kind: 'offer_place', n: 1 },
@@ -22,14 +22,15 @@ describe('the line under "Needs you"', () => {
   })
 
   it.each([
-    ['confirm_payment', 1, 'Confirm a payment'],
-    ['confirm_payment', 2, 'Confirm 2 payments'],
-    ['respond_payment', 1, 'Answer about a payment'],
-    ['respond_payment', 2, 'Answer about 2 payments'],
+    ['confirm_payment', 1, 'Did a payment arrive?'],
+    ['confirm_payment', 2, 'Did 2 payments arrive?'],
+    ['respond_payment', 1, "A payment you sent hasn't arrived"],
+    ['respond_payment', 2, "2 payments you sent haven't arrived"],
     ['questions', 1, 'Answer 1 question'],
-    ['receipts', 2, 'Say what you had'],
+    ['receipts', 2, 'Pick what you had'],
     ['offer_place', 1, 'Offer a free place'],
-    ['todos', 1, '1 overdue to-do'],
+    ['todos', 1, '1 to-do past its date'],
+    ['todos', 3, '3 to-dos past their date'],
   ] as const)('%s of %i reads "%s"', (kind, n, words) => {
     expect(attentionLine([{ kind, n }])).toBe(words)
   })

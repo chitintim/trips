@@ -8,7 +8,7 @@ import type { TravelDirection } from './travelDetails'
 export interface TravelPerson {
   userId: string
   name: string
-  /** Coming on the trip: named under "Not said yet" when they have added nothing. */
+  /** Coming on the trip: named under "No travel added yet" when they have added nothing. */
   coming: boolean
 }
 
@@ -54,14 +54,17 @@ const verb = (d: TravelDirection) => (d === 'arrival' ? 'Arrives' : 'Leaves')
 /** "Arrives · BA 5 · NRT" */
 export const travelRowMeta = (r: TravelRow): string => [verb(r.direction), r.flight, r.airport].filter(Boolean).join(' · ')
 
-export const notSaidLine = (names: ReadonlyArray<string>): string => (names.length ? `Not said yet: ${names.join(', ')}` : '')
+/** For the sheet only: the message names nobody for not having done something. */
+export const noTravelLine = (names: ReadonlyArray<string>): string =>
+  names.length === 0 ? '' : `No travel added yet: ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`}`
 
 /** The list as a message. Flights and airports only: no booking reference is ever in it. */
 export function travelMessage(tripName: string, list: ReturnType<typeof travelByDay>, url: string): string {
   const days = list.days.map((d) =>
     [formatDay(d.date), ...d.rows.map((r) => [`${r.time ? `${formatTime(r.time)} ` : ''}${r.name} ${verb(r.direction).toLowerCase()}`, r.flight, r.airport].filter(Boolean).join(', '))].join('\n')
   )
-  return [`${tripName}: arrivals and departures`, ...days, notSaidLine(list.notSaid), url].filter(Boolean).join('\n\n')
+  const last = list.notSaid.length > 0 ? "Not on here yet? Add yours and it'll show up:" : 'Plans changed? You can update yours here:'
+  return [`${tripName}: who arrives and leaves when`, ...days, `${last}\n${url}`].join('\n\n')
 }
 
 /**

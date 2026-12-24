@@ -74,13 +74,13 @@ export function queueWords(position: number): string {
   return `${position}${suffix} in line`
 }
 
-/** "offer ends in 1 day" / "in 5 hours" / "in 20 minutes". Whole units, rounded down, never "0". */
+/** "offer ends in 2 days" / "in 36 hours" / "in 20 minutes": hours under 48 of them. Whole units, rounded down, never "0". */
 export function offerEndsWords(expiresAt: string, now: number = Date.now()): string {
   const ms = new Date(expiresAt).getTime() - now
   if (ms <= 0) return 'offer has ended'
   const days = Math.floor(ms / 86_400_000)
   const hours = Math.floor(ms / 3_600_000)
-  const [n, unit] = days >= 1 ? [days, 'day'] : hours >= 1 ? [hours, 'hour'] : [Math.max(1, Math.floor(ms / 60_000)), 'minute']
+  const [n, unit] = days >= 2 ? [days, 'day'] : hours >= 1 ? [hours, 'hour'] : [Math.max(1, Math.floor(ms / 60_000)), 'minute']
   return `offer ends in ${n} ${unit}${n === 1 ? '' : 's'}`
 }
 

@@ -59,7 +59,7 @@ test('everybody is in one list, once, with no tabs', async ({ page, mock }) => {
   const fold = page.getByRole('button', { name: /^Not going/ })
   if (await fold.count()) await fold.click()
   // Nobody is waiting on anybody here: no row for it.
-  await expect(page.getByRole('button', { name: /^Replies that depend on others/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Coming if somebody else is/ })).toHaveCount(0)
   // Every name opens its person: one row each.
   const rows = page.getByTestId('person-row')
   await expect(rows).toHaveCount(mock.db.trip_participants.filter((p: any) => p.trip_id === ID.tripPlan && p.active !== false).length)
@@ -67,12 +67,12 @@ test('everybody is in one list, once, with no tabs', async ({ page, mock }) => {
   expect(new Set(names).size).toBe(names.length)
 })
 
-test('"Replies that depend on others" opens when somebody is waiting', async ({ page, mock }) => {
+test('"Coming if somebody else is" opens when somebody is waiting', async ({ page, mock }) => {
   await signIn(page, mock)
   Object.assign(member(mock, ID.nora), { confirmation_status: 'conditional', conditional_type: 'users', conditional_user_ids: [ID.pat] })
   await page.goto(`${T}/people`)
-  await page.getByRole('button', { name: /^Replies that depend on others/ }).click()
-  await expect(page.getByRole('dialog', { name: 'Replies that depend on others' })).toBeVisible()
+  await page.getByRole('button', { name: /^Coming if somebody else is/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Coming if somebody else is' })).toBeVisible()
 })
 
 test('the organiser offers a free place to the waitlist', async ({ page, mock }) => {
@@ -156,7 +156,7 @@ test('the reply-by date says how long is left, in amber at the end', async ({ pa
   Object.assign(member(mock, ID.wanda), { waitlist_offer_expires_at: new Date(Date.now() + 30 * 3_600_000).toISOString() })
   await page.goto(`${T}/people`)
   const reply = page.getByText(/^Reply by .+ · .*(left|today)$/)
-  const offer = page.getByText('First in line · offer ends in 1 day')
+  const offer = page.getByText(/^First in line · offer ends in (29|30) hours$/)
   const warn = await page.evaluate(() => {
     const probe = document.createElement('span')
     probe.style.color = 'var(--text-warn)'
@@ -174,12 +174,13 @@ test('"Remove from trip" with a balance is not faded, says why and writes nothin
   await page.goto(`${T}/people`)
   await page.getByTestId('person-row').filter({ hasText: 'Pat Participant' }).click()
   const sheet = editor(page)
-  await expect(sheet.getByText(/Pat Participant owes/)).toBeVisible()
   const remove = sheet.getByRole('button', { name: 'Remove from trip' })
-  await expect(remove).toBeEnabled()
+  // Blocked, with the amount and to whom under it, and the way there.
+  await expect(remove).toHaveAttribute('aria-disabled', 'true')
   await expect(remove).toHaveCSS('opacity', '1')
-  await remove.click()
-  await expect(sheet.getByText('Settle up with Pat first.')).toBeVisible()
+  await expect(sheet.getByText(/^Pat (still has £[\d.,]+ to pay|is still due £[\d.,]+): .+\. Once that's settled you can remove them\.$/)).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Open Settle up' })).toBeVisible()
+  await remove.click({ force: true })
   await expect(sheet.getByRole('button', { name: /^Yes, remove/ })).toHaveCount(0)
   expect(mock.writesTo('rest/trip_participants')).toHaveLength(0)
 })
@@ -190,8 +191,8 @@ test('the only organiser cannot step down, and is told why', async ({ page, mock
   await page.getByTestId('person-row').filter({ hasText: 'Olive Organiser' }).click()
   const sheet = editor(page)
   const down = sheet.getByRole('button', { name: 'Step down as organiser' })
-  await expect(down).toBeEnabled()
-  await down.click()
+  await expect(down).toHaveAttribute('aria-disabled', 'true')
+  await down.click({ force: true })
   await expect(sheet.getByText('Make someone else an organiser first.').first()).toBeVisible()
   expect(mock.writesTo('rest/trip_participants')).toHaveLength(0)
 })

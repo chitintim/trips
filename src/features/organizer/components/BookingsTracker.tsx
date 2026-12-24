@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Badge, Button, Card, EmptyState, Row, Section, Skeleton, formatDeadlineLabel } from '../../../components/ui'
 import { useBookings, type Booking } from '../../../lib/queries/useBookings'
+import { loadView } from '../../../lib/queries/loadView'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { BookingEditorSheet } from './BookingEditorSheet'
 import { formatMoney } from '../../../lib/money'
@@ -21,7 +22,9 @@ export interface BookingsTrackerProps {
  * deadlines first, plus the create / edit sheet with its auto-create linking.
  */
 export function BookingsTracker({ trip }: BookingsTrackerProps) {
-  const { data: bookings, isLoading, isError, refetch } = useBookings(trip.id)
+  const bookingsQuery = useBookings(trip.id)
+  const { data: bookings, refetch } = bookingsQuery
+  const view = loadView(bookingsQuery)
   const { data: places } = usePlaces(trip.id)
   const [editorOpen, setEditorOpen] = useState(false)
   const [editing, setEditing] = useState<Booking | null>(null)
@@ -42,7 +45,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
     setEditorOpen(true)
   }
 
-  if (isLoading) return <Skeleton variant="list" lines={4} />
+  if (view === 'loading') return <Skeleton variant="list" lines={4} />
 
   const row = (booking: Booking) => {
     const cancelled = booking.status === 'cancelled'
@@ -95,7 +98,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
 
   return (
     <div>
-      {isError && !bookings ? (
+      {view === 'failed' ? (
         <EmptyState
           title="Couldn't load the bookings"
           description="Check your connection and try again."

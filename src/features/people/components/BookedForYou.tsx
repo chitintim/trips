@@ -1,6 +1,7 @@
 import { useBookings } from '../../../lib/queries/useBookings'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useSettleRows } from '../lib/useSettleRows'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
 import { bookedForLine } from '../lib/droppingOut'
 import { evaluateRemovalGuard } from '../lib/removalGuard'
@@ -22,6 +23,7 @@ export function BookedForYou({ tripId, userId, activeUserIds, baseCurrency, froz
   const { data: bookings } = useBookings(tripId)
   const { data: expensesData } = useExpenses(tripId)
   const { data: carryovers } = useSettlementCarryovers(tripId)
+  const rows = useSettleRows(tripId)
   const booked = bookings && expensesData ? bookedForLine(userId, bookings, expensesData.expenses, baseCurrency) : null
   const guard = evaluateRemovalGuard({
     userId,
@@ -32,12 +34,18 @@ export function BookedForYou({ tripId, userId, activeUserIds, baseCurrency, froz
     baseCurrency,
     frozen,
   })
+  const to = (rows ?? []).filter((r) => r.from === userId)
   const owes = guard.hasBalance && !guard.hasUnconvertedExpenses && (guard.netBalanceMinor ?? 0) < 0 ? -(guard.netBalanceMinor ?? 0) : 0
 
   return (
     <div className="space-y-2" data-testid="booked-for-you">
       {booked && <p>{booked}</p>}
-      {owes > 0 && <p>You currently owe {formatMoneyMinor(owes, baseCurrency)}.</p>}
+      {owes > 0 && (
+        <p>
+          At the moment you owe {formatMoneyMinor(owes, baseCurrency)}
+          {to.length === 1 ? ` to ${to[0].toName}` : to.length > 1 ? ` to ${to.length} people` : ''}.
+        </p>
+      )}
       <p>{BOOKED_COSTS_STAND}</p>
     </div>
   )

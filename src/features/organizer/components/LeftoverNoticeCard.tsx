@@ -21,7 +21,7 @@ export function LeftoverNoticeCard({ tripId }: LeftoverNoticeCardProps) {
           key={n.id}
           action={
             <Link
-              to={`/${tripId}?open=claim:${n.expenseId}`}
+              to={`/${tripId}?open=claim:${n.expenseId}`} // copy-ok: a link, not words
               className={OUTLINED_LINK}
             >
               That&apos;s wrong

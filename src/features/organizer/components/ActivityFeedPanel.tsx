@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { formatRelative } from '../../../lib/time'
 import { Button, Card, EmptyState, Icon, Row, Skeleton } from '../../../components/ui'
 import { ACTIVITY_PAGE, useActivityFeed } from '../../../lib/queries/useActivityFeed'
+import { loadView } from '../../../lib/queries/loadView'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { renderActivity } from '../lib/activity'
 
@@ -15,14 +16,16 @@ export interface ActivityFeedPanelProps {
  */
 export function ActivityFeedPanel({ tripId }: ActivityFeedPanelProps) {
   const [limit, setLimit] = useState(ACTIVITY_PAGE)
-  const { data: entries, isLoading, isError, isFetching, refetch } = useActivityFeed(tripId, limit)
+  const feed = useActivityFeed(tripId, limit)
+  const { data: entries, isFetching, refetch } = feed
+  const view = loadView(feed)
   const { data: participants } = useParticipants(tripId)
 
   const names = useMemo(() => new Map((participants ?? []).map((p) => [p.user_id, p.user?.full_name || 'Someone'])), [participants])
 
-  if (isLoading) return <Skeleton variant="list" lines={5} />
+  if (view === 'loading') return <Skeleton variant="list" lines={5} />
 
-  if (isError && !entries) {
+  if (view === 'failed') {
     return (
       <EmptyState
         title="Couldn't load the activity"

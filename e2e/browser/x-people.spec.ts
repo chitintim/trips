@@ -49,8 +49,7 @@ test('somebody who has not joined: the list, their sheet and the trip link to se
   await expect(person.getByRole('button', { name: 'Send a reminder' })).toHaveCount(0)
   await person.getByRole('button', { name: 'Send the trip link' }).click()
   const send = page.getByRole('dialog', { name: 'Send Nora the trip link' })
-  const olive = user(mock, ID.olive).first_name
-  const message = `${olive} has invited you to Alpine Planning on Trips. Tap to join and say if you're coming: ${APP_URL}/join/LIVECODE`
+  const message = `Fancy coming to Alpine Planning? Have a look and say if you're in:\n${APP_URL}/join/LIVECODE`
   await expect(send.getByRole('textbox', { name: 'Message' })).toHaveValue(message)
   await send.getByRole('button', { name: 'Share' }).click()
   await expect.poll(() => page.evaluate(() => (window as any).__shared)).toEqual([message])
@@ -105,6 +104,8 @@ test('give them a place: nothing by opening the sheet; a second organiser hears 
 
 test('waiting on somebody who has not joined: said where "Reminded" was, and the message to everybody still names them', async ({ page, mock }) => {
   mock.notJoined.add(ID.nora)
+  // A place is free, so their own screen asks them to reply: that is why they are on the board at all.
+  mock.db.trips[0].capacity_limit = null
   await signIn(page, mock)
   await page.goto(`${T}?tab=console`)
   const panel = page.getByRole('dialog').last()
@@ -190,7 +191,7 @@ test('the trip card says a payment needs an answer', async ({ page, mock }) => {
   mock.override({ match: (t) => t === 'rpc/my_dashboard', body: [{ trip, is_member: true, my_role: 'organizer', going: 3, invited: 1, participant_count: 5, capacity: null, attention: 3, attention_items: [{ kind: 'respond_payment', n: 2 }, { kind: 'confirm_payment', n: 1 }] }] })
   await signIn(page, mock)
   await page.goto('/')
-  await expect(page.getByText('Confirm a payment · Answer about 2 payments')).toBeVisible()
+  await expect(page.getByText('Did a payment arrive? · 2 payments you sent haven\'t arrived')).toBeVisible()
 })
 
 test('moving a trip with group messages on: a saved code keeps the sheet open with the text', async ({ page, mock }) => {
@@ -210,10 +211,10 @@ test('moving a trip with group messages on: a saved code keeps the sheet open wi
   await page.getByRole('dialog', { name: 'Move the trip?' }).getByRole('button', { name: 'Move the trip' }).click()
   const tell = page.getByRole('dialog', { name: 'Tell the group' })
   const box = tell.getByRole('textbox', { name: 'Message' })
-  await expect(box).toHaveValue(/has moved to/)
+  await expect(box).toHaveValue(/ is now .+ instead of /)
   await box.fill('New dates. The door is 4471.')
   await tell.getByRole('button', { name: 'Put it in the next daily email' }).click()
-  await expect(page.getByText('That message has a saved code or number in it.', { exact: false })).toBeVisible()
+  await expect(tell.getByRole('alert')).toHaveText("This has a door code or booking number in it, so it can't go in an email. Take it out and try again. People who are going can see it in the app.")
   await expect(box).toHaveValue('New dates. The door is 4471.')
   refuse = false
   await box.fill('New dates, see the plan.')

@@ -6,6 +6,7 @@ import type { TripWithCount } from '../../../lib/queries/useTrip'
 import { KeptOnPhone } from './KeptOnPhone'
 import { TripMark } from './TripMark'
 import { datesUndecided } from '../lib/datesUndecided'
+import { DATES_UNDECIDED } from '../../../lib/tripDates'
 
 interface TripRowProps {
   trip: TripWithCount
@@ -31,7 +32,7 @@ export function TripRow({ trip, tile = true, going = false, action }: TripRowPro
       meta={
         <>
           <span className="block">{trip.location}</span>
-          <span className="block">{datesUndecided(trip) ? 'Dates not decided yet' : formatDateRange(trip.start_date, trip.end_date)}</span>
+          <span className="block">{datesUndecided(trip) ? DATES_UNDECIDED : formatDateRange(trip.start_date, trip.end_date)}</span>
           {(needsYou || going) && (
             <span className="flex flex-wrap items-center gap-x-2" data-testid="trip-status">
               {needsYou && (

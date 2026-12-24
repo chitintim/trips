@@ -66,6 +66,9 @@ describe('useGroupUpdate', () => {
     const ids = db.rpc.mock.calls.slice(1).map((c) => c[1].p_client_id)
     expect(ids[0]).toBe(ids[1])
     expect(ids[2]).not.toBe(ids[1])
+    // the hint goes on with the sentence, so the sheet can say its own words for a saved code
+    db.rpc.mockResolvedValueOnce({ data: null, error: { message: 'no', hint: 'holds_code' } })
+    await expect(h.result.current.emailGroup!.send('Gate 9931')).rejects.toMatchObject({ hint: 'holds_code' })
   })
 })
 

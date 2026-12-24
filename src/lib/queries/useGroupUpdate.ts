@@ -34,7 +34,7 @@ export function useGroupUpdate(tripId: string | undefined, kind: GroupUpdateKind
         const { error } = await callRpc('tell_group', { p_trip_id: tripId, p_kind: kind, p_body: message, p_client_id: unsent.current.id })
         if (error) {
           if (error.hint === 'not_sending') void client.invalidateQueries({ queryKey: key })
-          throw new Error(error.hint ? error.message : 'Check your signal and try again.')
+          throw Object.assign(new Error(error.hint ? error.message : 'Check your signal and try again.'), { hint: error.hint })
         }
         unsent.current = null
       },

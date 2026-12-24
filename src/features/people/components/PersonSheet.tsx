@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Banner, Modal, Button, Card, Row, Section, UserAvatar, useToast } from '../../../components/ui'
+import { useNavigate } from 'react-router-dom'
+import { SETTLE_UP_LINK } from '../../expenses/money-space/moneyPositionView'
+import { useSettleRows } from '../lib/useSettleRows'
+import { Banner, ButtonStack, Modal, Button, Card, Row, Section, UserAvatar, useToast } from '../../../components/ui'
 import { MetaText } from '../../../components/ui/MetaText'
 import { NudgeDraftSheet } from '../../organizer/components/NudgeDraftSheet'
 import { isOrganiserOwn, todoToBlocker } from '../../organizer/lib/blockers'
@@ -24,7 +27,6 @@ import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { evaluateRemovalGuard } from '../lib/removalGuard'
-import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
 import { removalReason } from '../lib/removalReason'
 import { firstNameOf, personName } from '../lib/personName'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
@@ -84,7 +86,7 @@ export function PersonSheet(props: PersonSheetProps) {
           <UserAvatar avatarData={participant.user} size="md" alt="" />
           <div className="min-w-0 flex-1">
             <p className="break-words text-body font-semibold text-[var(--text-primary)]">
-              {[participant.role === 'organizer' ? 'Organiser' : null, chip].filter(Boolean).join(' · ') || 'On the trip'}
+              {participant.role === 'organizer' || chip ? <MetaText parts={[participant.role === 'organizer' && 'Organiser', chip]} /> : 'On the trip'}
             </p>
             {address && <p className="break-all text-meta text-[var(--text-secondary)]">{address}</p>}
             {waitingDate && <p className="text-meta text-[var(--text-secondary)]">Will know by {formatDay(waitingDate)}</p>}
@@ -291,6 +293,8 @@ function PersonActions({
   // Folded cross-trip carryovers count toward the outstanding-balance note
   // below -- same balance math (and same inputs) as every Money surface.
   const { data: carryovers = [] } = useSettlementCarryovers(tripId)
+  const rows = useSettleRows(tripId)
+  const navigate = useNavigate()
 
   const [confirming, setConfirming] = useState(false)
   // The step's buttons replace one another: focus goes to the safe one, and back to "Remove from trip" after "Keep them".
@@ -328,11 +332,26 @@ function PersonActions({
     baseCurrency,
     frozen,
   })
-  const blockingBalance = guard.hasBalance
-  const hasOpenSettlement = guard.hasOpenSettlement
-  const balanceMinor = guard.netBalanceMinor ?? 0
   const blockRemoval = guard.blocked
-  const whyNot = removalReason({ isSoleOrganizer, guard, firstName: isSelf ? '' : firstNameOf(participant.user) || 'this person' })
+  // Everything this person still pays or is still due, as Settle up lists it.
+  const theirs = (rows ?? []).flatMap((r) => (r.from === participant.user_id ? [{ name: r.toName, minor: r.minor }] : r.to === participant.user_id ? [{ name: r.fromName, minor: r.minor }] : []))
+  const whyNot = removalReason({
+    isSoleOrganizer,
+    guard: rows === null && guard.hasBalance ? { ...guard, loading: true } : guard,
+    firstName: isSelf ? '' : firstNameOf(participant.user) || 'this person',
+    currency: baseCurrency,
+    rows: theirs,
+  })
+  const money = !isSoleOrganizer && !guard.loading && (guard.hasBalance || (!guard.hasUnconvertedExpenses && guard.hasOpenSettlement))
+  const settleUp = money
+    ? {
+        label: 'Open Settle up',
+        onClick: () => {
+          onClose()
+          navigate(`/${tripId}${SETTLE_UP_LINK}`)
+        },
+      }
+    : undefined
 
   const handleRole = async (next: 'organizer' | 'participant') => {
     rememberFocus()
@@ -370,25 +389,12 @@ function PersonActions({
 
   return (
     <div className="space-y-4 border-t border-[var(--border-subtle)] pt-4">
-      {blockingBalance && (
-        <Banner tone="warn">
-          {balanceMinor > 0 ? `${name} is owed ${formatMoneyMinor(balanceMinor, baseCurrency)}` : `${name} owes ${formatMoneyMinor(-balanceMinor, baseCurrency)}`}
-          {'. Settle up before removing them, or the group balances will no longer add up.'}
-        </Banner>
-      )}
-      {!blockingBalance && guard.hasUnconvertedExpenses && (
+      {!guard.hasBalance && guard.hasUnconvertedExpenses && (
         <Banner tone="warn">
           {name} paid or shares expenses that have no exchange rate yet, so their balance can&apos;t be worked out. Add the rate to those expenses before
           removing them.
         </Banner>
       )}
-      {!blockingBalance && hasOpenSettlement && (
-        <Banner tone="warn">
-          {name} has a payment still in progress (marked paid but not yet confirmed, or still suggested). Let it finish before removing them. If it is only an
-          out-of-date suggestion, an organiser can unfreeze balances on the Settle up screen and freeze again to refresh the suggestions.
-        </Banner>
-      )}
-
       {!confirming ? (
         <>
           {isSoleOrganizer && !isSelf && (
@@ -408,7 +414,7 @@ function PersonActions({
                 fullWidth
                 onClick={() => handleRole('participant')}
                 isLoading={setRole.isPending}
-                missing={isSoleOrganizer ? { text: 'Make someone else an organiser first.' } : null}
+                blocked={isSoleOrganizer ? { text: 'Make someone else an organiser first.' } : null}
               >
                 Step down as organiser
               </Button>
@@ -417,7 +423,7 @@ function PersonActions({
                 Make organiser
               </Button>
             )}
-            <Button ref={remove} variant="danger-quiet" fullWidth onClick={() => step(true)} missing={whyNot ? { text: whyNot } : null}>
+            <Button ref={remove} variant="danger-quiet" fullWidth onClick={() => step(true)} blocked={whyNot ? { text: whyNot, action: settleUp } : null}>
               Remove from trip
             </Button>
           </div>
@@ -428,14 +434,14 @@ function PersonActions({
             Removes {name} from the trip. They can no longer see it, and any place or spot on the waitlist they had is freed. Their past expenses stay in the
             ledger. If you add them back later they start again with no reply.
           </Banner>
-          <div className="space-y-2">
+          <ButtonStack>
             <Button variant="danger" fullWidth onClick={handleRemove} isLoading={setActive.isPending}>
               Yes, remove {name}
             </Button>
             <Button ref={keep} variant="secondary" fullWidth onClick={() => step(false)} disabled={setActive.isPending}>
               Keep them
             </Button>
-          </div>
+          </ButtonStack>
         </div>
       )}
     </div>

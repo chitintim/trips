@@ -44,7 +44,9 @@ describe('people words', () => {
   })
   it('says how long an offer has left', () => {
     const now = Date.parse('2027-01-01T00:00:00Z')
-    expect(offerEndsWords('2027-01-02T05:00:00Z', now)).toBe('offer ends in 1 day')
+    // under 48 hours the hours are counted: "1 day" would hide most of a second one
+    expect(offerEndsWords('2027-01-02T12:00:00Z', now)).toBe('offer ends in 36 hours')
+    expect(offerEndsWords('2027-01-03T00:00:00Z', now)).toBe('offer ends in 2 days')
     expect(offerEndsWords('2027-01-01T05:30:00Z', now)).toBe('offer ends in 5 hours')
     expect(offerEndsWords('2027-01-01T00:00:10Z', now)).toBe('offer ends in 1 minute')
   })

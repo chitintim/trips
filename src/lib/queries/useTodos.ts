@@ -14,6 +14,7 @@ import { positions } from '../money/position'
 import { fromMinorUnits } from '../money'
 import { isTripFinished } from '../answers/answers'
 import { computeWaitingOn } from '../todos/computeTodos'
+import { everyoneTodoIds, holdReason, splitHeldTodos } from '../todos/heldTodos'
 import { todoSurfaceCore } from './todoSurfaces'
 import type { Todo, TodoInfo, TripSnapshot, WaitingOn } from '../todos/types'
 
@@ -193,12 +194,37 @@ export interface UseWaitingOnResult {
   isError: boolean
 }
 
+/**
+ * The engine's list as each person's own screen shows it (review 141, 5.4): what waits for their reply, a place or a decision is not listed
+ * against them (`lib/todos/heldTodos`, the same split their screens use). The engine's `computeWaitingOn` is unchanged: the emails read it.
+ */
+export function shownWaitingOn(snapshot: TripSnapshot, now: Date = new Date()): WaitingOn {
+  const all = computeWaitingOn(snapshot, now)
+  const everyone = everyoneTodoIds(snapshot.actions)
+  const byUser = new Map<string, Todo[]>()
+  for (const [userId, todos] of all.byUser) {
+    const { shown } = splitHeldTodos(todos, holdReason(snapshot, userId, now), everyone)
+    if (shown.length > 0) byUser.set(userId, shown)
+  }
+  const byPerson = all.byPerson
+    .flatMap((p) => {
+      const todos = byUser.get(p.userId)
+      return todos ? [{ ...p, todos, count: todos.length, overdueCount: todos.filter((t) => t.overdue).length }] : []
+    })
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+  const byItem = all.byItem.flatMap((item) => {
+    const userIds = item.userIds.filter((userId) => byUser.get(userId)?.some((t) => t.id === item.todoIds[userId]))
+    return userIds.length > 0 ? [{ ...item, userIds }] : []
+  })
+  return { byPerson, byItem, byUser, totalPeople: byPerson.length, totalTodos: byPerson.reduce((n, p) => n + p.count, 0) }
+}
+
 /** The organiser's mirror: who owes what, by person and by item. */
 export function useWaitingOn(tripId: string | undefined): UseWaitingOnResult {
   const { snapshot, isLoading, isError } = useTripSnapshot(tripId)
   const clock = useTodoClock(snapshot)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => ({ waitingOn: snapshot ? computeWaitingOn(snapshot) : null, isLoading, isError }), [snapshot, isLoading, isError, clock])
+  return useMemo(() => ({ waitingOn: snapshot ? shownWaitingOn(snapshot) : null, isLoading, isError }), [snapshot, isLoading, isError, clock])
 }
 
 export interface TodoCountsByTrip {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, Card, EmptyState, Row, SegmentedControl, Skeleton, Icon } from '../../../components/ui'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
+import { loadView } from '../../../lib/queries/loadView'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { ARCHIVED_BANNER, tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { WaitingOnBoard } from './WaitingOnBoard'
@@ -27,20 +28,20 @@ export type ConsoleView = 'waiting' | 'bookings' | 'activity' | 'emails'
  * settings. The component self-guards so a deep link can't expose it.
  */
 export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerConsoleProps) {
-  const { data: trip, isLoading: tripLoading, isError: tripError, refetch: refetchTrip } = useTrip(tripId)
-  const {
-    isLoading: participantsLoading,
-    isError: participantsError,
-    refetch: refetchParticipants,
-  } = useParticipants(tripId)
+  const tripQuery = useTrip(tripId)
+  const participantsQuery = useParticipants(tripId)
+  const { data: trip, refetch: refetchTrip } = tripQuery
+  const { refetch: refetchParticipants } = participantsQuery
+  // An error only when there is nothing to show: a saved copy stays up when a refresh fails.
+  const load = loadView(tripQuery, participantsQuery)
   const [view, setView] = useState<ConsoleView>(initialView)
   const [chaseOpen, setChaseOpen] = useState(false)
   const [remindersPutOff, setRemindersPutOff] = useState(false)
   const { canManageTrip, isLoading: permissionsLoading } = useTripPermissions(trip)
 
-  if (tripLoading || participantsLoading || permissionsLoading) return <Skeleton variant="list" lines={5} />
+  if (load === 'loading' || permissionsLoading) return <Skeleton variant="list" lines={5} />
 
-  if (tripError || participantsError || !trip) {
+  if (load === 'failed' || !trip) {
     return (
       <EmptyState
         title="Couldn't load Organiser tools"

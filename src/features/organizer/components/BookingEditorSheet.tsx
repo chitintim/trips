@@ -2,7 +2,7 @@ import { dateNote } from '../../../lib/tripWindow'
 import { offerable } from '../../../lib/deletedMember'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { Modal, Button, Disclosure, Icon, Input, SheetForm, TextArea, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, Disclosure, Icon, Input, SheetForm, TextArea, Select, useToast, ConfirmDiscardSheet, CheckRow, CheckGroup } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUnmarkBooked, useBookings, type Booking } from '../../../lib/queries/useBookings'
@@ -518,10 +518,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
                 value={values.cancellationDeadline}
                 onChange={(e) => updateField('cancellationDeadline', e.target.value)}
               />
-              <label className="flex min-h-11 cursor-pointer items-center gap-3">
-                <input type="checkbox" checked={values.refundable} onChange={(e) => updateField('refundable', e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-                <span className="text-body text-[var(--text-primary)]">Refundable</span>
-              </label>
+              <CheckRow type="checkbox" checked={values.refundable} onChange={(checked) => updateField('refundable', checked)} title="Refundable" />
             </div>
           </Disclosure>
           <Disclosure title="Vendor and reference" defaultOpen={filled.reference}>
@@ -576,53 +573,36 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           </p>
         )}
         {canLogExpenseOnEdit && (
-          <label className="flex min-h-11 cursor-pointer items-start gap-3">
-            <input type="checkbox" checked={logExpense} onChange={(e) => setLogExpense(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-            <span className="text-body text-[var(--text-primary)]">
-              Log this as an expense
-              <span className="block text-meta text-[var(--text-muted)]">Split equally among everyone who&apos;s in (editable later).</span>
-            </span>
-          </label>
+          <CheckRow type="checkbox" checked={logExpense} onChange={setLogExpense} title="Log this as an expense" hint="Split equally among everyone who's in (editable later)." />
         )}
         {canLogExpenseOnEdit && logExpense && payerSelect}
 
         {!isEditing && (
-          <fieldset className="space-y-2">
-            <legend className="text-meta font-medium text-[var(--text-muted)]">Also create</legend>
-            <label className={`flex min-h-11 items-start gap-3 ${canCreateEvent ? 'cursor-pointer' : 'opacity-50'}`}>
-              <input
-                type="checkbox"
-                checked={values.createEvent && canCreateEvent}
-                disabled={!canCreateEvent}
-                onChange={(e) => updateField('createEvent', e.target.checked)}
-                className="h-6 w-6 shrink-0 accent-[var(--action)]"
-              />
-              <span className="text-body text-[var(--text-primary)]">
-                Add to the plan on that date
-                {!canCreateEvent && <span className="block text-meta text-[var(--text-muted)]">Set the date of stay or travel to enable</span>}
-              </span>
-            </label>
+          <CheckGroup legend="Also create">
+            <CheckRow
+              type="checkbox"
+              checked={values.createEvent && canCreateEvent}
+              disabled={!canCreateEvent}
+              onChange={(checked) => updateField('createEvent', checked)}
+              title="Add to the plan on that date"
+              hint={!canCreateEvent ? 'Set the date of stay or travel to enable' : undefined}
+            />
             {isFrozen ? (
               <p className="text-meta text-[var(--text-muted)]" role="status">
                 {BOOKING_FROZEN_NO_EXPENSE_NOTE}
               </p>
             ) : (
-              <label className={`flex min-h-11 items-start gap-3 ${canCreateExpense ? 'cursor-pointer' : 'opacity-50'}`}>
-                <input
-                  type="checkbox"
-                  checked={values.createExpense && canCreateExpense}
-                  disabled={!canCreateExpense}
-                  onChange={(e) => updateField('createExpense', e.target.checked)}
-                  className="h-6 w-6 shrink-0 accent-[var(--action)]"
-                />
-                <span className="text-body text-[var(--text-primary)]">
-                  Expense, split equally among everyone who&apos;s in (editable later)
-                  {!canCreateExpense && <span className="block text-meta text-[var(--text-muted)]">Enter an amount to enable</span>}
-                </span>
-              </label>
+              <CheckRow
+                type="checkbox"
+                checked={values.createExpense && canCreateExpense}
+                disabled={!canCreateExpense}
+                onChange={(checked) => updateField('createExpense', checked)}
+                title="Expense, split equally among everyone who's in (editable later)"
+                hint={!canCreateExpense ? 'Enter an amount to enable' : undefined}
+              />
             )}
             {!isFrozen && values.createExpense && canCreateExpense && payerSelect}
-          </fieldset>
+          </CheckGroup>
         )}
       </SheetForm>
 
@@ -649,22 +629,16 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             </p>
           )}
           {booking?.expense_id && !isFrozen && (
-            <label className="flex min-h-11 cursor-pointer items-start gap-3">
-              <input type="checkbox" checked={removeExpense} onChange={(e) => setRemoveExpense(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-              <span className="text-body text-[var(--text-primary)]">
-                Remove the linked expense
-                <span className="block text-meta text-[var(--text-muted)]">It will leave everyone's balances. Only the payer or an organiser can do this.</span>
-              </span>
-            </label>
+            <CheckRow
+              type="checkbox"
+              checked={removeExpense}
+              onChange={setRemoveExpense}
+              title="Remove the linked expense"
+              hint="It will leave everyone's balances. Only the payer or an organiser can do this."
+            />
           )}
           {booking?.timeline_event_id && (
-            <label className="flex min-h-11 cursor-pointer items-start gap-3">
-              <input type="checkbox" checked={removeEvent} onChange={(e) => setRemoveEvent(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
-              <span className="text-body text-[var(--text-primary)]">
-                Remove the linked entry from the plan
-                <span className="block text-meta text-[var(--text-muted)]">It will disappear from the plan.</span>
-              </span>
-            </label>
+            <CheckRow type="checkbox" checked={removeEvent} onChange={setRemoveEvent} title="Remove the linked entry from the plan" hint="It will disappear from the plan." />
           )}
           <div className="flex flex-wrap justify-end gap-3 inset-line pt-3">
             <Button variant="secondary" onClick={() => setCancelStep(false)} disabled={isSaving}>

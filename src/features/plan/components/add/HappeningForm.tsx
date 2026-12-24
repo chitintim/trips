@@ -104,12 +104,12 @@ export function HappeningForm({ values, onChange, pickedPlace, onPickPlace, onCl
             <p className="mb-2 text-meta text-[var(--text-muted)]">{values.attendeeIds.length === 0 ? 'Everyone. Tap names to pick just some people.' : `${values.attendeeIds.length} chosen`}</p>
             <div className="flex flex-wrap gap-2">
               {selfId && (
-                <Chip selected={onlyMe} onClick={() => onChange({ attendeeIds: onlyMe ? [] : [selfId] })}>
+                <Chip mark selected={onlyMe} onClick={() => onChange({ attendeeIds: onlyMe ? [] : [selfId] })}>
                   Just me
                 </Chip>
               )}
               {attendees.map((a) => (
-                <Chip key={a.id} selected={values.attendeeIds.includes(a.id)} onClick={() => toggleAttendee(a.id)}>
+                <Chip mark key={a.id} selected={values.attendeeIds.includes(a.id)} onClick={() => toggleAttendee(a.id)}>
                   {a.name}
                 </Chip>
               ))}

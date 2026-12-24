@@ -497,7 +497,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
             {activeParticipants.map((p) => {
               const selected = allSelected || (values.participantIds?.includes(p.user_id) ?? false)
               return (
-                <Chip key={p.user_id} selected={selected} onClick={() => toggleParticipant(p.user_id)}>
+                <Chip mark key={p.user_id} selected={selected} onClick={() => toggleParticipant(p.user_id)}>
                   {p.user?.full_name || 'Participant'}
                 </Chip>
               )

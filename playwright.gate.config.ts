@@ -6,7 +6,7 @@ import { ANON_KEY, APP_BIND, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/suppo
  * target under 44px (review 142, 3.5). It takes no pictures. One project, its own CI job.
  *
  *   E2E_PORT=4931 npx playwright test -c playwright.gate.config.ts
- *   GATE_SCREENS=64,65 ...   only those screens
+ *   GATE_SCREENS=4-6,64 ...   only those screens (a value it cannot read stops the run)
  */
 export default defineConfig({
   testDir: './e2e/design',

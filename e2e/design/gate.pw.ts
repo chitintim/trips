@@ -6,8 +6,9 @@ import { test, expect } from '../support/test'
 import { openScreen } from './prepare'
 import { measure } from './measure'
 import { SCREENS } from './screens'
+import { screenNumbers } from './screenList'
 
-const only = (process.env.GATE_SCREENS ?? '').split(',').filter(Boolean).map(Number)
+const only = screenNumbers(process.env.GATE_SCREENS ?? '', SCREENS.map((s) => s.nn))
 
 for (const width of [390, 320]) {
   for (const screen of SCREENS.filter((s) => !only.length || only.includes(s.nn))) {

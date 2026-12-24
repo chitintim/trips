@@ -66,6 +66,7 @@ function ParticipantChoices({ trip, section }: { trip: Trip; section: SectionWit
   return (
     <EveryonesAnswers
       participantView
+      trip={trip}
       section={section}
       participants={participants ?? []}
       votes={votes ?? []}

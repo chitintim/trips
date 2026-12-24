@@ -11,6 +11,7 @@ import { offerEndsSoon, offerEndsWords, queueWords } from '../lib/peopleWords'
 import { useOfferWaitlistSpot, useClearWaitlistOffer } from '../lib/useWaitlistOffer'
 import { NOT_JOINED_WORDS } from '../lib/contacts'
 import { PersonRow } from './PersonRow'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface WaitlistPanelProps {
   tripId: string
@@ -73,7 +74,7 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
       setAskingAbout(null)
       showToast({ type: 'success', message: `Offer to ${shortName(p)} taken back` })
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't withdraw the offer", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't withdraw the offer", description: friendlyMessage(err) })
     }
   }
   const offer = (p: ParticipantWithUser) =>
@@ -81,7 +82,7 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
       { userId: p.user_id },
       {
         onSuccess: () => showToast({ type: 'success', message: "Offer sent. We'll email them about it, but it is worth telling them yourself." }),
-        onError: (err) => showToast({ type: 'error', message: "Couldn't offer the place", description: err instanceof Error ? err.message : undefined }),
+        onError: (err) => showToast({ type: 'error', message: "Couldn't offer the place", description: friendlyMessage(err) }),
       }
     )
 

@@ -55,6 +55,18 @@ export interface SignupRequest {
   firstName?: string
   lastName?: string
   avatarData?: Record<string, unknown> | null
+  /** The page's mark for this one sign-up; see handler.ts. */
+  flow?: string
+}
+
+const FLOW = /^[A-Za-z0-9-]{16,64}$/
+
+/** Marks kept on one account: enough that nobody pushes another's out within the address's hourly allowance. */
+const FLOWS_KEPT = 20
+
+export function withFlow(existing: unknown, flow: string): string[] {
+  const list = Array.isArray(existing) ? existing.filter((x): x is string => typeof x === 'string') : []
+  return [...list.filter((x) => x !== flow), flow].slice(-FLOWS_KEPT)
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -81,7 +93,8 @@ export function parseRequest(body: unknown): ParsedRequest {
     }
     avatarData = b.avatar_data as Record<string, unknown>
   }
-  return { ok: true, value: { action: 'signup', code, email, firstName: first, lastName: last, avatarData } }
+  const flow = typeof b.flow === 'string' && FLOW.test(b.flow) ? b.flow : undefined
+  return { ok: true, value: { action: 'signup', code, email, firstName: first, lastName: last, avatarData, ...(flow ? { flow } : {}) } }
 }
 
 /** True when GoTrue's createUser refused because the address already has an account. */

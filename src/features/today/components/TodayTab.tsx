@@ -5,7 +5,7 @@ import { Button, Card, Icon, Row, Section, Skeleton } from '../../../components/
 import { useBriefData, OrganizerMessageCard, WhosInRow } from '../../brief'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useAuth } from '../../../hooks/useAuth'
-import { StatusModal } from '../../people'
+import { StatusModalLater } from '../../people/components/StatusModalLater'
 import { PlanNextTripRow } from '../../organizer'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
 import { standingReplacesAnswerButton } from '../../people/lib/peopleSummary'
@@ -367,7 +367,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       {body}
 
       {me && (
-        <StatusModal
+        <StatusModalLater
           isOpen={rsvpOpen}
           onClose={() => setRsvpOpen(false)}
           tripId={trip.id}

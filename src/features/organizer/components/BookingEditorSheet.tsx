@@ -26,6 +26,7 @@ import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
 import { useTripActivityLog } from '../lib/activity'
 import type { Trip } from '../../../types'
 import type { Tables } from '../../../types/database.types'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface BookingFormValues {
   title: string
@@ -376,7 +377,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             try {
               await unmarkBooked.mutateAsync({ optionId, cancelBooking: false, reopenQuestion: false })
             } catch (err) {
-              showToast({ type: 'error', message: "The booking is cancelled, but Booked couldn't be cleared", description: (err as Error).message })
+              showToast({ type: 'error', message: "The booking is cancelled, but Booked couldn't be cleared", description: friendlyMessage(err) })
             }
             const owner = (sections ?? []).find((sec) => sec.options.some((o) => o.id === optionId))
             if (owner && owner.status === 'completed' && readDecidedOptionId(owner.metadata) === optionId) {

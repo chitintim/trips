@@ -59,7 +59,15 @@ export function OrganiserMessage({ from, message }: { from: string; message: str
         {message}
       </p>
       {long && (
-        <Button type="button" variant="quiet" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Button
+          type="button"
+          variant="quiet"
+          size="sm"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          // Reached by keyboard it can sit under the pinned foot: brought to the middle of the window (review 161).
+          onFocus={(e) => e.currentTarget.matches(':focus-visible') && e.currentTarget.scrollIntoView({ block: 'center' })}
+        >
           Read more
         </Button>
       )}

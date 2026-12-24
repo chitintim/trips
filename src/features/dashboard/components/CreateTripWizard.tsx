@@ -27,6 +27,7 @@ import type { Trip, TripStatus } from '../../../types'
 import { buildNewTrip } from '../lib/newTrip'
 import { canBeMainCurrency, isMainCurrencyRefusal, mainCurrencyRefusal } from '../lib/mainCurrency'
 import { useStepFocus } from '../../people/lib/keepFocus'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 type StepKey = 'basics' | 'dates' | 'extras'
 type DatesMode = 'fixed' | 'vote'
@@ -341,7 +342,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       onSuccess?.()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't update the trip", description: isMainCurrencyRefusal(err) ? mainCurrencyRefusal(editTrip.base_currency) : (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't update the trip", description: isMainCurrencyRefusal(err) ? mainCurrencyRefusal(editTrip.base_currency) : friendlyMessage(err) })
     } finally {
       setSaving(false)
     }
@@ -415,7 +416,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       onClose()
       navigate(`/${tripId}`)
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't create the trip", description: isMainCurrencyRefusal(err) ? mainCurrencyRefusal(mainCurrency) : (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't create the trip", description: isMainCurrencyRefusal(err) ? mainCurrencyRefusal(mainCurrency) : friendlyMessage(err) })
     } finally {
       setSaving(false)
     }

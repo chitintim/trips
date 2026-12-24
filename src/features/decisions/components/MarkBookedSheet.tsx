@@ -8,6 +8,7 @@ import { formatMoney } from '../../../lib/money'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
 import { buildMarkBookedBooking, parsePaidAmount, shouldOfferExpense } from '../lib/decideSheetModel'
 import type { Trip } from '../../../types'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface MarkBookedSheetProps {
   isOpen: boolean
@@ -73,7 +74,7 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
       if (shouldOfferExpense(form, result.booking_id) && !trip.settlement_snapshot) setOfferBookingId(result.booking_id)
       else onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't mark this booked", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't mark this booked", description: friendlyMessage(err) })
     }
   }
 
@@ -87,7 +88,7 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
       })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't undo the booking", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't undo the booking", description: friendlyMessage(err) })
     }
   }
 

@@ -71,7 +71,7 @@ export function ShareMessageSheet({ onClose, title, message, intro, emailGroup, 
     } catch (err) {
       // E1 (a saved code in the message) says by itself why the email did not take it.
       const code = (err as { hint?: unknown }).hint === 'holds_code'
-      setEmailError(code ? friendlyMessage(err) : `Couldn't add it to the email. ${err instanceof Error ? err.message : 'Try again.'}`)
+      setEmailError(code ? friendlyMessage(err) : `Couldn't add it to the email. ${friendlyMessage(err)}`)
     }
   }
 

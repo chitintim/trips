@@ -75,7 +75,7 @@ const TECHNICAL_RE = new RegExp(
     'HTTP \\d{3}', 'status code', 'non-2xx', '\\bat \\S+ \\(', 'syntax error', 'schema cache', 'ECONN', 'ERR_[A-Z_]+', 'Edge Function',
     'FunctionsHttpError', 'FunctionsFetchError', 'FunctionsRelayError', 'AuthApiError', 'AuthRetryableFetchError', 'AuthSessionMissingError',
     'auth session missing', 'refresh_token', 'violates', 'constraint', '\\bpg_', 'supabase', 'postgres', 'invalid input syntax', 'out of range',
-    'stack', 'object Object', 'invalid input value for enum', 'could not (serialize|obtain lock)', 'deadlock', 'statement timeout', // copy-ok: matches raw error text
+    '^\\s*internal( server)? error', 'stack', 'object Object', 'invalid input value for enum', 'could not (serialize|obtain lock)', 'deadlock', 'statement timeout', // copy-ok: matches raw error text
   ].join('|'),
   'i',
 )

@@ -20,6 +20,7 @@
  */
 import { daysUntil } from '../../../lib/dates'
 import { formatDayMonth } from '../../../lib/todos/copy'
+import { countedPeople, type HoldTrip } from '../../../lib/todos/counted'
 import { checklistAssigneeFor, checklistWhoMode } from '../../checklists/lib/checklistWho'
 import { countsTowardActions, groupCompletedUserIds, isActionCompleteForUser, isOverdue, resolveDueDate } from './actionStatus'
 import type { ActionWithCompletions, SectionVoterIds, TripForActionStatus } from './actionStatus'
@@ -102,7 +103,8 @@ export interface BuildViewsInput {
   checklists: ReadonlyArray<ChecklistRow>
   participants: ReadonlyArray<TodoParticipant>
   userId: string | undefined
-  trip: TripForActionStatus | null | undefined
+  trip: (TripForActionStatus & Partial<HoldTrip>) | null | undefined
+  now?: Date
   /** section_id -> user ids who ANSWERED (vote, selection or pass), widened for closed questions. */
   sectionVoters: SectionVoterIds
   closedSectionIds: ReadonlySet<string>
@@ -112,7 +114,11 @@ export interface BuildViewsInput {
 
 export function buildTodoViews(input: BuildViewsInput): TodoView[] {
   const { actions, checklists, participants, userId, trip, sectionVoters, closedSectionIds, finished } = input
-  const inScope = participants.filter(countsTowardActions).map((p) => p.user_id)
+  // The same people the board counts (lib/todos/counted): a held-back person's tick shows as theirs and is in neither half of the count.
+  const people = trip?.status && trip.start_date && trip.end_date
+    ? countedPeople('everyone', trip as HoldTrip, participants as ReadonlyArray<TodoParticipant & { user_id: string }>, input.now)
+    : participants.filter(countsTowardActions)
+  const inScope = people.map((p) => p.user_id)
   const views: TodoView[] = []
 
   for (const a of actions) {
@@ -223,7 +229,9 @@ function byUrgency(a: TodoView, b: TodoView): number {
 export function groupTodos(views: ReadonlyArray<TodoView>, opts: { userId: string | undefined; finished: boolean; viewerInScope: boolean }): TodoGroups {
   const groups: TodoGroups = { yours: [], everyone: [], others: [], upForGrabs: [], leftOpen: [], done: [] }
   for (const v of views) {
-    if (v.done) groups.done.push(v)
+    // Everybody counted has done it, but somebody held back has not: in their own list it is still theirs.
+    const heldAndOpen = v.mode === 'everyone' && opts.viewerInScope && !v.doneForViewer && !opts.finished
+    if (v.done && !heldAndOpen) groups.done.push(v)
     else if (opts.finished) groups.leftOpen.push(v)
     else if (v.mode === 'everyone') (opts.viewerInScope && !v.doneForViewer ? groups.yours : groups.everyone).push(v)
     else if (v.mode === 'anyone' && !v.assigneeId) groups.upForGrabs.push(v)

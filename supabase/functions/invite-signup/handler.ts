@@ -14,6 +14,10 @@
 // path (src/features/auth/lib/acceptInvitation.ts: join_trip_via_link for a trip link, redeem_invitation for a single-use
 // code). Until then a code can be 'checked' by many people; the accept step is the one that is single-use / counted.
 //
+// `flow` is the page's random mark for one sign-up. It is written to app_metadata.signup_flows only on an account that is new or has never been
+// confirmed, so that after the code the page can tell an account this sign-up made (finish it: password, name) from one that was already
+// somebody's (change nothing). The answer is the same for every address.
+//
 // Never reveals whether an address already has an account: an address that exists answers exactly like a new one
 // ({ status: 'verify', email_sent: true }) and in the same time; an existing UNCONFIRMED account gets a fresh confirmation
 // code, and a random password in place of whatever was set on it; an existing CONFIRMED account is sent the ordinary sign-in
@@ -29,6 +33,7 @@ import {
   isBadEmailError,
   isEmailExistsError,
   parseRequest,
+  withFlow,
 } from './logic.ts'
 
 export interface Deps {
@@ -53,7 +58,7 @@ async function rateHit(admin: SupabaseClient, key: string, cfg: { limit: number;
  * The email for a sign-up whose account is new, or was there already. Runs after the answer, so the answer takes the same
  * time whether the address is new, unconfirmed or confirmed.
  */
-async function sendSignupCode(admin: SupabaseClient, email: string, existed: boolean): Promise<void> {
+async function sendSignupCode(admin: SupabaseClient, email: string, existed: boolean, flow?: string): Promise<void> {
   try {
     if (existed) {
       const { data: row } = await admin.from('users').select('id').eq('email', email).maybeSingle()
@@ -67,7 +72,11 @@ async function sendSignupCode(admin: SupabaseClient, email: string, existed: boo
         return
       }
       // Never confirmed: whoever made it may not own the address, so any password they chose is replaced before the owner confirms it.
-      const { error: passwordError } = await admin.auth.admin.updateUserById(row.id as string, { password: `${crypto.randomUUID()}Aa1!` })
+      // This sign-up also began before anybody had confirmed the account: its mark joins the others. A confirmed account never gets one.
+      const { error: passwordError } = await admin.auth.admin.updateUserById(row.id as string, {
+        password: `${crypto.randomUUID()}Aa1!`,
+        ...(flow ? { app_metadata: { signup_flows: withFlow(got.user.app_metadata?.signup_flows, flow) } } : {}),
+      })
       if (passwordError) {
         console.error('[invite-signup] password reset failed:', passwordError.code ?? passwordError.status ?? '')
         return
@@ -148,7 +157,12 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (emailHit !== 'ok') return fail(emailHit)
     const meta: Record<string, unknown> = { first_name: r.firstName, last_name: r.lastName, full_name: `${r.firstName} ${r.lastName}` }
     if (r.avatarData) meta.avatar_data = r.avatarData
-    const { error: createError } = await admin.auth.admin.createUser({ email: r.email!, email_confirm: false, user_metadata: meta })
+    const { error: createError } = await admin.auth.admin.createUser({
+      email: r.email!,
+      email_confirm: false,
+      user_metadata: meta,
+      ...(r.flow ? { app_metadata: { signup_flows: [r.flow] } } : {}),
+    })
 
     if (createError) {
       if (isBadEmailError(createError)) return fail('bad_email')
@@ -158,10 +172,10 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       }
     }
     // The same answer for every address, sent without waiting for the mail server. The page offers "Send the code again".
-    const work = sendSignupCode(admin, r.email!, !!createError)
+    const work = sendSignupCode(admin, r.email!, !!createError, r.flow)
     if (deps.background) deps.background(work)
     else await work
-    return send({ status: 'verify', email_sent: true, ...base })
+    return send({ status: 'verify', email_sent: true, ...(r.flow ? { flow_recorded: true } : {}), ...base })
   } catch {
     console.error('[invite-signup] unexpected failure')
     return fail('unavailable')

@@ -7,6 +7,7 @@ import {
 } from '../lib/queries/useInvitationAdminAccounts'
 import type { AdminInvitationAccountAction } from '../shared/contracts/adminInvitationAccount'
 import { accountStatusBadges } from '../lib/invitationAccountStatus'
+import { friendlyMessage } from '../lib/errors/friendlyError'
 
 function formatDateTime(date: string | null): string {
   if (!date) return '—'
@@ -69,9 +70,8 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
       await accountAction.mutateAsync({ user_id: userId, ...request })
       showToast({ type: 'success', message: successMessage })
     } catch (err) {
-      // Surface the REAL server error text (e.g. "email_address_invalid")
-      // both inline (persistent, hard to miss) and as a toast.
-      const message = (err as Error).message
+      // Said in the app's words (the raw text is never printed), both inline (persistent, hard to miss) and as a toast.
+      const message = friendlyMessage(err)
       setActionError(message)
       showToast({ type: 'error', message: "Couldn't do that", description: message })
     } finally {

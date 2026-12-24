@@ -7,6 +7,7 @@ import { parseChaseSettings, type ChaseSettings } from '../lib/chaseSettings'
 import { parseAiAutonomy, type AiAutonomy } from '../lib/aiAutonomy'
 import type { Trip } from '../../../types'
 import { buildChaseSettingsUpdate } from '../lib/chaseWrites'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface ChaseFormValues {
   enabled: boolean
@@ -115,7 +116,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save settings", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save settings", description: friendlyMessage(err) })
     }
   }
 

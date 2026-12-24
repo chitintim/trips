@@ -113,7 +113,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
           title="No bookings yet."
           description="Keep confirmation numbers, amounts and free-cancellation deadlines in one place."
           action={
-            <Button onClick={openCreate}>
+            <Button write onClick={openCreate}>
               Add a booking
             </Button>
           }
@@ -124,7 +124,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
           title="Bookings"
           count={sorted.length}
           action={
-            <Button size="sm" onClick={openCreate}>
+            <Button write size="sm" onClick={openCreate}>
               Add a booking
             </Button>
           }

@@ -1,4 +1,5 @@
 // one-primary: Share is filled where the phone can share, Copy where it cannot; "Send another" is a step of its own
+import { looksTechnical } from '../../../lib/errors/friendlyError'
 import { useEffect, useState } from 'react'
 import { Button, ButtonStack, ConfirmDiscardSheet, Modal, SheetFooter, Skeleton, TextArea, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -33,7 +34,7 @@ export interface NudgeDraftSheetProps {
 /** The server's own plain sentence when it sent one (a person who has already voted, a daily limit...); otherwise a general one. */
 function draftFailureReason(err: unknown): string {
   const m = err instanceof Error ? err.message.trim() : ''
-  const ours = m.length > 0 && m.length <= 200 && !/HTTP \d{3}|Failed to fetch|NetworkError|Not authenticated|Load failed/i.test(m)
+  const ours = m.length > 0 && m.length <= 200 && !looksTechnical(m) && !/HTTP \d{3}|Failed to fetch|NetworkError|Not authenticated|Load failed/i.test(m)
   return ours ? (/[.!?]$/.test(m) ? m : `${m}.`) : 'We couldn’t suggest other words.'
 }
 

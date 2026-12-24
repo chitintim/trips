@@ -26,6 +26,7 @@ import {
   type AnswerVote,
   type QuestionAnswerState,
 } from '../../../lib/answers/answers'
+import { countedPeople } from '../../../lib/todos/counted'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import type { TripStatus } from '../../../lib/tripStatus'
 
@@ -71,7 +72,7 @@ export interface QuestionStateInput {
   sections: ReadonlyArray<AnswerSection>
   votes: ReadonlyArray<AnswerVote>
   userId: string | null
-  trip: { status: TripStatus; start_date: string; end_date: string; confirmation_enabled: boolean | null }
+  trip: { status: TripStatus; start_date: string; end_date: string; confirmation_enabled: boolean | null; time_zone?: string | null; confirmation_deadline?: string | null; capacity_limit?: number | null }
   participants: ReadonlyArray<InScopeCandidate>
   now?: Date | string
 }
@@ -87,10 +88,11 @@ export function computeQuestionStates(input: QuestionStateInput): Map<string, Qu
     !userId ||
     (!!me && (me.active === false || me.confirmation_status === 'declined' || me.confirmation_status === 'cancelled'))
 
+  const asked = countedPeople('question', trip, participants, now ? new Date(now) : new Date())
   const result = new Map<string, QuestionState>()
   for (const section of sections) {
     const state = questionAnswerState(section, userId ?? '', { index, tripFinished, viewerOut })
-    const { answered, total } = answerCounts(section.id, index, participants, confirmationEnabled)
+    const { answered, total } = answerCounts(section.id, index, asked, confirmationEnabled)
     result.set(section.id, {
       sectionId: section.id,
       shape: isOwnChoice(section) ? 'own' : 'group',

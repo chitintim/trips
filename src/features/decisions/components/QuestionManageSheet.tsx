@@ -14,6 +14,7 @@ import { useActions } from '../../../lib/queries/useActions'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
 import { NudgeDraftSheet } from '../../organizer/components/NudgeDraftSheet'
 import type { Blocker } from '../../organizer/lib/blockers'
+import { countedPeople } from '../../../lib/todos/counted'
 import { readFollowupActionId, resolveDecidedOptionId } from '../lib/closeDecision'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { planInitialChild, type ManageInitialChild } from '../lib/manageInitialChild'
@@ -33,6 +34,7 @@ import { ReopenDecisionDialog } from './ReopenDecisionDialog'
 import { AddTodoSheet } from './AddTodoSheet'
 import { EveryonesAnswers } from './EveryonesAnswers'
 import { getDecisionShape } from '../lib/decisionShapes'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface QuestionManageSheetProps {
   isOpen: boolean
@@ -175,11 +177,7 @@ function ManageBody({
   }
 
   const waitingPeople = (() => {
-    const waitingIds = new Set(
-      offerable(participants)
-        .filter((p) => p.active !== false && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled')
-        .map((p) => p.user_id)
-    )
+    const waitingIds = new Set(offerable(countedPeople('question', trip, participants)).map((p) => p.user_id))
     for (const id of [...waitingIds]) {
       const answered = votes.some((v) => v.user_id === id && section.options.some((o) => o.id === v.option_id))
       const selected = section.options.some((o) => o.selections.some((s) => s.user_id === id))
@@ -237,7 +235,7 @@ function ManageBody({
       showToast({ type: 'success', message: 'Question deleted', description: section.title })
       finishAndClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete the question", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete the question", description: friendlyMessage(err) })
     }
   }
 
@@ -348,7 +346,7 @@ function ManageBody({
           )}
 
           {view === 'answers' && (
-            <EveryonesAnswers section={section} participants={participants} votes={votes} passes={passes} fallbackCurrency={trip.base_currency || 'GBP'} />
+            <EveryonesAnswers trip={trip} section={section} participants={participants} votes={votes} passes={passes} fallbackCurrency={trip.base_currency || 'GBP'} />
           )}
 
           {view === 'nudge' && (

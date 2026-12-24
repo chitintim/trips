@@ -11,6 +11,7 @@ import { rememberFocus } from '../lib/keepFocus'
 import { answeredThemselves, ONLY_THEY } from '../lib/ownAnswer'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
 import { NOTE_IS_SHARED } from '../lib/rsvpTerms'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 const CHOICES: ReadonlyArray<{ value: ReplyForSomeone; label: string }> = [
   { value: 'confirmed', label: 'Going' },
@@ -87,13 +88,13 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
         return
       }
       back()
-      showToast({ type: 'error', message: "Couldn't save their reply", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't save their reply", description: friendlyMessage(err) })
     }
   }
 
   return (
     <Modal isOpen onClose={() => confirmClose(onClose)} title={`Reply for ${name}`} size="md">
-      <SheetForm onSubmit={() => guard.run(save)} autoFocusSingleField={false} submitLabel="Save reply" pending={saving} missing={answeredThemselves(person) ? { text: `They answered for themselves, ${ONLY_THEY}`, field: 'reply-for' } : choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
+      <SheetForm onSubmit={() => guard.run(save)} autoFocusSingleField={false} submitLabel="Save reply" pending={saving} blocked={answeredThemselves(person) ? { text: `They answered for themselves, ${ONLY_THEY}` } : null} missing={choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
         {refusal && (
           <Banner tone="warn" role="alert">
             {refusal}

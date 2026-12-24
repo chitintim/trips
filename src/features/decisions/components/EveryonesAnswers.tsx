@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Button, useToast } from '../../../components/ui'
 import type { OptionVoteWithUser, QuestionPass, SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import type { Trip } from '../../../types'
 import { areResultsVisible } from '../lib/answerModel'
 import { sectionHasMatrixLayout } from '../lib/optionMetadata'
 import { formatMoney } from '../../../lib/money'
@@ -10,8 +11,11 @@ import { readableTitle } from '../../../lib/readableTitle'
 import { ordinal, RESULTS_HIDDEN } from '../lib/answerCopy'
 import { buildAnswersText, buildEveryonesAnswers, groupTotalText, linePriceText, type PersonAnswerRow } from '../lib/everyonesAnswers'
 import { MatrixView } from './MatrixView'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface EveryonesAnswersProps {
+  /** For who is counted (lib/todos/counted). */
+  trip: Trip
   section: SectionWithOptions
   participants: ParticipantWithUser[]
   votes: OptionVoteWithUser[]
@@ -43,7 +47,7 @@ function NameList({ names }: { names: string[] }) {
  * ski rental) also get the grid. Read-only. Shown to organisers regardless of
  * the "hide results" setting, and says so.
  */
-export function EveryonesAnswers({ section, participants, votes, passes, fallbackCurrency, participantView = false }: EveryonesAnswersProps) {
+export function EveryonesAnswers({ trip, section, participants, votes, passes, fallbackCurrency, participantView = false }: EveryonesAnswersProps) {
   const { showToast } = useToast()
   const [copied, setCopied] = useState(false)
   const data = useMemo(
@@ -54,10 +58,11 @@ export function EveryonesAnswers({ section, participants, votes, passes, fallbac
         passes,
         participants,
         fallbackCurrency,
+        trip,
       }),
-    [section, votes, passes, participants, fallbackCurrency]
+    [section, votes, passes, participants, fallbackCurrency, trip]
   )
-  const total = data.people.length
+  const total = data.total
   const done = data.answeredCount + data.passedCount
   const hidden = section.status !== 'completed' && !areResultsVisible(section)
   const lockedForViewer = participantView && hidden
@@ -75,7 +80,7 @@ export function EveryonesAnswers({ section, participants, votes, passes, fallbac
       showToast({
         type: 'error',
         message: "Couldn't copy to clipboard",
-        description: (err as Error).message,
+        description: friendlyMessage(err),
       })
     }
   }

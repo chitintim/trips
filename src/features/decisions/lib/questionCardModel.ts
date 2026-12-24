@@ -16,6 +16,7 @@
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import {
   answerCounts,
+  isAnswerer,
   indexAnswers,
   isAnswerTodoCandidate,
   isOwnChoice,
@@ -24,6 +25,7 @@ import {
   type AnswerSection,
   type QuestionAnswerState,
 } from '../../../lib/answers/answers'
+import { countedPeople } from '../../../lib/todos/counted'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import type { TripStatus } from '../../../lib/tripStatus'
 import { formatDeadline, tripZone } from '../../../lib/time'
@@ -68,7 +70,7 @@ export interface CardInput {
   /** `undefined` when the passes query is unavailable: answers are then read from votes + selections only. */
   passes: ReadonlyArray<ModelPass> | undefined
   participants: ReadonlyArray<InScopeCandidate>
-  trip: { status: TripStatus; start_date: string; end_date: string; time_zone?: string | null; chase_settings?: Json | null }
+  trip: { status: TripStatus; start_date: string; end_date: string; time_zone?: string | null; chase_settings?: Json | null; confirmation_enabled?: boolean | null; confirmation_deadline?: string | null; capacity_limit?: number | null }
   /** Option ids with a live (non-cancelled) `bookings` row. Legacy `option.status === 'booked'` is read from the options. */
   bookedOptionIds?: ReadonlySet<string>
   now?: Date
@@ -123,7 +125,9 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
 
   const index = indexAnswers([section as AnswerSection], { votes, passes })
   const viewerState = questionAnswerState(section as AnswerSection, userId ?? '', { index, tripFinished: finished, viewerOut })
-  const counts = answerCounts(section.id, index, participants)
+  const counts = answerCounts(section.id, index, countedPeople('question', trip, participants, now))
+  // The daily job's own number (the database counts everybody still in the trip), so the note says what it will really wait for.
+  const inTrip = participants.filter(isAnswerer).length
 
   // ---- winner / booked (group choices) ----------------------------------
   const live = liveOptions(section)
@@ -180,7 +184,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
   })()
   const autoDecideNote =
     stage === 'open' && !own && !isIdeasBucket(section) && !isDateQuestion(section) && section.vote_deadline && !deadlinePassed && autoOn
-      ? `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${answersNeeded(section.quorum, counts.total)} ${answersNeeded(section.quorum, counts.total) === 1 ? 'person has' : 'people have'} answered.`
+      ? `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${answersNeeded(section.quorum, inTrip)} ${answersNeeded(section.quorum, inTrip) === 1 ? 'person has' : 'people have'} answered.`
       : null
 
   const subtitleParts: string[] = [SHAPE_LABEL[shape]]

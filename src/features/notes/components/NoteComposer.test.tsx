@@ -64,6 +64,20 @@ describe('note composer', () => {
   })
 })
 
+describe('a note that cannot be posted', () => {
+  it.each([
+    [{ message: 'internal error', code: 'XX000' }],
+    [new Error('internal error')],
+    [new Error('new row violates row-level security policy for table "announcements"')],
+  ])('says it in the app’s words and never the server’s (%o)', async (failure) => {
+    note.post = () => Promise.reject(failure)
+    open(() => {})
+    fireEvent.click(button('Post'))
+    await screen.findByText("Couldn't post note")
+    expect(document.body.textContent).not.toMatch(/internal error|row-level|policy/)
+  })
+})
+
 describe('a note that holds a code', () => {
   const WARNING = /This looks like a code or a password\. Everyone on the trip can read a note, whether or not they're coming\./
   const type = (text: string) => fireEvent.change(screen.getByRole('textbox', { name: /Message/ }), { target: { value: text } })

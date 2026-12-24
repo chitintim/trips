@@ -35,6 +35,7 @@ import type { DecisionShape } from '../lib/decisionShapes'
 import type { Option } from '../../../types'
 import type { Json } from '../../../types/database.types'
 import type { OptionDraft } from '../../../shared/contracts'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 /** One row of the optional catalog-pricing variants editor (shape 2 sections). */
 interface VariantRow {
@@ -247,7 +248,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
         showToast({ type: 'success', message: 'Option added' })
       }
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save option", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save option", description: friendlyMessage(err) })
       return
     }
 
@@ -260,7 +261,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
           update: { metadata: { ...sectionMeta, cost_scope: values.optionalCost ? 'opt_in' : 'everyone' } as Json },
         })
       } catch (err) {
-        showToast({ type: 'error', message: 'Option saved, but the “who pays” setting did not', description: (err as Error).message })
+        showToast({ type: 'error', message: 'Option saved, but the “who pays” setting did not', description: friendlyMessage(err) })
       }
     }
     clearDraft()
@@ -286,7 +287,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete option", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete option", description: friendlyMessage(err) })
     }
   }
 

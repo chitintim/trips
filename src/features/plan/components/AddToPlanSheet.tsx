@@ -35,6 +35,7 @@ import { IdeaForm } from './add/IdeaForm'
 import type { Trip } from '../../../types'
 import type { Tables } from '../../../types/database.types'
 import type { OptionDraft } from '../../../shared/contracts'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface AddFormState {
   intent: AddIntent | null
@@ -189,7 +190,7 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
         finish('Idea added', { type: 'question', id: row.questionId })
       }
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save this", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save this", description: friendlyMessage(err) })
     }
   }
 

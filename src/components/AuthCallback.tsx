@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { reportError } from '../lib/reportError'
 import { readPendingSignup, reconcilePendingSignup } from '../features/auth/lib/finalizeSignup'
-import { HadAccount } from '../features/auth/HadAccount'
-import { hadAccount } from '../features/auth/lib/verifySignup'
+import { lazyWithRetry } from '../lib/lazyWithRetry'
 import { isExpiredLinkHash } from '../features/auth/lib/postLoginRedirect'
 import { Button, Icon, Skeleton } from './ui'
+
+// Only somebody arriving by an emailed link needs these: they are not part of opening a trip.
+const HadAccount = lazyWithRetry(() => import('../features/auth/HadAccount').then((m) => ({ default: m.HadAccount })))
 
 type Status = 'idle' | 'processing' | 'error' | 'had-account'
 
@@ -71,7 +73,7 @@ export function AuthCallback() {
       // detectSessionInUrl may still be exchanging the hash for a session
       // when this effect runs, so fall back to waiting (bounded) for the
       // SIGNED_IN event before giving up on reconciliation.
-      const waitForUser = async (): Promise<{ id: string; email?: string; email_confirmed_at?: string; last_sign_in_at?: string } | null> => {
+      const waitForUser = async (): Promise<{ id: string; email?: string; email_confirmed_at?: string; last_sign_in_at?: string; app_metadata?: Record<string, unknown> } | null> => {
         const { data: { session } } = await supabase.auth.getSession()
         if (session?.user) return session.user
         return new Promise((resolve) => {
@@ -96,8 +98,12 @@ export function AuthCallback() {
           const signedIn = await waitForUser()
           // Read before reconciling: a successful finish clears it.
           const pendingTrip = readPendingSignup()?.tripId
-          const finished = !!signedIn && (await reconcilePendingSignup(signedIn.id, signedIn.email, undefined, undefined, hadAccount(signedIn)))
-          if (finished && hadAccount(signedIn)) {
+          // Already theirs before this sign-up began (lib/signupFlow), or made by it: the same answer the code screen gives.
+          const [{ hadAccount }, { clearSignupFlow, readSignupFlow }] = await Promise.all([import('../features/auth/lib/verifySignup'), import('../features/auth/lib/signupFlow')])
+          const existing = !!signedIn && hadAccount(signedIn, signedIn.email ? readSignupFlow(signedIn.email) : null)
+          const finished = !!signedIn && (await reconcilePendingSignup(signedIn.id, signedIn.email, undefined, undefined, existing))
+          if (finished) clearSignupFlow()
+          if (finished && existing) {
             // Told what was and was not changed before going on (review 143 item 17). Even if the client has meanwhile taken the tokens out
             // of the address (which runs this effect again): this component stays mounted, and the news is still owed.
             setHadAccountTrip(pendingTrip ?? null)
@@ -173,7 +179,9 @@ export function AuthCallback() {
   if (status === 'had-account') {
     return (
       <div className="fixed inset-0 z-modal overflow-y-auto bg-[var(--surface-page)]">
-        <HadAccount tripId={hadAccountTrip} onOpen={() => navigate(hadAccountTrip ? `/${hadAccountTrip}` : '/', { replace: true })} />
+        <Suspense fallback={<Skeleton variant="list" lines={3} />}>
+          <HadAccount tripId={hadAccountTrip} onOpen={() => navigate(hadAccountTrip ? `/${hadAccountTrip}` : '/', { replace: true })} />
+        </Suspense>
       </div>
     )
   }

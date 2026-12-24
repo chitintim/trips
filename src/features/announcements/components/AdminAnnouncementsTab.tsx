@@ -12,6 +12,7 @@ import {
   useUpdateAnnouncement,
 } from '../lib/useAnnouncements'
 import { buildAnnouncementPatch, buildNewAnnouncement } from '../lib/announcementRows'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 const stateBadge: Record<AnnouncementState, { variant: 'success' | 'neutral'; label: string }> = {
   active: { variant: 'success', label: 'Active' },
@@ -132,7 +133,7 @@ export function AdminAnnouncementsTab() {
       }
       closeForm()
     } catch (err) {
-      showToast({ type: 'error', message: 'Save failed', description: (err as Error)?.message || 'Please try again' })
+      showToast({ type: 'error', message: 'Save failed', description: friendlyMessage(err) })
     }
   }
 
@@ -143,7 +144,7 @@ export function AdminAnnouncementsTab() {
       showToast({ type: 'success', message: 'Announcement deleted' })
       setDeleting(null)
     } catch (err) {
-      showToast({ type: 'error', message: 'Delete failed', description: (err as Error)?.message || 'Please try again' })
+      showToast({ type: 'error', message: 'Delete failed', description: friendlyMessage(err) })
     }
   }
 

@@ -5,6 +5,7 @@ import { Banner, Button, Input, Modal, Skeleton } from '../../components/ui'
 import { OUTLINED_LINK } from '../../components/ui/Button/linkStyles'
 import { deviceZone, formatDeadline } from '../../lib/time'
 import { createCalendarLink, googleCalendarUrl, listCalendarLinks, revokeCalendarLink, webcalUrl } from './links'
+import { friendlyMessage } from '../../lib/errors/friendlyError'
 
 const KEY = ['calendar-links'] as const
 const NEW_LINK_WARNING = 'A new link turns the old one off, so a calendar using the old one stops updating.'
@@ -58,7 +59,7 @@ export function CalendarLinkPanel({
     try {
       await work()
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "That didn't work. Try again.")
+      setMessage(friendlyMessage(e))
     }
     await refresh()
   }
@@ -90,7 +91,7 @@ export function CalendarLinkPanel({
       </p>
       {loadView(links) === 'failed' && links.error && (
         <Banner tone="danger" role="alert" action={<Button type="button" size="sm" variant="secondary" onClick={() => links.refetch()}>Try again</Button>}>
-          {links.error.message}
+          {friendlyMessage(links.error)}
         </Banner>
       )}
 

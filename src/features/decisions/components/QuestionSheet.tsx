@@ -120,6 +120,7 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
                 <div className="pb-4">
                   <EveryonesAnswers
                     participantView={!canManage}
+                    trip={trip}
                     section={section}
                     participants={participants ?? []}
                     votes={votes ?? []}

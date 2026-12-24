@@ -8,6 +8,7 @@ import { getTripStatusLabel } from '../../../lib/tripStatus'
 import { computeStageSuggestion } from './stageSuggestions'
 import { isCardDismissed, dismissCard } from './dismissals'
 import type { Trip, TripStatus } from '../../../types'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 /**
  * The stage the trip could move on to (UX_REDESIGN "Trip status: derived, suggested, never nagging"): `apply` updates the STORED status and logs it,
@@ -48,7 +49,7 @@ export function useStageSuggestion(trip: Trip, effectiveStage: TripStatus) {
       showToast({ type: 'success', message: `Trip is now "${getTripStatusLabel(suggestion.to)}"` })
       return true
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't update the trip status", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't update the trip status", description: friendlyMessage(err) })
       return false
     }
   }

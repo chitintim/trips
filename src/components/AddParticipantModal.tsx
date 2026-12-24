@@ -9,6 +9,7 @@ import { personNames } from '../features/people/lib/personName'
 import { useAddablePeople } from '../features/people/lib/useTripInvitations'
 import { useTripEmails } from '../lib/queries/useTripContacts'
 import { SEND_THE_LINK } from '../features/people/lib/contacts'
+import { friendlyMessage } from '../lib/errors/friendlyError'
 
 interface AddParticipantModalProps {
   isOpen: boolean
@@ -49,7 +50,7 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
       setSelectedUserId('')
       onSuccess()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't add them", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't add them", description: friendlyMessage(err) })
     }
   }
 

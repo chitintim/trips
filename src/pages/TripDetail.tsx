@@ -9,7 +9,7 @@ import { rememberTripArrival, stepsBackToLeave, currentHistoryIndex } from './tr
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { Banner, Button, Icon, IconButton, Skeleton, Modal, useToast, type IconName } from '../components/ui'
 import { SheetKeyScope, sheetHistoryDepth } from '../components/ui/Modal'
-import { CalendarLinkSheet } from '../features/calendar/CalendarLinkPanel'
+import { CalendarLinkSheetLater } from '../features/calendar/CalendarLinkLater'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { LoadFailure } from '../components/LoadFailure'
 import { AppShell, TripHeader, TripMenu } from '../components/layout'
@@ -54,7 +54,7 @@ import { tripDetailSubline } from './tripDetailSubline'
 import { todayTabConfig } from '../features/today'
 import { useAddIntents } from '../features/plan/lib/useAddToPlanSave'
 import type { AddIntent, PlanFocus } from '../features/plan'
-import { StatusModal } from '../features/people'
+import { StatusModalLater } from '../features/people/components/StatusModalLater'
 import { preloadWhenIdle } from '../components/ui/preloadWhenIdle'
 import { LATER } from './TripDetailPreload'
 import {
@@ -962,7 +962,7 @@ function TripDetailScreen() {
 
       {myParticipant && (
         <SheetKeyScope sheetKey="rsvp">
-          <StatusModal
+          <StatusModalLater
             isOpen={rsvpOpen}
             onClose={() => setRsvpOpen(false)}
             tripId={trip.id}
@@ -1008,7 +1008,7 @@ function TripDetailScreen() {
       </SheetKeyScope>
 
       {/* Profile (with Sign out) and the calendar link, reachable from inside a trip. */}
-      <CalendarLinkSheet readOnly={archived} tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
+      <CalendarLinkSheetLater readOnly={archived} tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {currentUserRow && (
         <ProfileModal
           isOpen={profileOpen}

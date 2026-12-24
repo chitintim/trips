@@ -8,6 +8,7 @@ import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
 import { parseDatesPending, computeDatePollWinner, isDatePollClosed, TRIP_DATES_SECTION_TITLE } from './datePoll'
 import type { Trip } from '../../../types'
 import { buildDatePollClose, buildDatesFromWinner } from '../lib/datesFromWinner'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 /**
  * Once the "Trip dates" question has closed while chase_settings.dates_pending is still set: the winning range, and `apply`, which sets the trip's real
@@ -54,7 +55,7 @@ export function useDatesWinner(trip: Trip) {
       showToast({ type: 'success', message: 'Trip dates set', description: formatDateRange(winner.range.start, winner.range.end) })
       return true
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't set the trip dates", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't set the trip dates", description: friendlyMessage(err) })
       return false
     }
   }

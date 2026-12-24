@@ -1,4 +1,5 @@
 import { verifyErrorMessage } from './inviteSignup'
+import type { SignupFlow } from './signupFlow'
 
 /** The two Supabase Auth calls the verify step needs, injected so the decision logic is testable. */
 export interface VerifyDeps {
@@ -10,10 +11,24 @@ export type VerifyOutcome =
   | { ok: true; userId: string; passwordSaved: boolean; passwordNote: string | null; existing?: boolean }
   | { ok: false; message: string }
 
-/** A new address is confirmed by the very code that signs it in; one confirmed long before belongs to an account they already had. */
+/** Only for a sign-up the server did not mark: a new address is confirmed by the very code that signs it in. */
 const ALREADY_CONFIRMED_MS = 60_000
 
-export function hadAccount(user: { email_confirmed_at?: string | null; last_sign_in_at?: string | null } | null | undefined): boolean {
+interface SignedInUser {
+  email_confirmed_at?: string | null
+  last_sign_in_at?: string | null
+  /** Written by the server only; a person cannot change their own. */
+  app_metadata?: Record<string, unknown> | null
+}
+
+/**
+ * Was this account already somebody's when this sign-up began? `flow` is the sign-up under way (./signupFlow): an account carrying its mark was
+ * not. With a server that marks, one without it was. Only when nothing says (no sign-up kept, or an older server) do the two times decide.
+ */
+export function hadAccount(user: SignedInUser | null | undefined, flow?: SignupFlow | null): boolean {
+  const marks = user?.app_metadata?.signup_flows
+  if (flow && Array.isArray(marks) && marks.includes(flow.token)) return false
+  if (flow?.recorded) return true
   if (!user?.email_confirmed_at || !user.last_sign_in_at) return false
   return Date.parse(user.last_sign_in_at) - Date.parse(user.email_confirmed_at) > ALREADY_CONFIRMED_MS
 }

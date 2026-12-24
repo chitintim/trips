@@ -13,6 +13,7 @@ import { newClientId } from '../../../lib/submitGuard'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { EMPTY_TODO_FORM, buildActionColumns, buildChecklistColumns, formValuesFor, validateTodoForm } from './todoModel'
 import type { TodoFormValues, TodoSource, TodoView } from './todoModel'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface SavedTodo {
   /** The row's id, when the write gives it back. */
@@ -81,7 +82,7 @@ export function useTodoForm(tripId: string, editing: TodoView | null) {
       clearDraft()
       return { id, source, created: !editing }
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save this to-do", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save this to-do", description: friendlyMessage(err) })
       return null
     }
   }

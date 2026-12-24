@@ -1,4 +1,4 @@
-import { HTMLAttributes, ReactNode, forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { HTMLAttributes, ReactNode, forwardRef, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isTopModal, registerModal } from './modalStack'
 import { ClearSheetKey } from './SheetKeyScope'
@@ -76,6 +76,21 @@ export interface ModalProps extends HTMLAttributes<HTMLDivElement> {
 // ============================================================================
 
 // Desktop (md:) max-width per size. Mobile is always full-width (bottom sheet).
+/**
+ * The room a message needs under the top sheet's title (index.css places the toasts at --sheet-head-bottom). Read from layout, not from the
+ * picture, so the sheet's slide in does not count.
+ */
+function placeToasts() {
+  const root = Array.from(document.querySelectorAll<HTMLElement>('[data-modal-root]')).pop()
+  const panel = root?.querySelector<HTMLElement>('[data-sheet-panel]')
+  const banner = panel?.querySelector<HTMLElement>('[data-sheet-banner]')
+  if (!root || !panel || !banner) {
+    document.documentElement.style.removeProperty('--sheet-head-bottom')
+    return
+  }
+  document.documentElement.style.setProperty('--sheet-head-bottom', `${panel.offsetTop + banner.offsetTop + banner.offsetHeight - root.scrollTop}px`)
+}
+
 const sizeMaxWidthClass = {
   sm: 'md:max-w-md',
   md: 'md:max-w-lg',
@@ -254,10 +269,50 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
     const sheetFooter = useMemo(() => ({ node: footerNode, claim }), [footerNode, claim])
     const hasFooter = !!footer || claims > 0
 
-    // Large text: a title and pinned buttons that leave less than about a third of the screen for the content are not pinned; the whole sheet scrolls.
+    // Large text (review 142, 4.1): the title, the banner and the foot stay pinned only while what scrolls between them keeps half the window.
+    // The panel is at most 92% of it, so added up (the handle's 16px too) they may take 42%. Past that the whole sheet scrolls, title first.
     const [headRef, headHeight] = useElementHeight()
+    const [bannerRef, bannerHeight] = useElementHeight()
     const [footRef, footHeight] = useElementHeight()
-    const unpinned = headHeight + footHeight > useWindowHeight() * 0.6
+    const [panelRef, panelHeight] = useElementHeight()
+    const windowHeight = useWindowHeight()
+    const unpinned = headHeight + bannerHeight + footHeight + 16 > windowHeight * 0.42
+
+    // One function for the life of the sheet: a new one on every drawing would report the panel gone and back each time.
+    const setPanel = useCallback(
+      (node: HTMLDivElement | null) => {
+        modalRef.current = node
+        panelRef(node)
+        if (typeof forwardedRef === 'function') forwardedRef(node)
+        else if (forwardedRef) (forwardedRef as React.MutableRefObject<HTMLDivElement | null>).current = node
+      },
+      [forwardedRef, panelRef]
+    )
+
+    useLayoutEffect(() => {
+      if (!isOpen) return
+      placeToasts()
+      return () => queueMicrotask(placeToasts)
+    }, [isOpen, headHeight, bannerHeight, panelHeight, windowHeight, unpinned])
+
+    // Every sheet opens at its top, also when it changes to another step; and once scrolled, a line marks the edge under the title.
+    const [body, setBody] = useState<HTMLDivElement | null>(null)
+    const [scrolled, setScrolled] = useState(false)
+    useLayoutEffect(() => {
+      if (!body) return
+      const top = () => {
+        body.scrollTop = 0
+        setScrolled(false)
+      }
+      top()
+      if (typeof MutationObserver === 'undefined') return
+      // Another step: what the sheet holds is taken out and something else put in its place.
+      const observer = new MutationObserver((changes) => {
+        if (changes.some((c) => c.addedNodes.length > 0) && changes.some((c) => c.removedNodes.length > 0)) top()
+      })
+      observer.observe(body, { childList: true })
+      return () => observer.disconnect()
+    }, [body, title])
 
     // Swipe down on the handle to close (80 px or more). The Close button stays for anyone who cannot drag.
     const dragStart = useRef<number | null>(null)
@@ -301,14 +356,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
         {/* Desktop (md:): centered dialog */}
         <div className="flex min-h-full items-end justify-center md:items-center md:p-4">
           <div
-            ref={(node) => {
-              modalRef.current = node
-              if (typeof forwardedRef === 'function') {
-                forwardedRef(node)
-              } else if (forwardedRef) {
-                (forwardedRef as React.MutableRefObject<HTMLDivElement | null>).current = node
-              }
-            }}
+            ref={setPanel}
             className={`
               relative w-full bg-[var(--surface-sheet)] text-[var(--text-primary)] [--surface-raised:var(--surface-sheet)]
               rounded-t-sheet md:rounded-sheet
@@ -322,7 +370,11 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
             `.trim().replace(/\s+/g, ' ')}
             tabIndex={-1}
             data-sheet-panel=""
-            style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
+            style={{
+              ...(dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : {}),
+              // Large text: the room for a message is taken off the sheet's height, above it.
+              ...(unpinned ? { maxHeight: 'calc(92dvh - var(--toast-room, 0px))' } : {}),
+            }}
             {...props}
           >
             <div
@@ -362,11 +414,22 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
             )}
 
             {/* The page's banner is behind the sheet and inert, so the sheet says it too: offline, sign-in ended ("Sign in again"), still trying. */}
-            <div className="shrink-0">
-              <OfflineBanner keepRegion />
+            <div
+              ref={bannerRef}
+              data-sheet-banner=""
+              className={`relative shrink-0 ${scrolled && !unpinned ? 'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-px after:bg-[var(--border-subtle)]' : ''}`}
+              data-scrolled={scrolled && !unpinned ? '' : undefined}
+            >
+              <OfflineBanner keepRegion inSheet />
             </div>
+            {/* Where a message lies while the sheet is open: nothing to tap is ever under it. */}
+            {!unpinned && <div data-toast-room="" aria-hidden="true" className="h-[var(--toast-room,0px)] shrink-0" />}
 
-            <div className={`${unpinned ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto'} scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>
+            <div
+              ref={setBody}
+              data-sheet-body=""
+              onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+              className={`${unpinned ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto'} scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>
               <SheetFooterContext.Provider value={sheetFooter}>
                 <ClearSheetKey>{children}</ClearSheetKey>
               </SheetFooterContext.Provider>

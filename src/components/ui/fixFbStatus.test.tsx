@@ -40,16 +40,17 @@ describe('status regions', () => {
       return null
     }
     render(<ToastProvider><Grab /></ToastProvider>)
-    act(() => {
-      show({ type: 'error', message: 'Bad' })
-      show({ type: 'success', message: 'Saved' })
-    })
-    for (const words of ['Bad', 'Saved']) {
+    const regionsOf = (words: string) => {
       let regions = 0
       for (let n: HTMLElement | null = screen.getByText(words); n; n = n.parentElement) if (n.matches('[aria-live], [role="status"], [role="alert"]')) regions++
-      expect(regions, words).toBe(1)
+      return regions
     }
+    // One message at a time: each is looked at as it comes.
+    act(() => show({ type: 'error', message: 'Bad' }))
+    expect(regionsOf('Bad'), 'Bad').toBe(1)
     expect(screen.getByRole('alert').textContent).toContain('Bad')
+    act(() => show({ type: 'success', message: 'Saved' }))
+    expect(regionsOf('Saved'), 'Saved').toBe(1)
   })
 
   it('a loading placeholder has words to be read', () => {

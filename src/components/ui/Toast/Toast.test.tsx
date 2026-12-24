@@ -55,23 +55,51 @@ describe('ToastProvider', () => {
 
   it('uses role=alert for errors, and one polite region for the rest', () => {
     mount()
-    act(() => { show({ type: 'error', message: 'Bad' }); show({ type: 'success', message: 'Saved' }); show({ type: 'info', message: 'FYI' }) })
+    act(() => show({ type: 'error', message: 'Bad' }))
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     const region = document.querySelector('[aria-live="polite"]')!
-    expect(region.textContent).toContain('Saved')
-    expect(region.textContent).toContain('FYI')
     expect(region.textContent).not.toContain('Bad')
+    act(() => show({ type: 'success', message: 'Saved' }))
+    expect(region.textContent).toContain('Saved')
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('shows one at a time: a new one replaces the old, and the same words again restart its time without stacking', () => {
+    mount()
+    act(() => show({ type: 'success', message: 'Saved' }))
+    act(() => { vi.advanceTimersByTime(4_000) })
+    act(() => show({ type: 'success', message: 'Saved' }))
+    expect(screen.getAllByText('Saved')).toHaveLength(1)
+    act(() => { vi.advanceTimersByTime(4_000) })
+    expect(screen.getAllByText('Saved')).toHaveLength(1)
+    act(() => show({ type: 'error', message: 'Bad' }))
+    expect(screen.queryByText('Saved')).toBeNull()
   })
 
   it('an error stays 10 s, a success 5 s', () => {
     mount()
-    act(() => { show({ type: 'error', message: 'Bad' }); show({ type: 'success', message: 'Saved' }) })
+    act(() => show({ type: 'success', message: 'Saved' }))
     act(() => { vi.advanceTimersByTime(5_001) })
     expect(screen.queryByText('Saved')).toBeNull()
+    act(() => show({ type: 'error', message: 'Bad' }))
+    act(() => { vi.advanceTimersByTime(5_001) })
     expect(screen.getByText('Bad')).toBeTruthy()
     act(() => { vi.advanceTimersByTime(5_000) })
     expect(screen.queryByText('Bad')).toBeNull()
+  })
+
+  it('a message that stays until read is not swept away by a passing one, which shows once it is closed', () => {
+    mount()
+    act(() => show({ type: 'warning', message: 'Check what people owe', duration: 0 }))
+    act(() => show({ type: 'success', message: 'Expense updated' }))
+    expect(screen.getByText('Check what people owe')).toBeTruthy()
+    expect(screen.queryByText('Expense updated')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Dismiss notification'))
+    expect(screen.queryByText('Check what people owe')).toBeNull()
+    expect(screen.getByText('Expense updated')).toBeTruthy()
+    act(() => { vi.advanceTimersByTime(5_001) })
+    expect(screen.queryByText('Expense updated')).toBeNull()
   })
 
   it("an old toast's timer is not restarted when newer toasts arrive (UX-16)", () => {

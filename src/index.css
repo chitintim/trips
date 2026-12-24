@@ -90,6 +90,10 @@
    "flex flex-wrap", so what is beside it goes underneath instead of squeezing the name. */
 @utility wrap-names { flex: 1 1 10rem; min-width: min(10rem, 100%); overflow-wrap: break-word; word-break: normal; hyphens: manual; }
 
+/* Words with things beside them (large text): at least 8em of their own size, or the whole width if that is less. The row around them is
+   "flex flex-wrap", and what sits beside gets "ml-auto max-w-full", so it goes underneath instead of leaving one word a line. */
+@utility text-room { flex: 1 1 8em; min-width: min(8em, 100%); overflow-wrap: break-word; word-break: normal; }
+
 /* The line between two rows of a list: 16px in from both sides, level with the words, and none above the first. */
 @utility row-line {
   position: relative;
@@ -597,15 +601,24 @@ html .leaflet-container a {
   color: var(--text-action);
 }
 
+/* One "No signal" at a time: the topmost layer's. The page's banner is hidden under a sheet without moving anything. */
+body:has([aria-modal='true']) [data-page-banner] {
+  visibility: hidden;
+}
+
 /* Toasts sit at the bottom, above the tab bar (components/ui/Toast/toastLayout.ts). A sheet keeps its Save button down there, so while one is
-   open they go to the top instead. Unlayered on purpose, so it wins over the utility classes. */
+   open they go to the top instead, under its title: the sheet keeps room for them there (--toast-room, Modal), so they lie over nothing to tap.
+   Unlayered on purpose, so it wins over the utility classes. */
 body:has([aria-modal='true']) .toast-stack {
-  top: calc(env(safe-area-inset-top) + 0.75rem);
+  top: calc(var(--sheet-head-bottom, 0px) + 8px);
   bottom: auto;
+}
+/* Large text: the whole sheet scrolls, title and all, so the room is kept above the sheet and the toast goes there. */
+body:has([data-modal-root][data-unpinned]) .toast-stack {
+  top: calc(env(safe-area-inset-top) + 4px);
 }
 @media (min-width: 640px) {
   body:has([aria-modal='true']) .toast-stack {
-    top: 1rem;
     left: 50%;
     right: auto;
     width: min(24rem, calc(100vw - 2rem));

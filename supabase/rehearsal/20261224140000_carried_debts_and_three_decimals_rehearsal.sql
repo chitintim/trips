@@ -50,8 +50,9 @@ SET LOCAL statement_timeout = '60s';
 --      balance carried OUT of a trip off that trip. People on the source trip can read those lines. Taking the line back in the other trip puts the debt back.
 --   3. WHO MAY CARRY WHAT (review 143 items 8 and 18). Because a line now changes the trip it came from, NOBODY signed in, organiser of either trip or site admin included,
 --      can write one unless both people are on this trip and on the source trip (hint not_allowed; somebody who has left the source trip still counts there) and the
---      source trip's position between them supports the amount (hint carry_more_than_owed): at most greatest(0, least(-position(from), position(to))), so nothing at all
---      when either is square, or when the payer owes only through money sent to them that they have not confirmed. The position is the app's one rule (_trip_position_minor: the ledger, plus payments still waiting with a look-alike pair counted once,
+--      source trip's position between them supports the amount (hint carry_more_than_owed): at most greatest(0, least(owed, position(to))), where owed is the smaller of
+--      what the payer owes and what they would owe with the waiting payments made TO them left out (_carry_owed_minor). So money somebody says they sent the payer,
+--      not yet confirmed, is never turned into a debt on another trip, and nothing at all is carried when either is square. The position is the app's one rule (_trip_position_minor: the ledger, plus payments still waiting with a look-alike pair counted once,
 --      less a frozen trip's few units of old rounding). A line must be in the currency both trips count in. This holds for the function and for a direct insert; a call
 --      with no signed-in person is not checked, as before.
 --      Somebody who may not write the line at all (does not organise this trip, cannot see the source trip, or names another writer) gets the row rule's own refusal
@@ -374,6 +375,22 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public._trip_position_minor(uuid) FROM PUBLIC, anon, authenticated;
 
+-- The most of one person's debt on a trip that may be carried to another (carryableDebts, src/lib/money/position.ts; shared cases in heldCases.json): the smaller
+-- of what they owe by the position and what they would owe with the waiting payments made TO them left out, in minor units, never below zero. Zero for somebody
+-- who owes only through that money (heldPayers).
+CREATE OR REPLACE FUNCTION public._carry_owed_minor(p_trip_id uuid, p_user_id uuid)
+RETURNS numeric
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT greatest(0, least(
+    -coalesce((SELECT sum(p.minor) FROM public._trip_position_minor(p_trip_id) p WHERE p.user_id = p_user_id), 0),
+    -coalesce((SELECT sum(p.minor) FROM public._trip_position_minor(p_trip_id, p_user_id) p WHERE p.user_id = p_user_id), 0)))
+$$;
+REVOKE ALL ON FUNCTION public._carry_owed_minor(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.guard_carried_debt()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -384,9 +401,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_source_base text;
   v_base text;
-  v_from numeric;
   v_to numeric;
-  v_before numeric;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN NEW;
@@ -411,15 +426,9 @@ BEGIN
     RAISE EXCEPTION 'Both people have to be on this trip to bring their balance over.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
   SELECT coalesce(t.base_currency, 'GBP') INTO v_source_base FROM public.trips t WHERE t.id = NEW.source_trip_id;
-  SELECT coalesce(sum(p.minor) FILTER (WHERE p.user_id = NEW.from_user_id), 0), coalesce(sum(p.minor) FILTER (WHERE p.user_id = NEW.to_user_id), 0)
-    INTO v_from, v_to FROM public._trip_position_minor(NEW.source_trip_id) p;
-  -- held (heldPayers): owes only through money sent to them that they have not confirmed, that is, not below zero without it. Nothing is carried off them.
-  SELECT coalesce(sum(p.minor), 0) INTO v_before FROM public._trip_position_minor(NEW.source_trip_id, NEW.from_user_id) p WHERE p.user_id = NEW.from_user_id;
-  IF v_before >= 0 THEN
-    v_from := 0;
-  END IF;
+  SELECT coalesce(sum(p.minor), 0) INTO v_to FROM public._trip_position_minor(NEW.source_trip_id) p WHERE p.user_id = NEW.to_user_id;
   IF NEW.currency IS DISTINCT FROM v_source_base OR NEW.currency IS DISTINCT FROM v_base
-     OR round(NEW.amount * power(10::numeric, public.currency_exponent(v_source_base))) > greatest(0, least(-v_from, v_to)) THEN
+     OR round(NEW.amount * power(10::numeric, public.currency_exponent(v_source_base))) > greatest(0, least(public._carry_owed_minor(NEW.source_trip_id, NEW.from_user_id), v_to)) THEN
     RAISE EXCEPTION 'That is more than is owed between them on the other trip.' USING ERRCODE = 'P0001', HINT = 'carry_more_than_owed';
   END IF;
   RETURN NEW;
@@ -506,6 +515,9 @@ BEGIN
     v_gap := v_gap || jsonb_build_object(f, (v_gap ->> f)::numeric + v_pay, t, (v_gap ->> t)::numeric - v_pay);
     v_open_now := v_open_now || jsonb_build_object(f, coalesce((v_open_now ->> f)::numeric, 0) + v_pay, t, coalesce((v_open_now ->> t)::numeric, 0) - v_pay);
   END LOOP;
+  -- Reached only when the list was already stale before this line: it asks for somebody who is no longer owed, or leaves somebody out. With a list that covers
+  -- everybody, what the cuts open on one side they open on the other, and it is paired above. A list goes stale when a payment made before the freeze is taken
+  -- away afterwards (the direct delete, until 20261223160000). The app predicts this refusal (listAfterCarry); tested in carriedChains.test.ts.
   -- one minor unit of room: a listed penny that goes with the rounding
   IF EXISTS (SELECT 1 FROM jsonb_each_text(v_open_now) n WHERE abs(n.value::numeric) > abs(coalesce((v_open_was ->> n.key)::numeric, 0)) + 1) THEN
     RAISE EXCEPTION 'That would leave somebody on the other trip with nobody listed to pay them. Unfreeze that trip first, bring the balance over, then freeze it again.' USING ERRCODE = 'P0001', HINT = 'carry_breaks_list';
@@ -631,7 +643,7 @@ BEGIN
   IF v_s IS NULL THEN RETURN; END IF;
   BEGIN
     PERFORM pg_temp.rh_rec('1a.privileges', NOT has_function_privilege('authenticated', 'public._trip_position_minor(uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_carried_debt()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public._trip_position_minor(uuid,uuid)', 'EXECUTE')
-      AND NOT has_function_privilege('authenticated', 'public.guard_carry_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_deleted_money_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.trim_carried_proposals()', 'EXECUTE')
+      AND NOT has_function_privilege('authenticated', 'public._carry_owed_minor(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_carry_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_deleted_money_caller()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.trim_carried_proposals()', 'EXECUTE')
       AND NOT has_function_privilege('authenticated', 'public.trip_ledger_minor(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.trip_ledger_minor(uuid)', 'EXECUTE'), 'database only');
     PERFORM pg_temp.rh_rec('1b.source_read_rule', (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'settlement_carryovers' AND policyname = 'Participants of the source trip can view carried balances') = 1, 'one rule');
 

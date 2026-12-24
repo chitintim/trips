@@ -8,7 +8,7 @@ SELECT
   to_regprocedure('public.add_settlement_carryover(uuid,uuid,uuid,uuid,numeric,text)') IS NOT NULL AS money_functions_applied,
   to_regprocedure('public.guard_three_decimal_base()') IS NULL AND to_regprocedure('public.guard_carried_debt()') IS NULL
     AND to_regprocedure('public._trip_position_minor(uuid)') IS NULL AND to_regprocedure('public.scrub_client_error()') IS NULL AND to_regprocedure('public.trim_carried_proposals()') IS NULL
-    AND to_regprocedure('public.guard_carry_caller()') IS NULL AND to_regprocedure('public.guard_deleted_money_caller()') IS NULL AND to_regprocedure('public._trip_position_minor(uuid,uuid)') IS NULL AS names_free,
+    AND to_regprocedure('public.guard_carry_caller()') IS NULL AND to_regprocedure('public.guard_deleted_money_caller()') IS NULL AND to_regprocedure('public._trip_position_minor(uuid,uuid)') IS NULL AND to_regprocedure('public._carry_owed_minor(uuid,uuid)') IS NULL AS names_free,
   (SELECT count(*) FROM public.trips WHERE public.currency_exponent(base_currency) > 2) AS three_decimal_trips,
   (SELECT count(*) FROM public.expenses WHERE public.currency_exponent(currency) > 2) AS expenses_in_a_three_decimal_currency,
   (SELECT count(*) FROM public.settlement_carryovers) AS carried_lines,

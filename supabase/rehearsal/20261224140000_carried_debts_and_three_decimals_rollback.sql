@@ -10,6 +10,7 @@ DROP TRIGGER IF EXISTS zz_trim_carried_proposals ON public.settlement_carryovers
 DROP FUNCTION IF EXISTS public.trim_carried_proposals();
 DROP TRIGGER IF EXISTS zz_guard_carried_debt ON public.settlement_carryovers;
 DROP FUNCTION IF EXISTS public.guard_carried_debt();
+DROP FUNCTION IF EXISTS public._carry_owed_minor(uuid, uuid);
 DROP FUNCTION IF EXISTS public._trip_position_minor(uuid);
 DROP FUNCTION IF EXISTS public._trip_position_minor(uuid, uuid);
 DROP TRIGGER IF EXISTS a_carry_caller ON public.settlement_carryovers;

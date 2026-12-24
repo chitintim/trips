@@ -1,0 +1,25 @@
+{
+ "about": "A balance carried off a frozen trip, as the database leaves it. Invented people and figures, GBP. Checked against the real functions by supabase/tests/contract/frozenCarry.test.ts and shown to each person by e2e/browser/frozen-carry.spec.ts.",
+ "expenses": [
+  { "description": "Boat hire", "paid_by": "a", "owes": "b", "amount": 50 },
+  { "description": "Cabin fire wood", "paid_by": "c", "owes": "d", "amount": 50 }
+ ],
+ "cases": [
+  {
+   "name": "a listed payment is carried",
+   "by": "a",
+   "carry": { "from": "b", "to": "a", "amount": 50 },
+   "listed_before": [["b", "a", 50, "suggested"], ["d", "c", 50, "suggested"]],
+   "listed_after": [["d", "c", 50, "suggested"]],
+   "activity_added": []
+  },
+  {
+   "name": "a balance between two people who were not listed together",
+   "by": "c",
+   "carry": { "from": "b", "to": "c", "amount": 50 },
+   "listed_before": [["b", "a", 50, "suggested"], ["d", "c", 50, "suggested"]],
+   "listed_after": [["d", "a", 50, "suggested"]],
+   "activity_added": []
+  }
+ ]
+}

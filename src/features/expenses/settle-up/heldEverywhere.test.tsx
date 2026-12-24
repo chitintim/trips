@@ -16,6 +16,7 @@ vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data:
 vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlements: () => ({ data: state.settlements }), useSettlementCarryovers: () => ({ data: [] }) }))
 
 import { heldPayers } from './heldPayments'
+import { carryableDebts } from '../../../lib/money/position'
 import { carryOffers } from './carryOffers'
 import { usePayees } from '../../today/lib/usePayees'
 import { useHeld } from '../../today/lib/useHeld'
@@ -48,6 +49,12 @@ describe.each(held.cases)('$name', (c) => {
     }
   })
 
+  it('the most that may be carried off the payer', () => {
+    for (const frozen of [true, false]) {
+      expect(carryableDebts({ expenses, settlements: rows, participantIds: ids, baseCurrency: 'GBP', frozen }).get(c.payer) ?? 0).toBe(Math.round(c.carry * 100))
+    }
+  })
+
   it('to-dos and the line under them', () => {
     for (const frozen of [true, false]) {
       const t = trip(frozen)
@@ -73,6 +80,8 @@ describe.each(held.cases)('$name', (c) => {
         // a pair that looks recorded twice is offered to nobody (carryOffers' own rule)
         if (c.name.startsWith('sent twice')) expect(offered.size).toBe(0)
         else expect(offered.size > 0).toBe(!isHeld)
+        // never more than the carry figure off the payer, whoever looks
+        if (offered.size > 0) expect(Math.abs([...offered.values()][0]!)).toBe(Math.round(c.carry * 100))
       }
     }
   })

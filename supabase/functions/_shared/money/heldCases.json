@@ -1,5 +1,5 @@
 {
- "about": "Held payments (review 143 item 2, corrected by money review S1): who owes only because of money somebody else says they sent them, not yet confirmed by them, and so is asked for nothing anywhere. Read by the app's tests, the Deno tests and the database contract test. Invented people and figures; GBP.",
+ "about": "Held payments (review 143 item 2, corrected by money review S1): who owes only because of money somebody else says they sent them, not yet confirmed by them, and so is asked for nothing anywhere. Read by the app's tests, the Deno tests and the database contract test. `carry` is the most of the payer's debt that may be carried to another trip. Invented people and figures; GBP.",
  "people": [
   "sam",
   "olivia"
@@ -70,7 +70,8 @@
    "owes": 50,
    "held": [
     "olivia"
-   ]
+   ],
+   "carry": 0
   },
   {
    "name": "sent with no debt at all, not confirmed",
@@ -112,7 +113,8 @@
    "owes": 40,
    "held": [
     "olivia"
-   ]
+   ],
+   "carry": 0
   },
   {
    "name": "sent with no debt, the receiver says it has not arrived",
@@ -154,7 +156,8 @@
    "owes": 40,
    "held": [
     "olivia"
-   ]
+   ],
+   "carry": 0
   },
   {
    "name": "sent twice with no debt: counted once",
@@ -211,7 +214,8 @@
    "owes": 30,
    "held": [
     "olivia"
-   ]
+   ],
+   "carry": 0
   },
   {
    "name": "a debt that stood before the waiting money",
@@ -276,7 +280,8 @@
    "payer": "sam",
    "receiver": "olivia",
    "owes": 140,
-   "held": []
+   "held": [],
+   "carry": 100
   },
   {
    "name": "more than the debt, but confirmed",
@@ -341,7 +346,8 @@
    "payer": "olivia",
    "receiver": "sam",
    "owes": 50,
-   "held": []
+   "held": [],
+   "carry": 50
   },
   {
    "name": "a plain debt",
@@ -391,7 +397,8 @@
    "payer": "sam",
    "receiver": "olivia",
    "owes": 100,
-   "held": []
+   "held": [],
+   "carry": 100
   },
   {
    "name": "all of the debt sent, then money said sent back that is not confirmed",
@@ -473,7 +480,8 @@
    "owes": 40,
    "held": [
     "sam"
-   ]
+   ],
+   "carry": 0
   },
   {
    "name": "all of the debt sent, and the money sent back is confirmed",
@@ -553,7 +561,8 @@
    "payer": "sam",
    "receiver": "olivia",
    "owes": 40,
-   "held": []
+   "held": [],
+   "carry": 40
   },
   {
    "name": "unconfirmed money both ways and no cost",
@@ -610,7 +619,151 @@
    "owes": 20,
    "held": [
     "sam"
-   ]
+   ],
+   "carry": 0
+  },
+  {
+   "name": "a penny owed and forty pounds said sent to them, not confirmed",
+   "expenses": [
+    {
+     "id": "e",
+     "description": "Dinner",
+     "amount": 0.01,
+     "currency": "GBP",
+     "fx_rate": null,
+     "paid_by": "olivia",
+     "payment_date": "2026-08-01",
+     "ai_parsed": false,
+     "status": null,
+     "splits": [
+      {
+       "user_id": "sam",
+       "amount": 0.01
+      }
+     ],
+     "line_items": [],
+     "claims": [],
+     "allocation_link": null
+    }
+   ],
+   "settlements": [
+    {
+     "id": "p9",
+     "trip_id": "t",
+     "from_user_id": "olivia",
+     "to_user_id": "sam",
+     "amount": 40,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "olivia"
+    },
+    {
+     "id": "p10",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 40.01,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    }
+   ],
+   "payer": "sam",
+   "receiver": "olivia",
+   "owes": 40.01,
+   "held": [],
+   "carry": 0.01
+  },
+  {
+   "name": "part of a debt sent, and money said sent to them on top",
+   "expenses": [
+    {
+     "id": "e",
+     "description": "Dinner",
+     "amount": 200,
+     "currency": "GBP",
+     "fx_rate": null,
+     "paid_by": "olivia",
+     "payment_date": "2026-08-01",
+     "ai_parsed": false,
+     "status": null,
+     "splits": [
+      {
+       "user_id": "olivia",
+       "amount": 100
+      },
+      {
+       "user_id": "sam",
+       "amount": 100
+      }
+     ],
+     "line_items": [],
+     "claims": [],
+     "allocation_link": null
+    }
+   ],
+   "settlements": [
+    {
+     "id": "p11",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 30,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    },
+    {
+     "id": "p12",
+     "trip_id": "t",
+     "from_user_id": "olivia",
+     "to_user_id": "sam",
+     "amount": 40,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "olivia"
+    },
+    {
+     "id": "p13",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 110,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    }
+   ],
+   "payer": "sam",
+   "receiver": "olivia",
+   "owes": 110,
+   "held": [],
+   "carry": 70
   }
  ]
 }

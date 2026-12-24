@@ -30,23 +30,26 @@ const expense = (trip: number, n: number, payer: string, minor: number, currency
 }
 
 /**
- * Somebody on trip `i` owes only because of money not yet confirmed (the rule Settle up asks by). Worked out here, not asked of heldPayers: they owe, and
- * would not if what the other says they sent them, not yet confirmed, were not counted. Payments here are days apart, so none looks like another.
+ * The part of what trip `i` asks of ME and SAM that may be carried away: the payer's debt, or what it would be if what the other says they sent them, not yet
+ * confirmed, were not counted, whichever is less (signed as `open` is). Worked out here, not asked of carryableDebts. Payments here are days apart, so none
+ * looks like another.
  */
-const holds = (trips: Trip[], carried: SettlementCarryover[], i: number, currency: string) => {
+const carriable = (trips: Trip[], i: number, currency: string, open: number) => {
+  if (open === 0) return 0
   const unit = currency === 'JPY' ? 1 : 100
-  const at = positions({
+  const payer = open > 0 ? SAM : ME
+  const incoming = trips[i]!.settlements.filter((r) => r.to_user_id === payer && r.status === 'marked_paid').reduce((a, r) => a + Math.round(Number(r.amount) * unit), 0)
+  return Math.sign(open) * Math.max(0, Math.min(Math.abs(open), Math.abs(open) - incoming)) || 0
+}
+
+/** Where ME stands on trip `i`, in minor units (above 0 = SAM owes me). */
+const stands = (trips: Trip[], carried: SettlementCarryover[], i: number, currency: string) =>
+  positions({
     ...trips[i]!,
     carryovers: [...carried.filter((c) => c.trip_id === `t${i}`), ...carriedOutAsLines(`t${i}`, carried, trips.map((_, n) => ({ id: `t${n}`, base_currency: currency })), [ME, SAM])],
     participantIds: [ME, SAM],
     baseCurrency: currency,
-  })
-  return [ME, SAM].some((p) => {
-    const incoming = trips[i]!.settlements.filter((r) => r.to_user_id === p && r.status === 'marked_paid').reduce((a, r) => a + Math.round(Number(r.amount) * unit), 0)
-    const now = at.get(p) ?? 0
-    return now < 0 && now + incoming >= 0
-  })
-}
+  }).get(ME) ?? 0
 
 /** What one trip offers: the same function the screen uses. */
 const offered = (trips: Trip[], carried: SettlementCarryover[], i: number, currency: string) =>
@@ -92,6 +95,7 @@ function run(seed: number, currency: 'GBP' | 'JPY') {
     } else if (action === 1 && here !== 0) {
       const part = int(2) ? Math.abs(here) : 1 + int(Math.abs(here))
       const status = ['confirmed', 'marked_paid', 'disputed'][int(3)]!
+      const before = stands(trips, carried, i, currency)
       clock += 3 * 86_400_000 // days apart: two equal payments are two payments
       trips[i]!.settlements.push({
         id: `s${step}`, trip_id: `t${i}`, from_user_id: here > 0 ? SAM : ME, to_user_id: here > 0 ? ME : SAM, amount: part / unit, currency,
@@ -99,8 +103,8 @@ function run(seed: number, currency: 'GBP' | 'JPY') {
       } as unknown as Settlement)
       settled += here > 0 ? part : -part
       log.push(`${status} ${part} on t${i}`)
-      // unless what is left is owed by somebody who is now held (money not yet confirmed): that is not offered until the answer (147 HP 1)
-      expect(offered(trips, carried, i, currency), `${seed}: ${log.join(', ')}`).toBe(holds(trips, carried, i, currency) ? 0 : here > 0 ? here - part : here + part)
+      // less whatever of it is owed only through money not yet confirmed: that is not offered until the answer
+      expect(offered(trips, carried, i, currency), `${seed}: ${log.join(', ')}`).toBe(carriable(trips, i, currency, here > 0 ? before - part : before + part))
     } else if (action === 2) {
       // taken back ("I haven't paid yet"): the row is a proposal again and counts for nothing
       const row = trips[i]!.settlements.find((s) => s.status === 'marked_paid')
@@ -120,11 +124,11 @@ function run(seed: number, currency: 'GBP' | 'JPY') {
       const stands = positions({ expenses: t.expenses, settlements: t.settlements, participantIds: [ME, SAM], baseCurrency: currency, carryovers: lines })
       const open = stands.get(ME) ?? 0
       const sentOn = open !== 0 && carried.some((c) => c.source_trip_id === `t${n}` && c.from_user_id === (open > 0 ? SAM : ME))
-      // nothing is offered while one of the two owes only because of money not yet confirmed: Settle up asks them for nothing either
-      const held = holds(trips, carried, n, currency)
+      // of what the trip asks for, only what stands without unconfirmed money is offered
+      const may = carriable(trips, n, currency, open)
       if (sentOn) notOfferedAgain += open
-      else if (held) heldBack += open
-      expect(offered(trips, carried, n, currency), `${seed}: t${n} offers another figure than it asks for: ${log.join(', ')}`).toBe(sentOn || held ? 0 : open)
+      else heldBack += open - may
+      expect(offered(trips, carried, n, currency), `${seed}: t${n} offers another figure than may be carried: ${log.join(', ')}`).toBe(sentOn ? 0 : may)
     })
     const total = trips.reduce((sum, _, n) => sum + offered(trips, carried, n, currency), 0)
     expect(total + notOfferedAgain + heldBack + settled, `${seed}: offered + settled is not what was owed: ${log.join(', ')}`).toBe(owed)

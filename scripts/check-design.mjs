@@ -60,6 +60,8 @@ const EXEMPT = {
 /** [name, pattern, what to do], only with --next. The rules that need the shape of the JSX are in nextJsx below. */
 export const NEXT_RULES = [
   ['faded', /(?<![\w-])(?:(?:disabled|aria-disabled|group-disabled|peer-disabled):)?opacity-(?:40|50)(?![\w-])/g, 'the blocked look (components/ui/blocked.ts), never faded'],
+  // A screen shows an error only when there is no data to show: loadView (lib/queries) decides it, nothing else reads the flag.
+  ['is-error', /(?<![\w.-])isError(?![\w-])|\.isError(?![\w-])/g, 'loadView() from lib/queries/loadView'],
   ['small-dot', /(?<![\w-])(?:h|w|size)-(?:1|2|1\.5|2\.5)(?![\w.-])[^"'`]*bg-\[var\(--(?:text-)?(?:danger|warn)\)\]|bg-\[var\(--(?:text-)?(?:danger|warn)\)\][^"'`]*(?<![\w-])(?:h|w|size)-(?:1|2|1\.5|2\.5)(?![\w.-])/g, 'words or an icon: a dot says something is wrong without saying what'],
 ]
 
@@ -68,6 +70,7 @@ const NEXT_EXEMPT = {
   'src/components/ui/Avatar': ['faded'],
   'src/components/Avatar': ['faded'],
   'src/components/ui/CheckRow/': ['raw-check'],
+  'src/lib/queries/': ['is-error'],
 }
 
 const TIGHT = /(?<![\w-])(?:space-y-1|gap-1|gap-y-1|py-1)(?![\w.-])/

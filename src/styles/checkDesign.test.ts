@@ -71,4 +71,10 @@ describe('design check, the --next rules', () => {
     expect(next(`<span className="rounded-full bg-[var(--text-warn)] size-2" />`)).toEqual(['small-dot'])
     expect(next(`<span className="h-8 bg-[var(--danger)]" />`)).toEqual([])
   })
+  it('is-error: only loadView reads a query\'s error flag', () => {
+    expect(next(`const { data, isError } = useThing()`)).toEqual(['is-error'])
+    expect(next(`if (q.isError) return null`)).toEqual(['is-error'])
+    expect(next(`if (q.isError) return null`, 'src/lib/queries/loadView.ts')).toEqual([])
+    expect(next(`if (isErrorLike(x)) return null`)).toEqual([])
+  })
 })

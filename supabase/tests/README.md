@@ -8,6 +8,9 @@ re-itemise / freeze enforcement / own claims; `pglite/parts/*.mjs` are concatena
 `concurrency/locks.mjs` races real transactions on separate connections (lock-order, deadlocks, final money). It needs `TEST_PG_URL` (a Postgres 17); without it
 it runs the same scenarios sequentially as a smoke test. CI: `.github/workflows/db.yml` (pglite job + a `postgres:17` service container job).
 
+`pglite/real.mjs` runs the whole of `phase2` on that real server (`TEST_PG_URL`, localhost only) and fails on a crash or any failing check. With `TEST_PG_URL` set,
+`openDb()` and `buildLiveDb()` without a target make a new database each time, as they make a new PGlite without it; connections that must share one use `pgAdapter`.
+
 ## Contract tests
 `contract/` (suite `contract`, run by vitest) runs the app's own builders, hooks and data functions against the real database functions on the live-shaped database with
 every migration applied, as the signed-in role the screen would use. `contract/pgSupabase.ts` is the supabase client it talks to (argument names choose the function, values

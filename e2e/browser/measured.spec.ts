@@ -5,6 +5,7 @@ import type { MockBackend } from '../support/mock'
 import { openScreen } from '../design/prepare'
 import { SCREENS } from '../design/screens'
 
+// eslint-disable-next-line no-empty-pattern
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'chromium-phone', 'layout, measured once'))
 
 const open = (page: Page, mock: MockBackend, nn: number, textSize?: undefined) => {

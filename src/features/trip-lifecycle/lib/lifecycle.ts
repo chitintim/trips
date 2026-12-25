@@ -46,6 +46,18 @@ export interface PersonBalance {
   netBalanceMinor: number
 }
 
+/** What `userId` has sent and not had confirmed, by receiver, in minor units (`disputed`: the part answered "it hasn't arrived"). */
+export function sentBy(settlements: ReadonlyArray<{ from_user_id: string; to_user_id: string; status: string | null; amount: number; currency?: string | null; receipt_disputed_at?: string | null }>, userId: string, baseCurrency: string): Map<string, { minor: number; disputed: number }> {
+  const out = new Map<string, { minor: number; disputed: number }>()
+  for (const s of settlements) {
+    if (s.from_user_id !== userId || s.status !== 'marked_paid' || (s.currency ?? baseCurrency) !== baseCurrency) continue
+    const minor = toMinorUnits(Number(s.amount), baseCurrency)
+    const was = out.get(s.to_user_id) ?? { minor: 0, disputed: 0 }
+    out.set(s.to_user_id, { minor: was.minor + minor, disputed: was.disputed + (s.receipt_disputed_at ? minor : 0) })
+  }
+  return out
+}
+
 /**
  * One sentence per thing in the way. Whether something is in the way is the database's answer (received payments only); the amounts said are
  * each person's position (`balances`, waiting payments counted: lib/money/position), which also lets a balance name who to pay.
@@ -57,14 +69,18 @@ export function blockerSentences(
   /** Settle up's own rows (`people/lib/settleRows`), for "to whom". */
   rows: ReadonlyArray<Omit<SettleRow, 'currency'> & { currency?: string }> = [],
   /** Who owes only because of money not yet confirmed (`heldPayers`), and, for the reader, whether they have said it hasn't arrived. */
-  held: { ids: ReadonlySet<string>; disputed: boolean; /** Which held people have answered that it hasn't arrived. */ disputedIds?: ReadonlySet<string> } = { ids: new Set(), disputed: false },
+  held: { ids: ReadonlySet<string>; disputed: boolean; /** Which held people have answered that it hasn't arrived. */ disputedIds?: ReadonlySet<string>; /** The reader's own unconfirmed payments (`sentBy`). */ sentByMe?: ReadonlyMap<string, { minor: number; disputed: number }> } = { ids: new Set(), disputed: false },
 ): string[] {
   const meHeld = held.ids.has(userId)
   // a held person's listed payment: nobody can settle it until they have answered (review 166 S1)
-  const heldLine = (payer: string, name: string, money: string) =>
-    held.disputedIds?.has(payer)
-      ? `${name} is listed to pay you ${money}, but says a payment sent to them hasn't arrived. It needs sorting out first.`
-      : `${name} is listed to pay you ${money}, once they've confirmed a payment sent to them. Ask ${name} to confirm it.`
+  // whose payment is waiting is said where it is the reader's own, with its amount (triage A6)
+  const heldLine = (payer: string, name: string, money: string, currency: string) => {
+    const mine = held.sentByMe?.get(payer)
+    const own = (m: number) => `the ${formatMoneyMinor(m, currency)} you sent them`
+    return held.disputedIds?.has(payer)
+      ? `${name} is listed to pay you ${money}, but says ${mine?.disputed ? own(mine.disputed) : 'a payment sent to them'} hasn't arrived. It needs sorting out first.`
+      : `${name} is listed to pay you ${money}, once they've confirmed ${mine ? own(mine.minor) : 'a payment sent to them'}. Ask ${name} to confirm it.`
+  }
   // The payments listed to be made that involve the reader, by person: held is told from the id (`heldPayers`), never from a name or a sum.
   const listed = rows.filter((t) => t.from === userId || t.to === userId)
   // the people a listed line has been said about, so the balance does not say it again
@@ -77,7 +93,7 @@ export function blockerSentences(
       // a listed payment of a held person is not asked for
       if (t.from === userId) return meHeld ? [] : [`You still owe ${t.toName} ${money}. Settle up first.`]
       if (!held.ids.has(t.from)) return [`${t.fromName} is due to pay you ${money}. Settle up first.`]
-      return [heldLine(t.from, t.fromName, money)]
+      return [heldLine(t.from, t.fromName, money, t.currency ?? tripCurrency)]
     })
   const sentences = blockers.flatMap((b) => {
     switch (b.code) {
@@ -103,7 +119,7 @@ export function blockerSentences(
           const namesakes = balances?.filter((p) => p.name === b.other_name) ?? []
           if (namesakes.length === 1 && held.ids.has(namesakes[0]!.userId)) {
             explained.add(namesakes[0]!.userId)
-            return [heldLine(namesakes[0]!.userId, who, money)]
+            return [heldLine(namesakes[0]!.userId, who, money, b.currency as string)]
           }
           return [`${who} is due to pay you ${money}. Settle up first.`]
         }

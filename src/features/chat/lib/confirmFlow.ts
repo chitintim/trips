@@ -43,8 +43,7 @@ export function __resetInFlightForTests(): void {
 export function failureMessage(err: unknown): string {
   const text = describeWriteError(err)
   if (!text) return GENERIC_FAILURE
-  // Raw database wording is never shown: a thrown supabase error without a hint keeps only our own plain sentences.
-  if (/^(new row violates|permission denied|duplicate key|null value|violates|JWT|FetchError|TypeError)/i.test(text)) return GENERIC_FAILURE
+  // describeWriteError has already replaced anything that was not written for a person.
   const code = (err as { code?: unknown } | null)?.code
   if (code === '42501' && !/permission|allowed|organi[sz]er/i.test(text)) return "You don't have permission to do that."
   return text

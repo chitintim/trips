@@ -9,6 +9,7 @@
  */
 import type { QueryClient } from '@tanstack/react-query'
 import { queryKeys } from './queries/queryKeys'
+import { friendlyMessage, writtenForPeople } from './errors/friendlyError'
 
 export const FROZEN_WRITE_MESSAGE =
   "Balances are frozen while people settle up, so expenses can't be added or changed. An organiser can unfreeze them in Settle up."
@@ -35,13 +36,14 @@ export function refusalMessage(err: unknown): string | null {
   return hint ? BY_HINT[hint] : null
 }
 
-/** A readable message from whatever was thrown: a refusal's plain message first, then the error's own text. */
+/** A readable message from whatever was thrown: a refusal's plain message first, then the shared failure words. Never the machine's own. */
 export function describeWriteError(err: unknown): string | undefined {
   const refusal = refusalMessage(err)
   if (refusal) return refusal
-  if (err instanceof Error) return err.message || undefined
-  const m = (err as { message?: unknown } | null)?.message
-  return typeof m === 'string' && m ? m : undefined
+  const own = (err as { message?: unknown } | null)?.message
+  if (typeof own !== 'string' || !own) return undefined
+  // Our own sentence says more than the shared one, so it stays.
+  return writtenForPeople(own) ? own : friendlyMessage(err)
 }
 
 /**

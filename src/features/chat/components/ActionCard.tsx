@@ -233,7 +233,7 @@ export function ActionCard({ action, live, runtime, primary = true }: { action: 
       runtime.onUpdate(updated ?? patch(wentThrough ? 'done' : 'failed', wentThrough ? { finished_at: new Date().toISOString() } : { error: stuckMessage(action.kind) }))
     } catch (err) {
       // why it cannot be closed as done, or that the answer did not save
-      const why = err instanceof Error && (err.message === NOT_ON_RECORD || err.message === PAYMENT_CHECK_FAILED) ? err.message : null
+      const why = err instanceof Error && (err.message === NOT_ON_RECORD || err.message === PAYMENT_CHECK_FAILED) ? err.message : null // raw-error-ok: only our two sentences get through
       setMessage(why ?? "That didn't save. Please try again.")
     }
     setRunning(false)

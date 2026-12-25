@@ -31,6 +31,7 @@ function formatDate(iso: string | null | undefined): string {
 }
 
 import { countWord } from '../../../lib/todos/copy'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 /**
  * Read-only detection of payments that look recorded twice (same pair, amount
  * and currency, both past 'suggested'), with an organizer-only action that
@@ -70,7 +71,7 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
         setConfirming(null)
       },
       onError: (err) =>
-        showToast({ type: 'error', message: "Couldn't take it off", description: err instanceof Error ? err.message : undefined }),
+        showToast({ type: 'error', message: "Couldn't take it off", description: friendlyMessage(err) }),
     })
   }
 

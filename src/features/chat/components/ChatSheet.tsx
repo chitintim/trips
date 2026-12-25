@@ -336,7 +336,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
         setRefusedOff(tripId)
         void queryClient.invalidateQueries({ queryKey: queryKeys.chatAvailability(tripId) })
       } else if (err instanceof ChatQuotaError) {
-        setNotice(err.message)
+        setNotice(err.message) // raw-error-ok: ChatQuotaError carries the limit's sentence
         if (err.code === 'spend_limit') failed = false // retrying cannot help until usage ages out
       } else setNotice(friendlyMessage(err))
     } finally {

@@ -78,12 +78,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
     }
     const result = ProposedActionSchema.safeParse(merged)
     if (!result.success) {
-      const issue = result.error.issues[0]
-      showToast({
-        type: 'error',
-        message: 'Still not valid',
-        description: issue ? `${issue.path.join('.') || 'action'}: ${issue.message}` : undefined,
-      })
+      showToast({ type: 'error', message: 'Still not valid', description: 'Check what you changed, then save again.' })
       return
     }
     onSave(result.data)

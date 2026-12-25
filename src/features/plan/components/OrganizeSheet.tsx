@@ -85,7 +85,7 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
       setStage('result')
     } catch (err) {
       if (err instanceof ReorganizeQuotaError) {
-        setQuotaMessage(err.message)
+        setQuotaMessage(err.message) // raw-error-ok: the limit's own sentence
         setStage('quota_limited')
         return
       }

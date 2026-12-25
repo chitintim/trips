@@ -206,8 +206,8 @@ export function ItemizedEditorScreen({
           // The form has said it itself (somebody else changed the expense).
           if ((err as { silent?: boolean }).silent) return
           const plain = (err as { plain?: boolean }).plain || (err as Error).message === CANNOT_CHECK
-          showToast({ type: 'error', message: "Couldn't check this change", description: plain ? (err as Error).message : reitemizeErrorMessage(err as { hint?: string }), duration: 12000 })
-          setSaveError(plain ? (err as Error).message : null)
+          showToast({ type: 'error', message: "Couldn't check this change", description: plain ? (err as Error).message : reitemizeErrorMessage(err as { hint?: string }), duration: 12000 }) // raw-error-ok: 'plain' marks our own sentence
+          setSaveError(plain ? (err as Error).message : null) // raw-error-ok: 'plain' marks our own sentence
           return
         } finally {
           setChecking(false)

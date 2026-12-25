@@ -6,6 +6,7 @@ import { todayLocal } from '../../../lib/localDate'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { buildMarkPaidDetails } from './paymentPayloads'
 import { useHeldAsk } from './useHeldAsk'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface MarkPaidSheetProps {
   isOpen: boolean
@@ -124,7 +125,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         },
         onError: (err) => {
           submitting.current = false
-          showToast({ type: 'error', message: "Couldn't mark as paid", description: err instanceof Error ? err.message : undefined })
+          showToast({ type: 'error', message: "Couldn't mark as paid", description: friendlyMessage(err) })
         },
       }
     )

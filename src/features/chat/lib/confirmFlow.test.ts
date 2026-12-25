@@ -144,7 +144,7 @@ describe('confirm flow', () => {
   })
 
   it('raw database wording is never shown', () => {
-    expect(failureMessage({ message: 'new row violates row-level security policy for table "x"' })).toBe(GENERIC_FAILURE)
+    expect(failureMessage({ message: 'new row violates row-level security policy for table "x"' })).toBe("You don't have permission to do that. Ask an organiser if you think you should.")
     expect(failureMessage(new Error('Someone else just took this one, or it is no longer up for grabs.'))).toMatch(/Someone else/)
     expect(failureMessage({})).toBe(GENERIC_FAILURE)
   })

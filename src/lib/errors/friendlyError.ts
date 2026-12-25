@@ -90,6 +90,15 @@ export function looksTechnical(text: string | null | undefined): boolean {
   return TECHNICAL_RE.test(t)
 }
 
+/**
+ * True when `text` is a sentence somebody wrote for a person: more than one word, starting like a sentence, with no database or code words.
+ * A server's short answer ("refused", "not allowed") and a developer's message ("toMinorUnits: …") are not.
+ */
+export function writtenForPeople(text: string | null | undefined): boolean {
+  const t = text?.trim() ?? ''
+  return /\s/.test(t) && /^[^a-z]/.test(t) && !looksTechnical(t)
+}
+
 function str(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
@@ -246,7 +255,7 @@ export function friendlyError(err: unknown): FriendlyError {
   }
 
   // 10. A message written for people (our SQL raises, edge functions and screens use plain sentences): keep it.
-  if (msg && !looksTechnical(msg)) return make(p.code === 'P0001' ? 'refused' : 'unknown', msg, '', false, technical)
+  if (writtenForPeople(msg)) return make(p.code === 'P0001' ? 'refused' : 'unknown', msg, '', false, technical)
 
   return make('unknown', "Couldn't do that.", 'Try again, and if it keeps happening, reload the page.', false, technical)
 }

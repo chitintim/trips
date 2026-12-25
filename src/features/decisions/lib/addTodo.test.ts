@@ -1,3 +1,4 @@
+import { FALLBACK_MESSAGE } from '../../../lib/errors/friendlyError'
 import { describe, it, expect, vi } from 'vitest'
 import { addTodoAndLink } from './addTodo'
 
@@ -19,7 +20,7 @@ describe('addTodoAndLink', () => {
   })
   it('keeps the to-do when the stamp fails (read or write)', async () => {
     const a = await addTodoAndLink({ createAction: async () => ({ id: 'a1' }), readMetadata: async () => null, writeMetadata: async () => { throw new Error('denied') } })
-    expect(a).toEqual({ action: { id: 'a1' }, linked: false, linkError: 'denied' })
+    expect(a).toEqual({ action: { id: 'a1' }, linked: false, linkError: FALLBACK_MESSAGE })
     const b = await addTodoAndLink({ createAction: async () => ({ id: 'a1' }), readMetadata: async () => { throw new Error('offline') }, writeMetadata: vi.fn() })
     expect(b.linked).toBe(false)
   })

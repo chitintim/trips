@@ -151,7 +151,7 @@ function TripDetailScreen() {
   const participantsQuery = useParticipants(tripId)
   const { data: participants = [] } = participantsQuery
   // A read that has failed once is not "loading" again while it is retried: the page under it would be taken down and put up for ever.
-  const peopleFailed = participantsQuery.data === undefined && (participantsQuery.isError || participantsQuery.errorUpdatedAt > 0)
+  const peopleFailed = participantsQuery.data === undefined && (loadView(participantsQuery) === 'failed' || participantsQuery.errorUpdatedAt > 0)
   const participantsLoading = participantsQuery.isLoading && !peopleFailed
   const { data: expensesData } = useExpenses(tripId)
   // Same cache the to-dos snapshot reads, so a just-created settlement is found.

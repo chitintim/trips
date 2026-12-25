@@ -10,6 +10,7 @@ import { FreezeStep } from '../features/expenses/settle-up/view/FreezeStep'
 import { PaidVsOwedChart } from '../features/expenses/my-spending/PaidVsOwedChart'
 import { ARCHIVED_BANNER } from '../features/trip-lifecycle/lib/tripWritable'
 import { lateReplyNote } from '../features/people/lib/rsvpTerms'
+import { buildYourCostView } from '../features/today/lib/yourCostView'
 import { computeStageSuggestion } from '../features/today/lib/stageSuggestions'
 
 afterEach(cleanup)
@@ -97,5 +98,19 @@ describe('M14: more payments only when there are more', () => {
   })
   it('says it when there are more', () => {
     expect(said(3)).toContain('Easier to follow. More payments.')
+  })
+})
+
+describe('M10: nothing of theirs is priced, while something is', () => {
+  const model = (notShared: boolean, viewerReply: string) =>
+    ({ currency: 'GBP', lines: notShared ? [{ id: 'q', label: 'Villa', notShared: true, low: 500, kind: 'question', dividedByHeadcount: false }] : [], expenseShares: [], missingRates: [], expensesMissingRate: [], failedLines: [], alreadySpent: null, headcount: 4, headcountNoun: 'going', notIncluded: [], optionalNotChosen: 0, mode: 'estimate', share: null, note: null, emptyReason: null, viewerReply, isEmpty: !notShared, totals: { text: '' } }) as never
+  it.each(['coming', 'maybe', 'no_reply'])('does not say nothing is priced (%s)', (reply) => {
+    const view = buildYourCostView(model(true, reply))
+    expect(view.empty?.title).toBe('Nothing of yours yet')
+    expect(view.empty?.body).toContain("What's already priced isn't split with you so far.")
+    expect(view.empty?.body).not.toContain('once accommodation has a price')
+  })
+  it('keeps "Nothing is priced yet" for a trip with no price at all', () => {
+    expect(buildYourCostView(model(false, 'coming')).empty?.title).toBe('Nothing is priced yet')
   })
 })

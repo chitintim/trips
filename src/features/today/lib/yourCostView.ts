@@ -121,10 +121,14 @@ function rowFor(line: YourCostLine, currency: string): YourCostRowView {
 }
 
 /** Says where the viewer stands only when they have said something; someone who has not replied is told nothing about going (the reply card asks). */
+function replyLead(reply: YourCostModel['viewerReply']): string {
+  if (reply === 'maybe') return "You're down as not sure. "
+  return reply === 'waitlist' ? "You're on the waitlist. " : ''
+}
+
 function nothingPricedBody(reply: YourCostModel['viewerReply']): string {
   const prices = 'Prices appear here as the group decides things.'
-  if (reply === 'maybe') return `You're down as not sure. ${prices}`
-  if (reply === 'waitlist') return `You're on the waitlist. ${prices}`
+  if (reply === 'maybe' || reply === 'waitlist') return `${replyLead(reply)}${prices}`
   if (reply === 'no_reply') return prices
   return `${prices} Your own share will show up once accommodation has a price.`
 }
@@ -215,6 +219,9 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
     }
   }
 
+  // Something is priced, and none of it is split with this person: not "nothing is priced" (wording review 164, M10).
+  const othersOnly = countable.length === 0 && model.lines.some((l) => l.notShared && l.low != null)
+
   // Nothing priced at all.
   if (model.isEmpty || countable.length === 0) {
     // Money already logged but nothing else priced: say what is logged, not "nothing is priced".
@@ -240,8 +247,8 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
       spent,
       comparison: null,
       empty: {
-        title: 'Nothing is priced yet',
-        body: nothingPricedBody(model.viewerReply),
+        title: othersOnly ? 'Nothing of yours yet' : 'Nothing is priced yet',
+        body: othersOnly ? `${replyLead(model.viewerReply)}Costs shared with you show here. What's already priced isn't split with you so far.` : nothingPricedBody(model.viewerReply),
       },
     }
   }

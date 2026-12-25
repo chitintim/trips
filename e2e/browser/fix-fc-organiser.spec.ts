@@ -122,7 +122,7 @@ test('a refused reply: the reason once, and focus on the choices', async ({ page
   mock.override({ match: (t) => t === 'rpc/set_reply_for', status: 400, body: { code: 'P0001', hint: 'they_said_no', message: 'They said they are not going themselves. Ask them to change it.' }, delay: 300 })
   await signIn(page, mock)
   await replyFor(page, 'Going')
-  await expect(sheet(page).getByRole('alert')).toContainText('They said they are not going')
+  await expect(sheet(page).getByRole('alert')).toContainText('so only they can change it.')
   await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('#reply-for'))).toBe(true)
 })
 

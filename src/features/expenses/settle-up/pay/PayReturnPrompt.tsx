@@ -20,6 +20,7 @@ import { amountText } from './providers'
 import { RecordPaymentSheet } from '../RecordPaymentSheet'
 import { settleUnavailable } from '../../../../lib/money/settleSupport'
 import { focusOn, useHoldFocus } from '../../lib/focus'
+import { friendlyMessage } from '../../../../lib/errors/friendlyError'
 
 export interface PayReturnPromptProps {
   tripId: string
@@ -132,7 +133,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
           },
           onError: (err) => {
             busy.current = false
-            setError(err instanceof Error ? err.message : "Couldn't mark as paid")
+            setError(friendlyMessage(err))
           },
         }
       )

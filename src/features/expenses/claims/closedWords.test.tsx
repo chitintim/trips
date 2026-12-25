@@ -28,7 +28,7 @@ const readersDay = (iso: string) => formatDay(todayLocal(new Date(iso)))
 describe('a closed receipt', () => {
   it('closed by hand before the reply-by time: who to ask', () => {
     bar('2026-12-24T12:00:00Z', 'Marcus')
-    expect(screen.getByText(`Marcus closed this on ${readersDay('2026-12-24T12:00:00Z')}. If something's wrong, ask Marcus.`)).toBeTruthy()
+    expect(screen.getByText(`Marcus closed this on ${readersDay('2026-12-24T12:00:00Z')}.`)).toBeTruthy()
     expect(screen.queryByText(/Reply by/)).toBeNull()
   })
   it('closed after it: the day', () => {

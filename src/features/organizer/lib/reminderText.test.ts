@@ -4,7 +4,7 @@ import { remindedToday } from './reminded'
 import type { Blocker } from './blockers'
 import type { TodoKind } from '../../../lib/todos/types'
 
-const ctx = { firstName: 'Priya', tripName: 'Japow 2027', tripId: 't', today: '2027-01-10', zone: 'Europe/London', origin: 'https://app.example.test' }
+const ctx = { firstName: 'Priya', tripName: 'Japow 2027', tripId: 't', today: '2027-01-10', zone: 'Europe/London', origin: 'https://app.example.test', onlyThing: true }
 const link = 'https://app.example.test/t'
 const thing = (over: Partial<Blocker>): Blocker => ({ kind: 'task', userId: 'p', label: 'Thing', nudgeType: null, todoKind: 'task', ...over })
 const rsvp = (deadline?: string) => thing({ kind: 'pending_rsvp', todoKind: 'rsvp', label: 'Are you coming to Japow 2027?', deadline })

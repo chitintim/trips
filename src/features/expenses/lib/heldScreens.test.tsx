@@ -189,12 +189,12 @@ describe('S2: an old reminder link ?open=payment:<id>', () => {
   const ctx = (scene: Scene) => ({ userId: scene.me, settlements: scene.settlements, held: held(scene).has(scene.me) }) as unknown as DeepLinkContext
 
   it('opens the confirm step for a held person, never "Mark as paid"', () => {
-    expect(planDeepLink({ kind: 'payment', id: 'row' }, ctx(SCENES.tooMuch))).toEqual({ space: 'money', open: { sheet: 'confirm-payment', settlementId: 'w' }, toast: CONFIRM })
+    expect(planDeepLink({ kind: 'payment', id: 'row' }, ctx(SCENES.tooMuch))).toEqual({ space: 'money', open: { sheet: 'confirm-payment', settlementId: 'w' }, toast: "Nothing to pay back until you've confirmed the money sent to you." })
   })
 
   it('says plainly why when they have already answered that it has not arrived', () => {
     const scene = { ...SCENES.tooMuch, settlements: [pay('w', 'ben', 'anna', 150, 'marked_paid', { receipt_disputed_at: '2027-02-02T00:00:00Z' }), pay('row', 'anna', 'ben', 50, 'suggested')] }
-    expect(planDeepLink({ kind: 'payment', id: 'row' }, ctx(scene))).toEqual({ space: 'money', open: { sheet: 'settle-up' }, toast: DISPUTED })
+    expect(planDeepLink({ kind: 'payment', id: 'row' }, ctx(scene))).toEqual({ space: 'money', open: { sheet: 'settle-up' }, toast: "Nothing to pay back while you're saying money sent to you hasn't arrived." })
   })
 
   it('still opens "Mark as paid" for a person who really owes', () => {
@@ -242,7 +242,7 @@ describe('S5: sentences to organisers', () => {
   it('removal: a held person has a payment waiting, and nothing to pay', () => {
     expect(reason({ held: true })).toBe("A payment to Anna isn't confirmed yet. Once that's settled you can remove them.")
     expect(reason({ held: true, firstName: '' })).toBe("A payment to you isn't confirmed yet.")
-    expect(reason({ held: false })).toBe("Anna still has £50.00 to pay: £50.00 to Ben. Once that's settled you can remove them.")
+    expect(reason({ held: false })).toBe("Anna still has £50.00 to pay Ben. Once that's settled you can remove them.")
   })
 
   it('the removal guard says who is held', () => {
@@ -281,7 +281,7 @@ describe('"Mark as paid", however it was opened', () => {
 
   it('asks a held person nothing', () => {
     const said = sheet(SCENES.tooMuch)
-    expect(said).toContain(CONFIRM)
+    expect(said).toContain("Nothing to pay back until you've confirmed the money sent to you.")
     expect(screen.queryByRole('button', { name: 'Mark as paid' })).toBeNull()
   })
 

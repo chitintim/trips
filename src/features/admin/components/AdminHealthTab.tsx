@@ -1,6 +1,6 @@
 import { Badge, Banner, Button, Card, Icon, Skeleton } from '../../../components/ui'
 import { MetaText } from '../../../components/ui/MetaText'
-import { clientErrorGroups, STATUS_WORDS, type HealthCheck, type HealthStatus } from '../lib/health'
+import { problemCount, clientErrorGroups, STATUS_WORDS, type HealthCheck, type HealthStatus } from '../lib/health'
 import { loadView } from '../../../lib/queries/loadView'
 import { useAdminHealth } from '../lib/useAdminHealth'
 
@@ -105,7 +105,7 @@ export function AdminHealthTab() {
     <div className="space-y-4" data-testid="admin-health">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="min-w-0 text-body text-[var(--text-secondary)]">
-          {data.overall === 'green' ? 'Everything looks healthy.' : data.overall === 'amber' ? 'A few things are worth a look.' : 'Something needs you.'}
+          {data.overall === 'green' ? 'Everything looks healthy.' : data.overall === 'amber' ? (problemCount(data) === 1 ? 'One thing is worth a look.' : 'A few things are worth a look.') : 'Something needs you.'}
         </p>
         <Button type="button" variant="quiet" size="sm" onClick={() => refetch()} disabled={isFetching}>
           {isFetching ? 'Checking…' : 'Check again'}

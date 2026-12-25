@@ -22,7 +22,7 @@ export function ClosingCard({ receiptsLeft, firstClaimCode, frozen, freeze, paym
       <p className={`break-words text-body ${current === n ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
         {n} {title}
       </p>
-      <p className="break-words text-meta text-[var(--text-muted)]">{done ? 'Done' : detail}</p>
+      {(done || detail) && <p className="break-words text-meta text-[var(--text-muted)]">{done ? 'Done' : detail}</p>}
       {extra}
     </li>
   )
@@ -32,7 +32,7 @@ export function ClosingCard({ receiptsLeft, firstClaimCode, frozen, freeze, paym
         <ol className="divide-y divide-[var(--border-subtle)]">
           {step(
             1,
-            'Everybody has picked what they had',
+            receiptsLeft === 0 ? 'Everybody has picked what they had' : 'Everybody picks what they had',
             receiptsLeft === 0,
             `${receiptsLeft} left`,
             receiptsLeft > 0 && firstClaimCode ? (
@@ -44,7 +44,8 @@ export function ClosingCard({ receiptsLeft, firstClaimCode, frozen, freeze, paym
               </Link>
             ) : undefined
           )}
-          {step(2, 'Balances frozen', frozen, 'So the amounts stay put while people pay', frozen ? undefined : freeze)}
+          {/* The button under it says what freezing is for. */}
+          {step(2, frozen ? 'Balances are frozen' : 'Freeze balances', frozen, null, frozen ? undefined : freeze)}
           {step(3, 'Payments', paid, `${paymentsDone} of ${paymentsTotal} done`)}
         </ol>
       </section>

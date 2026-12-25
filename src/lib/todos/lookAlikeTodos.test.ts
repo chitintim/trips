@@ -18,7 +18,7 @@ const confirms = (s: TripSnapshot) => computeTodos(s, 'olivia', NOW).filter((t) 
 describe('look-alike payments are one to-do', () => {
   it('two of them: one row for the oldest, asking whether it was one or two', () => {
     const rows = [pay('b', 2), pay('a', 0)]
-    expect(confirms(snap(rows)).map((t) => [t.entityId, t.title, t.actionLabel])).toEqual([['a', 'Did you get one £30.00 from Priya, or two?', 'Look']])
+    expect(confirms(snap(rows)).map((t) => [t.entityId, t.title, t.actionLabel])).toEqual([['a', 'Did you get one £30.00 from Priya, or two?', 'See the payments']])
     expect(computeWaitingOn(snap(rows), NOW).byPerson.find((p) => p.userId === 'olivia')?.count).toBe(1)
   })
   it('three or more: the question says how many, in words (147 HP 4)', () => {

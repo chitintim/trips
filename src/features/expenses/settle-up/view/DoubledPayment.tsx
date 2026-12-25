@@ -13,7 +13,7 @@ export function DoubledPayment({ count }: { count: number }) {
     <div className="space-y-2">
       <p className="text-meta text-[var(--text-warn)]">{doubledRow(count)}</p>
       <Button variant="quiet" onClick={look}>
-        Look
+        See the payments
       </Button>
     </div>
   )

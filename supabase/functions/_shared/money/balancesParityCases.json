@@ -1474,7 +1474,7 @@
               "kind": "sent_waiting",
               "amount": 30,
               "text": "£30.00 sent to Alice, not confirmed yet",
-              "note": "That's everything you owed. Two payments of £30.00 look the same, so it's counted once until that's sorted out."
+              "note": "That's everything you owed. Two payments of £30.00 look the same, so only one is counted until that's sorted out."
             },
             "paid": 0,
             "share": 30,

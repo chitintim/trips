@@ -42,7 +42,7 @@ import { joinBlockedByWaitlist, PLACE_HELD_TEXT, tripPlaces } from '../lib/rsvpS
 import { statusAfterImIn, toRulePeople } from '../lib/capacityRule'
 import { rsvpOutcomeToast } from '../lib/rsvpOutcome'
 import { RSVP_PROMPT, RSVP_BUTTON_LABELS, rsvpStatusLabel } from '../lib/rsvpLabels'
-import { BOOKED_COSTS_STAND, LATE_REPLY_NOTE, NOTE_IS_SHARED, SHARE_STANDS } from '../lib/rsvpTerms'
+import { BOOKED_COSTS_STAND, LATE_REPLY_NOTE, lateReplyNote, NOTE_IS_SHARED, SHARE_STANDS } from '../lib/rsvpTerms'
 import { useStepFocus } from '../lib/keepFocus'
 import { confirmationDeadlineDate } from '../lib/rsvpStanding'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
@@ -298,7 +298,9 @@ function StatusModalBody({
   const committed = !!bookings?.some((b) => (b.status as string) !== 'cancelled') || (tracking && !!trip?.confirmation_message?.trim())
   const deadline = tracking ? (trip?.confirmation_deadline ?? null) : null
   const replyByDay = trip && deadline ? confirmationDeadlineDate(deadline, zone) : null
-  const lateNote = !!trip && !!replyByDay && replyByDay >= tripToday(trip, now) && (trip.capacity_limit ?? capacityLimit) != null && !offer
+  // somebody answering is told only while there is a place to hold, and never somebody who has one
+  const lateNote =
+    !!trip && !!replyByDay && replyByDay >= tripToday(trip, now) && !offer && !!lateReplyNote({ confirmed: participant?.confirmation_status === 'confirmed', organiser: false, free: tripPlaces({ ...trip, capacity_limit: trip.capacity_limit ?? capacityLimit }, participants).free })
   const replyByText = trip && deadline && !offer ? `${replyByWords(deadline, trip, now)}`.replace(/\.?$/, '.') : null
 
   const bookedForYou = (
@@ -348,7 +350,7 @@ function StatusModalBody({
           )}
           <Banner tone="warn" title="Need to back out?">
             <div className="space-y-2">
-              <p>You can cancel your place yourself below. The organiser is told either way.</p>
+              <p>You can cancel your place yourself below. The organiser is told if you do.</p>
               {bookedForYou}
             </div>
           </Banner>
@@ -439,7 +441,7 @@ function StatusModalBody({
   const when = !trip
     ? ''
     : datesUndecided(trip)
-      ? `${trip.name}. The dates aren't decided yet, so you can change your reply once they are.`
+      ? `${trip.name}. The dates aren't decided yet. You can change your reply once they are.`
       : `${trip.name}, ${formatDateRange(trip.start_date, trip.end_date)}.`
   const tripLine = trip ? [when, replyByText].filter(Boolean).join(' ') : null
   const nameOf = (p: ParticipantWithUser) => personName(p.user)

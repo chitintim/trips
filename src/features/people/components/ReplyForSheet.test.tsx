@@ -41,7 +41,7 @@ describe('ReplyForSheet', () => {
   })
 
   it.each([
-    ['they_said_no', 'They said they are not going themselves. Ask them to change it.'],
+    ['they_said_no', 'They said they are not going themselves. Ask them to change it.', 'Priya answered "Not going", so only they can change it.'],
     ['they_said_yes', 'They said they are going themselves. Only they can change that.'],
     ['trip_over', 'This trip is over'],
     ['they_answered', 'They have answered this themselves before. Ask them to answer again.', 'They have answered for themselves, so only they can change it.'],

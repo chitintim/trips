@@ -105,7 +105,7 @@ export function JoinTrip() {
         const { tripId } = await acceptInvitation(code)
         navigate(tripId ? `/${tripId}` : '/', { replace: true })
       } catch (err) {
-        setJoinError(err instanceof InvitationRefused ? err.message : "Couldn't join this trip. Try again.")
+        setJoinError(err instanceof InvitationRefused ? err.message : "Couldn't join this trip. Try again.") // raw-error-ok: InvitationRefused carries our own sentence
       } finally {
         setJoining(false)
       }

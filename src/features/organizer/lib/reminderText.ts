@@ -28,6 +28,8 @@ export interface ReminderContext extends MessageContext {
   /** The date on the trip's calendar (YYYY-MM-DD) and the trip's clock: a day still ahead is said, a day gone by is not. */
   today: string
   zone: string
+  /** True only when the one thing in the message is the only thing this person has left. */
+  onlyThing?: boolean
 }
 
 const MONEY = /\s*(?:\(\s*)?(?:—\s*)?(?:[£$€¥]\s?\d[\d,.]*|\b[A-Z]{3}\s\d[\d,.]*)(?:\s*\))?/g
@@ -102,10 +104,11 @@ export function reminderMessage(items: ReadonlyArray<Blocker>, ctx: ReminderCont
   const link = tripLink(ctx.tripId, undefined, ctx.origin)
   if (items.length === 1) {
     const only = thingWords(items[0], ctx)
+    const what = ctx.onlyThing ? 'one thing left' : 'something'
     if (only.private) {
-      return `${hello} there's one thing left on your list for ${ctx.tripName}, when you have a minute. It's a personal one, so it's best done in the app rather than here.\n${link}`
+      return `${hello} there's ${what} on your list for ${ctx.tripName}, when you have a minute. It's a personal one, so it's best done in the app rather than here.\n${link}`
     }
-    return `${hello} there's one thing left for ${ctx.tripName}, when you have a minute: ${only.words}${by(dayAhead(items[0], ctx))}.\n${link}`
+    return `${hello} there's ${what} ${ctx.onlyThing ? '' : 'on your list '}for ${ctx.tripName}, when you have a minute: ${only.words}${by(dayAhead(items[0], ctx))}.\n${link}`
   }
 
   const answers = items.filter(isAnswer)

@@ -1,5 +1,5 @@
 // one-primary: Share is filled where the phone can share, Copy where it cannot; "Send another" is a step of its own
-import { looksTechnical } from '../../../lib/errors/friendlyError'
+import { writtenForPeople } from '../../../lib/errors/friendlyError'
 import { useEffect, useState } from 'react'
 import { Button, ButtonStack, ConfirmDiscardSheet, Modal, SheetFooter, Skeleton, TextArea, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -29,12 +29,14 @@ export interface NudgeDraftSheetProps {
   blocker: Blocker
   /** Everything this message is about, for one message about all of it; `blocker` is then the first. An empty list: they have nothing left to do. */
   blockers?: ReadonlyArray<Blocker>
+  /** How many things this person has left in all, where that is known. */
+  total?: number
 }
 
 /** The server's own plain sentence when it sent one (a person who has already voted, a daily limit...); otherwise a general one. */
 function draftFailureReason(err: unknown): string {
   const m = err instanceof Error ? err.message.trim() : ''
-  const ours = m.length > 0 && m.length <= 200 && !looksTechnical(m) && !/HTTP \d{3}|Failed to fetch|NetworkError|Not authenticated|Load failed/i.test(m)
+  const ours = m.length <= 200 && writtenForPeople(m) && !/HTTP \d{3}|Failed to fetch|NetworkError|Not authenticated|Load failed/i.test(m)
   return ours ? (/[.!?]$/.test(m) ? m : `${m}.`) : 'We couldn’t suggest other words.'
 }
 
@@ -46,7 +48,7 @@ export function NudgeDraftSheet(props: NudgeDraftSheetProps) {
   return props.isOpen ? <Reminder key={`${props.targetUserId}:${props.blocker.kind}:${props.blocker.entityId ?? ''}`} {...props} /> : null
 }
 
-function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers }: NudgeDraftSheetProps) {
+function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers, total }: NudgeDraftSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const logActivity = useTripActivityLog(tripId)
@@ -60,7 +62,7 @@ function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers
   const items = blockers ?? [blocker]
   const nothingLeft = items.length === 0
   const template =
-    trip && !nothingLeft ? reminderMessage(items, { firstName, tripName: trip.name, tripId, today, zone: zoneOfTrip(trip), secrets, receiptNames }) : null
+    trip && !nothingLeft ? reminderMessage(items, { firstName, tripName: trip.name, tripId, today, zone: zoneOfTrip(trip), secrets, receiptNames, onlyThing: total === 1 }) : null
 
   // null: still following the template. What was first written is kept, to say so when their list changes under it.
   const [edited, setEdited] = useState<string | null>(null)

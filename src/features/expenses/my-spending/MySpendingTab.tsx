@@ -94,7 +94,7 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
     <div className="space-y-6">
       <Card className="space-y-3">
         <div>
-          <p className="text-meta text-[var(--text-muted)]"><MetaText parts={['Net balance', owed ? 'owed to you' : held ? HELD_RESULT.toLowerCase() : 'you owe']} /></p>
+          <p className="text-meta text-[var(--text-muted)]"><MetaText parts={['Where you stand', owed ? 'owed to you' : held ? HELD_RESULT.toLowerCase() : 'you owe']} /></p>
           <p className={`break-words text-title tabular-nums ${overview.netBalanceMajor > 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{money(Math.abs(overview.netBalanceMajor))}</p>
         </div>
         <dl className="space-y-1 text-body">
@@ -125,7 +125,7 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
         </Card>
       </Section>
 
-      <Section title="Paid vs owed, by person">
+      <Section title="What each person paid, and their share">
         <Card>
           <PaidVsOwedChart entries={paidVsOwed} currency={trip.base_currency} />
         </Card>

@@ -56,7 +56,6 @@ export const isUrgentRow = (row: Pick<OrganisingRow, 'due'>, now: number) => row
 /** The stage row says what tapping it does. Catching the saved status up with the dates keeps its own title. */
 function stageTitle(stage: StageSuggestion): string {
   if (stage.kind === 'sync') return stage.title
-  if (stage.to === 'confirming_participants') return "Start asking who's coming"
   if (stage.to === 'booking_details') return 'Start planning'
   if (stage.to === 'booked_awaiting_departure') return 'Mark the trip ready to go'
   return stage.title
@@ -85,7 +84,7 @@ export function organisingList({ deadlines, todos, winningDates, stage, waitingP
     rows.push({ id: 'dates', icon: 'plan', title: 'Set the trip dates', meta: `The dates question has closed: ${winningDates}`, tone: 'muted', action: { type: 'dates' } })
   }
   if (!readOnly && stage) {
-    rows.push({ id: 'stage', icon: 'flag', title: stageTitle(stage), meta: stage.kind === 'sync' || stage.to === 'confirming_participants' ? `The trip moves to ${getTripStatusLabel(stage.to)}` : stage.title, tone: 'muted', action: { type: 'stage' } })
+    rows.push({ id: 'stage', icon: 'flag', title: stageTitle(stage), meta: stage.kind === 'sync' ? `The trip moves to ${getTripStatusLabel(stage.to)}` : stage.title, tone: 'muted', action: { type: 'stage' } })
   }
   if (waitingPeople > 0) {
     rows.push({

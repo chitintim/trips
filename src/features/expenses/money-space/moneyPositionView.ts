@@ -8,7 +8,7 @@ import { lookAlikeLead } from '../../../lib/money/lookAlikeLead'
 import { formatMoney } from '../../../lib/money/format'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { positionSums, saysTheySent, shareNoteWords, type SumRow } from '../../../lib/money/positionWords'
-import { HELD_CONFIRM, HELD_DISPUTED } from '../lib/heldWords'
+import { HELD_CONFIRM_ALONE, HELD_DISPUTED_ALONE, heldWhy } from '../lib/heldWords'
 import type { MoneyEquation } from '../../../lib/cost/moneyEquation'
 
 export type PositionTone = 'owe' | 'owed' | 'waiting' | 'settled'
@@ -55,8 +55,10 @@ export interface MoneyPositionView {
 export interface HeldView {
   /** "Ben says they sent you £40.00": also their headline. */
   said: string
-  /** Why nothing is asked, in one sentence. */
+  /** Why nothing is asked, in one sentence, for after `said`. */
   ask: string
+  /** The same where `said` is not beside it. */
+  alone: string
   /** `ask`, where no confirm card on the same screen says it: after "It hasn't arrived", or with payments that look the same. */
   note: string | null
 }
@@ -65,8 +67,11 @@ function heldOfView(eq: MoneyEquation): HeldView | null {
   if (!eq.held) return null
   const received = eq.words.waiting.filter((p) => p.direction === 'received')
   const disputed = received.length > 0 && received.every((p) => p.disputed)
-  const ask = disputed ? HELD_DISPUTED : HELD_CONFIRM
-  return { said: saysTheySent(received, eq.currency), ask, note: disputed || eq.words.lookAlikes.length > 0 ? ask : null }
+  // a look-alike pair is counted once and is still two payments to answer
+  const payments = received.length + eq.words.lookAlikes.filter((l) => l.direction === 'received').reduce((n, l) => n + l.count - 1, 0)
+  const ask = heldWhy(payments, disputed)
+  const alone = disputed ? HELD_DISPUTED_ALONE : HELD_CONFIRM_ALONE
+  return { said: saysTheySent(received, eq.currency), ask, alone, note: disputed || eq.words.lookAlikes.length > 0 ? ask : null }
 }
 
 export const duplicatePaymentsHint = (count: number) => `${lookAlikeLead(count)} look the same`

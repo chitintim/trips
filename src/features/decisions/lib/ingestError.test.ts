@@ -10,8 +10,10 @@ describe('ingestFailureReason', () => {
     expect(await ingestFailureReason(httpError(401, { success: false, error: 'Please sign in again.' }))).toBe('Please sign in again.')
   })
   it('prefers message, falls back to error, and ignores a body with neither', async () => {
-    expect(await ingestFailureReason(httpError(400, { message: 'A', error: 'B' }))).toBe('A')
-    expect(await ingestFailureReason(httpError(400, { error: 'B' }))).toBe('B')
+    expect(await ingestFailureReason(httpError(400, { message: 'The first one.', error: 'The other one.' }))).toBe('The first one.')
+    expect(await ingestFailureReason(httpError(400, { error: 'The other one.' }))).toBe('The other one.')
+    // a server's one word is not a reason to show
+    expect(await ingestFailureReason(httpError(400, { error: 'refused' }))).toBeNull()
     expect(await ingestFailureReason(httpError(500, { success: false }))).toBeNull()
   })
   it('shows nothing when the body is not ours: not JSON, too long, or not text', async () => {

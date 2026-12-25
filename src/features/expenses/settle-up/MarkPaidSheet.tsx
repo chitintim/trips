@@ -6,6 +6,8 @@ import { todayLocal } from '../../../lib/localDate'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { buildMarkPaidDetails } from './paymentPayloads'
 import { useHeldAsk } from './useHeldAsk'
+import { HELD_CONFIRM, HELD_CONFIRM_ALONE, HELD_DISPUTED, HELD_DISPUTED_ALONE } from '../lib/heldWords'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface MarkPaidSheetProps {
   isOpen: boolean
@@ -41,7 +43,9 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   const { showToast } = useToast()
   const updateStatus = useUpdateSettlementStatus(tripId)
   const logTypedActivity = useTripActivityLog(tripId)
-  const notAsked = useHeldAsk(tripId, settlement?.from_user_id)
+  const held = useHeldAsk(tripId, settlement?.from_user_id)
+  // This sheet says nothing else about the money, so "it" would point at nothing.
+  const notAsked = held === HELD_CONFIRM ? HELD_CONFIRM_ALONE : held === HELD_DISPUTED ? HELD_DISPUTED_ALONE : held
 
   const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }) // copy-ok: the name of a way to pay
   const [method, setMethod] = useState(initial.current.method)
@@ -124,7 +128,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         },
         onError: (err) => {
           submitting.current = false
-          showToast({ type: 'error', message: "Couldn't mark as paid", description: err instanceof Error ? err.message : undefined })
+          showToast({ type: 'error', message: "Couldn't mark as paid", description: friendlyMessage(err) })
         },
       }
     )

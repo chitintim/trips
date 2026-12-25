@@ -314,7 +314,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           : { type: 'warning', message: 'Payment recorded', description: "It couldn't be written to the activity log." }
       )
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't record this payment", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't record this payment", description: friendlyMessage(err) })
     }
   }
 
@@ -336,7 +336,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         }
       }
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't settle the payments", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't settle the payments", description: friendlyMessage(err) })
       setSettleAllRunning(false)
       return
     }
@@ -566,7 +566,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       showToast({
         type: stale ? 'info' : 'error',
         message: "Couldn't add this balance",
-        description: code === '23505' ? 'That balance has already been brought over. Remove it first to bring it over differently.' : err instanceof Error ? err.message : undefined,
+        description: code === '23505' ? 'That balance has already been brought over. Remove it first to bring it over differently.' : friendlyMessage(err),
       })
     }
   }
@@ -839,7 +839,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           // Bug #8: this used to fire unconditionally alongside the mutate call instead of gated on its success, so the activity
           // feed could record "confirmed" even when the write was silently rejected by RLS.
           onSuccess: () => logTypedActivity({ verb: 'settlement_confirmed', entity: { type: 'settlement', id: s.id, label } }),
-          onError: (err) => showToast({ type: 'error', message: "Couldn't confirm payment", description: err instanceof Error ? err.message : undefined }),
+          onError: (err) => showToast({ type: 'error', message: "Couldn't confirm payment", description: friendlyMessage(err) }),
         }
       )
     },
@@ -854,6 +854,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const freezeControls = (bare: boolean) => (
     <FreezeSection
       bare={bare}
+      readerPays={openPayments.some((p) => p.from === user?.id)}
       canManageTrip={canManageTrip}
       organiserNames={organiserNames}
       onAskThem={askToFreeze}
@@ -932,7 +933,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {leftPeople.length > 0 && (
         <Banner>
-          {leftPeople.map((p) => p.name).join(', ')} left the trip. Their expenses and payments below still count, so balances stay complete.
+          {leftPeople.map((p) => p.name).join(', ')} left the trip. Their expenses and payments below still count, so the sums stay complete.
         </Banner>
       )}
 
@@ -941,6 +942,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       {isFrozen && (
         <FrozenSection
           archived={!!archived}
+          plain={openPayments.length === 0 || !!position?.stale}
           canManageTrip={canManageTrip}
           organiserNames={organiserNames}
           onUnfreeze={handleUnfreeze}
@@ -970,6 +972,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         nameOf={(id) => nameById[id] ?? 'Someone'}
         viewerId={user?.id}
         shortNameOf={firstName}
+        askedAbove={new Set(lookAlikes.map((g) => g.key))}
       />
 
       {statement.showSettled && (
@@ -1079,7 +1082,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             !payees ? (
               noSignal ? "Payment details aren't kept on this phone. They show when you're back online." : payeesFailed ? "Couldn't load your payment details." : <Skeleton variant="text" lines={1} width={160} className="py-1" />
             ) : myDetails.length === 0 ? (
-              'Add these so people know how to pay you.'
+              openPayments.some((p) => p.to === user?.id) ? 'Add these so people know how to pay you.' : 'None added.'
             ) : (
               <>
                 {myDetails.map((line, i) => (

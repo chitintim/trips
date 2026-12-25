@@ -401,7 +401,7 @@ export function retractedNoticeSubject(i: Pick<RetractedNoticeInput, 'payerName'
 
 export function renderRetractedNotice(i: RetractedNoticeInput): RenderedNotice {
   const money = formatMoneyExact(i.amount, i.currency)
-  const lead = `${i.payerName} hasn't sent the ${money} yet — they'll mark it paid when they have.`
+  const lead = `${i.payerName} hasn't sent the ${money} yet — they'll record it when they have.`
   const body = `
     <p style="margin:0 0 12px;font-size:15px;color:${INK};">Hi ${escapeHtml(i.receiverFirstName)},</p>
     <p style="margin:0;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>`

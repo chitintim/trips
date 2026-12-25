@@ -86,7 +86,7 @@ const settleSheet = async (page: Page, trip: string) => {
 
 /** What each person reads afterwards: the frozen trip's Money position, Settle up and Today, and Settle up on the trip the balance went to. */
 type Reads = { money: string[]; settle: string[]; today: string[]; target: string[] }
-const GONE = 'This is on another trip now. Pay it there, not here.'
+const GONE = 'This is on another trip now. It gets paid there, not here.'
 const EXPECTED: Record<string, Record<Key, Reads>> = {
   'a listed payment is carried': {
     a: { money: ['All square'], settle: ['All square', 'Pat Participant owes you', GONE], today: ['All square'], target: ["£50.00 of what you're owed is from another trip", 'Pat Participant owes you £50.00'] },
@@ -138,7 +138,7 @@ test('somebody who organises only the trip it would come to is told why it canno
   await signInAs(page, mock, WHO.a)
   const sheet = await settleSheet(page, ID.tripPlan)
   await sheet.getByRole('button', { name: 'Not settled on other trips' }).click()
-  await expect(sheet).toContainText('Balances on Harbour Settled are frozen, so only somebody who organises both trips can bring this over.')
+  await expect(sheet).toContainText('Balances on Harbour Settled are frozen, so only an organiser of both trips can add this.')
   await expect(sheet.getByRole('button', { name: 'Add to this trip' })).toHaveCount(0)
 })
 

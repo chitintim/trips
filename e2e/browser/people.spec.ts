@@ -178,7 +178,7 @@ test('"Remove from trip" with a balance is not faded, says why and writes nothin
   // Blocked, with the amount and to whom under it, and the way there.
   await expect(remove).toHaveAttribute('aria-disabled', 'true')
   await expect(remove).toHaveCSS('opacity', '1')
-  await expect(sheet.getByText(/^Pat (still has £[\d.,]+ to pay|is still due £[\d.,]+): .+\. Once that's settled you can remove them\.$/)).toBeVisible()
+  await expect(sheet.getByText(/^Pat (still has £[\d.,]+ to pay|is still due £[\d.,]+)(: .+| [^:]+)\. Once that's settled you can remove them\.$/)).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Open Settle up' })).toBeVisible()
   await remove.click({ force: true })
   await expect(sheet.getByRole('button', { name: /^Yes, remove/ })).toHaveCount(0)

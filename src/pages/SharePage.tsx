@@ -139,7 +139,7 @@ export function SharePage() {
     } catch (err) {
       console.error('[share] ingest failed', err)
       // A photo that could not be prepared, or the function's own reason (too large, today's limit), in their words.
-      const reason = err instanceof ReceiptUploadError ? err.message : await ingestFailureReason(err)
+      const reason = err instanceof ReceiptUploadError ? err.message : await ingestFailureReason(err) // raw-error-ok: ReceiptUploadError carries our own sentence
       setError(reason ?? "We couldn't read what you shared. Check your connection and try again.")
       setStage('error')
     }

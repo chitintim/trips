@@ -101,7 +101,7 @@ test('not replied, a freed place held for the waitlist: nothing is filled', asyn
   planTrip(mock).capacity_limit = 4
   mock.db.trip_participants.find((p) => p.trip_id === ID.tripPlan && p.user_id === ID.gina)!.confirmation_status = 'waitlist'
   await page.goto(T)
-  await expect(page.getByTestId('rsvp-standing-card').getByRole('button', { name: "I'm out" })).toBeVisible()
+  await expect(page.getByTestId('rsvp-standing-card').getByRole('button', { name: "Can't make it" })).toBeVisible()
   expect(await filled(page)).toEqual([])
 })
 

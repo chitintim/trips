@@ -30,15 +30,17 @@ export interface StandingInput {
   offerEndsAt: string | null
   tripZone: string
   now: Date
+  /** Coming, but an organiser still has to give them a place (the same line "Good to have" then says in full). */
+  unplaced?: boolean
 }
 
 /** Line 1: how you stand. Null when replies are off, or there is nothing to say (no reply yet: the question itself is elsewhere). */
-export function standingLine({ trackingOn, status, waitlistPosition, offerEndsAt, tripZone, now }: StandingInput): string | null {
+export function standingLine({ trackingOn, status, waitlistPosition, offerEndsAt, tripZone, now, unplaced }: StandingInput): string | null {
   if (!trackingOn) return null
   if (offerEndsAt) return `There's a place for you until ${formatDeadline(offerEndsAt, tripZone, { now })}`
   switch (status) {
     case 'confirmed':
-      return "You're going"
+      return unplaced ? "You're down as coming" : "You're going"
     case 'interested':
     case 'conditional':
       return "You're not sure yet"

@@ -31,8 +31,8 @@ describe('the headline, the why line and the what-next line (141 section 1.3)', 
     ['M8', words(10000, [got(P, 15000)]), { ...w('You owe £50.00', 'You were owed £100.00 and Priya says they sent you £150.00, so £50.00 would go back.', null), check: "Counting the £150.00 Priya says they sent you. Check that in Money before you pay." }],
     ['M9', words(0, [sent(O, 4000)]), w("You've sent £40.00 more than you owe", "You didn't owe anything and sent Olivia £40.00.", "It's owed back to you once Olivia confirms it arrived.")],
     ['M10', words(0, [got(P, 4000)]), { ...w('You owe £40.00', 'You were all square and Priya says they sent you £40.00, so that would go back.', null), check: "Counting the £40.00 Priya says they sent you. Check that in Money before you pay." }],
-    ['M11', words(-10000, [sent(O, 3000)], [TWO_TO_OLIVIA]), w('You owe £70.00', "That's the £100.00 you owed, less £30.00 you sent Olivia. Two payments of £30.00 look the same, so it's counted once until that's sorted out.", 'If you sent both, £40.00 is left once Olivia confirms them. If you sent one, take the other back in Settle up.')],
-    ['M12', words(10000, [got(P, 3000)], [TWO_FROM_PRIYA]), w("You're owed £70.00", "That's the £100.00 you were owed, less £30.00 Priya says they sent you. Two payments of £30.00 look the same, so it's counted once until that's sorted out.", null)],
+    ['M11', words(-10000, [sent(O, 3000)], [TWO_TO_OLIVIA]), w('You owe £70.00', "That's the £100.00 you owed, less £30.00 you sent Olivia. Two payments of £30.00 look the same, so only one is counted until that's sorted out.", 'If you sent both, £40.00 is left once Olivia confirms them. If you sent one, take the other back in Settle up.')],
+    ['M12', words(10000, [got(P, 3000)], [TWO_FROM_PRIYA]), w("You're owed £70.00", "That's the £100.00 you were owed, less £30.00 Priya says they sent you. Two payments of £30.00 look the same, so only one is counted until that's sorted out.", null)],
     ['M13', words(-10000, [sent(O, 4000, true)]), w('You owe £60.00', "That's the £100.00 you owed, less £40.00 you sent Olivia. Olivia says it hasn't arrived.", "It still counts for now, so nobody asks you for it twice. If you didn't send it, take it back in Settle up and you owe £100.00.")],
     ['M14', words(10000, [got(P, 4000, true)]), w("You're owed £60.00", "That's the £100.00 you were owed, less £40.00 you said hasn't arrived.", "It still counts until Priya answers. If they take it back, you're owed £100.00.")],
     ['M15', words(-10000, [got(O, 4000, true)]), { ...w('You owe £140.00', "That's the £100.00 you owed, plus £40.00 you said hasn't arrived.", 'Leave the £40.00 until Olivia answers. If they take it back, you owe £100.00.'), check: "Counting the £40.00 Olivia says they sent you. Check that in Money before you pay." }],
@@ -57,7 +57,7 @@ describe('the headline, the why line and the what-next line (141 section 1.3)', 
     expect(words(0)).toEqual(w('All square', null, null))
   })
   it('names a look-alike pair that is no longer in the waiting list', () => {
-    expect(words(-4000, [], [TWO_TO_OLIVIA]).why).toBe("Two payments of £30.00 to Olivia look the same, so it's counted once until that's sorted out.")
+    expect(words(-4000, [], [TWO_TO_OLIVIA]).why).toBe("Two payments of £30.00 to Olivia look the same, so only one is counted until that's sorted out.")
   })
   it('prints yen with no pennies', () => {
     expect(positionWords({ ...input(-10000, [sent(O, 4000)]), currency: 'JPY' }).headline).toBe('You owe ¥6,000')
@@ -66,8 +66,8 @@ describe('the headline, the why line and the what-next line (141 section 1.3)', 
 
 describe('M42', () => {
   it('both directions, and three or more', () => {
-    expect(lookAlikeSentence(TWO_TO_OLIVIA, 'GBP')).toBe("Two payments of £30.00 to Olivia look the same, so it's counted once until that's sorted out.")
-    expect(lookAlikeSentence({ ...TWO_FROM_PRIYA, count: 3 }, 'GBP')).toBe("3 payments of £30.00 from Priya look the same, so it's counted once until that's sorted out.")
+    expect(lookAlikeSentence(TWO_TO_OLIVIA, 'GBP')).toBe("Two payments of £30.00 to Olivia look the same, so only one is counted until that's sorted out.")
+    expect(lookAlikeSentence({ ...TWO_FROM_PRIYA, count: 3 }, 'GBP')).toBe("3 payments of £30.00 from Priya look the same, so only one is counted until that's sorted out.")
   })
 })
 

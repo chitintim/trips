@@ -19,4 +19,4 @@ export function formatReplyByDate(deadline: string | null | undefined, trip?: Tr
 
 /** The Answer the "I'd still like to come" / "I'm out" buttons preselect. */
 export const STILL_COMING_LABEL = "I'd still like to come"
-export const OUT_LABEL = "I'm out"
+export const OUT_LABEL = "Can't make it"

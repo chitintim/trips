@@ -37,7 +37,7 @@ describe('buildYourCostView', () => {
     )
     expect(view.headline).toBe('Planned cost: ≈£200 – £300')
     expect(view.subline).toMatch(/narrows/)
-    expect(view.rows[0]).toMatchObject({ label: 'Where we stay', chip: 'est.', detail: 'open: 2 options', link: '?open=question:acc' })
+    expect(view.rows[0]).toMatchObject({ label: 'Where we stay', chip: 'estimate', detail: 'open: 2 options', link: '?open=question:acc' })
     expect(view.basis).toBe('Split between 9 going')
     expect(view.notIncluded).toMatch(/flights you book yourself/)
     expect(view.empty).toBeNull()

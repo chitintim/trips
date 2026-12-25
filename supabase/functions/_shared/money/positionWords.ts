@@ -40,6 +40,12 @@ export interface PositionWordsInput {
 /** Why nothing is asked of a held person; the second once they have answered that none of it arrived. */
 export const HELD_CONFIRM = "Nothing to pay back until you've confirmed it."
 export const HELD_DISPUTED = "Nothing to pay back while you're saying it hasn't arrived."
+/** The same two where no sentence before them has named the money, so that "it" would point at nothing (wording review 164, S3). */
+export const HELD_CONFIRM_ALONE = "Nothing to pay back until you've confirmed the money sent to you."
+export const HELD_DISPUTED_ALONE = "Nothing to pay back while you're saying money sent to you hasn't arrived."
+/** `HELD_CONFIRM` / `HELD_DISPUTED` after a sentence naming the money, for however many payments it named. */
+export const heldWhy = (payments: number, disputed: boolean): string =>
+  payments < 2 ? (disputed ? HELD_DISPUTED : HELD_CONFIRM) : disputed ? "Nothing to pay back while you're saying they haven't arrived." : "Nothing to pay back until you've confirmed them."
 /** The result line of a held person's sum, and the row of their statement, where anybody else reads "You owe". */
 export const HELD_RESULT = 'Would go back'
 
@@ -61,7 +67,7 @@ const sumOf = (list: ReadonlyArray<Pick<Waiting, 'minor'>>) => list.reduce((s, p
 /** M42. */
 export function lookAlikeSentence(l: LookAlike, currency: string): string {
   const many = l.count === 2 ? 'Two' : String(l.count)
-  return `${many} payments of ${print(l.minor, currency)} ${l.direction === 'sent' ? 'to' : 'from'} ${l.name} look the same, so it's counted once until that's sorted out.`
+  return `${many} payments of ${print(l.minor, currency)} ${l.direction === 'sent' ? 'to' : 'from'} ${l.name} look the same, so only one is counted until that's sorted out.`
 }
 
 /** "Ben says they sent you £40.00"; `to` names a held person on somebody else's screen. */
@@ -204,7 +210,7 @@ export function positionWords(i: PositionWordsInput): { headline: string; why: s
   // The pair the one waiting payment belongs to is said without "to Olivia": the sentence before has just named them (M11, M12).
   const own = only ? i.lookAlikes.find((l) => l.direction === only.direction && l.name === only.name && l.minor === only.minor) : undefined
   if (own) {
-    why += ` ${own.count === 2 ? 'Two' : own.count} payments of ${print(own.minor, i.currency)} look the same, so it's counted once until that's sorted out.`
+    why += ` ${own.count === 2 ? 'Two' : own.count} payments of ${print(own.minor, i.currency)} look the same, so only one is counted until that's sorted out.`
     // What is left once both are confirmed; where that cannot be said truthfully, nothing is said (the card and Settle up do).
     const left = -i.ledgerMinor - own.count * own.minor
     next = own.direction === 'sent' && own.count === 2 && left > 0 ? `If you sent both, ${print(left, i.currency)} is left once ${own.name} confirms them. If you sent one, take the other back in Settle up.` : null

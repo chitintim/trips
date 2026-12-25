@@ -56,7 +56,6 @@ describe('the Organising list', () => {
   })
 
   it.each([
-    ['confirming_participants', "Start asking who's coming"],
     ['booking_details', 'Start planning'],
     ['booked_awaiting_departure', 'Mark the trip ready to go'],
   ] as const)('the stage row for %s says what it does', (to, title) => {

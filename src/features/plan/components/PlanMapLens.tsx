@@ -228,7 +228,7 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
             key={item.id}
             leading={<Icon name={icon} size={20} />}
             title={readableTitle(item.title).text}
-            meta={[outside, item.date ? formatDay(item.date) : 'No day yet', place.name, isSolid ? null : 'Proposed'].filter(Boolean).join(' · ')}
+            meta={[outside, item.date ? formatDay(item.date) : 'No day yet', place.name, isSolid ? null : 'Idea'].filter(Boolean).join(' · ')}
             aria-haspopup="dialog"
             onClick={() => onOpenItem(item)}
           />

@@ -41,6 +41,7 @@ import { waitingLine } from '../lib/todoRows'
 import { useMoneyPosition } from '../lib/useMoneyPosition'
 import type { ConsoleViewName } from '../lib/organisingList'
 import { AreYouComingCard } from './AreYouComingCard'
+import { useUnplacedPeople } from '../../../lib/queries/useTripContacts'
 import { AnnouncementsSection } from './AnnouncementsSection'
 import { CapacityCard } from './CapacityCard'
 import { KeyBookingsCard } from './KeyBookingsCard'
@@ -85,6 +86,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const [rsvpPreset, setRsvpPreset] = useState<RsvpAnswer | undefined>(undefined)
   const { canManageTrip } = useTripPermissions(trip)
   const organiser = isOrganizer || canManageTrip
+  const unplacedIds = useUnplacedPeople(trip.id).ids
   const { todos: myTodos, held, info, isLoading: todosLoading, snapshot } = useTodos(trip.id)
   const position = useMoneyPosition(trip)
   const { data: events } = useTimeline(trip.id)
@@ -166,6 +168,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
           offerEndsAt,
           tripZone: zone,
           now,
+          unplaced: !canManageTrip && unplacedIds.includes(me.user_id),
         })
       : null
   const next: NextThing | null = !hasCard
@@ -259,7 +262,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       // ?open=todos lands on the question: it is the to-do.
       <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
         {firstRun.show ? (
-          <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} places={placesWords} youSaid={datesYouSaid(trip, sections, votes, user?.id)} onAnswer={ask} />
+          <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} places={placesWords} free={places.free} youSaid={datesYouSaid(trip, sections, votes, user?.id)} onAnswer={ask} />
         ) : (
           standingCard
         )}

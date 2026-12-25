@@ -74,7 +74,7 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
     const early = !!columns.claimDeadline && new Date(closedAt).getTime() < new Date(columns.claimDeadline).getTime()
     return (
       <Card>
-        <p className="text-body text-[var(--text-primary)]">{early && payerName ? `${payerName} closed this on ${day}. If something's wrong, ask ${payerName}.` : `This closed on ${day}.`}</p>
+        <p className="text-body text-[var(--text-primary)]">{early && payerName ? `${payerName} closed this on ${day}.` : `This closed on ${day}.`}</p>
       </Card>
     )
   }

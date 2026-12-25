@@ -440,6 +440,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
           targetName={nudge.name}
           blocker={nudge.blocker}
           blockers={nudgeItems}
+          total={waitingOn.byUser.get(nudge.userId)?.length}
         />
       )}
 

@@ -3,12 +3,14 @@
  * supabase-js hides the function's JSON body inside `error.context` (a Response) for any non-2xx status; this reads it back.
  * Returns null when there is nothing safe to show (then the sheet keeps its general sentence).
  */
+import { writtenForPeople } from '../../../lib/errors/friendlyError'
+
 const MAX_REASON_LENGTH = 200
 
 function clean(v: unknown): string | null {
   if (typeof v !== 'string') return null
   const t = v.trim()
-  return t && t.length <= MAX_REASON_LENGTH ? t : null
+  return t.length <= MAX_REASON_LENGTH && writtenForPeople(t) ? t : null
 }
 
 export async function ingestFailureReason(error: unknown): Promise<string | null> {

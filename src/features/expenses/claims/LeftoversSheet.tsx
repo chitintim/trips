@@ -10,6 +10,7 @@ import { MetaText } from '../../../components/ui/MetaText'
 import { labelOfUser, type peopleOnReceipt } from './claimPeople'
 import { useReceiptPeople } from './useReceiptPeople'
 import { CHOICE_PERSON, coverChoiceLabel } from '../settle-up/unclaimedReceipts'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface LeftoversSheetProps {
   isOpen: boolean
@@ -55,7 +56,7 @@ export function LeftoversSheet({ isOpen, onClose, expense, participants, unclaim
       onShared?.()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't place the leftovers", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't place the leftovers", description: friendlyMessage(err) })
     }
   }
 
@@ -131,7 +132,7 @@ export function LeftoverPreviewBox({
           <Spinner size="sm" /> Working out who gets what…
         </div>
       ) : preview.error ? (
-        <p className="text-body text-[var(--text-secondary)]">Couldn't work that out. {(preview.error as Error).message}</p>
+        <p className="text-body text-[var(--text-secondary)]">Couldn't work that out. {friendlyMessage(preview.error)}</p>
       ) : (
         <>
           <ul className="space-y-1">

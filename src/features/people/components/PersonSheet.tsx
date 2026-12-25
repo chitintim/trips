@@ -181,6 +181,7 @@ function PersonTodos({ tripId, participant, currentUserId, readOnly, unjoined }:
           targetName={personName(participant.user)}
           blocker={blockers[0]}
           blockers={blockers}
+          total={todos.length}
         />
       )}
     </Section>

@@ -458,7 +458,7 @@ export function ClaimPage() {
             {!archived && !isFrozen && isClosed && (
               <p className="text-body text-[var(--text-primary)]" role="status">
                 This receipt is finished, so nothing can be changed.{' '}
-                {canRecord ? 'Open Who had what and tap Reopen to change it.' : `Ask ${isPayer ? 'an organizer' : payerName} to reopen it if something is wrong.`}
+                {canRecord ? 'Open Who had what and tap Reopen to change it.' : `Ask ${isPayer ? 'an organiser' : payerName} to reopen it if something is wrong.`}
               </p>
             )}
             {showSort && (

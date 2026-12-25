@@ -20,6 +20,8 @@ export interface DuplicatePaymentsNoticeProps {
   viewerId?: string
   /** First names, for the sentence that says one of the two is counted. */
   shortNameOf?: (userId: string) => string
+  /** The pairs whose question the reader is being asked on a card above. */
+  askedAbove?: ReadonlySet<string>
 }
 
 const maybeTwoLine = (payer: string) => `These are probably two separate payments: the second was asked for after the first was written down. Check with ${payer} before taking one off.`
@@ -31,6 +33,7 @@ function formatDate(iso: string | null | undefined): string {
 }
 
 import { countWord } from '../../../lib/todos/copy'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 /**
  * Read-only detection of payments that look recorded twice (same pair, amount
  * and currency, both past 'suggested'), with an organizer-only action that
@@ -44,7 +47,7 @@ import { countWord } from '../../../lib/todos/copy'
  * The settlements query is invalidated on success, which refreshes Settle up,
  * the Money header and the "Confirm X paid you" to-dos together.
  */
-export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrency, nameOf, viewerId, shortNameOf = nameOf }: DuplicatePaymentsNoticeProps) {
+export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrency, nameOf, viewerId, shortNameOf = nameOf, askedAbove }: DuplicatePaymentsNoticeProps) {
   const { showToast } = useToast()
   const deleteSettlement = useRemoveDuplicateSettlement(tripId)
   // Chosen row per group key; default is the earlier one (rows are oldest first).
@@ -70,7 +73,7 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
         setConfirming(null)
       },
       onError: (err) =>
-        showToast({ type: 'error', message: "Couldn't take it off", description: err instanceof Error ? err.message : undefined }),
+        showToast({ type: 'error', message: "Couldn't take it off", description: friendlyMessage(err) }),
     })
   }
 
@@ -84,7 +87,10 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
         const selectedId = chosen[g.key] ?? removableRows[0]?.id ?? ''
         const counted = countedOnceLine(g, baseCurrency, viewerId, shortNameOf)
         const heading = <MetaText parts={[`${nameOf(g.from)} ${g.rows.some((r) => r.status === 'marked_paid') ? 'sent' : 'paid'} ${nameOf(g.to)}`, formatMoney(g.amount, g.currency)]} />
-        const receiver = shortNameOf(g.to)
+        const several = g.rows.length > 2
+        const all = several ? 'them all' : 'both'
+        // said to the person receiving it in their own words, never by their own name
+        const ifMore = g.to !== viewerId ? `${shortNameOf(g.to)} can confirm ${all}` : askedAbove?.has(g.key) ? `confirm ${all} above` : `keep ${all}`
         const rows = g.rows.map((r) => ({ r, when: `Recorded ${formatDate(r.created_at)}`, status: STATUS_LABELS[r.status] ?? r.status }))
         return (
           <div key={g.key} className="space-y-2" data-testid="duplicate-payment-group">
@@ -108,8 +114,8 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
             )}
             <Note>
               {canRemove
-                ? `These look the same. If it was one payment, take the extra ${g.rows.length > 2 ? 'ones' : 'one'} off here. If it was ${countWord(g.rows.length)}, ${receiver} can confirm ${g.rows.length > 2 ? 'them all' : 'both'}.`
-                : `These look the same. If it was one payment, an organiser can take the extra ${g.rows.length > 2 ? 'ones' : 'one'} off. If it was ${countWord(g.rows.length)}, ${receiver} can confirm ${g.rows.length > 2 ? 'them all' : 'both'}.`}
+                ? `These look the same. If it was one payment, take the extra ${several ? 'ones' : 'one'} off here. If it was ${countWord(g.rows.length)}, ${ifMore}.`
+                : `These look the same. If it was one payment, an organiser can take the extra ${several ? 'ones' : 'one'} off. If it was ${countWord(g.rows.length)}, ${ifMore}.`}
             </Note>
             {counted && <Note>{counted}</Note>}
             {maybeTwo(g) && <Note tone="warn">{maybeTwoLine(shortNameOf(g.from))}</Note>}

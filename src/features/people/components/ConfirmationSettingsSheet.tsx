@@ -329,7 +329,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
             </div>
             {tooFew && (
               <Banner tone="warn" role="status">
-                {going === 1 ? '1 person is' : `${going} people are`} already going. Nobody is removed, but nobody new can join.
+                {going === 1 ? '1 person is' : `${going} people are`} already going. Nobody is removed, but anyone new goes on the waitlist.
               </Banner>
             )}
           </div>

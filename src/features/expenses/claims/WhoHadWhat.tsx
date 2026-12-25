@@ -104,7 +104,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
 
   // What the server has: per line, who is on it (the leftover share inside a row is derived and ignored here: only each row's own part counts).
   const serverLines = useMemo(() => {
-    const result = new Map<string, { assign: Assign; custom: string | null; amounts: Map<string, number>; leftovers: Map<string, number>; hasLeftover: boolean }>()
+    const result = new Map<string, { assign: Assign; custom: string | null; /** Not all of the line is picked yet. */ short: boolean; amounts: Map<string, number>; leftovers: Map<string, number>; hasLeftover: boolean }>()
     for (const li of lineItems) {
       const rows = claims.filter((c) => c.line_item_id === li.id)
       const own = rows.filter(hasOwnClaim)
@@ -125,6 +125,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
       result.set(li.id, {
         assign: li.shared_by_all ? 'all' : ids,
         custom,
+        short: partial && sum < li.quantity,
         amounts,
         leftovers,
         hasLeftover: rows.some((c) => claimLeftoverAmount(c) > 0 || claimLeftoverQuantity(c) > 0),
@@ -389,9 +390,9 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
           <p className="break-words text-body font-semibold text-[var(--text-primary)]" aria-live="polite">
             {unassignedCount === 0
               ? closed && leftoversText
-                ? `Everything is assigned. Shared as leftovers: ${leftoversText}`
-                : 'Everything is assigned'
-              : `Unassigned (${unassignedCount} ${unassignedCount === 1 ? 'item' : 'items'} · ${formatMoneyMinor(unassignedMinor, currency)})`}
+                ? `Everything is picked. Shared as leftovers: ${leftoversText}`
+                : 'Everything is picked'
+              : `Not picked yet: ${unassignedCount} ${unassignedCount === 1 ? 'item' : 'items'}, ${formatMoneyMinor(unassignedMinor, currency)}`}
           </p>
           {unassignedCount > 0 && !closed && (
             <p className="text-meta text-[var(--text-secondary)]">{staysWithLine(labelOfUser(expense.paid_by, people, participants), !!user && user.id === expense.paid_by)}</p>
@@ -446,16 +447,16 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
       </p>
 
       <Card className="space-y-2">
-        <p className="text-body font-semibold text-[var(--text-primary)]">Assign to…</p>
-        <div className="flex flex-wrap gap-3" role="group" aria-label="Assign to">
+        <p className="text-body font-semibold text-[var(--text-primary)]">Put somebody down…</p>
+        <div className="flex flex-wrap gap-3" role="group" aria-label="Put somebody down">
           {people.map((p) => (
-            <PersonChip key={p.id} pressed={assignee === p.id} onClick={() => setAssignee(assignee === p.id ? null : p.id)} label={`Assign to ${p.fullName}`} title={p.fullName} disabled={disabled}>
+            <PersonChip key={p.id} pressed={assignee === p.id} onClick={() => setAssignee(assignee === p.id ? null : p.id)} label={`Put ${p.fullName} down`} title={p.fullName} disabled={disabled}>
               {p.label}
             </PersonChip>
           ))}
         </div>
         <p className="text-meta text-[var(--text-muted)]">
-          {assigneeLabel ? `Assigning to ${assigneeLabel}: tap each item ${assigneeLabel} had. Tap again to take it off.` : 'Pick a person once, then tap all their items.'}
+          {assigneeLabel ? `Putting ${assigneeLabel} down: tap each item they had. Tap again to take it off.` : 'Pick a person once, then tap all their items.'}
         </p>
       </Card>
 
@@ -499,7 +500,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
 
                 {custom ? (
                   <div className="space-y-2">
-                    <p className="text-meta text-[var(--text-secondary)]">{confirmReset === li.id ? `${REPLACES_OWN_ENTRIES_WARNING} Start again?` : `Split unevenly: ${custom}`}</p>
+                    <p className="text-meta text-[var(--text-secondary)]">{confirmReset === li.id ? `${REPLACES_OWN_ENTRIES_WARNING} Start again?` : `${sv?.short ? 'Picked so far' : 'Split unevenly'}: ${custom}`}</p>
                     {confirmReset === li.id ? (
                       <div className="flex flex-wrap gap-2">
                         <Button variant="secondary" size="sm" onClick={() => setConfirmReset(null)}>

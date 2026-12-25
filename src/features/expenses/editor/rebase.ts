@@ -256,7 +256,8 @@ export function rebase(
     const key = (d: ExpenseWizardDraft) => json([moneyKey(d), peopleKey(d), typed(d)])
     const card = (d: ExpenseWizardDraft) => moneyCard(d, !!byLines(d), person)
     const from = side('money', 'Amount and split', key, (d) => moneyWords(d, !!byLines(d), nameOf), {
-      thing: 'the amount and split',
+      // where both sides still add up to the same figure, the amount is not what they both changed
+      thing: moneyTotal(card(mine)) === moneyTotal(card(theirs)) && moneyTotal(card(mine)) === moneyTotal(card(base)) ? "how it's shared" : 'the amount and split',
       card,
       before: () => moneyTotal(card(base)),
       kept: (c) => `Your ${moneyTotal(c)} split`,

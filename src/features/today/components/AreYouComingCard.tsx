@@ -2,7 +2,7 @@ import { Button, Card } from '../../../components/ui'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { RSVP_BUTTON_LABELS, RSVP_PROMPT } from '../../people/lib/rsvpLabels'
 import { replyByLine } from '../../people/lib/peopleWords'
-import { LATE_REPLY_NOTE } from '../../people/lib/rsvpTerms'
+import { lateReplyNote } from '../../people/lib/rsvpTerms'
 import { useNow, type TripZoneSource } from '../../../lib/time'
 
 export interface AreYouComingCardProps {
@@ -15,6 +15,8 @@ export interface AreYouComingCardProps {
   late: boolean
   /** "3 of 8 places taken", when the trip has a limit. */
   places?: string
+  /** Places nobody has; null = no limit. */
+  free: number | null
   /** "You said 24–31 Jan works for you.": their answer to the question that decided the dates. */
   youSaid?: string | null
   /** Opens the answer sheet with this answer chosen. */
@@ -22,10 +24,12 @@ export interface AreYouComingCardProps {
 }
 
 /** The first thing on Today for someone who has not said whether they are coming: the question and its three answers. */
-export function AreYouComingCard({ deadline, trip, late, places, youSaid, onAnswer }: AreYouComingCardProps) {
+export function AreYouComingCard({ deadline, trip, late, places, free, youSaid, onAnswer }: AreYouComingCardProps) {
   const now = useNow()
   // A passed reply-by day has its own sentence: "Replies closed" beside it would say the opposite.
   const replyBy = late ? null : replyByLine(deadline, trip ?? {}, now)
+  // Only somebody who has not answered is asked.
+  const lateNote = replyBy?.text.startsWith('Reply by') ? lateReplyNote({ confirmed: false, organiser: false, free }) : null
   return (
     <Card data-testid="are-you-coming-card">
       <div className="space-y-3">
@@ -36,7 +40,7 @@ export function AreYouComingCard({ deadline, trip, late, places, youSaid, onAnsw
           <p className="text-body text-[var(--text-secondary)]">Your reply helps the organiser plan.</p>
           {replyBy && <p className={`text-meta font-medium ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>{replyBy.text}</p>}
           {places && <p className="text-meta text-[var(--text-muted)]">{places}</p>}
-          {replyBy?.text.startsWith('Reply by') && places && <p className="text-meta text-[var(--text-muted)]">{LATE_REPLY_NOTE}</p>}
+          {lateNote && <p className="text-meta text-[var(--text-muted)]">{lateNote}</p>}
         </div>
         <Button write fullWidth onClick={() => onAnswer('in')}>
           {RSVP_BUTTON_LABELS.in}

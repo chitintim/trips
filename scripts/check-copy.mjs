@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -79,12 +80,76 @@ function stringsOnLine(line) {
   return out
 }
 
+// A caught error's `message` is the database's or a library's words, or a server's one-word answer (wording review 164, M15). It must not reach a
+// toast, a banner or the page: say it with friendlyMessage(err). Where the message is a sentence this app wrote, say so on the line:
+// // raw-error-ok: <why>
+const CAUGHT = /^(e|ex|err|error|caught|\w+Err|\w+Error)$/
+const SHOWS = /^(showToast|toast|set\w*(Error|Notice|Message|Failure|Refusal|Reason|Problem))$/
+const HANDLES = /^(friendly\w*|looksTechnical|writtenForPeople|plainOrFriendly|test|includes|match|reportError)$/
+
+function caughtMessage(n) {
+  if (!ts.isPropertyAccessExpression(n) || n.name.text !== 'message') return false
+  let b = n.expression
+  while (ts.isParenthesizedExpression(b) || ts.isAsExpression(b) || ts.isNonNullExpression(b)) b = b.expression
+  if (ts.isIdentifier(b)) return CAUGHT.test(b.text)
+  return ts.isPropertyAccessExpression(b) && b.name.text === 'error' // query.error.message
+}
+
+/** Where a value ends up: true = on screen, a string = kept in that variable, false = only looked at. */
+function destination(node) {
+  for (let n = node; n.parent; n = n.parent) {
+    const p = n.parent
+    if (ts.isBinaryExpression(p) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken].includes(p.operatorToken.kind)) return false
+    if ((ts.isConditionalExpression(p) && p.condition === n) || (ts.isIfStatement(p) && p.expression === n) || ts.isNewExpression(p)) return false
+    if (ts.isCallExpression(p) && p.arguments.includes(n)) {
+      const callee = ts.isPropertyAccessExpression(p.expression) ? p.expression.name.text : ts.isIdentifier(p.expression) ? p.expression.text : ''
+      if (SHOWS.test(callee)) return true
+      if (HANDLES.test(callee) || (ts.isPropertyAccessExpression(p.expression) && p.expression.expression.getText() === 'console')) return false
+    }
+    if (ts.isJsxExpression(p)) return true
+    if (ts.isVariableDeclaration(p) && p.initializer === n) return ts.isIdentifier(p.name) ? p.name.text : false
+  }
+  return false
+}
+
+function rawErrorHits(file, text) {
+  const out = []
+  const lines = text.split('\n')
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+  /** Is a variable of this name, declared here, later put on screen in the same function? */
+  const laterShown = (from, name) => {
+    let scope = from
+    while (scope.parent && !ts.isFunctionLike(scope)) scope = scope.parent
+    let found = false
+    const look = (n) => {
+      if (!found && ts.isIdentifier(n) && n.text === name && !(n.parent && ts.isVariableDeclaration(n.parent) && n.parent.name === n) && destination(n) === true) found = true
+      if (!found) ts.forEachChild(n, look)
+    }
+    look(scope)
+    return found
+  }
+  const visit = (n) => {
+    if (caughtMessage(n)) {
+      const to = destination(n)
+      if (to === true || (typeof to === 'string' && laterShown(n, to))) {
+        const i = source.getLineAndCharacterOfPosition(n.getStart()).line
+        if (!/raw-error-ok:\s*\S/.test(lines[i])) out.push({ line: i + 1, text: lines[i].trim().slice(0, 90) })
+      }
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(source)
+  return out
+}
+
 const hits = []
 for (const d of dirs) {
   const base = path.resolve(root, d)
   if (!fs.existsSync(base)) { console.error(`no such folder: ${d}`); process.exit(2) }
   for (const file of walk(base)) {
-    const lines = fs.readFileSync(file, 'utf8').split('\n')
+    const text = fs.readFileSync(file, 'utf8')
+    for (const h of rawErrorHits(file, text)) hits.push({ file: path.relative(root, file), ...h, use: 'friendlyMessage(err), never a caught message', section: 'Style rules' })
+    const lines = text.split('\n')
     let inBlock = false
     lines.forEach((raw, i) => {
       const line = raw

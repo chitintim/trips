@@ -1,3 +1,4 @@
+import { FALLBACK_MESSAGE } from './errors/friendlyError'
 import { describe, it, expect, vi } from 'vitest'
 import { describeWriteError, FROZEN_WRITE_MESSAGE, refreshAfterRefusal, refusalHint, refusalMessage, RELOAD_WRITE_MESSAGE, USE_RPC_WRITE_MESSAGE } from './writeRefusals'
 import { describeClaimError, describeOwnClaimError } from '../features/expenses/claims/claimErrors'
@@ -15,10 +16,10 @@ describe('refusal hints', () => {
     expect(refusalMessage(null)).toBeNull()
     expect(refusalHint(new Error('x'))).toBeNull()
   })
-  it('describeWriteError prefers the plain message, then the error text', () => {
+  it('describeWriteError prefers the plain message, then the shared failure words, never the machine’s own', () => {
     expect(describeWriteError({ hint: 'frozen', message: 'raw' })).toBe(FROZEN_WRITE_MESSAGE)
-    expect(describeWriteError(new Error('boom'))).toBe('boom')
-    expect(describeWriteError({ message: 'plain object' })).toBe('plain object')
+    expect(describeWriteError(new Error('boom'))).toBe(FALLBACK_MESSAGE)
+    expect(describeWriteError({ message: 'A sentence written for a person.' })).toBe('A sentence written for a person.')
     expect(describeWriteError({})).toBeUndefined()
   })
   it('every screen that shows write errors words the new hints plainly (no raw text)', () => {

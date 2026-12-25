@@ -17,6 +17,7 @@ export function FreezeSection({
   organiserNames,
   onAskThem,
   bare = false,
+  readerPays = true,
   filled,
   onFreeze,
   freezing,
@@ -32,6 +33,8 @@ export function FreezeSection({
   onAskThem: () => void
   /** Inside the closing card: no box of its own. */
   bare?: boolean
+  /** Somebody who only owes nothing is not told they can pay before the freeze. */
+  readerPays?: boolean
   filled: boolean
   onFreeze: () => void
   freezing: boolean
@@ -56,7 +59,7 @@ export function FreezeSection({
         </div>
       ) : (
         <div className="space-y-2">
-          <Note>{whoFreezesLine(organiserNames)}</Note>
+          <Note>{whoFreezesLine(organiserNames, readerPays)}</Note>
           <Button variant="quiet" onClick={onAskThem}>
             Ask them
           </Button>
@@ -68,6 +71,7 @@ export function FreezeSection({
 
 export function FrozenSection({
   archived,
+  plain = false,
   canManageTrip,
   organiserNames,
   onUnfreeze,
@@ -78,6 +82,8 @@ export function FrozenSection({
   settleAll,
 }: {
   archived: boolean
+  /** Nobody is paying, or the amounts have changed: the line about people paying is left out. */
+  plain?: boolean
   canManageTrip: boolean
   /** The other organisers, to ask: "Olivia", "Olivia or Marcus". */
   organiserNames: ReadonlyArray<string>
@@ -97,7 +103,7 @@ export function FrozenSection({
     <div className="space-y-2">
       <div data-focus="frozen">
         <Banner title="Balances are frozen">
-          {archived ? 'These are the payments listed when balances were frozen.' : 'Nobody can add or change an expense, so the amounts stay put while people pay.'}
+          {archived ? 'These are the payments listed when balances were frozen.' : plain ? 'Nobody can add or change an expense.' : 'Nobody can add or change an expense, so the amounts stay put while people pay.'}
           {!canManageTrip && !archived && <span className="block text-[var(--text-muted)]">Something missing? Ask {ask} to unfreeze.</span>}
         </Banner>
       </div>

@@ -1315,7 +1315,7 @@ describe('the four questions, word for word', () => {
     await type(amountBox(), '30')
     await submit()
     const dialog = screen.getByRole('dialog', { name: 'Someone else changed this expense' })
-    expect(dialog.textContent).toContain('Someone else saved a change while you were editing.Nothing is saved until you save the form.')
+    expect(dialog.textContent).toContain('Someone else changed this expenseNothing is saved until you save the form.')
     expect(dialog.textContent).toContain('You both changed the amount and split. Which one do you want?Before, it was £12.00.')
     expect(dialog.textContent).toContain('Also changed, and already in the new version')
     expect(dialog.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/)

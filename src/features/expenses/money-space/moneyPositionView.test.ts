@@ -143,7 +143,7 @@ describe('review D1/D2/D3/E1 in the view', () => {
     const dup = (id: string) => settlement(id, 'me', 'a', 100, 'marked_paid')
     const v = run([expense('e1', 300, 'a')], [dup('s1'), dup('s2')])
     expect(v.headline).toBe('£100.00 sent to Sam, not confirmed yet')
-    expect(v.why).toBe("That's everything you owed. Two payments of £100.00 look the same, so it's counted once until that's sorted out.")
+    expect(v.why).toBe("That's everything you owed. Two payments of £100.00 look the same, so only one is counted until that's sorted out.")
     expect(v.sums[1]!.rows.slice(-1)[0]).toMatchObject({ label: 'Nothing left to pay', amount: '£0.00' })
     expect(v.sums[0]!.rows.slice(-1)[0]).toMatchObject({ label: 'You owed', amount: '£100.00' })
     // the why line says it, so the hint row is not drawn too (141 1.3 rule 5)

@@ -57,17 +57,9 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
   }
 
   // Milestone advances (stored-status driven).
-  if (storedStatus === 'gathering_interest' && confirmationEnabled) {
-    return {
-      key: 'advance-gathering_interest-confirming_participants',
-      to: 'confirming_participants',
-      title: "Start asking who's coming",
-      detail: "You're asking for replies, so move the trip to Who's coming.",
-      kind: 'advance',
-    }
-  }
-
-  if (storedStatus === 'confirming_participants') {
+  // "gathering_interest" and "confirming_participants" are one stage to everybody ("Who's coming"), and "Are you coming?" is asked in both, so no
+  // move between them is offered: it would change nothing anybody can see (wording review 164, M13).
+  if (storedStatus === 'confirming_participants' || (storedStatus === 'gathering_interest' && confirmationEnabled)) {
     if (!confirmationEnabled) {
       // Tracking is off, so there is no "Are you coming?" rule to apply: judge by the stored answers, as before.
       const statuses = standings.map((s) => s.status)

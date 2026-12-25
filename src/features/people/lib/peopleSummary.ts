@@ -21,14 +21,16 @@ export interface NotAskedPerson {
  * trip is full." Null when everyone is being asked as normal.
  */
 export function notAskingLine(people: ReadonlyArray<NotAskedPerson>): string | null {
-  const parts = people
-    .filter(({ standing }) => standing.kind === 'no_place' || standing.kind === 'closed')
-    .map(({ name, standing }) => {
-      const answer = standing.status === 'interested' || standing.status === 'conditional' ? 'not sure' : 'no reply'
-      const why = standing.kind === 'closed' ? 'and the trip is booked' : standing.placeHeld ? 'a free place goes to the waitlist first' : 'but the trip is full'
-      return `${name} — ${answer}, ${why}`
-    })
-  return parts.length ? `Not asking: ${parts.join('; ')}.` : null
+  // one sentence for each reason, naming everybody it applies to
+  const byWhy = new Map<string, string[]>()
+  for (const { name, standing } of people) {
+    if (standing.kind !== 'no_place' && standing.kind !== 'closed') continue
+    const answer = standing.status === 'interested' || standing.status === 'conditional' ? 'not sure' : 'no reply'
+    const why = standing.kind === 'closed' ? 'the trip is booked' : standing.placeHeld ? 'a free place goes to the waitlist first' : 'the trip is full'
+    byWhy.set(why, [...(byWhy.get(why) ?? []), `${name} (${answer})`])
+  }
+  const said = [...byWhy].map(([why, names]) => `No reminders for ${names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`}, because ${why}.`)
+  return said.length ? said.join(' ') : null
 }
 
 /** True when the notice stands in for the usual "Update my answer" button (a plain waitlister keeps it). */

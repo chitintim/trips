@@ -1,4 +1,4 @@
-import { looksTechnical } from '../../../lib/errors/friendlyError'
+import { writtenForPeople } from '../../../lib/errors/friendlyError'
 // Calls for "Delete my account" and the admin's "Remove a test account" (migration 20261223120000 and the delete-account function).
 import { supabase } from '../../../lib/supabase'
 import { callRpc } from '../../../lib/callRpc'
@@ -55,7 +55,7 @@ export async function requestDeletion(request: { action: 'delete_me' } | { actio
   if (context instanceof Response) body = await context.json().catch(() => null)
   return {
     ok: false,
-    message: (body?.error && !looksTechnical(body.error) ? body.error : null) || "We couldn't delete the account. Check your connection and try again.",
+    message: (writtenForPeople(body?.error) ? body?.error : null) || "We couldn't delete the account. Check your connection and try again.",
     blockers: request.action === 'delete_me' ? await markHeld(body?.blockers ?? []) : (body?.blockers ?? []),
     // 401: this device is no longer signed in, so pressing again can never work (usually the reply to a finished deletion was lost)
     ...(context instanceof Response && context.status === 401 && { signedOut: true }),
@@ -76,7 +76,7 @@ export function blockerText(b: Blocker, subject: 'you' | 'they' = 'you'): string
       return b.archived ? `${verb} ${money} on ${trip}, which is archived. Ask an organiser to unarchive it, then settle up.` : `${verb} ${money} on ${trip}. Settle up first, or ask an organiser.`
     }
     case 'balance_unknown':
-      return `An expense on ${trip} has no exchange rate yet, so ${you ? 'your' : 'their'} balance is not known. Ask an organiser to fix it first.`
+      return `An expense on ${trip} has no exchange rate yet, so where ${you ? 'you stand' : 'they stand'} is not known. Ask an organiser to fix it first.`
     case 'last_organiser':
       return `${you ? 'You are' : 'They are'} the only organiser of ${trip}. Make someone else an organiser first, or archive or delete the trip.`
     case 'open_receipt':

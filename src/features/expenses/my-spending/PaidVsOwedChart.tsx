@@ -8,7 +8,7 @@ export interface PaidVsOwedChartProps {
 }
 
 /**
- * Hand-rolled SVG horizontal paired-bar chart: per-person paid vs owed
+ * Hand-rolled SVG horizontal paired-bar chart: what each person paid beside their share of what was spent
  * (plan §8/§10). No chart library; small SVG per row, token colors.
  */
 export function PaidVsOwedChart({ entries, currency }: PaidVsOwedChartProps) {
@@ -23,7 +23,7 @@ export function PaidVsOwedChart({ entries, currency }: PaidVsOwedChartProps) {
           <p className="col-span-3 mb-1 break-words text-meta font-medium text-[var(--text-secondary)]">{entry.name}</p>
           <div className={stacked ? 'space-y-1' : 'col-span-3 grid grid-cols-subgrid gap-y-1'}>
             <BarRow stacked={stacked} label="Paid" value={entry.paidMajor} max={maxValue} color="var(--action)" currency={currency} />
-            <BarRow stacked={stacked} label="Owed" value={entry.owedMajor} max={maxValue} color="var(--border-control)" currency={currency} />
+            <BarRow stacked={stacked} label="Share" value={entry.owedMajor} max={maxValue} color="var(--border-control)" currency={currency} />
           </div>
         </div>
       ))}

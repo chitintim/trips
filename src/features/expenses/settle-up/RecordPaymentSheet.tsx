@@ -46,6 +46,7 @@ import { settleUnavailable } from '../../../lib/money/settleSupport'
 import { useHoldFocus } from '../lib/focus'
 import { EMPTY_PAYEE, usePayees } from './pay/usePayees'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface RecordPaymentSheetProps {
   isOpen: boolean
@@ -289,7 +290,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       invalidateAfterPaymentChange(queryClient, tripId)
       done('Payment confirmed')
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't confirm the payment")
+      setError(friendlyMessage(err))
     } finally {
       submitting.current = false
       setChecking(false)

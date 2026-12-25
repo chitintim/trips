@@ -250,7 +250,7 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
                 </div>
                 {desc && <p className="text-meta text-[var(--text-muted)]">{desc.target}</p>}
                 <p className="mt-1 break-words text-body text-[var(--text-secondary)]">
-                  {desc?.summary ?? `This suggested change can't be read (${entry.error}). Edit it into shape or discard it.`}
+                  {desc?.summary ?? "This suggested change can't be read. Edit it into shape or discard it."}
                 </p>
                 {status === 'error' && errors[entry.key] && (
                   <p className="mt-1 text-meta text-[var(--text-danger)]">{errors[entry.key]}</p>

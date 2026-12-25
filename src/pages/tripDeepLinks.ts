@@ -12,7 +12,7 @@
  * only has to apply the plan to its own state.
  */
 
-import { HELD_CONFIRM, HELD_DISPUTED } from '../features/expenses/lib/heldWords'
+import { HELD_CONFIRM_ALONE, HELD_DISPUTED_ALONE } from '../features/expenses/lib/heldWords'
 
 export type SpaceId = 'today' | 'plan' | 'money' | 'people'
 
@@ -305,8 +305,8 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
         if (ctx.held) {
           // nothing to pay yet: the thing to do is answer the payment that is waiting for them
           const waiting = ctx.settlements.find((s) => s.to_user_id === ctx.userId && s.status === 'marked_paid' && !s.receipt_disputed_at)
-          if (waiting) return { space: 'money', open: { sheet: 'confirm-payment', settlementId: waiting.id }, toast: HELD_CONFIRM }
-          return { space: 'money', open: { sheet: 'settle-up' }, toast: HELD_DISPUTED }
+          if (waiting) return { space: 'money', open: { sheet: 'confirm-payment', settlementId: waiting.id }, toast: HELD_CONFIRM_ALONE }
+          return { space: 'money', open: { sheet: 'settle-up' }, toast: HELD_DISPUTED_ALONE }
         }
         return { space: 'money', open: { sheet: 'mark-paid', settlementId: st.id } }
       }

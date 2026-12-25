@@ -186,7 +186,7 @@ describe('RecordPaymentSheet: already on record (nothing is written until the pe
     ui()
     record()
     expect(await screen.findByText('You already recorded this payment')).toBeTruthy()
-    expect(screen.getByText('It has been received and is counted in the balances.')).toBeTruthy()
+    expect(screen.getByText('It has been received and is counted.')).toBeTruthy()
   })
 
   it('"It’s the same one" as the receiver of a waiting payment confirms that one, in one tap', async () => {

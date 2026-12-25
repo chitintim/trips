@@ -12,6 +12,7 @@ import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, U } from './base.mjs'
+import { openDb } from './openDb.mjs'
 
 export const LIVE_NEWEST = '20261222180000'
 export const ADMIN = U(10)
@@ -73,10 +74,10 @@ async function overlay(db) {
   return failed
 }
 
-// `target`: a real Postgres connection (an empty database) for the two-connection tests; default: a new PGlite.
+// `target`: a real Postgres connection (an empty database) for the two-connection tests; default: a new, empty database (PGlite, or with TEST_PG_URL a real one).
 // `before(file, db)`: called before each already-live migration is applied (to dry-run its rehearsal where it was meant to run).
 export async function buildLiveDb({ seed = true, target, before } = {}) {
-  const db = target ?? new PGlite({ extensions: { pgcrypto, uuid_ossp } })
+  const db = target ?? (process.env.TEST_PG_URL ? await openDb() : new PGlite({ extensions: { pgcrypto, uuid_ossp } }))
   // the CLI's record of what has been applied, as on live (no time column: a release check reads it by name)
   await db.exec('CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY, statements text[], name text)')
   const authCols = SHAPE.columns.filter(r => r[0] === 'auth.users')

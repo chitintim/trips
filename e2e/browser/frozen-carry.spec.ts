@@ -129,6 +129,32 @@ for (const c of carried.cases) {
   }
 }
 
+// The figures without the carried balance are wrong ("You're owed £50.00", with a Settle up button that goes again when the balance arrives, sometimes from
+// under the finger already pressing it), so Money waits for them.
+test('Money shows no figure and no button until the carried balances have been read', async ({ page, mock }) => {
+  const c = carried.cases[0]!
+  frozenTrip(mock, c)
+  carry(mock, c)
+  await signInAs(page, mock, WHO.a)
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/rest\/v1\/settlement_carryovers/, async (route) => {
+    await held
+    await route.fallback()
+  })
+  const expensesRead = page.waitForResponse(/\/rest\/v1\/expenses/)
+  await page.goto(`/${ID.tripDone}/money`)
+  await (await expensesRead).finished()
+  await expect(page.getByRole('heading', { level: 1, name: 'Harbour Settled' })).toBeVisible()
+  // time for everything that has been answered to be drawn
+  await page.waitForTimeout(1_000)
+  await expect(page.locator('main')).not.toContainText('£50.00')
+  await expect(page.locator('main').getByRole('button', { name: /Settle up/ })).toHaveCount(0)
+  release()
+  await expect(page.locator('main').getByRole('heading', { name: 'All square' })).toBeVisible()
+  await expect(page.locator('main').getByRole('button', { name: /^Open Settle up/ })).toBeVisible()
+})
+
 test('somebody who organises only the trip it would come to is told why it cannot be added, and is offered no button', async ({ page, mock }) => {
   const c = carried.cases[0]!
   frozenTrip(mock, c)

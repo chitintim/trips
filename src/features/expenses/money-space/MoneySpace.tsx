@@ -60,6 +60,8 @@ export interface MoneySpaceProps {
   initialConfirmId?: string | null
 }
 
+const NO_CARRYOVERS: never[] = []
+
 /**
  * Money: a payment waiting for you to confirm, then what you owe, then every expense (filters, days newest first). Settle up
  * and "What you paid and owe" are sheets over it, and so is adding or opening an expense.
@@ -73,7 +75,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const { data, refetch } = expensesQuery
   const { data: participants = [] } = useParticipants(trip.id)
   const { data: allParticipants = [] } = useAllParticipants(trip.id)
-  const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
+  const carryoversQuery = useSettlementCarryovers(trip.id)
+  const carryovers = carryoversQuery.data ?? NO_CARRYOVERS
   const inputsSettled = useMoneyInputsSettled(trip.id)
   const pendingPayment = usePendingPayment(trip.id, user?.id)
 
@@ -204,7 +207,9 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }
 
   const loaded = loadView(expensesQuery)
-  if (loaded === 'loading') {
+  // Balances brought over from another trip move the figures: drawn without them they are wrong, and "Settle up" can vanish under a finger.
+  // A first read only: one that has failed or waits for signal does not hold the screen.
+  if (loaded === 'loading' || carryoversQuery.isLoading) {
     return (
       <div className="space-y-6">
         <Skeleton variant="card" height={220} />

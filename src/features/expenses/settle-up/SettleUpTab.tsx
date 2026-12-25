@@ -787,6 +787,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const showFreeze = !settleOff && !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
   const iPay = isFrozen ? toPay.filter((s) => s.from_user_id === user?.id).map((s) => s.to_user_id) : offered.filter((t) => t.from === user?.id).map((t) => t.to)
   const myPaymentHeld = !!user && (doubledPeople.has(user.id) || (iPay.length > 0 && iPay.every((to) => isDoubled(user.id, to))))
+  // nobody is invited to pay while a row of their own is on hold (triage A3)
+  const canPayNow = iPay.length > 0 && !!user && !iPay.some((to) => isDoubled(user.id, to))
   const primary = settleUpPrimary({
     toConfirm: toConfirm.length > 0,
     payQuestion: !archived && !!pendingPayment,
@@ -821,6 +823,13 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     disputeOn,
     mismatches: pendingMismatchByPair,
     isDoubled,
+    alikeOf: (id) => {
+      const g = duplicatePayments.find((d) => d.rows.some((r) => r.id === id))
+      if (!g) return null
+      // said under the last of them on the screen
+      const last = history.filter((s) => s.status === 'marked_paid' && g.rows.some((r) => r.id === s.id)).pop()
+      return { count: g.rows.length, received: g.rows.some((r) => r.status === 'confirmed'), speaks: last?.id === id }
+    },
     firstName,
     holdReminder,
     receiverWordsOf: (s) =>
@@ -867,7 +876,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const freezeControls = (bare: boolean) => (
     <FreezeSection
       bare={bare}
-      readerPays={openPayments.some((p) => p.from === user?.id)}
+      readerPays={canPayNow}
       canManageTrip={canManageTrip}
       organiserNames={organiserNames}
       onAskThem={askToFreeze}
@@ -1009,7 +1018,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       {(listed > 0 || waiting.length > 0) && (
         <Section title={listed > 0 ? 'Who pays whom' : 'Not confirmed yet'} count={listed > 0 ? listed : waiting.length}>
           {/* only to somebody with something to pay now: not to who is owed or square, nor above a payment held back as recorded twice */}
-          {!isFrozen && !archived && !settleOff && mySuggested.some((t) => t.from === user?.id && !isDoubled(t.from, t.to)) && <p className="pb-2 text-meta text-[var(--text-muted)]">You can pay now. If expenses change later, only the difference is left.</p>}
+          {!isFrozen && !archived && !settleOff && canPayNow && <p className="pb-2 text-meta text-[var(--text-muted)]">You can pay now. If expenses change later, only the difference is left.</p>}
           {why && (
             <div className="pb-2">
               <p className="pb-2 text-body text-[var(--text-secondary)]">{why.sentence}</p>

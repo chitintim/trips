@@ -90,8 +90,11 @@ export function countingSentence(received: ReadonlyArray<Pick<Waiting, 'personId
  * Beside an amount on the frozen list, for money that came after the list was made (`receivedUnlisted`): the listed amount stands as listed, so it
  * is never said to count this. Said once to each person, never once for each listed payment (review 166 M1).
  */
-export function notListedSentence(received: ReadonlyArray<Pick<Waiting, 'personId' | 'name' | 'minor'>>, currency: string): string {
-  return `${saysTheySent(received, currency)}. That isn't in the list of payments.`
+export function notListedSentence(received: ReadonlyArray<Pick<Waiting, 'personId' | 'name' | 'minor'>>, currency: string, youPay = false): string {
+  const said = saysTheySent(received, currency)
+  // somebody with a listed amount to pay is told what to do with both (triage A4)
+  if (youPay) return `${said}. Pay what's listed as it is; the ${print(sumOf(received), currency)} is separate and waits for you to confirm it.`
+  return `${said}. That isn't in the list of payments.`
 }
 
 /** `countingSentence` run on after a headline: "You owe £140.00, counting …". */

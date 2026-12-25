@@ -108,6 +108,37 @@ describe('M1: Today, "Your cost"', () => {
   })
 })
 
+describe('a payment of your own that looks recorded twice (triage A3)', () => {
+  const twice = { ...SCENES.debtor, frozen: false, settlements: [pay('a', 'ben', 'anna', 30, 'marked_paid'), pay('b', 'ben', 'anna', 30, 'marked_paid')] }
+  const drawn = (frozen: boolean, draw: (trip: Trip, p: NonNullable<ReturnType<typeof useMoneyPosition>>) => React.ReactNode) => {
+    show({ ...twice, frozen })
+    const Card = () => {
+      const trip = state.trip as unknown as Trip
+      const p = useMoneyPosition(trip)
+      return p ? <>{draw(trip, p)}</> : null
+    }
+    return render(
+      <MemoryRouter>
+        <Card />
+      </MemoryRouter>
+    ).container.textContent!
+  }
+
+  it('the finished trip’s card does not say they can pay now', () => {
+    const said = drawn(false, (trip, p) => <SettleStatusCard trip={trip} position={p} onNavigate={() => {}} filled waiting />)
+    expect(said).toContain('You owe £70.00')
+    expect(said).not.toContain('You can pay now')
+  })
+
+  it('nor does "Your cost", frozen or not', () => {
+    for (const frozen of [false, true]) {
+      const said = drawn(frozen, (_t, p) => payLine({ position: p, frozen }).text)
+      expect(said).toBe('You owe £70.00. Two payments look the same, so hold off paying until that\'s sorted out.')
+      cleanup()
+    }
+  })
+})
+
 describe.each([
   ['the finished trip’s card', (trip: Trip, p: NonNullable<ReturnType<typeof useMoneyPosition>>) => <SettleStatusCard trip={trip} position={p} onNavigate={() => {}} filled waiting />],
   ['the row under "Money"', (trip: Trip, p: NonNullable<ReturnType<typeof useMoneyPosition>>) => <MoneyNowSection trip={trip} position={p} onNavigate={() => {}} />],

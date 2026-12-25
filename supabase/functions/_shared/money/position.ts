@@ -71,6 +71,16 @@ export function findDuplicatePayments(settlements: Settlement[], baseCurrency: s
 }
 
 /**
+ * A person's own payment is on hold while payments that look the same are unanswered, theirs or those of somebody they would pay (`payees`):
+ * nobody is invited to pay then (triage A3). How many look the same, in the largest such group; 0 = not on hold.
+ */
+export function payOnHold(settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; amount: number; currency: string | null; created_at?: string | null }>, userId: string, baseCurrency: string, payees: Iterable<string>): number {
+  const mine = new Set([userId, ...payees])
+  const open = findDuplicatePayments(settlements as Settlement[], baseCurrency).filter((g) => g.rows.some((r) => r.status === 'marked_paid') && (mine.has(g.from) || mine.has(g.to)))
+  return Math.max(0, ...open.map((g) => g.rows.length))
+}
+
+/**
  * The payments as the sums count them: a waiting ('marked_paid') payment in the trip's currency is turned into a received one, and a look-alike
  * pair is counted once (none at all when a received row of the pair is already in the ledger). The returned rows are for the maths only, never
  * written back.

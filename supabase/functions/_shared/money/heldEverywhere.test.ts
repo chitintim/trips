@@ -1,3 +1,5 @@
+import { payOnHold } from './position.ts'
+import { settleUpInfoText } from '../todos/copy.ts'
 /**
  * Held payments, server side (review 143 item 2; 147 HP 1): the reminder email, the assistant's tools, the to-dos and the nudge give the answer
  * Settle up gives, on the shared cases in heldCases.json (the app's twin: src/features/expenses/settle-up/heldEverywhere.test.ts).
@@ -83,7 +85,18 @@ for (const [when, at] of [['before', '2026-08-01T00:00:00Z'], ['after', '2026-08
     const sent = JSON.stringify(w.sender)
     assert(!sent.includes('Counting') === (when === 'after'), sent.slice(0, 2000))
     const text = (w.sender as Any).sent[0].text as string
-    assertEquals(text.split("olivia says they sent you £40.00. That isn't in the list of payments.").length - 1, when === 'after' ? 1 : 0, text)
+    assertEquals(text.split("olivia says they sent you £40.00. Pay what's listed as it is; the £40.00 is separate and waits for you to confirm it.").length - 1, when === 'after' ? 1 : 0, text)
     assertEquals(text.split('Counting the £40.00 olivia says they sent you. Check that in Money before you pay.').length - 1, when === 'before' ? 1 : 0, text)
   })
 }
+
+// triage A3: nobody with a payment on hold (two that look the same) is told they can pay now.
+Deno.test('the to-do line does not invite paying while the payment looks recorded twice', () => {
+  const at = '2027-03-10T00:00:00Z'
+  const row = (id: string) => ({ id, from_user_id: 'ben', to_user_id: 'anna', amount: 30, currency: 'GBP', status: 'marked_paid', created_at: at, receipt_disputed_at: null })
+  assertEquals(payOnHold([row('a'), row('b')] as Any, 'ben', 'GBP', ['anna']), 2)
+  assertEquals(payOnHold([row('a')] as Any, 'ben', 'GBP', ['anna']), 0)
+  assertEquals(payOnHold([row('a'), row('b')] as Any, 'cat', 'GBP', ['dee']), 0)
+  assertEquals(payOnHold([row('a'), row('b')] as Any, 'cat', 'GBP', ['anna']), 2)
+  assertEquals(settleUpInfoText('£70.00', undefined, 2), 'You owe £70.00. Two payments look the same, so hold off paying until that\'s sorted out.')
+})

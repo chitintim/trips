@@ -1,7 +1,7 @@
 import { aheadOfNeed } from '../aheadOfNeed'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import { hashKey, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { useAuth } from '../../hooks/useAuth'
 import { Button, Card, EmptyState, Icon, IconButton, Skeleton } from '../../components/ui'
 import { OfflineBanner } from '../../components/layout/OfflineBanner'
@@ -40,11 +40,25 @@ interface Restored {
 }
 const restored = new Map<string, Restored>()
 
+/** The part is on screen as it was put back: nothing newer has arrived for it. */
+function asPutBack(client: QueryClient, q: KeptQuery): boolean {
+  return client.getQueryData(q.queryKey) !== undefined && (client.getQueryState(q.queryKey)?.dataUpdatedAt ?? 0) <= q.dataUpdatedAt
+}
+
+/**
+ * The parts that keep the banner up while they are still the saved ones: those that date the copy, and those that move a money figure
+ * (a balance carried from another trip, a payment, who is on the trip). A saved figure is never left looking like a fresh one.
+ */
+function shownAsSaved(tripId: string): string[] {
+  const money = tripId ? ['participants', 'settlements', 'settlementCarryovers'].map((d) => ['trip', tripId, d]) : []
+  return [...anchorKeys(tripId), ...money].map((k) => JSON.stringify(k))
+}
+
 /** Some part that dates the page is still the saved one. */
 function stillSaved(client: QueryClient, tripId: string, entry: Restored | undefined): entry is Restored {
   if (!entry || entry.generation !== savedGeneration()) return false
-  const anchors = anchorKeys(tripId).map((k) => JSON.stringify(k))
-  return entry.queries.some((q) => anchors.includes(JSON.stringify(q.queryKey)) && (client.getQueryData(q.queryKey) !== undefined) && (client.getQueryState(q.queryKey)?.dataUpdatedAt ?? 0) <= q.dataUpdatedAt)
+  const dating = shownAsSaved(tripId)
+  return entry.queries.some((q) => dating.includes(JSON.stringify(q.queryKey)) && asPutBack(client, q))
 }
 
 /** A failure to reach the server, not an answer from it. */
@@ -101,6 +115,19 @@ function Gate({ page, userId, tripId, children }: SavedCopyGateProps & { userId:
         }
         return hasData()
       }))
+    // A dead spot ends without the phone saying so. The first answer after a failure is the news that the server can be reached again: the parts
+    // still saved that had given up are asked for then, not at the next turn of the timer. Each part that has answered once is left out, so this
+    // cannot go round.
+    const answered = new Set<string>()
+    let missed = false
+    const askForTheRest = () => {
+      const entry = restored.get(scope)
+      if (!entry || entry.generation !== savedGeneration()) return
+      const rest = new Set(entry.queries.filter((q) => asPutBack(client, q)).map((q) => hashKey(q.queryKey)).filter((h) => !answered.has(h)))
+      if (rest.size === 0) return
+      missed = false
+      void client.refetchQueries({ type: 'active', predicate: (q) => rest.has(q.queryHash) }, { cancelRefetch: false })
+    }
     const restoreOr = (nothing: 'pass' | 'unsaved') => void restore().then((has) => { if (alive) setView(has || page === 'list' ? 'pass' : nothing) })
 
     stamp()
@@ -109,6 +136,12 @@ function Gate({ page, userId, tripId, children }: SavedCopyGateProps & { userId:
     const unsubscribe = client.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return
       const key = event.query.queryKey
+      if (event.action.type === 'error' && unreachable(event.action.error)) missed = true
+      // (`manual` is a value written by the app itself, which says nothing about the server.)
+      if (event.action.type === 'success' && !event.action.manual) {
+        answered.add(event.query.queryHash)
+        if (missed) askForTheRest()
+      }
       if (savedCopyAt() !== null) {
         if (event.action.type === 'success') stamp()
         // The trip is gone, or no longer theirs: the saved rows must not stay on screen.

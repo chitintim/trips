@@ -3,7 +3,7 @@
  * cover signed-in-without-signal, the saved copy, the banner and signing out; the kept app itself is proved in e2e/offline/).
  * "No signal" here: the server unreachable while the phone says it is online, a server that never answers, and navigator.onLine false.
  */
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { test, expect, signIn, duringTrip, ID } from '../support/test'
 import { STORAGE_KEY, SUPABASE_URL } from '../support/env'
 import type { MockBackend } from '../support/mock'
@@ -163,6 +163,56 @@ test('a slow start with signal never shows old data, and fresh data replaces a s
   await page.unroute(`${SUPABASE_URL}/**`)
   await expect(page.getByText('Dinner').first()).toBeVisible({ timeout: 25_000 })
   await expect(page.getByText(/This is your copy from/)).toHaveCount(0)
+})
+
+/** Signed in, saved, then opened again in a dead spot that the phone does not know about. `held` names a table whose requests wait for an answer. */
+async function inADeadSpot(page: Page, mock: MockBackend, held?: string) {
+  await openedOnce(page, mock)
+  await page.clock.setFixedTime(new Date(AT_1400))
+  const server = { down: new Set<string>(['*']), waiting: [] as Route[], refused: [] as string[] }
+  await page.route(`${SUPABASE_URL}/**`, (route) => {
+    const table = new URL(route.request().url()).pathname.split('/').pop()!
+    if (held === table && server.down.has('*')) return void server.waiting.push(route)
+    if (!server.down.has('*') && !server.down.has(table)) return route.fallback()
+    server.refused.push(table)
+    return route.abort()
+  })
+  await page.goto(`/${ID.tripPlan}`)
+  await expect(page.getByText(/This is your copy from/)).toBeVisible({ timeout: 9_000 })
+  return server
+}
+const triedTwice = (server: { refused: string[] }, table: string) => () => server.refused.filter((t) => t === table).length >= 2
+
+/**
+ * CI run 51827601092: the plan's own request was still waiting when the signal came back, the others had already given up, and the banner stayed
+ * over the fresh plan until the ten-second timer. The first answer is the signal to ask for the rest.
+ */
+test('when the first fresh answer arrives, the parts that had given up are asked for at once', async ({ page, mock }) => {
+  const server = await inADeadSpot(page, mock, 'trip_timeline_events')
+  for (const table of ['trips', 'bookings', 'expenses']) await expect.poll(triedTwice(server, table), { intervals: [100] }).toBe(true)
+  await expect.poll(() => server.waiting.length).toBeGreaterThan(0)
+  mock.db.trip_timeline_events[1].title = 'Dinner'
+  await page.clock.setFixedTime(new Date(AT_1800))
+  server.down.clear()
+  for (const route of server.waiting.splice(0)) await route.fallback()
+  await expect(page.getByText('Dinner').first()).toBeVisible()
+  // Well inside the ten seconds of the timer.
+  await expect(page.getByText(/This is your copy from/)).toHaveCount(0, { timeout: 3_000 })
+})
+
+test('the banner stays while a balance carried from another trip is still the saved one', async ({ page, mock }) => {
+  const server = await inADeadSpot(page, mock)
+  for (const table of ['settlement_carryovers', 'bookings', 'expenses']) await expect.poll(triedTwice(server, table), { intervals: [100] }).toBe(true)
+  mock.db.trip_timeline_events[1].title = 'Dinner'
+  await page.clock.setFixedTime(new Date(AT_1800))
+  server.down = new Set(['settlement_carryovers'])
+  // Every other part is fresh by now, the plan included.
+  await expect(page.getByText('Dinner').first()).toBeVisible({ timeout: 15_000 })
+  const before = server.refused.length
+  await expect.poll(() => server.refused.length, { timeout: 15_000 }).toBeGreaterThan(before)
+  await expect(page.getByText(/This is your copy from/)).toBeVisible()
+  server.down.clear()
+  await expect(page.getByText(/This is your copy from/)).toHaveCount(0, { timeout: 15_000 })
 })
 
 test('somebody who has been taken off the trip loses the saved copy', async ({ page, mock }) => {

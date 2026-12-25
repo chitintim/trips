@@ -53,6 +53,8 @@ export interface PaymentContext {
   /** A suggested payment between these two is held back: one of them has a payment that looks recorded twice. */
   /** How many look-alike payments touch either person; 0 when none. */
   isDoubled: (from: string, to: string) => number
+  /** A sent payment that is one of several looking the same; `speaks` on the one row that says what that leaves. Null for any other. */
+  alikeOf?: (settlementId: string) => { count: number; received: boolean; speaks: boolean } | null
   behalfBusy: boolean
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void
@@ -101,9 +103,10 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         : null
   }
 
+  const alike = c.alikeOf?.(s.id) ?? null
   const difference =
-    s.status === 'marked_paid' && mismatchAmount !== undefined && !fromMe && !toMe
-      ? pendingDifference({ payerName: c.firstName(s.from_user_id), receiverName: c.firstName(s.to_user_id), paid: s.amount, suggested: mismatchAmount, currency })
+    s.status === 'marked_paid' && mismatchAmount !== undefined && !fromMe && !toMe && (!alike || alike.speaks)
+      ? pendingDifference({ payerName: c.firstName(s.from_user_id), receiverName: c.firstName(s.to_user_id), paid: s.amount, suggested: mismatchAmount, currency, ...(alike ? { group: alike } : {}) })
       : null
   const receiver = s.status === 'marked_paid' && toMe && variant === 'confirm' ? c.receiverWordsOf(s) : null
   const reminder = toMe && s.status === 'suggested' ? c.holdReminder(s.from_user_id) : null

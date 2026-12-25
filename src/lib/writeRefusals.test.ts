@@ -1,3 +1,4 @@
+import { friendlyMessage } from './errors/friendlyError'
 import { FALLBACK_MESSAGE } from './errors/friendlyError'
 import { describe, it, expect, vi } from 'vitest'
 import { describeWriteError, FROZEN_WRITE_MESSAGE, refreshAfterRefusal, refusalHint, refusalMessage, RELOAD_WRITE_MESSAGE, USE_RPC_WRITE_MESSAGE } from './writeRefusals'
@@ -66,3 +67,18 @@ describe('refreshAfterRefusal', () => {
     expect(invalidateQueries).not.toHaveBeenCalled()
   })
 })
+
+// review 167 S1: a payment refused because of a freeze says what to do, not that expenses can't change
+describe('a freeze refusing a payment or a carried balance', () => {
+  const server = (message: string) => ({ code: 'P0001', hint: 'frozen', message })
+  it.each([
+    ['Balances are frozen, so the payments are the ones listed in Settle up. Mark one of those as paid, or ask an organiser to unfreeze.', 'Balances are frozen, so the payments are the ones listed in Settle up. Mark one of those as paid, or ask an organiser to unfreeze.'],
+    ['Balances are frozen, so balances carried over from other trips cannot change. Unfreeze them first.', "Balances are frozen, so balances from other trips can't change. An organiser can unfreeze them in Settle up."],
+    ['Balances are frozen, so the trip currency cannot change. Unfreeze them first.', "Balances are frozen, so the trip currency can't change. An organiser can unfreeze them in Settle up."],
+  ])('%s', (from, said) => {
+    expect(refusalMessage(server(from))).toBe(said)
+    expect(friendlyMessage(server(from))).toBe(said)
+    expect(describeWriteError(server(from))).toBe(said)
+  })
+})
+

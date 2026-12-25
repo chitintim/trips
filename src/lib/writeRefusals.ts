@@ -16,6 +16,14 @@ export const FROZEN_WRITE_MESSAGE =
 export const RELOAD_WRITE_MESSAGE = 'This copy of the app is out of date. Reload the page, then try again.'
 export const USE_RPC_WRITE_MESSAGE = 'Freeze and unfreeze balances from Settle up. If you are already there, reload the app and try again.'
 
+/** A freeze also refuses payments and carried balances; the database's sentence says which, and each is told what to do (review 167 S1). */
+export const FROZEN_PAYMENT_MESSAGE = 'Balances are frozen, so the payments are the ones listed in Settle up. Mark one of those as paid, or ask an organiser to unfreeze.'
+const FROZEN_BY_WORDS: Array<[RegExp, string]> = [
+  [/payments are the ones listed/i, FROZEN_PAYMENT_MESSAGE],
+  [/carried over from other trips/i, "Balances are frozen, so balances from other trips can't change. An organiser can unfreeze them in Settle up."],
+  [/trip currency cannot change/i, "Balances are frozen, so the trip currency can't change. An organiser can unfreeze them in Settle up."],
+]
+
 const BY_HINT: Record<string, string> = {
   frozen: FROZEN_WRITE_MESSAGE,
   reload: RELOAD_WRITE_MESSAGE,
@@ -33,7 +41,13 @@ export function refusalHint(err: unknown): RefusalHint | null {
 /** The plain message for a phase-4 refusal, or null when the error is not one. */
 export function refusalMessage(err: unknown): string | null {
   const hint = refusalHint(err)
-  return hint ? BY_HINT[hint] : null
+  if (!hint) return null
+  const own = (err as { message?: unknown }).message
+  if (hint === 'frozen' && typeof own === 'string') {
+    const said = FROZEN_BY_WORDS.find(([words]) => words.test(own))
+    if (said) return said[1]
+  }
+  return BY_HINT[hint]
 }
 
 /** A readable message from whatever was thrown: a refusal's plain message first, then the shared failure words. Never the machine's own. */

@@ -363,7 +363,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   // frozen: money that came after the list was made is in no listed amount (review 166 M1)
   const later = input.frozen && !held ? receivedUnlisted(settlements, currentUserId, baseCurrency) : []
   const listedPayees = settlements.filter((s) => s.from_user_id === currentUserId && s.status === 'suggested').map((s) => s.to_user_id)
-  const youPay = listedPayees.length > 0 && payOnHold(settlements, currentUserId, baseCurrency) === 0
+  const youPay = listedPayees.length > 0 && payOnHold({ expenses, settlements, participantIds: participantUserIds, baseCurrency, carryovers, frozen: input.frozen }, currentUserId) === 0
   const unlisted = later.length > 0 ? notListedSentence(later.map((s) => ({ personId: s.from_user_id, name: nameOf(s.from_user_id), minor: toMinorUnits(s.amount, baseCurrency) })), baseCurrency, youPay) : null
   const said = { text: words.headline, why: words.why, next: words.next, ...(words.check ? { check: words.check } : {}), ...(unlisted ? { unlisted } : {}) }
 

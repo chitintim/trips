@@ -11,7 +11,7 @@ import { useSettlements } from './useSettlements'
 import { useCarriedBalances } from './useCarriedBalances'
 import { useTimeline } from './useTimeline'
 import { useBookings } from './useBookings'
-import { heldPayers, positions, type PositionInput } from '../money/position'
+import { heldPayers, payOnHold, positions, type PositionInput } from '../money/position'
 import { fromMinorUnits } from '../money'
 import { isTripFinished } from '../answers/answers'
 import { computeWaitingOn } from '../todos/computeTodos'
@@ -49,15 +49,16 @@ export function moneyForTodos(
   settlements: PositionInput['settlements'],
   carryovers: PositionInput['carryovers'],
   now: Date = new Date()
-): { balances?: Record<string, number>; held?: string[] } {
+): { balances?: Record<string, number>; held?: string[]; onHold?: Record<string, number> } {
   const finished = isTripFinished(trip, now)
   const frozen = trip.settlement_snapshot != null
   if (!finished && !frozen) return {}
   const base = trip.base_currency
   const input = { expenses, settlements, participantIds, baseCurrency: base, carryovers, frozen }
   const held = [...heldPayers(input)]
-  if (!finished) return { held }
-  return { held, balances: Object.fromEntries([...positions(input)].map(([id, minor]) => [id, fromMinorUnits(minor, base)])) }
+  const onHold = Object.fromEntries([...positions(input).keys()].map((id) => [id, payOnHold(input, id)]).filter(([, count]) => count !== 0))
+  if (!finished) return { held, onHold }
+  return { held, onHold, balances: Object.fromEntries([...positions(input)].map(([id, minor]) => [id, fromMinorUnits(minor, base)])) }
 }
 
 /** Whether the engine reads who is held, and so money: while balances are frozen or the trip is finished (`moneyForTodos`). */
@@ -69,7 +70,7 @@ export const todosReadMoney = (trip: Parameters<typeof isTripFinished>[0] & { se
  * (a snapshot built from partial data would show a wrong count). `money` is what `moneyForTodos` answered: empty where the engine reads none,
  * and missing while it cannot be told, which is never "nobody is held" (review 171 M1).
  */
-export function assembleSnapshot(inputs: Loaded<Required<Omit<TripSnapshot, 'passes' | 'passesAvailable' | 'balances' | 'held'>>> & { money: ReturnType<typeof moneyForTodos> | undefined; passes?: TripSnapshot['passes']; passesAvailable?: boolean }): TripSnapshot | null {
+export function assembleSnapshot(inputs: Loaded<Required<Omit<TripSnapshot, 'passes' | 'passesAvailable' | 'balances' | 'held' | 'onHold'>>> & { money: ReturnType<typeof moneyForTodos> | undefined; passes?: TripSnapshot['passes']; passesAvailable?: boolean }): TripSnapshot | null {
   const { trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, travelEvents, bookings, money, passes, passesAvailable } = inputs
   if (!trip || !participants || !allParticipants || !sections || !votes || !actions || !checklists || !expenses || !settlements || !travelEvents || !bookings || !money) return null
   return { trip, participants, allParticipants, sections, votes, passes, passesAvailable, actions, checklists, expenses, settlements, ...money, travelEvents, bookings }

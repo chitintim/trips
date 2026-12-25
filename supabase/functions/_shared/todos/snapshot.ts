@@ -35,7 +35,7 @@ import type {
 import type { AnswerPass } from '../answers/answers.ts'
 import { isTripFinished } from '../answers/answers.ts'
 import type { ExpenseWithDetails, Settlement, SettlementCarryover } from '../money/balanceTypes.ts'
-import { heldPayers, positions, type PositionInput } from '../money/position.ts'
+import { heldPayers, payOnHold, positions, type PositionInput } from '../money/position.ts'
 import { fromMinorUnits } from '../money/minorUnits.ts'
 import { readAll, readAllIn, withRange } from './pagedReads.ts'
 
@@ -283,6 +283,12 @@ const moneyInput = (data: SnapshotData): PositionInput => ({
 /** Who is asked to pay nothing, because they owe only through money not yet confirmed (`heldPayers`): the to-dos, the emails and the assistant all ask here. */
 export const snapshotHeld = (data: SnapshotData): Set<string> => heldPayers(moneyInput(data))
 
+/** Is this person's pay-ask on hold over payments that look the same (`payOnHold`)? How many look the same; 0 = not. */
+export const snapshotOnHold = (data: SnapshotData, userId: string): number => payOnHold(moneyInput(data), userId)
+
+/** Everybody on hold, as the to-do engine takes it. */
+const snapshotHolds = (data: SnapshotData): Record<string, number> => Object.fromEntries([...positions(moneyInput(data)).keys()].map((id) => [id, snapshotOnHold(data, id)]).filter(([, count]) => count !== 0))
+
 /** Each person's position in base-currency major units (negative = owes), only on Finished trips, like the client. */
 export function snapshotBalances(data: SnapshotData, now: Date): Record<string, number> | undefined {
   if (!isTripFinished(data.trip, now)) return undefined
@@ -308,6 +314,7 @@ export function assembleTripSnapshot(data: SnapshotData, now: Date = new Date())
     settlements: data.settlements as unknown as SnapshotSettlement[],
     balances: snapshotBalances(data, now),
     held: data.trip.settlement_snapshot != null || isTripFinished(data.trip, now) ? [...snapshotHeld(data)] : undefined,
+    onHold: data.trip.settlement_snapshot != null || isTripFinished(data.trip, now) ? snapshotHolds(data) : undefined,
     travelEvents: data.timeline,
     bookings: data.bookings,
   }

@@ -6,10 +6,10 @@
 // somebody reported, so the receiver is still asked to confirm it.
 import { isSentRow } from './send.ts'
 import { confirmPaymentDescription, lookAlikePaymentDescription, payDescription } from './chaseCopy.ts'
-import { findDuplicatePayments, payOnHold, receivedListed, receivedUnlisted } from '../_shared/money/position.ts'
+import { findDuplicatePayments, receivedListed, receivedUnlisted } from '../_shared/money/position.ts'
 import { countingSentence, notListedSentence } from '../_shared/money/positionWords.ts'
 import { toMinorUnits } from '../_shared/money/minorUnits.ts'
-import { fetchSnapshotData, snapshotHeld } from '../_shared/todos/snapshot.ts'
+import { fetchSnapshotData, snapshotHeld, snapshotOnHold, type SnapshotData } from '../_shared/todos/snapshot.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { makeItem, type CollectCtx } from './collectChase.ts'
 import { firstNameOf, readInWithFallback, readWithFallback } from './loaders.ts'
@@ -76,9 +76,11 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
   let held: Set<string> | null = new Set()
   // and where money was sent to them that is not yet confirmed, their reminder says whether the listed amounts count it or it came after the list
   let waitingRows: SettlementRow[] = []
+  let money: SnapshotData | null = null
   if (settlements.some((s) => s.status === 'suggested')) {
     const data = await fetchSnapshotData(db, trip.id)
     held = data ? snapshotHeld(data) : null
+    money = data
     waitingRows = (data?.settlements ?? []) as unknown as SettlementRow[]
   }
 
@@ -96,7 +98,7 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
       const waiting = (r: SettlementRow) => ({ personId: r.from_user_id, name: nameById.get(r.from_user_id) ?? 'someone', minor: toMinorUnits(Number(r.amount), base) })
       const inList = receivedListed(waitingRows, chase.userId, base)
       const later = receivedUnlisted(waitingRows, chase.userId, base)
-      const footnote = [...(inList.length > 0 ? [countingSentence(inList.map(waiting), base)] : []), ...(later.length > 0 ? [notListedSentence(later.map(waiting), base, payOnHold(waitingRows, chase.userId, base) === 0)] : [])].join(' ')
+      const footnote = [...(inList.length > 0 ? [countingSentence(inList.map(waiting), base)] : []), ...(later.length > 0 ? [notListedSentence(later.map(waiting), base, !(money && snapshotOnHold(money, chase.userId)))] : [])].join(' ')
       const item = makeItem(trip, chase.userId, 'unpaid_settlement', 'settlement', s.id, payDescription(trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Pay ${nameById.get(s.to_user_id) ?? 'your share'} to settle up`,
       })

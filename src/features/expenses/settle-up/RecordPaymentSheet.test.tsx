@@ -19,7 +19,7 @@ vi.mock('../../../lib/queries/useTrip', () => ({
 // what the sheet reads to fill itself in: nothing suggested here (the filling in has its own browser tests)
 const h = vi.hoisted(() => ({ expenses: { expenses: [] as unknown[] }, settlements: [] as unknown[], carryovers: [] as unknown[] | undefined, carriedLoading: false }))
 vi.mock('../../../lib/queries/useExpenses', async (real) => ({ ...(await real<object>()), useExpenses: () => ({ data: h.expenses }) }))
-vi.mock('../../../lib/queries/useSettlements', async (real) => ({ ...(await real<object>()), useSettlements: () => ({ data: h.settlements }), useSettlementCarryovers: () => ({ data: h.carryovers, isLoading: h.carriedLoading }) }))
+vi.mock('../../../lib/queries/useSettlements', async (real) => ({ ...(await real<object>()), useSettlements: () => ({ data: h.settlements }), useSettlementCarryovers: () => ({ data: h.carryovers, isLoading: h.carriedLoading, isError: h.carryovers === undefined && !h.carriedLoading }) }))
 
 // whom they pay and how is Settle up's concern; here only the writes may take a queued rpc answer
 vi.mock('./pay/usePayees', async (real) => ({ ...(await real<object>()), usePayees: () => ({ data: {} }) }))
@@ -360,5 +360,37 @@ describe('while the balances carried from other trips are being read', () => {
     second.rerender(sheet())
     await waitFor(() => expect(amount()).toBe('20.00'))
     Object.assign(h, { expenses: { expenses: [] }, carryovers: [] })
+  })
+
+  // review 171 M1: whether they may be asked to pay is not known without the carried balances
+  it('with the carried balances unreadable, "I paid" cannot be recorded and says so; money received still can', async () => {
+    h.carryovers = undefined
+    try {
+      ui()
+      fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+      fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '3' } })
+      expect(screen.getByText("Couldn't load the balances from other trips")).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /^Record/ })).toBeNull()
+      fireEvent.click(screen.getByText('They paid me'))
+      expect(screen.getByRole('button', { name: /^Record/ })).toBeTruthy()
+    } finally {
+      h.carryovers = []
+    }
+  })
+
+  it('while they are being read, "I paid" is busy and a tap writes nothing', () => {
+    h.carryovers = undefined
+    h.carriedLoading = true
+    try {
+      ui()
+      fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+      fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '3' } })
+      fireEvent.click(screen.getByRole('button', { name: /Record that I paid Sam/ }))
+      expect(supabaseMock.rpc).not.toHaveBeenCalled()
+    } finally {
+      h.carryovers = []
+      h.carriedLoading = false
+    }
   })
 })

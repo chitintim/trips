@@ -79,35 +79,55 @@ test('a row of the kept-on-phone list shows that it opens', async ({ page, mock,
   await context.setOffline(false)
 })
 
-/** Names the focused control of the page when it is wholly under the trip header. */
+/** Says what has the focus in the page, and names it when any part of it is under the trip header. */
 const underHeader = (page: Page) =>
   page.evaluate(() => {
     const el = document.activeElement as HTMLElement | null
     if (!el || !el.closest('main')) return null
-    const box = el.getBoundingClientRect()
+    const top = el.getBoundingClientRect().top
     const header = [...document.querySelectorAll<HTMLElement>('header')].find((h) => getComputedStyle(h).position === 'sticky')
     const bottom = header?.getBoundingClientRect().bottom ?? 0
-    return box.bottom <= bottom + 1 ? (el.textContent ?? el.tagName).trim().slice(0, 40) : null
+    return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40), under: top < bottom - 1 ? `top ${Math.round(top)}, header ends ${Math.round(bottom)}` : null }
   })
 
-test('going back with Shift+Tab never leaves the focused control under the trip header', async ({ page, mock }) => {
-  await page.setViewportSize({ width: 390, height: 700 })
-  await japow(page, mock, `/${D.japow}/money`)
-  await expect(page.getByRole('button', { name: 'How this adds up' })).toBeVisible()
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+/** Walks back up the page from its last control with the keyboard, and says what was reached and what was under the trip header. */
+async function walkBack(page: Page) {
+  await page.mouse.wheel(0, 8000).catch(() => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)))
   await page.waitForTimeout(300)
-  // start at the last control of the page and walk back to the top
   await page.locator('main button:visible, main a:visible').last().focus()
-  const hidden: string[] = []
+  const reached: string[] = []
+  const covered: string[] = []
   await tabThrough(page, {
-    presses: 40,
-    atLeast: 10,
+    presses: 45,
+    atLeast: 6,
     back: true,
     within: 'main',
     look: async () => {
-      const under = await whatStaysWrong(page, () => underHeader(page))
-      if (under) hidden.push(under)
+      const under = await whatStaysWrong(page, async () => {
+        const at = await underHeader(page)
+        return at?.under ? `${at.name}: ${at.under}` : null
+      })
+      if (under) covered.push(under)
+      const at = await underHeader(page)
+      if (at) reached.push(at.name)
     },
   })
-  expect(hidden).toEqual([])
-})
+  return { reached, covered }
+}
+
+for (const [screen, path, wanted] of [
+  ['Money', 'money', 'Find an expense'],
+  ['Today', '', null],
+  ['People', 'people', null],
+  ['Plan', 'plan', null],
+] as const) {
+  test(`going back with the keyboard never leaves the focused control under the trip header: ${screen}`, async ({ page, mock }) => {
+    await page.setViewportSize({ width: 390, height: 700 })
+    await japow(page, mock, `/${D.japow}/${path}`)
+    await expect(page.locator('main button:visible').first()).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    const { reached, covered } = await walkBack(page)
+    if (wanted) expect(reached).toContain(wanted)
+    expect(covered).toEqual([])
+  })
+}

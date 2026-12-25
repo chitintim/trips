@@ -6,8 +6,8 @@
 // somebody reported, so the receiver is still asked to confirm it.
 import { isSentRow } from './send.ts'
 import { confirmPaymentDescription, lookAlikePaymentDescription, payDescription } from './chaseCopy.ts'
-import { findDuplicatePayments, receivedUnlisted } from '../_shared/money/position.ts'
-import { notListedSentence } from '../_shared/money/positionWords.ts'
+import { findDuplicatePayments, receivedListed, receivedUnlisted } from '../_shared/money/position.ts'
+import { countingSentence, notListedSentence } from '../_shared/money/positionWords.ts'
 import { toMinorUnits } from '../_shared/money/minorUnits.ts'
 import { fetchSnapshotData, snapshotHeld } from '../_shared/todos/snapshot.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
@@ -74,7 +74,7 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
 
   // Nobody is chased to pay who owes only because of money not yet confirmed (the rule Settle up offers by). Where that cannot be read, nobody is.
   let held: Set<string> | null = new Set()
-  // and where money was sent to them after the list was made, their reminder says it is not in the list
+  // and where money was sent to them that is not yet confirmed, their reminder says whether the listed amounts count it or it came after the list
   let waitingRows: SettlementRow[] = []
   if (settlements.some((s) => s.status === 'suggested')) {
     const data = await fetchSnapshotData(db, trip.id)
@@ -90,13 +90,17 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
     const currency = s.currency ?? trip.base_currency ?? 'GBP'
     if (chase.kind === 'unpaid_settlement') {
       if (!held || held.has(chase.userId)) continue
-      // The amount is the listed one, so nothing says it counts anything: money sent to them after the list was made is said once in their email.
+      // Money sent to them before the list was made is in the listed amounts and said to be counted; money sent after it is said not to be listed.
+      // Either is said once in their email.
       const base = trip.base_currency ?? 'GBP'
+      const waiting = (r: SettlementRow) => ({ personId: r.from_user_id, name: nameById.get(r.from_user_id) ?? 'someone', minor: toMinorUnits(Number(r.amount), base) })
+      const inList = receivedListed(waitingRows, chase.userId, base)
       const later = receivedUnlisted(waitingRows, chase.userId, base)
+      const footnote = [...(inList.length > 0 ? [countingSentence(inList.map(waiting), base)] : []), ...(later.length > 0 ? [notListedSentence(later.map(waiting), base)] : [])].join(' ')
       const item = makeItem(trip, chase.userId, 'unpaid_settlement', 'settlement', s.id, payDescription(trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Pay ${nameById.get(s.to_user_id) ?? 'your share'} to settle up`,
       })
-      if (later.length > 0) item.footnote = notListedSentence(later.map((r) => ({ personId: r.from_user_id, name: nameById.get(r.from_user_id) ?? 'someone', minor: toMinorUnits(Number(r.amount), base) })), base)
+      if (footnote) item.footnote = footnote
       out.push(item)
     } else {
       const group = lookAlikes.get(s.id)

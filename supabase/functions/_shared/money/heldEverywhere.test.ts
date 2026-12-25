@@ -64,7 +64,8 @@ for (const c of held.cases as Any[]) {
   })
 }
 
-// review 166 M1: beside a listed amount nothing says it counts money; money sent after the list is said once in the email, however many payments are listed
+// review 166 M1 and 170 S1: the email says it is "counting" money exactly where the listed amount was computed with it (sent before the list); money sent
+// after the list is said not to be in it. Either once, however many payments are listed.
 for (const [when, at] of [['before', '2026-08-01T00:00:00Z'], ['after', '2026-08-05T00:00:00Z']] as const) {
   Deno.test(`the reminder email of a real debtor, money sent to them ${when} the list was made`, async () => {
     const c = (held.cases as Any[]).find((x) => x.name === 'a debt that stood before the waiting money')
@@ -80,8 +81,9 @@ for (const [when, at] of [['before', '2026-08-01T00:00:00Z'], ['after', '2026-08
     })
     await w.run()
     const sent = JSON.stringify(w.sender)
-    assert(!sent.includes('Counting'), sent.slice(0, 2000))
+    assert(!sent.includes('Counting') === (when === 'after'), sent.slice(0, 2000))
     const text = (w.sender as Any).sent[0].text as string
     assertEquals(text.split("olivia says they sent you £40.00. That isn't in the list of payments.").length - 1, when === 'after' ? 1 : 0, text)
+    assertEquals(text.split('Counting the £40.00 olivia says they sent you. Check that in Money before you pay.').length - 1, when === 'before' ? 1 : 0, text)
   })
 }

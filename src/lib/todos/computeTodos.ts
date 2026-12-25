@@ -18,7 +18,7 @@
  * deep link, and src/lib/answers/answers.ts for "has this person answered".
  */
 import { toMinorUnits } from '../money/minorUnits'
-import { findDuplicatePayments, receivedUnlisted, receivedWaiting } from '../money/position'
+import { findDuplicatePayments, receivedListed, receivedUnlisted, receivedWaiting } from '../money/position'
 import { countingSentence, notListedSentence } from '../money/positionWords'
 import { tripToday, tripZone } from '../time/tripToday'
 import { addDays, diffDays, isOverdue } from '../time/ymd'
@@ -365,10 +365,10 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // balances are frozen (freezing creates them; unfreezing leaves them stale),
   // so an unfrozen trip never produces per-payment "Pay" rows. Somebody who owes only because of money not yet confirmed is asked for nothing.
   const held = ctx.held.has(userId)
-  // Money they have not confirmed is counted only in a figure that is their position; a listed amount stands as it was listed, and money sent
-  // after the list is said once, under the first of them.
+  // Money they have not confirmed is said to be counted only where the amount was computed with it: a figure that is their position, or a listed
+  // amount for money sent before the list. Money sent after the list is said not to be in it. Each once, under the first listed payment.
   const counting = countingFor(ctx, userId)
-  const unlisted = unlistedFor(ctx, userId)
+  const underList = [countingSentenceFor(ctx, receivedListed(settlements, userId, trip.base_currency)), unlistedFor(ctx, userId)].filter(Boolean).join(' ')
   const suggestedFromMe = ctx.frozen && !held ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
   for (const [i, st] of suggestedFromMe.entries()) {
     out.push(
@@ -376,7 +376,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
         kind: 'pay',
         entityId: st.id,
         title: payTitle(nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
-        ...(unlisted && i === 0 ? { subtitle: unlisted } : {}),
+        ...(underList && i === 0 ? { subtitle: underList } : {}),
         due: null,
         link: DEEP_LINKS.payment(st.id),
       })
@@ -521,10 +521,14 @@ function settleOwed(ctx: Ctx, userId: string): number {
   return -(ctx.s.balances?.[userId] ?? 0)
 }
 
-/** `countingSentence` for `userId`, when money they have not confirmed is inside their figure. */
+/** `countingSentence` for `userId`, when money they have not confirmed is inside their position. */
 function countingFor(ctx: Ctx, userId: string): string | undefined {
+  return countingSentenceFor(ctx, receivedWaiting(ctx.s.settlements, userId, ctx.s.trip.base_currency))
+}
+
+/** `countingSentence` over `received`, money not yet confirmed that is inside the figure it is said under. */
+function countingSentenceFor(ctx: Ctx, received: ReturnType<typeof receivedWaiting<SnapshotSettlement>>): string | undefined {
   const base = ctx.s.trip.base_currency
-  const received = receivedWaiting(ctx.s.settlements, userId, base)
   if (received.length === 0) return undefined
   return countingSentence(
     received.map((s) => ({ personId: s.from_user_id, name: nameOf(ctx, s.from_user_id), minor: toMinorUnits(s.amount, base) })),

@@ -18,7 +18,7 @@ export function Section({ title, count, action, level = 2, id, className = '', c
   const headingId = useId()
   const Heading = level === 2 ? 'h2' : 'h3'
   return (
-    <section id={id} aria-labelledby={headingId} className={`scroll-mt-[calc(var(--header-h,0px)+var(--subheader-h,0px)+8px)] ${className}`.trim()}>
+    <section id={id} aria-labelledby={headingId} className={`scroll-mt-[calc(var(--subheader-h,0px)+8px)] ${className}`.trim()}>
       {/* A button in the heading stands clear of whatever can be tapped just under it. */}
       {/* Where the two do not fit side by side (large text on a narrow phone) the button goes under the heading. */}
       <div className={`flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2 ${action ? 'mb-2' : ''}`}>

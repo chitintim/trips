@@ -265,6 +265,12 @@ function TripDetailScreen() {
   const [headerRef, headerHeight] = useElementHeight()
   // Large text can make the header a large part of the window: past a quarter it scrolls away, and nothing sticks under it.
   const headerSticks = stuckHeader(headerHeight, useWindowHeight()) > 0 || headerHeight === 0
+  // The same height for the document, which is what scrolls, so that nothing is scrolled to under the header (index.css). Not `--header-h`: sheets would inherit that.
+  useEffect(() => {
+    const root = document.documentElement.style
+    root.setProperty('--scroll-header-h', `${headerSticks ? headerHeight : 0}px`)
+    return () => void root.removeProperty('--scroll-header-h')
+  }, [headerSticks, headerHeight])
   const savedAt = useSavedCopyAt()
   const online = useOnline()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -526,7 +532,7 @@ function TripDetailScreen() {
     const attempt = () => {
       const el = document.getElementById(YOUR_TODOS_ANCHOR_ID)
       if (el) {
-        el.style.scrollMarginTop = 'calc(var(--header-h, 0px) + 8px)'
+        el.style.scrollMarginTop = '8px'
         const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
         // Brief highlight so the link gives feedback even when already in view or empty.

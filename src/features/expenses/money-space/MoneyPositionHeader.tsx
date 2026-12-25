@@ -4,6 +4,7 @@ import { useTrips } from '../../../lib/queries/useTrip'
 import { Banner, Button, Card, Disclosure, Icon, Modal, Note, Row, UserAvatar } from '../../../components/ui'
 import { MetaText } from '../../../components/ui/MetaText'
 import { SumRows } from '../components/SumRows'
+import { SAVING_PAYMENT } from '../../../lib/queries/moneySaving'
 import { heldPayers } from '../settle-up/heldPayments'
 import { pairAmount } from '../../../lib/money/positionWords'
 import { firstNames } from '../settle-up/firstNames'
@@ -40,6 +41,8 @@ export interface MoneyPositionHeaderProps {
   /** Settle-up STATE card affordance (plan §4 #4) — only meaningful when there's actually something to settle. */
   onSettleUp: () => void
   /** "Record a payment" (any time, no freeze needed): opens the record sheet. Without it the button falls back to opening Settle up; null = no button (the database would refuse it). */
+  /** A payment is being recorded: "Record a payment" waits (`useSavingPayment`). */
+  saving?: boolean
   onRecordPayment?: (() => void) | null
   /** The "recorded twice" hint: open Settle up scrolled to the duplicate-payments notice. */
   onSeeDuplicates?: () => void
@@ -130,6 +133,7 @@ function PositionCard({
   inputsSettled = true,
   onSettleUp,
   onRecordPayment,
+  saving = false,
   onSeeDuplicates,
   onSeeMyBreakdown,
   settleIsSecondary = false,
@@ -288,8 +292,9 @@ function PositionCard({
               Settle up
             </Button>
             {canRecord && (
-              <Button write variant="quiet" className="max-w-full flex-auto" onClick={onRecordPayment ?? onSettleUp}>
+              <Button write variant="quiet" className="max-w-full flex-auto" isLoading={saving} onClick={onRecordPayment ?? onSettleUp}>
                 Record a payment
+                {saving && <span className="sr-only"> {SAVING_PAYMENT}</span>}
               </Button>
             )}
           </div>
@@ -319,7 +324,7 @@ function PositionCard({
         )}
         {hasSum && <Row title="How this adds up" onClick={() => setSumOpen(true)} aria-haspopup="dialog" />}
         {openRow && <Row title="Open Settle up" meta="Statement, past payments and export" onClick={onSettleUp} />}
-        {square && canRecord && <Row write title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
+        {square && canRecord && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={onRecordPayment ?? onSettleUp} />}
       </div>
 
       <Modal isOpen={sumOpen} onClose={() => setSumOpen(false)} title="How this adds up" size="md">

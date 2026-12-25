@@ -76,6 +76,7 @@ import type { Blocked } from '../../../components/ui/blocked'
 import { PaymentDetailsSheet } from './PaymentDetailsSheet'
 import { MarkPaidSheet } from './MarkPaidSheet'
 import { RecordPaymentSheet } from './RecordPaymentSheet'
+import { SAVING_PAYMENT, useSavingPayment } from '../../../lib/queries/moneySaving'
 import { StatementSheet } from './statement/StatementSheet'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { PayOptions } from './pay/PayOptions'
@@ -248,6 +249,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     () => computeBalances(expenses, settlements, people.map((p) => p.userId), trip.base_currency, carryovers).expensesMissingRate.length,
     [expenses, settlements, people, trip.base_currency, carryovers]
   )
+  const saving = useSavingPayment(trip.id)
   const freezeBlockedByMissingRates = missingRateCount > 0
   const legacySnapshot = useMemo(() => readLegacySnapshot(trip.settlement_snapshot), [trip.settlement_snapshot])
 
@@ -900,8 +902,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {/* Directly under what you owe, before the suggested payments, so it is on the first screen. */}
       {primary === 'record' && (
-        <Button write fullWidth onClick={() => setRecordOpen(true)}>
+        <Button write fullWidth isLoading={saving} onClick={() => setRecordOpen(true)}>
           Record a payment
+          {saving && <span className="sr-only"> {SAVING_PAYMENT}</span>}
         </Button>
       )}
 
@@ -1028,6 +1031,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                   suggested={mySuggested}
                   context={context}
                   onPaid={canSayPaid ? sayPaid : null}
+                  saving={saving}
                   filled={primary === 'paid_this'}
                   remindBlocked={remindBlocked}
                   onRemind={archived ? undefined : (t) => remind(t.from, t.amount, trip.base_currency)}
@@ -1087,7 +1091,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       <Card noPadding>
         {openPayments.length > 0 && <Row title="Copy who pays whom" onClick={copyWhoPaysWhom} aria-haspopup="dialog" />}
-        {!moneyLocked && !settleOff && primary !== 'record' && <Row write title="Record a payment" onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
+        {!moneyLocked && !settleOff && primary !== 'record' && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
         {user && <Row title="My statement" onClick={() => setStatementOpen(true)} aria-haspopup="dialog" />}
         <Row
           title="My payment details"

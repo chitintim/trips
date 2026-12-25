@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 import { Badge, Banner, Button, Row, UserAvatar } from '../../../../components/ui'
 import { deviceZone, formatDateTime, formatInstantDay } from '../../../../lib/time'
 import { toMinorUnits } from '../../../../lib/money/minorUnits'
-import { isRecordedByHand } from '../../../../lib/queries/useRecordPayment'
+import { isBeingSaved, isRecordedByHand } from '../../../../lib/queries/useRecordPayment'
 import type { Settlement } from '../../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../../lib/queries/useTrip'
 import type { ActivityFeedEntry } from '../../../../lib/queries/useActivityFeed'
@@ -73,7 +73,9 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   const day = (iso: string) => formatInstantDay(iso, deviceZone(), { year: true })
   const paidDate = formatInstantDay(s.settled_at, deviceZone(), { year: true })
   const mismatchAmount = c.mismatches.get(s.id)
-  const behalfActions = onBehalfActions(s, { canManageTrip: c.canManageTrip, viewerId: c.viewerId, receiverName: toName })
+  // shown before the database has answered: there is nothing to act on yet
+  const saving = isBeingSaved(s)
+  const behalfActions = saving ? [] : onBehalfActions(s, { canManageTrip: c.canManageTrip, viewerId: c.viewerId, receiverName: toName })
   const rec = c.onBehalfRecords.get(s.id)
   const behalfLabel = onBehalfLabel(s, rec, rec?.actorId ? (c.nameById[rec.actorId] ?? 'an organiser') : 'an organiser', toName, day)
   const dView = disputeView(
@@ -127,7 +129,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
           Confirm received
         </Button>
       )}
-      <DisputeActions
+      {!saving && <DisputeActions
         tripId={c.tripId}
         settlementId={s.id}
         payerName={fromName}
@@ -136,8 +138,8 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         recordedOnBehalf={s.status === 'marked_paid' && rec?.toStatus === 'marked_paid'}
         recordedByHand={isRecordedByHand(s)}
         sentByViewer={fromMe}
-      />
-      {isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (s.created_by === c.viewerId || c.canManageTrip) && (
+      />}
+      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (s.created_by === c.viewerId || c.canManageTrip) && (
         <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
       )}
       {noticeLines.map((line) => (
@@ -158,7 +160,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </Button>
       )}
       {!held && !c.archived && reminder?.line && <p className="text-meta text-[var(--text-secondary)]">{reminder.line}</p>}
-      {!held && fromMe && s.status !== 'confirmed' && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, s.status === 'suggested')}
+      {!held && !saving && fromMe && s.status !== 'confirmed' && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, s.status === 'suggested')}
     </>
   )
 

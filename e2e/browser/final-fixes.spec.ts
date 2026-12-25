@@ -4,6 +4,7 @@ import { test, expect } from '../support/test'
 import { sessionFor, type MockBackend } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
 import { pinDate } from '../support/clock'
+import { tabThrough, whatStaysWrong } from '../support/keyboard'
 import { D, NOW, P, makeDesignDb } from '../support/fixtures/design/db'
 
 async function japow(page: Page, mock: MockBackend, path: string, clock = NOW) {
@@ -78,27 +79,35 @@ test('a row of the kept-on-phone list shows that it opens', async ({ page, mock,
   await context.setOffline(false)
 })
 
-test('going back with Shift+Tab never leaves the focused control under the trip header', async ({ page, mock, browserName }) => {
-  test.skip(browserName === 'webkit', 'WebKit on a phone does not move focus with Tab')
+/** Names the focused control of the page when it is wholly under the trip header. */
+const underHeader = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null
+    if (!el || !el.closest('main')) return null
+    const box = el.getBoundingClientRect()
+    const header = [...document.querySelectorAll<HTMLElement>('header')].find((h) => getComputedStyle(h).position === 'sticky')
+    const bottom = header?.getBoundingClientRect().bottom ?? 0
+    return box.bottom <= bottom + 1 ? (el.textContent ?? el.tagName).trim().slice(0, 40) : null
+  })
+
+test('going back with Shift+Tab never leaves the focused control under the trip header', async ({ page, mock }) => {
   await page.setViewportSize({ width: 390, height: 700 })
   await japow(page, mock, `/${D.japow}/money`)
   await expect(page.getByRole('button', { name: 'How this adds up' })).toBeVisible()
-  await page.mouse.wheel(0, 4000)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await page.waitForTimeout(300)
   // start at the last control of the page and walk back to the top
   await page.locator('main button:visible, main a:visible').last().focus()
   const hidden: string[] = []
-  for (let i = 0; i < 40; i++) {
-    await page.keyboard.press('Shift+Tab')
-    const under = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null
-      if (!el || !el.closest('main')) return null
-      const box = el.getBoundingClientRect()
-      const header = [...document.querySelectorAll<HTMLElement>('header')].find((h) => getComputedStyle(h).position === 'sticky')
-      const bottom = header?.getBoundingClientRect().bottom ?? 0
-      return box.bottom <= bottom + 1 ? (el.textContent ?? el.tagName).trim().slice(0, 40) : null
-    })
-    if (under) hidden.push(under)
-  }
+  await tabThrough(page, {
+    presses: 40,
+    atLeast: 10,
+    back: true,
+    within: 'main',
+    look: async () => {
+      const under = await whatStaysWrong(page, () => underHeader(page))
+      if (under) hidden.push(under)
+    },
+  })
   expect(hidden).toEqual([])
 })

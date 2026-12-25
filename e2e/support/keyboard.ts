@@ -5,7 +5,8 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 
-export const tabKey = (page: Page) => (page.context().browser()!.browserType().name() === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab')
+export const tabKey = (page: Page, back = false) =>
+  `${page.context().browser()!.browserType().name() === 'webkit' && process.platform === 'darwin' ? 'Alt+' : ''}${back ? 'Shift+' : ''}Tab`
 
 /**
  * Waits for the page to come to rest around what has the focus. WebKit scrolls to what takes the focus on a later turn of the page, so a look made
@@ -25,9 +26,9 @@ export const atRest = (page: Page) =>
     }
   })
 
-/** One press of Tab, and the page at rest after it. */
-export async function pressTab(page: Page) {
-  await page.keyboard.press(tabKey(page))
+/** One press of Tab (of Shift+Tab with `back`), and the page at rest after it. */
+export async function pressTab(page: Page, back = false) {
+  await page.keyboard.press(tabKey(page, back))
   await atRest(page)
 }
 
@@ -51,10 +52,10 @@ const stop = (page: Page, within: string | null) =>
  * Presses Tab up to `presses` times, calls `look` at each control reached, and fails unless the focus got to at least `atLeast` different controls.
  * `within` counts only controls inside that selector. `oneRound` ends at the first control that comes round again.
  */
-export async function tabThrough(page: Page, { presses, atLeast, within = null, oneRound = false, look }: { presses: number; atLeast: number; within?: string | null; oneRound?: boolean; look?: (press: number) => Promise<void> }) {
+export async function tabThrough(page: Page, { presses, atLeast, within = null, oneRound = false, back = false, look }: { presses: number; atLeast: number; within?: string | null; oneRound?: boolean; back?: boolean; look?: (press: number) => Promise<void> }) {
   const reached = new Set<number>()
   for (let i = 0; i < presses; i++) {
-    await pressTab(page)
+    await pressTab(page, back)
     const at = await stop(page, within)
     if (at && oneRound && reached.has(at)) break
     if (at) reached.add(at)

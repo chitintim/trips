@@ -203,6 +203,85 @@ for (let it = 0; it < ITER; it++) {
     ok('reitemise x claim: a claim that went in first is never cleared by a save that had not seen it', res[1].ok ? (res[0].hint === 'stale' && claims === 1) : (res[0].ok && claims === 0), { res, claims })
   }
 }
+
+// ---- money, two at once (the rules each function is meant to keep: one record per payment, no confirmed payment taken back unseen, no carry above what is owed)
+const RECORD = `select record_payment($1, $2, $3, null, $4, $5) j`
+const STATUS = `select set_payment_status($1, $2, $3) j`
+const FREEZE = `select freeze_settlements($1, '{"transactions":[]}', $2::jsonb, '{}'::uuid[]) j`
+const rowsOf = t => q(`select id::text, from_user_id::text f, to_user_id::text t, amount::float a, status from settlements where trip_id = $1 order by status, amount`, [t])
+const must = (r, what) => { if (!r.ok) throw new Error('setup, ' + what + ': ' + r.msg); return r }
+// a trip where bob owes the organiser `owes`; frozen = that one payment is on the list
+const owing = async (owes, frozen) => {
+  const t = await newTrip([[bob], [org2, 'organizer']])
+  await addExpense(t, org, bob, owes * 2)
+  if (!frozen) return { t }
+  must(await tx(conns[0], org, FREEZE, [t, JSON.stringify([{ from: bob, to: org, amount: owes, currency: 'GBP' }])]), 'freeze')
+  return { t, listed: (await rowsOf(t))[0].id }
+}
+for (let it = 0; it < ITER; it++) {
+  { // 12. the same request to record a payment, twice (a double tap)
+    const { t } = await owing(10), call = [bob, RECORD, [t, org, 10, await uuid(), bob]]
+    const res = await race('record same id twice', [], call, call)
+    const rows = await rowsOf(t)
+    ok('record same id twice: one payment, the second told it is the same one', res.every(r => r.ok) && res.filter(r => r.row.j.replayed).length === 1 && res[0].row.j.id === res[1].row.j.id && rows.length === 1, { res, rows })
+  }
+  { // 13. a listed payment marked paid from two devices
+    const { t, listed } = await owing(10, true), call = [bob, STATUS, [listed, 'suggested', 'marked_paid']]
+    const res = await race('mark paid x mark paid', [], call, call)
+    const rows = await rowsOf(t)
+    ok('mark paid x mark paid: one payment, changed once', res.every(r => r.ok) && res.filter(r => r.row.j.changed).length === 1 && rows.length === 1 && rows[0].status === 'marked_paid', { res, rows })
+  }
+  { // 14. the receiver confirms while the payer takes a listed payment back
+    const { t, listed } = await owing(10, true)
+    must(await tx(conns[0], bob, STATUS, [listed, 'suggested', 'marked_paid']), 'mark paid')
+    const [c, back] = await race('confirm x take back', ['payment_changed'], [org, STATUS, [listed, 'marked_paid', 'confirmed']], [bob, STATUS, [listed, 'marked_paid', 'suggested']])
+    const rows = await rowsOf(t)
+    ok('confirm x take back: exactly one of them, and a confirmed payment is never taken back', c.ok !== back.ok && rows.length === 1 && rows[0].status === (c.ok ? 'confirmed' : 'suggested'), { c, back, rows })
+  }
+  { // 15. the receiver confirms while the payer removes a payment they recorded by hand. The database lets whoever recorded it remove it for 24 hours, confirmed or not, so
+    //     both may succeed: then the removal's answer and its activity line must say that what went was confirmed
+    const { t } = await owing(10)
+    const id = must(await tx(conns[0], bob, RECORD, [t, org, 10, await uuid(), bob]), 'record').row.j.id
+    const [c, del] = await race('confirm x remove', ['payment_changed'], [org, STATUS, [id, 'marked_paid', 'confirmed']], [bob, `select delete_recorded_payment($1) j`, [id]])
+    const rows = await rowsOf(t)
+    const was = (await q(`select metadata ->> 'was_status' s from activity_feed where trip_id = $1 and verb = 'settlement_retracted'`, [t])).map(r => r.s)
+    const want = c.ok ? 'confirmed' : 'marked_paid'
+    ok('confirm x remove: removed once, and the answer says whether what went was confirmed', del.ok && del.row.j.removed && del.row.j.was_status === want && rows.length === 0 && was.length === 1 && was[0] === want, { c, del, rows, was })
+  }
+  { // 16. part of the debt is carried away while the receiver confirms a waiting payment of the rest
+    const { t: src } = await owing(5), t = await newTrip([[bob]])
+    const id = must(await tx(conns[0], bob, RECORD, [src, org, 2, await uuid(), bob]), 'record').row.j.id
+    const amount = it % 2 ? 3 : 5   // 3 is what is left; 5 would carry the 2 already sent a second time
+    const [c, carry] = await race('carry x confirm', ['carry_more_than_owed'], [org, STATUS, [id, 'marked_paid', 'confirmed']], [org, `select add_settlement_carryover($1, $2, $3, $4, $5, 'GBP') id`, [t, src, bob, org, amount]])
+    const carried = (await q1(`select coalesce(sum(amount), 0)::float a from settlement_carryovers where source_trip_id = $1`, [src])).a
+    ok('carry x confirm: never more carried than is still owed', c.ok && carry.ok === (amount === 3) && carried === (amount === 3 ? 3 : 0), { c, carry, carried, amount })
+  }
+  { // 17. the whole debt is carried away while the payer records paying it
+    const { t: src } = await owing(5), t = await newTrip([[bob]])
+    const [rec, carry] = await race('carry x record', ['over_debt', 'carry_more_than_owed'], [bob, RECORD, [src, org, 5, await uuid(), bob]], [org, `select add_settlement_carryover($1, $2, $3, $4, 5, 'GBP') id`, [t, src, bob, org]])
+    const paid = (await rowsOf(src)).reduce((s, r) => s + r.a, 0)
+    const carried = (await q1(`select coalesce(sum(amount), 0)::float a from settlement_carryovers where source_trip_id = $1`, [src])).a
+    ok('carry x record: the debt is paid or carried, never both', rec.ok !== carry.ok && paid + carried === 5, { rec, carry, paid, carried })
+  }
+  { // 18 and 19. a freeze while the payment it would list is being recorded, by the payer (waiting) and by the receiver (confirmed)
+    for (const [who, refusal] of [[bob, 'stale'], [org, 'stale_ledger']]) {
+      const { t } = await owing(10)
+      const [f, rec] = await race('freeze x record', ['frozen', refusal], [org, FREEZE, [t, JSON.stringify([{ from: bob, to: org, amount: 10, currency: 'GBP' }])]], [who, RECORD, [t, org, 10, await uuid(), bob]])
+      const rows = await rowsOf(t)
+      const frozen = (await q1(`select settlement_snapshot is not null f from trips where id = $1`, [t])).f
+      ok('freeze x record: exactly one, and the debt is listed or recorded, never both', f.ok !== rec.ok && rows.length === 1 && frozen === f.ok && (rows[0].status === 'suggested') === f.ok, { f, rec, rows, frozen })
+    }
+  }
+  { // 20. two organisers answer one question differently
+    const t = await newTrip([[org2, 'organizer']])
+    const sec = (await q1(`insert into planning_sections(trip_id, section_type, title) values ($1, 'activities', 'which') returning id`, [t])).id
+    const opts = []
+    for (const title of ['this', 'that']) opts.push((await q1(`insert into options(section_id, title) values ($1, $2) returning id::text`, [sec, title])).id)
+    const res = await race('decide x decide', ['already_decided'], [org, `select decide_question($1, $2) j`, [sec, opts[0]]], [org2, `select decide_question($1, $2) j`, [sec, opts[1]]])
+    const kept = (await q1(`select metadata ->> 'decided_option_id' o from planning_sections where id = $1`, [sec])).o
+    ok('decide x decide: one answer stands, and it is the one who was told it worked', res.filter(r => r.ok).length === 1 && kept === opts[res[0].ok ? 0 : 1], { res, kept })
+  }
+}
 console.log('refusals', JSON.stringify(seen))
 console.log(`\n${pass} passed, ${fail} failed${REAL ? '' : ' (SEQUENTIAL smoke run on PGlite: no real interleaving)'}`)
 if (REAL) { for (const c of conns) await c.close(); await admin.close() }

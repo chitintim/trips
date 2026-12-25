@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, signIn, ID } from '../support/test'
 import { address, openTripMenuItem, tab } from '../support/app'
 import type { MockBackend } from '../support/mock'
+import { pressTab } from '../support/keyboard'
 
 const T = `/${ID.tripPlan}`
 const LONG = 'Lisbon Long Weekend (the one with all the custard tarts)'
@@ -231,14 +232,12 @@ test('without signal Add still opens: an expense can be started, the rest says w
   await expect(page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
 })
 
-test('the skip link comes first and takes the focus past the header', async ({ page, mock, browserName }) => {
+test('the skip link comes first and takes the focus past the header', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(`${T}/plan`)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   const link = page.getByRole('link', { name: 'Skip to the content' })
-  // Safari leaves links out of Tab unless asked, so there the link is focused directly.
-  if (browserName === 'webkit') await link.focus()
-  else await page.keyboard.press('Tab')
+  await pressTab(page)
   await expect(link).toBeFocused()
   expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await page.keyboard.press('Enter')

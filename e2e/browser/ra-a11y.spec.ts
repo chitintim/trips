@@ -6,6 +6,7 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../support/test'
 import { openScreen } from '../design/prepare'
 import { SCREENS } from '../design/screens'
+import { tabThrough, whatStaysWrong } from '../support/keyboard'
 
 const screen = (nn: number) => SCREENS.find((s) => s.nn === nn)!
 
@@ -93,24 +94,15 @@ test.describe('MF1: the day-by-day amounts are whole', () => {
 })
 
 /** Tabs through the page and names every stop that is not wholly in view: off the window, or with something else on top of any part of it. */
-async function hiddenStops(page: Page, max = 90) {
-  // WebKit walks past buttons on a plain Tab.
-  const tab = page.context().browser()!.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab'
+async function hiddenStops(page: Page, atLeast = 4, max = 90) {
   const bad: string[] = []
-  const seen = new Set<string>()
-  for (let i = 0; i < max; i++) {
-    await page.keyboard.press(tab)
-    await page.waitForTimeout(40)
+  const look = async () => {
     const stop = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null
       if (!el || el === document.body) return null
       if (el.matches('input[type=checkbox],input[type=radio],input[type=file]')) return null
       const b = el.getBoundingClientRect()
       const name = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40)
-      // Told apart by the element itself, so that two chips of one name are two stops.
-      const marked = el as HTMLElement & { stop?: number }
-      const w = window as unknown as { stops?: number }
-      marked.stop ??= w.stops = (w.stops ?? 0) + 1
       const out: string[] = []
       if (b.top < -1 || b.bottom > innerHeight + 1) out.push('off the window')
       for (const fx of [0.15, 0.5, 0.85])
@@ -118,14 +110,11 @@ async function hiddenStops(page: Page, max = 90) {
           const hit = document.elementFromPoint(b.left + b.width * fx, b.top + b.height * fy)
           if (hit && !el.contains(hit) && !hit.contains(el)) out.push(`under "${hit.textContent?.trim().slice(0, 20)}"`)
         }
-      return { key: String(marked.stop), problem: out.length ? `${name} y=${Math.round(b.top)}..${Math.round(b.bottom)} ${out[0]}` : '' }
+      return out.length ? `${name} y=${Math.round(b.top)}..${Math.round(b.bottom)} ${out[0]}` : null
     })
-    if (!stop) continue
-    if (seen.has(stop.key)) break
-    seen.add(stop.key)
-    if (stop.problem) bad.push(stop.problem)
+    if (stop) bad.push(stop)
   }
-  expect(seen.size).toBeGreaterThan(3)
+  await tabThrough(page, { presses: max, atLeast, oneRound: true, look })
   return bad
 }
 
@@ -306,12 +295,14 @@ test('SF1: a message never lies over the focused control', async ({ page, mock }
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'))
   await expect(page.locator('.toast-stack')).not.toBeEmpty()
   const bad: string[] = []
-  for (let i = 0; i < 14; i++) {
-    await page.keyboard.press('Tab')
-    await page.waitForTimeout(120)
-    const under = await underMessage(page)
-    if (under) bad.push(under)
-  }
+  await tabThrough(page, {
+    presses: 14,
+    atLeast: 6,
+    look: async () => {
+      const under = await whatStaysWrong(page, () => underMessage(page))
+      if (under) bad.push(under)
+    },
+  })
   expect(bad).toEqual([])
 })
 

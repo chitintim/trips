@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, duringTrip, ID, day } from '../support/test'
 import { openTripMenuItem } from '../support/app'
+import { tabThrough, tabTo } from '../support/keyboard'
 import { sessionPage } from './w-today-helpers'
 import { D, P } from '../support/fixtures/design/db'
 
@@ -100,8 +101,7 @@ test('a button that is saving keeps the focus, and a refusal leaves it there', a
   expect(mock.writesTo('rpc/save_trip_essential')).toHaveLength(1)
 })
 
-test('an Undo in a toast over a sheet can be reached with Tab', async ({ page, mock, browserName }) => {
-  test.skip(browserName === 'webkit', 'Safari does not Tab to buttons unless the person turns it on')
+test('an Undo in a toast over a sheet can be reached with Tab', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(T)
   await page.getByRole('button', { name: 'Post a note' }).click()
@@ -111,12 +111,8 @@ test('an Undo in a toast over a sheet can be reached with Tab', async ({ page, m
   await expect(action).toBeVisible()
   await page.getByRole('button', { name: 'Trip menu' }).filter({ visible: true }).first().click()
   await expect(page.getByRole('dialog', { name: 'Trip menu' })).toBeVisible()
-  let reached = false
-  for (let i = 0; i < 30 && !reached; i++) {
-    await page.keyboard.press('Tab')
-    reached = await action.evaluate((el) => el === document.activeElement)
-  }
-  expect(reached).toBe(true)
+  // The sheet opens with its own focus; the message is past at least one of the sheet's controls.
+  expect(await tabTo(page, action)).toBeGreaterThan(1)
   // While it has the focus the toast stays, however long.
   await page.waitForTimeout(10_500)
   await expect(action).toBeFocused()
@@ -165,13 +161,19 @@ test('every sheet of this area gives the focus back where it was opened', async 
 })
 
 test('Tab does not walk out of Organiser tools > Activity', async ({ page, mock }) => {
+  // A full page of the feed, so that "Show more" is there: the sheet's three controls are it, Close and the picked tab.
+  for (let i = 0; i < 100; i++)
+    mock.db.activity_feed.push({ id: `00000000-0000-4000-9000-000000007${100 + i}`, trip_id: ID.tripPlan, actor: ID.olive, verb: 'vote_cast', entity: null, metadata: null, created_at: new Date(Date.now() - i * 60_000).toISOString() })
   await signIn(page, mock)
   await page.goto(`${T}?tab=console`)
   const sheet = page.getByRole('dialog').last()
   await sheet.getByRole('tab', { name: /Activity/ }).click()
-  await page.waitForTimeout(500)
-  for (let i = 0; i < 45; i++) {
-    await page.keyboard.press('Tab')
-    expect(await page.evaluate(() => (document.activeElement?.closest('[role=dialog]') ? 'in' : `${document.activeElement?.tagName} ${document.activeElement?.outerHTML.slice(0, 200)}`)), `Tab ${i}`).toBe('in')
-  }
+  await expect(sheet.getByRole('button', { name: 'Show more' })).toBeVisible()
+  await tabThrough(page, {
+    presses: 45,
+    atLeast: 3,
+    look: async (i) => {
+      expect(await page.evaluate(() => (document.activeElement?.closest('[role=dialog]') ? 'in' : `${document.activeElement?.tagName} ${document.activeElement?.outerHTML.slice(0, 200)}`)), `Tab ${i}`).toBe('in')
+    },
+  })
 })

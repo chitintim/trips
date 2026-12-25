@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test'
 import { expect, ID, test } from '../support/test'
 import { SUPABASE_URL } from '../support/env'
 import { sessionFor, type MockBackend } from '../support/mock'
+import { pressTab } from '../support/keyboard'
 
 const HOUR = 3_600_000
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
@@ -155,7 +156,7 @@ test.describe('a new person is finished as new', () => {
 })
 
 test.describe('somebody who already had an account', () => {
-  test('confirmed a moment before this sign-up began: nothing is changed, and they are told on a title that has the focus', async ({ page, mock, browserName }) => {
+  test('confirmed a moment before this sign-up began: nothing is changed, and they are told on a title that has the focus', async ({ page, mock }) => {
     const s = server(mock, { confirmed: true })
     Object.assign(s.session.user, { email_confirmed_at: ago(5_000) })
     mock.override({ match: (t) => t === 'auth/v1/verify', body: s.session })
@@ -168,11 +169,8 @@ test.describe('somebody who already had an account', () => {
     await expect(title(page, 'You’re signed in')).toHaveAccessibleDescription(HAD)
     await expect(page.getByRole('status').filter({ hasText: HAD }), 'said once, by the title’s description').toHaveCount(0)
     await expect(title(page, 'You’re signed in')).toBeInViewport()
-    // Safari's keyboard does not move to buttons with Tab.
-    if (browserName !== 'webkit') {
-      await page.keyboard.press('Tab')
-      await expect(page.getByRole('button', { name: 'Open the trip' })).toBeFocused()
-    }
+    await pressTab(page)
+    await expect(page.getByRole('button', { name: 'Open the trip' })).toBeFocused()
     expect(changes).toEqual([])
   })
 

@@ -4,6 +4,7 @@
  */
 import type { Locator } from '@playwright/test'
 import { test, expect, signIn, ID, day } from '../support/test'
+import { pressTab } from '../support/keyboard'
 
 const T = `/${ID.tripPlan}`
 
@@ -105,7 +106,8 @@ for (const width of [390, 320]) {
     await expect(popup).toHaveCount(0)
     await open()
     await expect(popup.getByRole('button', { name: 'Close' })).toBeFocused()
-    await page.keyboard.press('Tab')
+    // Tab out of the pop-up: it closes and the focus is back where it was opened, not on the page.
+    await pressTab(page)
     await expect(popup).toHaveCount(0)
     await expect(trigger).toBeFocused()
     await open()

@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, sessionPage } from './w-today-helpers'
 import { D, P } from '../support/fixtures/design/db'
+import { tabThrough, whatStaysWrong } from '../support/keyboard'
 
 const textSize = (page: Page, percent: number) =>
   page.addInitScript((pc) => document.addEventListener('DOMContentLoaded', () => {
@@ -36,39 +37,23 @@ const stuckShare = (page: Page) =>
     return (tall('[data-trip-header]') + tall('[data-plan-lens-bar]') + tall('[data-plan-day-header]')) / innerHeight
   })
 
-/**
- * What has the focus, once the page has come to rest. WebKit scrolls to what takes the focus on a later turn of the page, so a look made straight
- * after the key can be at where it was before the scroll. `hidden` names a control that is still wholly behind a stuck bar (or off the screen) after
- * the page stopped moving and two more seconds.
- */
-const focusAtRest = (page: Page) =>
-  page.evaluate(async () => {
-    const turn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))
+/** Names the focused control of the page when it is wholly behind a stuck bar (or off the screen). */
+const behindABar = (page: Page) =>
+  page.evaluate(() => {
     const el = document.activeElement as HTMLElement
-    if (!el.closest('main')) return { inMain: false, hidden: null }
-    const where = () => `${scrollY} ${Math.round(el.getBoundingClientRect().top)}`
-    for (let last = '', same = 0, n = 0; same < 4 && n < 120; n++) {
-      await turn()
-      same = where() === last ? same + 1 : 0
-      last = where()
+    if (!el.closest('main')) return null
+    const r = el.getBoundingClientRect()
+    for (let y = r.top + 2; y < r.bottom; y += 4) {
+      const at = document.elementFromPoint(r.left + Math.min(20, r.width / 2), y)
+      if (at && el.contains(at)) return null
     }
-    const behind = () => {
-      const r = el.getBoundingClientRect()
-      for (let y = r.top + 2; y < r.bottom; y += 4) {
-        const at = document.elementFromPoint(r.left + Math.min(20, r.width / 2), y)
-        if (at && el.contains(at)) return null
-      }
-      const over = document.elementFromPoint(r.left + Math.min(20, r.width / 2), Math.min(innerHeight - 2, r.top + r.height / 2))
-      return `${el.getAttribute('aria-label') ?? el.textContent?.slice(0, 30)} [${Math.round(r.top)}..${Math.round(r.bottom)} of ${innerHeight}, scrolled ${Math.round(scrollY)}, under ${over?.closest('nav,[data-plan-day-header],[data-plan-lens-bar],[data-trip-header]')?.outerHTML.slice(0, 40)}]`
-    }
-    let hidden = behind()
-    for (const end = performance.now() + 2000; hidden && performance.now() < end; hidden = behind()) await turn()
-    return { inMain: true, hidden }
+    const over = document.elementFromPoint(r.left + Math.min(20, r.width / 2), Math.min(innerHeight - 2, r.top + r.height / 2))
+    return `${el.getAttribute('aria-label') ?? el.textContent?.slice(0, 30)} [${Math.round(r.top)}..${Math.round(r.bottom)} of ${innerHeight}, scrolled ${Math.round(scrollY)}, under ${over?.closest('nav,[data-plan-day-header],[data-plan-lens-bar],[data-trip-header]')?.outerHTML.slice(0, 40)}]`
   })
 
 for (const [width, height] of [[320, 568], [390, 844]] as const) {
   for (const size of [100, 150, 200]) {
-    test(`Plan > Days at ${width}x${height} with ${size}% text: headings stay small or scroll away, and every row can be tapped`, async ({ page, mock, isMobile, browserName }, info) => {
+    test(`Plan > Days at ${width}x${height} with ${size}% text: headings stay small or scroll away, and every row can be tapped`, async ({ page, mock, isMobile }, info) => {
       test.skip(!isMobile, 'phone widths')
       test.setTimeout(60_000)
       await page.setViewportSize({ width, height })
@@ -105,18 +90,18 @@ for (const [width, height] of [[320, 568], [390, 844]] as const) {
       }
       expect(covered).toEqual([])
 
-      // Tabbing through, nothing with the focus is wholly behind a stuck bar. WebKit on a Mac reaches links and buttons with Option-Tab only.
+      // Tabbing through, nothing with the focus is wholly behind a stuck bar.
       await p.evaluate(() => window.scrollTo(0, 0))
-      const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
       const hidden: string[] = []
-      let reached = 0
-      for (let i = 0; i < 30; i++) {
-        await p.keyboard.press(tab)
-        const at = await focusAtRest(p)
-        if (at.inMain) reached++
-        if (at.hidden) hidden.push(at.hidden)
-      }
-      expect(reached, 'the keyboard went through the page').toBeGreaterThan(10)
+      await tabThrough(p, {
+        presses: 30,
+        atLeast: 11,
+        within: 'main',
+        look: async () => {
+          const bad = await whatStaysWrong(p, () => behindABar(p))
+          if (bad) hidden.push(bad)
+        },
+      })
       expect(hidden).toEqual([])
     })
   }

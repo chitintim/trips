@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Banner, Button, Card, Icon, Modal, Row } from '../../../components/ui'
+import { MetaText } from '../../../components/ui/MetaText'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useAllParticipants, useParticipants } from '../../../lib/queries/useTrip'
@@ -95,7 +96,7 @@ function KeptList({
               title={k.draft.description}
               meta={
                 <>
-                  <span className="block">{`${keptWords(k.draft, userId, nameOf)} · ${formatDay(k.draft.paymentDate)}`}</span>
+                  <span className="block"><MetaText text={`${keptWords(k.draft, userId, nameOf)} · ${formatDay(k.draft.paymentDate)}`} /></span>
                   {/* the row opens it to finish: said, so that "Remove" is not the only thing that looks tappable (triage F4) */}
                   {!blocked && <span className="block text-[var(--action)]">Check and add</span>}
                 </>

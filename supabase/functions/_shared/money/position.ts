@@ -141,14 +141,28 @@ export function receivedWaiting<S extends { to_user_id: string; status: string |
   return settlements.filter((s, i) => s.to_user_id === userId && counted[i]!.status !== s.status)
 }
 
+/** When the frozen list was made: its rows are made together, so it is the latest of those still to be paid. Null where nothing is listed to be paid. */
+function listMadeAt(settlements: ReadonlyArray<{ status: string | null; created_at?: string | null }>): number | null {
+  const listed = settlements.filter((s) => s.status === 'suggested' && s.created_at).map((s) => Date.parse(s.created_at!))
+  return listed.length === 0 ? null : Math.max(...listed)
+}
+
 /**
- * The waiting payments to `userId` that came after the frozen list was made, so that no listed amount takes them into account. The list's rows are
- * made together, so anything later than the latest row still to be paid is later than the list. Empty where nothing is listed to be paid, and
- * without what the person has answered "it hasn't arrived" about.
+ * The waiting payments to `userId` that were sent before the frozen list was made, so the listed amounts were computed with them in (as the position
+ * counts them, one answered "it hasn't arrived" included): a listed amount says it is counting exactly these.
+ */
+export function receivedListed<S extends { to_user_id: string; status: string | null; created_at?: string | null }>(settlements: ReadonlyArray<S>, userId: string, baseCurrency: string): S[] {
+  const listedAt = listMadeAt(settlements)
+  if (listedAt === null) return []
+  return receivedWaiting(settlements, userId, baseCurrency).filter((s) => !!s.created_at && Date.parse(s.created_at) < listedAt)
+}
+
+/**
+ * The waiting payments to `userId` that came after the frozen list was made, so that no listed amount takes them into account. Empty where nothing
+ * is listed to be paid, and without what the person has answered "it hasn't arrived" about.
  */
 export function receivedUnlisted<S extends { to_user_id: string; status: string | null; created_at?: string | null; receipt_disputed_at?: string | null }>(settlements: ReadonlyArray<S>, userId: string, baseCurrency: string): S[] {
-  const listed = settlements.filter((s) => s.status === 'suggested' && s.created_at).map((s) => Date.parse(s.created_at!))
-  if (listed.length === 0) return []
-  const listedAt = Math.max(...listed)
+  const listedAt = listMadeAt(settlements)
+  if (listedAt === null) return []
   return receivedWaiting(settlements, userId, baseCurrency).filter((s) => !s.receipt_disputed_at && !!s.created_at && Date.parse(s.created_at) > listedAt)
 }

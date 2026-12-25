@@ -3,10 +3,13 @@
 //   after  : refused; members read and write everything; a non-member gets the dashboard card and nothing else; the invite paths work
 //   then   : rehearsal, rollback (the holes are back), apply again
 // PUBLIC_HOTFIX_OFF=1 runs the "after" checks WITHOUT the migration, to see that they fail for the right reasons.
+// PUBLIC_HOTFIX_LATER=1 (suite publichotfixlater) applies EVERY later migration in order after the hotfix and then runs the same "after" attack checks, and checks that the
+// rollback and the hotfix itself refuse to run on top of them.
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, U } from '../lib/base.mjs'
 import { buildLiveDb, rehearse, migrations, LIVE_NEWEST } from '../lib/liveDb.mjs'
+import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
 
 let pass = 0, fail = 0
 const ok = (label, cond, extra) => { if (cond) pass++; else { fail++; console.log('FAIL', label, extra === undefined ? '' : JSON.stringify(extra).slice(0, 700)) } }
@@ -14,6 +17,7 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
 const read = f => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8')
 const HOTFIX = '20261223148000_public_trips_and_code_lock_hotfix'
 const OFF = !!process.env.PUBLIC_HOTFIX_OFF
+const LATER = !!process.env.PUBLIC_HOTFIX_LATER
 
 const { db, problems } = await buildLiveDb()
 eq('the stand-in builds', problems, [])
@@ -102,8 +106,8 @@ const dash = async who => { const r = await as(who, `select my_dashboard() j`); 
 const card = async who => (await dash(who)).find(x => x.trip.id === T) ?? null
 
 // ---------------------------------------------------------------------------------------------------- before: hole 1
-const memberSees = await visible(M), organiserSees = await visible(O)
-const memberCard = await card(M), organiserCard = await card(O)
+let memberSees = await visible(M), organiserSees = await visible(O)
+let memberCard = await card(M), organiserCard = await card(O)
 const strangerBefore = await visible(S)
 if (!OFF) {
   ok('BEFORE: a stranger reads the booking reference', (await as(S, `select confirmation_ref from bookings where trip_id=$1`, [T])).rows[0]?.confirmation_ref === 'FAKE-REF-123')
@@ -136,6 +140,43 @@ if (!OFF) {
   eq('the migration applies again', await apply(read(`migrations/${HOTFIX}.sql`)), null)
 }
 
+// everything a release step could change
+const catalogue = async () => (await own(`select 'function ' || p.oid::regprocedure::text || ' ' || md5(prosrc) || ' ' || coalesce((select string_agg(x::text, ',' order by x::text) from unnest(proacl) x), '') l from pg_proc p where pronamespace='public'::regnamespace
+  union all select 'policy ' || tablename || ' ' || policyname || ' ' || coalesce(qual,'') || coalesce(with_check,'') from pg_policies
+  union all select 'applied ' || version from supabase_migrations.schema_migrations order by 1`)).map(r => r.l)
+const runFile = async file => {
+  let m = null
+  try { await db.exec(read(file)) } catch (e) { m = e.message }
+  await db.exec('ROLLBACK').catch(() => {})
+  await reset(); await claims(null)
+  return m
+}
+const record = version => own(`insert into supabase_migrations.schema_migrations (version, name) values ($1, 'test') on conflict do nothing`, [version])
+const rollbackRefuses = async (label, why) => {
+  const before = await catalogue()
+  const m = await runFile(`rehearsal/${HOTFIX}_rollback.sql`)
+  ok(`${label}: the rollback refuses`, why.test(m ?? '') && /Nothing was changed/.test(m ?? ''), m)
+  eq(`${label}: and nothing changed`, await catalogue(), before)
+}
+
+if (LATER) {
+  const later = migrations().filter(f => f.slice(0, 14) > HOTFIX.slice(0, 14))
+  const settings = `SET LOCAL money_lockdown.rehearsal = 'on';\nSET LOCAL users_lockdown.owner_said_yes = 'on';\n${HOTFIX_AT}`
+  for (const f of later) eq(`later: ${f} applies`, await apply(settings + read('migrations/' + f)), null)
+  await rollbackRefuses('later, not yet recorded', /my_dashboard\(\) is not the body this hotfix left/)
+  await record(HOTFIX.slice(0, 14))
+  for (const f of later) await record(f.slice(0, 14))
+  await rollbackRefuses('later, recorded', /20261224090000 or later is recorded/)
+  const before = await catalogue()
+  const again = await apply(read(`migrations/${HOTFIX}.sql`))
+  ok('later: the hotfix itself refuses to run again', /is not the version this was written from/.test(again ?? ''), again)
+  eq('later: and nothing changed', await catalogue(), before)
+  eq('later: no row rule reads is_public', (await own(`select tablename, policyname from pg_policies where coalesce(qual,'') || coalesce(with_check,'') ~ 'is_public'`)), [])
+  // what each may see on the finished shape (the later migrations change what a member is shown; what a stranger is shown is checked below, unchanged)
+  memberSees = await visible(M); organiserSees = await visible(O)
+  memberCard = await card(M); organiserCard = await card(O)
+}
+
 // ---------------------------------------------------------------------------------------------------- after: hole 1
 eq('a stranger sees no row of anything on the public trip', Object.keys(await visible(S)).filter(t => t !== 'rate_limit_config'), [])
 eq('a removed person sees only their own roster row', await visible(R).then(v => Object.keys(v).filter(t => t !== 'rate_limit_config')), ['trip_participants'])
@@ -161,13 +202,20 @@ const writes = {
   expense: [`insert into expenses(trip_id,paid_by,amount,currency,description) values ($1,$2,1,'GBP','x')`, [T, S]],
   join: [`insert into trip_participants(trip_id,user_id,role) values ($1,$2,'participant')`, [T, S]],
 }
-for (const [name, [sql, p]] of Object.entries(writes)) eq(`a stranger cannot write: ${name}`, code(await as(S, sql, p)), '42501')
+// after the money lockdown (LATER) a direct money write is refused by its trigger ("out of date", P0001) before any row rule is asked
+const refusal = name => LATER && name === 'expense' ? 'P0001' : '42501'
+for (const [name, [sql, p]] of Object.entries(writes)) eq(`a stranger cannot write: ${name}`, code(await as(S, sql, p)), refusal(name))
 for (const [name, sql] of Object.entries({
   trip: `update trips set name='x' where id=$1`, note: `update trip_notes set content='x' where trip_id=$1`, booking: `delete from bookings where trip_id=$1`, reply: `update trip_participants set confirmation_status='declined' where trip_id=$1`,
 })) eq(`a stranger changes nothing: ${name}`, (await as(S, sql, [T])).n, 0)
 const theirs = await make(S, { name: 'theirs' })
 await own(`insert into trip_participants(trip_id,user_id,role) values ($1,$2,'participant')`, [theirs, M])
-eq('a stranger cannot carry a balance out of the public trip', code(await as(S, `insert into settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values ($1,$2,$3,$4,999,'GBP',$4)`, [theirs, T, M, S])), '42501')
+eq('a stranger cannot carry a balance out of the public trip', code(await as(S, `insert into settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values ($1,$2,$3,$4,999,'GBP',$4)`, [theirs, T, M, S])), LATER ? 'P0001' : '42501')
+if (LATER) {
+  // ... so ask the function that is then the only way in
+  const r = await as(S, `select add_settlement_carryover($1,$2,$3,$4,999,'GBP')`, [theirs, T, M, S])
+  ok('a stranger cannot carry a balance out of the public trip through the function either', !!r.e && !/does not exist/.test(r.e.message), r.e?.message ?? r.rows)
+}
 
 // every function a signed-in person can call with a trip id: a stranger gets no content of the trip out of any of them
 const fns = await own(`select p.proname, p.pronargs, pg_get_function_identity_arguments(p.oid) a from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f' and has_function_privilege('authenticated', p.oid,'execute') and p.prorettype<>'trigger'::regtype
@@ -200,7 +248,11 @@ for (const [name, sql, p] of [
   ['todo', `insert into trip_actions(trip_id,title,created_by) values ($1,'x',$2)`, [T, M]],
   ['expense', `insert into expenses(trip_id,paid_by,amount,currency,description) values ($1,$2,1,'GBP','x')`, [T, M]],
   ['reply', `update trip_participants set confirmation_status='interested' where trip_id=$1 and user_id=$2`, [T, M]],
-]) eq(`a member writes: ${name}`, (await as(M, sql, p)).e?.message ?? null, null)
+]) {
+  const said = (await as(M, sql, p)).e?.message ?? null
+  if (LATER && name === 'expense') ok('after the lockdown a member writes money only through the functions', /out of date/.test(said ?? ''), said)
+  else eq(`a member writes: ${name}`, said, null)
+}
 
 // ---------------------------------------------------------------------------------------------------- after: hole 2
 await own(`delete from invitation_attempts`)
@@ -225,7 +277,8 @@ eq('redeem a single-use code', (await as(K, `select redeem_invitation('HOTFIXSIN
 eq('a person who just joined reads the trip', (await as(J, `select confirmation_ref from bookings where trip_id=$1`, [T])).n, 1)
 
 // ---------------------------------------------------------------------------------------------------- rollback, then again
-if (!OFF) {
+if (!OFF && !LATER) {
+  await record(HOTFIX.slice(0, 14))
   let m = null
   try { await db.exec(read(`rehearsal/${HOTFIX}_rollback.sql`)) } catch (e) { m = e.message; await db.exec('ROLLBACK').catch(() => {}) }
   await reset(); await claims(null)
@@ -235,6 +288,15 @@ if (!OFF) {
     'c8a5ce71d06d0bcbe2e32861761b2558,00cd229f992e77b106e36ac1bb037a56,ad153544e830ffceb703f2119beb67d0,67412c9d721dedd3b51d931650559fb7')
   eq('the migration applies after the rollback', await apply(read(`migrations/${HOTFIX}.sql`)), null)
   eq('... closed again', (await as(P(9), `select 1 from bookings where trip_id=$1`, [T])).n, 0)
+  // with anything of the fourth batch on record the rollback must not run, whichever file it was
+  for (const v of ['20261224090000', '20261224140000']) {
+    await record(v)
+    await rollbackRefuses(`${v} on record`, /20261224090000 or later is recorded/)
+    await own(`delete from supabase_migrations.schema_migrations where version = $1`, [v])
+  }
+  // part A of the money work does not touch what the hotfix wrote: it does not block the rollback
+  await record('20261223150000')
+  eq('with only an earlier step on record the rollback still runs', await runFile(`rehearsal/${HOTFIX}_rollback.sql`), null)
 }
 
 console.log(`\n${pass} passed, ${fail} failed`)

@@ -1,8 +1,27 @@
 -- ROLLBACK of 20261223148000_public_trips_and_code_lock_hotfix.sql. It REOPENS BOTH HOLES (any signed-in account reads a public trip and writes notes on it;
--- anybody can lock a real invite code). Use only if the hotfix broke something that cannot be fixed forward. Re-runnable. The functions are live's, verbatim.
+-- anybody can lock a real invite code). Use only if the hotfix broke something that cannot be fixed forward. The functions are live's, verbatim.
 -- Afterwards delete the row 20261223148000 from supabase_migrations.schema_migrations.
+--
+-- IT REFUSES, changing nothing, once the fourth batch is in: when 20261224090000 or any later migration is on record, or when my_dashboard() is no longer the
+-- hotfix's own. It writes the OLDER my_dashboard(), so on top of the batch it would throw that release away and reopen both holes. Roll the later steps back
+-- first (newest first, deleting each one's row), or fix forward. For the same reason it does not run a second time (there is nothing left to roll back).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $guard$
+DECLARE v_later text;
+BEGIN
+  IF to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
+    EXECUTE 'SELECT string_agg(version, '', '' ORDER BY version) FROM supabase_migrations.schema_migrations WHERE version >= ''20261224090000''' INTO v_later;
+  END IF;
+  IF v_later IS NOT NULL THEN
+    RAISE EXCEPTION 'hotfix rollback REFUSED: 20261224090000 or later is recorded as applied (%). Running it now would reopen the public-trip and invite-code holes. Nothing was changed.', v_later;
+  END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = to_regprocedure('public.my_dashboard()')) IS DISTINCT FROM '0f5910a0af912c67720d0934f9aa6a18' THEN
+    RAISE EXCEPTION 'hotfix rollback REFUSED: my_dashboard() is not the body this hotfix left, so something later has replaced it (or the hotfix is not applied). Nothing was changed.';
+  END IF;
+END
+$guard$;
 
 CREATE OR REPLACE FUNCTION public.can_view_trip(p_trip_id uuid, p_user_id uuid)
  RETURNS boolean

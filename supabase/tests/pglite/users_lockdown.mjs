@@ -121,6 +121,14 @@ for (const moneyFirst of [false, true]) {
   eq(`${tag}: rollback runs`, await apply(read(`rehearsal/${NAME}_rollback.sql`).replace(/^(BEGIN|COMMIT);/gm, '')), null)
   eq(`${tag}: and restores exactly what was there`, await catalogue(), before)
   eq(`${tag}: applies again after the rollback`, await apply(YES + sql), null)
+
+  // the public-roster rule cannot come back through this file: even where the roster rule is still the old one (the public-trips hotfix undone), what this step
+  // writes has no "public trip" branch
+  eq(`${tag}: rolled back once more`, await apply(read(`rehearsal/${NAME}_rollback.sql`).replace(/^(BEGIN|COMMIT);/gm, '')), null)
+  await d.exec(`ALTER POLICY "View trip participants" ON public.trip_participants USING (((SELECT users.role FROM public.users WHERE users.id = auth.uid()) = 'admin'::public.user_role) OR (user_id = auth.uid())
+    OR public.is_trip_participant(trip_id, auth.uid()) OR ((SELECT t.is_public FROM public.trips t WHERE t.id = trip_participants.trip_id) = true))`)
+  eq(`${tag}: applies over the old roster rule`, await apply(YES + sql), null)
+  eq(`${tag}: and no rule reads is_public afterwards`, await own(`select tablename, policyname from pg_policies where coalesce(qual,'') || coalesce(with_check,'') ~ 'is_public'`), [])
   await d.close?.()
 }
 

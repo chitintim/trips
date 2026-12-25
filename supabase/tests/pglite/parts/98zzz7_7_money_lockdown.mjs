@@ -100,6 +100,18 @@
     const m = await tryRun(MIGB)
     ok('gate: a current build wrote directly -> refused, naming it', /NOT APPLIED\. Direct money writes/.test(m) && m.includes('trips-web/newbuild0000 expense_splits DELETE'), m)
     ok('gate: nothing was changed by the refusals', (await ow1(`select count(*)::int n from pg_trigger where tgname='a_money_lockdown'`)).n === 0 && !!(await havePolicy('expenses', 'Participants can create expenses')))
+    // every front end that was ever published to the live site before the one that calls part A's functions (the repository's GitHub Pages deployment record).
+    // An open tab of any of them writes directly, so the gate and its pre-flight must know each one without being told.
+    const PUBLISHED = ['832f352f8604', '3727a7eb6bfd', '534f6aab9384', '6de02ad9e219', 'b0063db60f7b', '13fb64af9125', 'f755f5bc4588', '17efa9b0006d', 'dd9532594d82', 'e51d40361a7a'].map(b => 'trips-web/' + b)
+    const wrote = async () => { await run(`DELETE FROM client_direct_writes`); for (const b of PUBLISHED) await run(`INSERT INTO client_direct_writes(tbl,op,build,at) VALUES ('expenses','UPDATE','${b}', now() - interval '10 days')`) }
+    await wrote()
+    const pre = fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261223160000_money_lockdown_preflight.sql'), 'utf8').replace(/^\s*--.*$/gm, '').split(';')[0].replace('2999-01-01 00:00+00', new Date(Date.now() - 20 * 864e5).toISOString())
+    eq('pre-flight: no published build counts as unknown or new', (await ow1(pre)).unknown_or_new, 0)
+    const all = await tryRun('BEGIN;\n' + MIGB + ';\nROLLBACK;')
+    try { await db.exec('ROLLBACK') } catch {}
+    eq('gate: writes from every published build do not block, with no extra setting', all, null)
+    await run(`DELETE FROM client_direct_writes`)
+    await run(`INSERT INTO client_direct_writes(tbl,op,build,at) VALUES ('expense_splits','DELETE','trips-web/newbuild0000', now() - interval '10 days')`)
     await run(`UPDATE client_direct_writes SET build = 'trips-web/ee1cf9c57e59'`)
     await run(`UPDATE client_direct_writes SET at = now() - interval '10 days'`)
     await run(`INSERT INTO client_direct_writes(tbl,op,build,at) VALUES ('settlements','UPDATE','trips-web/secondrel000', now() - interval '10 days')`)

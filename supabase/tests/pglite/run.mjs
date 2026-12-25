@@ -43,6 +43,7 @@ const suites = {
   livethird: () => path.join(here, 'live_third.mjs'),   // third release on a live-shaped database: every rehearsal from 20261221 on, the write probe, rollbacks
   contacthotfix: () => path.join(here, 'contact_hotfix.mjs'),   // 20261223147000 on the database exactly as live has it: the attack before and after, rehearsal, rollback
   publichotfix: () => path.join(here, 'public_hotfix.mjs'),   // 20261223148000 on live's database: public trips and the invite code lock, before and after, rehearsal, rollback
+  publichotfixlater: () => { process.env.PUBLIC_HOTFIX_LATER = '1'; return path.join(here, 'public_hotfix.mjs') },   // the same attacks after EVERY later migration; the rollback refuses there
   rehearsal4: () => { process.env.REH_FILE = '20261128090000_freeze_and_claims_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
 }
 const want = process.argv[2] ?? 'all'
@@ -51,7 +52,7 @@ let bad = 0
 for (const n of names) {
   if (!suites[n]) { console.error('unknown suite', n); process.exit(2) }
   console.log(`\n=== ${n} ===`)
-  delete process.env.REH_FILE; delete process.env.REH_PRE   // each suite sets its own; none inherits the previous one's
+  delete process.env.REH_FILE; delete process.env.REH_PRE; delete process.env.PUBLIC_HOTFIX_LATER   // each suite sets its own; none inherits the previous one's
   const r = spawnSync(process.execPath, [suites[n]()], { stdio: 'inherit', env: process.env })
   if (r.status !== 0) { bad++; console.log(`=== ${n}: FAILED (exit ${r.status}) ===`) }
 }

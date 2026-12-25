@@ -174,7 +174,7 @@ describe('money coming in to somebody who owes', () => {
   })
 })
 
-describe('(b) after "Only one arrived", () => {
+describe('(b) after "Only one arrived"', () => {
   // Ben owed £30.00 and recorded £30.00 twice; Anna answered that only one arrived.
   const expenses = paidByAnna(30)
   const answered = [pay('a', 'ben', 'anna', 30, 'confirmed'), pay('bb', 'ben', 'anna', 30, 'marked_paid', { receipt_disputed_at: '2027-03-09T00:00:00Z' })]

@@ -10,8 +10,8 @@ import type { SnapshotExpense } from '../todos/types'
  * The key sits UNDER the trip's expenses key (`['trip', tripId, 'expenses', 'claimResponses']`), so every invalidation of the expenses
  * (a claim saved, a realtime event, the receipt-claim mutations) refreshes it too.
  *
- * `available` is false while the first read is in flight or if it failed: the to-dos engine then keeps the old claim rules (no `responses`
- * on any expense) rather than guessing who has replied.
+ * `available` is false until the replies have been read once: the to-dos engine then keeps the old claim rules (no `responses` on any expense)
+ * rather than guessing who has replied. A later refresh that fails changes nothing: what was read (or restored from the saved copy) still stands.
  */
 export const claimResponsesKey = (tripId: string) => [...queryKeys.expenses(tripId), 'claimResponses'] as const
 
@@ -45,7 +45,7 @@ export function useClaimResponses(tripId: string | undefined): UseClaimResponses
     retry: false,
     staleTime: 15_000,
   })
-  return { rows: query.data ?? NO_ROWS, available: query.isSuccess, isPending: !!tripId && query.isPending }
+  return { rows: query.data ?? NO_ROWS, available: query.data !== undefined, isPending: !!tripId && query.isPending }
 }
 
 /**

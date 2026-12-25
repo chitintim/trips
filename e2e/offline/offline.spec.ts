@@ -133,6 +133,24 @@ for (const way of WAYS) {
   }
 }
 
+// A receipt that still waits for the person is still said to on the copy: the replies to it are kept, the claim link is not (review 162).
+for (const way of WAYS.slice(1)) {
+  test(`with ${way.name}, a receipt that waits for me is still my to-do`, async ({ context, page, servers }) => {
+    const receipt = servers.mock.db.expenses.find((e) => e.id === ID.expReceipt)!
+    Object.assign(receipt, { claims_sent_at: '2027-01-24T00:00:00Z', claim_deadline: '2027-01-28T00:00:00Z' })
+    await openedOnce(context, page, servers)
+    await expect(page.getByText(/What did you have on Izakaya receipt/).first()).toBeVisible()
+    await page.close()
+    await pinDate(context, AT_1400)
+    await way.cut(context, servers)
+    const opened = await coldStart(context, `/${ID.tripPlan}`, async (p) => expect(p.getByText(way.banner).first()).toBeVisible({ timeout: 15_000 }))
+    // long enough for the refetch of the replies to have failed
+    await opened.page.waitForTimeout(4_000)
+    await expect(opened.page.getByText(/What did you have on Izakaya receipt/).first()).toBeVisible()
+    await expect(opened.page.getByText('Nothing needs you right now.')).toHaveCount(0)
+  })
+}
+
 test('opened at 14:00 and again at 18:00, the copy still says 09:12', async ({ context, page, servers }) => {
   await openedOnce(context, page, servers)
   await page.close()

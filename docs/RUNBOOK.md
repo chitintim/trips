@@ -520,7 +520,7 @@ The queries are in `supabase/rehearsal/20261223160000_money_lockdown_preflight.s
 
 ```sql
 with t as (select timestamptz '<T0>' as t0),
-old(b) as (select unnest(array['trips-web/13fb64af9125','trips-web/f755f5bc4588','trips-web/17efa9b0006d' /* and the earlier ones listed in the pre-flight */]))
+old(b) as (select unnest(array['trips-web/13fb64af9125','trips-web/f755f5bc4588','trips-web/17efa9b0006d','trips-web/3727a7eb6bfd','trips-web/dd9532594d82','trips-web/e51d40361a7a' /* and the earlier ones listed in the pre-flight */]))
 select count(*) filter (where w.at > t.t0 and (w.build is null or w.build not in (select b from old))) as unknown_or_new,
        count(*) filter (where w.at > now() - interval '72 hours') as last_72h, max(w.at) as last_direct_write
 from t left join public.client_direct_writes w on true;

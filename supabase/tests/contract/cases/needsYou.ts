@@ -26,6 +26,7 @@ import type { Todo, TripSnapshot } from '../../../../src/lib/todos/types'
 import { U, one, sb, uuid } from '../world'
 import held from '../../../functions/_shared/money/heldCases.json'
 import { render } from '../harness'
+import { LOOK_ALIKE_LABEL } from '../../../../src/lib/todos/copy'
 
 const ME = U(951)
 const BOSS = U(952)
@@ -364,7 +365,7 @@ describe('needs you: look-alike payments, over generated trips', () => {
     for (const id of made) {
       const { shown, snapshot } = await engine(ME, id)
       const rows = shown.filter((t) => t.kind === 'confirm_payment')
-      if (rows.some((t) => t.actionLabel === 'Look')) grouped++
+      if (rows.some((t) => t.actionLabel === LOOK_ALIKE_LABEL)) grouped++
       expect(seen.get(id)!.attention_items.find((a) => a.kind === 'confirm_payment')?.n ?? 0, id).toBe(rows.length)
       expect(snapshot.settlements.length).toBeGreaterThan(0)
     }

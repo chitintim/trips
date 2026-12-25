@@ -172,9 +172,9 @@ test('a refresh that fails leaves Money, Settle up and "What you paid and owe" o
   await page.getByRole('button', { name: 'How this adds up' }).click()
   await page.getByRole('button', { name: 'By category and day' }).click()
   const mine = page.getByRole('dialog', { name: 'What you paid and owe' })
-  await expect(mine.getByText('Daily average')).toBeVisible()
+  await expect(mine.getByText(/Your share averages/)).toBeVisible()
   await refreshFails(page, mock)
-  await expect(mine.getByText('Daily average')).toBeVisible()
+  await expect(mine.getByText(/Your share averages/)).toBeVisible()
 })
 
 test('a refresh that fails leaves the payment details form as it is', async ({ page, context, mock }) => {

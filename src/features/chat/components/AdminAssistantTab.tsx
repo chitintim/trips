@@ -16,11 +16,11 @@ const SCOPE_OPTIONS: { value: ActionsScope; label: string }[] = [
   { value: 'all', label: 'All trips' },
 ]
 const CHAT_OPTIONS = [
-  { value: 'inherit', label: 'Same as the whole site' },
+  { value: 'inherit', label: 'Site setting' },
   { value: 'off', label: 'Off' },
 ]
 const ACTIONS_OPTIONS = [
-  { value: 'inherit', label: 'Same as the whole site' },
+  { value: 'inherit', label: 'Site setting' },
   { value: 'off', label: 'Off' },
   { value: 'on', label: 'On' },
 ]
@@ -34,7 +34,7 @@ function TripSelect({ row, setting }: { row: AdminChatTripRow; setting: 'chat' |
   const save = useSetTripChatSettings(row.tripId)
   const saving = useSavingTripChat(row.tripId)
   return (
-    <div className="w-60 max-w-full text-left">
+    <div className="w-36 text-left">
       <Select
         aria-label={`${setting === 'chat' ? 'Assistant' : 'Actions'} on ${row.name}`}
         options={setting === 'chat' ? CHAT_OPTIONS : ACTIONS_OPTIONS}

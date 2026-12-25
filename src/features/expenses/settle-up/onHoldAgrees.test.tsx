@@ -127,7 +127,8 @@ async function surfaces(world: Trip_, me: string): Promise<Array<[string, boolea
 }
 
 const spent = (id: string, payer: string, debtor: string, amount: number) => ({ id, trip_id: 't', description: 'x', amount, currency: 'GBP', fx_rate: null, paid_by: payer, status: null, ai_parsed: false, payment_date: '2027-03-02', line_items: [], claims: [], splits: [{ user_id: debtor, amount }] })
-const twice = (from: string, to: string, amount: number) => [0, 1].map((i) => ({ id: `${from}-${to}-${i}`, trip_id: 't', from_user_id: from, to_user_id: to, amount, currency: 'GBP', status: 'marked_paid', created_at: `2027-03-08T00:0${i}:00.000Z`, settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null }))
+const times = (n: number, from: string, to: string, amount: number) => Array.from({ length: n }, (_, i) => i).map((i) => ({ id: `${from}-${to}-${i}`, trip_id: 't', from_user_id: from, to_user_id: to, amount, currency: 'GBP', status: 'marked_paid', created_at: `2027-03-08T00:0${i}:00.000Z`, settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null }))
+const twice = (from: string, to: string, amount: number) => times(2, from, to, amount)
 
 describe('on hold: whether an open question could change what you are asked to pay', () => {
   // Anna owes Ben £60. Cal owed Ben £40 and has written it down twice: if both arrived, Ben is owed only £20 and Anna pays Cal too.
@@ -145,6 +146,14 @@ describe('on hold: whether an open question could change what you are asked to p
     const said = await surfaces(apart, 'anna')
     expect(said).toHaveLength(4)
     for (const [where, held, invited, text] of said) expect([held, invited], `${where}: ${text}`).toEqual([false, true])
+  })
+
+  it('three of them: an answer in between can change your rows where "all three" would not', async () => {
+    // Ben wrote £70 to Cal down three times. Eve pays Ben £70 and Anna £15 if one arrived, the same if all three did, and Ben £85 if two did.
+    const world = { expenses: [spent('e1', 'cal', 'eve', 70), spent('e2', 'anna', 'eve', 15)], settlements: times(3, 'ben', 'cal', 70) }
+    expect(couldChange(world, 'eve')).toBe(true)
+    expect(payOnHold(input(world), 'eve')).toBe(3)
+    for (const [where, held, invited, said] of await surfaces(world, 'eve')) expect([held, invited], `${where}: ${said}`).toEqual([true, false])
   })
 
   it('after a freeze the listed payments stand: only a payer’s own look-alikes hold theirs', () => {

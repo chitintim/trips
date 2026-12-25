@@ -10,7 +10,8 @@ import { useChecklists, type ChecklistItem } from '../../../lib/queries/useCheck
 import { questionPassesKey, useQuestionPasses, useSections, useVotes, type OptionVoteWithUser, type QuestionPass, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { useExpenses, type ExpenseWithDetails } from '../../../lib/queries/useExpenses'
-import { useSettlementCarryovers, useSettlements, type Settlement, type SettlementCarryover } from '../../../lib/queries/useSettlements'
+import { useSettlements, type Settlement, type SettlementCarryover } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { claimResponsesKey, useClaimResponses, type ClaimResponseRow } from '../../../lib/queries/useClaimResponses'
 import { useParticipants, useTrip, type ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent, Trip } from '../../../types'
@@ -80,7 +81,8 @@ export function useChatLive(trip: Trip, userId: string | undefined, canManage: b
   const moneyId = needsMoney ? id : undefined
   const { data: expenseData } = useExpenses(moneyId)
   const { data: settlements } = useSettlements(moneyId)
-  const { data: carryovers } = useSettlementCarryovers(moneyId)
+  const carried = useCarriedBalances(moneyId)
+  const carryovers = carried.known ? carried.carryovers : undefined
   const responses = useClaimResponses(moneyId)
   const money = useMemo(
     () => (expenseData && settlements && carryovers && !responses.isPending ? { expenses: expenseData.expenses, settlements, carryovers, responses: responses.rows } : undefined),

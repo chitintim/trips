@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom'
-import { Button, Card, Row, Section } from '../../../components/ui'
+import { Button, Card, Row, Section, Skeleton } from '../../../components/ui'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { formatMoney } from '../../../lib/money/format'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import type { MoneyPosition } from '../lib/useMoneyPosition'
@@ -33,9 +34,17 @@ const underTitle = (trip: Trip, position: MoneyPosition): string[] =>
 
 const usePaidTo = (trip: Trip, position: MoneyPosition | null) => usePayees(trip, position?.kind === 'owe' && !position.view.square ? position.amount : null)
 
+const waitingCard = (
+  <Card>
+    <Skeleton variant="text" lines={2} />
+  </Card>
+)
+
 /** During the trip: one row under "Money". */
 export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCardProps) {
   const payees = usePaidTo(trip, position)
+  const carried = useCarriedBalances(trip.id)
+  if (carried.pending) return <Section title="Money">{waitingCard}</Section>
   if (!position || (position.view.square && !position.hasExpenses)) return null
   // Each sentence is a line of its own: run together they make one long paragraph of small text.
   const lines = underTitle(trip, position)
@@ -54,6 +63,8 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
   const navigate = useNavigate()
   const payees = usePaidTo(trip, position)
   const held = useHeld(trip)
+  const carried = useCarriedBalances(trip.id)
+  if (carried.pending) return waitingCard
   if (!position) return null
   // Money that is only waiting to be confirmed is nothing to pay yet: no way to Settle up is offered for it.
   const owe = position.kind === 'owe' && !position.view.square && !held

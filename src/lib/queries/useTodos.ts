@@ -7,7 +7,8 @@ import { useActions } from './useActions'
 import { useChecklists } from './useChecklists'
 import { useExpenses } from './useExpenses'
 import { useClaimResponses, withClaimResponses } from './useClaimResponses'
-import { useSettlements, useSettlementCarryovers } from './useSettlements'
+import { useSettlements } from './useSettlements'
+import { useCarriedBalances } from './useCarriedBalances'
 import { useTimeline } from './useTimeline'
 import { useBookings } from './useBookings'
 import { heldPayers, positions, type PositionInput } from '../money/position'
@@ -87,11 +88,11 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
   // Replies to receipts sent to the table. Fails soft like the passes: table missing = no `responses`, the old claim rules.
   const claimResponses = useClaimResponses(tripId)
   const settlements = useSettlements(tripId)
-  const carryovers = useSettlementCarryovers(tripId)
+  const carried = useCarriedBalances(tripId)
   const timeline = useTimeline(tripId)
   const bookings = useBookings(tripId)
 
-  const queries = [trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, carryovers, timeline, bookings]
+  const queries = [trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, carried.query, timeline, bookings]
   const isError = queries.some((q) => q.isError && q.data === undefined)
 
   const tripData = trip.data
@@ -110,7 +111,7 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
     [rawExpenseList, claimRows, claimResponsesAvailable]
   )
   const settlementList = settlements.data
-  const carryoverData = carryovers.data
+  const carryoverData = carried.query.data
   const timelineData = timeline.data
   const bookingData = bookings.data
 

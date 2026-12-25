@@ -24,7 +24,7 @@ import { useSubmitGuard } from '../../../lib/submitGuard'
 import { notJoinedSentence } from '../lib/contacts'
 import { useSetParticipantActive, useSetParticipantRole } from '../../../lib/queries/useConfirmations'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { evaluateRemovalGuard } from '../lib/removalGuard'
 import { removalReason } from '../lib/removalReason'
@@ -294,7 +294,8 @@ function PersonActions({
   const { data: expensesData } = useExpenses(tripId)
   // Folded cross-trip carryovers count toward the outstanding-balance note
   // below -- same balance math (and same inputs) as every Money surface.
-  const { data: carryovers = [] } = useSettlementCarryovers(tripId)
+  const carried = useCarriedBalances(tripId)
+  const { carryovers } = carried
   const rows = useSettleRows(tripId)
   const navigate = useNavigate()
 
@@ -327,7 +328,8 @@ function PersonActions({
   // never read as "no balance".
   const guard = evaluateRemovalGuard({
     userId: participant.user_id,
-    expenses: expensesData?.expenses,
+    // without the carried balances it reads as "still checking", never as "no balance"
+    expenses: carried.known ? expensesData?.expenses : undefined,
     settlements: expensesData?.settlements,
     carryovers,
     activeUserIds: participants.map((p) => p.user_id),

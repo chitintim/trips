@@ -22,13 +22,13 @@ import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import {
   useSettlements,
   fetchSettlements,
-  useSettlementCarryovers,
   useUpdateSettlementStatus,
   useFreezeSettlements,
   useUnfreezeSettlements,
   useCreateSettlementCarryover,
   useSettleOnBehalf,
 } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
@@ -134,13 +134,14 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // Already-folded cross-trip carryovers for THIS trip (as fold target) --
   // wired into computeSuggestedPayments/computeBalances below so a folded
   // debt actually changes what's owed here, not just the success toast.
-  const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
+  const carried = useCarriedBalances(trip.id)
+  const { carryovers } = carried
   // Audit finding #7: this used to gate on expenses' isLoading alone, so the
   // screen could render its balance-derived cards (which read participants/
   // settlements too) with partially-loaded data on a slow
   // connection instead of the skeleton.
   // What the screen cannot do without: with saved data on screen a failed refresh is not an error (143 item 10).
-  const loaded = loadView(expensesQuery, settlementsQuery)
+  const loaded = loadView(expensesQuery, settlementsQuery, carried.query)
   const isLoading = loaded === 'loading' || participantsLoading || allParticipantsLoading
 
   useEffect(() => {
@@ -593,6 +594,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         onRetry={() => {
           void refetchExpenses()
           void refetchSettlements()
+          void carried.query.refetch()
         }}
       />
     )

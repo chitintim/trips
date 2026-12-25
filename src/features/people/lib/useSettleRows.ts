@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { useAllParticipants, useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlementCarryovers, useSettlements } from '../../../lib/queries/useSettlements'
+import { useSettlements } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { settleRows, type SettleRow } from './settleRows'
 
 /** Settle up's rows for this trip; null until everything they are made from has been read. */
@@ -11,17 +12,17 @@ export function useSettleRows(tripId: string): SettleRow[] | null {
   const { data: all } = useAllParticipants(tripId)
   const { data: money } = useExpenses(tripId)
   const { data: settlements } = useSettlements(tripId)
-  const { data: carryovers } = useSettlementCarryovers(tripId)
+  const carried = useCarriedBalances(tripId)
   return useMemo(() => {
-    if (!trip || !active || !all || !money || !settlements || !carryovers) return null
+    if (!trip || !active || !all || !money || !settlements || !carried.known) return null
     return settleRows({
       expenses: money.expenses,
       settlements,
-      carryovers,
+      carryovers: carried.carryovers,
       active,
       all,
       baseCurrency: trip.base_currency,
       frozen: trip.settlement_snapshot != null,
     })
-  }, [trip, active, all, money, settlements, carryovers])
+  }, [trip, active, all, money, settlements, carried.known, carried.carryovers])
 }

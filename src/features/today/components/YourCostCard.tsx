@@ -5,7 +5,8 @@ import { MetaText } from '../../../components/ui/MetaText'
 import { Card, Disclosure, Row, Section, Skeleton } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useSettlements } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useTimeline } from '../../../lib/queries/useTimeline'
@@ -34,7 +35,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
   // Until the money has loaded the card cannot know what was logged or paid: it says nothing rather than something that is about to change.
   const expenses = useExpenses(trip.id)
   const settlements = useSettlements(trip.id)
-  const carryovers = useSettlementCarryovers(trip.id)
+  const carried = useCarriedBalances(trip.id)
   const { data: participants = [] } = useParticipants(trip.id)
   const { data: sections = [] } = useSections(trip.id)
   const { data: events = [] } = useTimeline(trip.id)
@@ -51,17 +52,17 @@ export function YourCostCard({ trip }: { trip: Trip }) {
         ? explainMoneyPosition({
             expenses: list,
             settlements: settlements.data ?? [],
-            carryovers: carryovers.data ?? [],
+            carryovers: carried.carryovers,
             participantUserIds: participants.map((p) => p.user_id),
             currentUserId: user.id,
             baseCurrency: trip.base_currency,
           }).share
         : 0,
-    [user, list, settlements.data, carryovers.data, participants, trip.base_currency]
+    [user, list, settlements.data, carried.carryovers, participants, trip.base_currency]
   )
 
   const moneyView = loadView(expenses, settlements)
-  if (isLoading || moneyView === 'loading') {
+  if (isLoading || moneyView === 'loading' || carried.pending) {
     return (
       <Card>
         <Skeleton variant="text" lines={3} />
@@ -113,7 +114,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
   const over = stage === 'trip_ongoing' || stage === 'trip_completed'
   // Nothing of theirs at all (not going, on no expense): no line about paying, unless money is owed.
   const pay =
-    position && !over && !carryovers.isLoading && loadView(settlements) === 'ready' && (!view.empty || logged > 0 || owing || !!position.view.held || position.hasExpenses === false)
+    position && !over && loadView(settlements) === 'ready' && (!view.empty || logged > 0 || owing || !!position.view.held || position.hasExpenses === false)
       ? payLine({ position, frozen: trip.settlement_snapshot != null })
       : null
 

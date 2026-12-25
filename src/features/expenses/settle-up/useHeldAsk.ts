@@ -1,6 +1,7 @@
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useSettlements } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { heldPayers } from './heldPayments'
 import { heldAsk } from '../lib/heldWords'
 
@@ -13,14 +14,14 @@ export function useHeldAsk(tripId: string | undefined, userId: string | null | u
   const { data: participants } = useParticipants(tripId)
   const { data: money } = useExpenses(tripId)
   const { data: settlements } = useSettlements(tripId)
-  const { data: carryovers } = useSettlementCarryovers(tripId)
-  if (!userId || !trip?.base_currency || !participants || !money || !settlements) return null
+  const carried = useCarriedBalances(tripId)
+  if (!userId || !trip?.base_currency || !participants || !money || !settlements || !carried.known) return null
   const held = heldPayers({
     expenses: money.expenses,
     settlements,
     participantIds: participants.map((p) => p.user_id),
     baseCurrency: trip.base_currency,
-    carryovers: carryovers ?? [],
+    carryovers: carried.carryovers,
     frozen: trip.settlement_snapshot != null,
   })
   return held.has(userId) ? heldAsk(settlements, userId) : null

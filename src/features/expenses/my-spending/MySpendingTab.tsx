@@ -8,7 +8,7 @@ import { standingSum } from './standingSum'
 import { loadView } from '../../../lib/queries/loadView'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { useParticipants, useAllParticipants, useTrips } from '../../../lib/queries/useTrip'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from '../settle-up/settleUpPeople'
 import { formatMoney } from '../lib/formatMoney'
@@ -36,7 +36,8 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
   const { data: allParticipants = [] } = useAllParticipants(trip.id)
   // Folded cross-trip carryovers move real money here -- without them the
   // "net balance" stat disagrees with the Money header/Settle Up.
-  const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
+  const carried = useCarriedBalances(trip.id)
+  const { carryovers } = carried
 
   // only to name a trip that money was carried to or from
   const { data: trips = [] } = useTrips()
@@ -92,13 +93,13 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
   }, [user, expenses, settlements, participants, allParticipants, trip.base_currency, trip.settlement_snapshot, carryovers, trips])
 
   // Saved figures with a failed refresh are shown as they are (143 item 10).
-  const loaded = loadView(query)
+  const loaded = loadView(query, carried.query)
   if (loaded === 'loading' || (loaded === 'ready' && !overview)) {
     return <Skeleton variant="list" lines={6} />
   }
 
   if (loaded === 'failed' || !overview) {
-    return <ExpenseFetchErrorState label="your spending" onRetry={() => refetch()} />
+    return <ExpenseFetchErrorState label="your spending" onRetry={() => { void refetch(); void carried.query.refetch() }} />
   }
 
   const money = (v: number) => formatMoney(v, trip.base_currency)

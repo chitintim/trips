@@ -5,7 +5,10 @@ import { formatDate } from '../../../../lib/time'
 import { useAuth } from '../../../../hooks/useAuth'
 import { useExpenses } from '../../../../lib/queries/useExpenses'
 import { useParticipants, useAllParticipants } from '../../../../lib/queries/useTrip'
-import { useSettlements, useSettlementCarryovers } from '../../../../lib/queries/useSettlements'
+import { useSettlements } from '../../../../lib/queries/useSettlements'
+import { loadView } from '../../../../lib/queries/loadView'
+import { ExpenseFetchErrorState } from '../../components/ExpenseFetchErrorState'
+import { useCarriedBalances } from '../../../../lib/queries/useCarriedBalances'
 import { formatMoneyMinor } from '../../lib/formatMoney'
 import { downloadCsv } from '../../lib/csvExport'
 import type { Trip } from '../../../../types'
@@ -31,14 +34,15 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
   const { data: participants = [], isLoading: l2 } = useParticipants(trip.id)
   const { data: allParticipants = [], isLoading: l3 } = useAllParticipants(trip.id)
   const { data: settlements = [], isLoading: l4 } = useSettlements(trip.id)
-  const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
-  const isLoading = l1 || l2 || l3 || l4
+  const carried = useCarriedBalances(trip.id)
+  const { carryovers } = carried
+  const isLoading = l1 || l2 || l3 || l4 || carried.pending
 
   // First names, told apart where two people on the trip share one.
   const names = useMemo(() => displayNames([...new Map([...allParticipants, ...participants].map((p) => [p.user_id, { id: p.user_id, fullName: p.user?.full_name }])).values()]), [allParticipants, participants])
 
   const statement = useMemo(() => {
-    if (isLoading) return null
+    if (isLoading || !carried.known) return null
     return buildStatement({
       userId: forUserId,
       expenses: expensesData?.expenses ?? [],
@@ -49,7 +53,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
       nameOf: (id) => names.get(id)?.label ?? 'Someone',
       frozen: !!trip.settlement_snapshot,
     })
-  }, [isLoading, expensesData, settlements, carryovers, participants, names, forUserId, trip.base_currency, trip.settlement_snapshot])
+  }, [isLoading, carried.known, expensesData, settlements, carryovers, participants, names, forUserId, trip.base_currency, trip.settlement_snapshot])
 
   const c = trip.base_currency
   const money = (n: number) => formatMoneyMinor(n, c)
@@ -68,7 +72,9 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Statement for ${forName}`} size="lg">
-      {!statement ? (
+      {loadView(carried.query) === 'failed' ? (
+        <ExpenseFetchErrorState label="this statement" onRetry={() => void carried.query.refetch()} />
+      ) : !statement ? (
         <Skeleton variant="list" lines={4} />
       ) : (
         <div className="space-y-6">

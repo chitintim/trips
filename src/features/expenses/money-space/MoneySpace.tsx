@@ -22,7 +22,7 @@ import { buildSettleUpPeople } from '../settle-up/settleUpPeople'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { useParticipants, useAllParticipants } from '../../../lib/queries/useTrip'
 import { effectiveTripStage } from '../../../lib/tripStage'
 import { MoneyPositionHeader } from './MoneyPositionHeader'
@@ -60,8 +60,6 @@ export interface MoneySpaceProps {
   initialConfirmId?: string | null
 }
 
-const NO_CARRYOVERS: never[] = []
-
 /**
  * Money: a payment waiting for you to confirm, then what you owe, then every expense (filters, days newest first). Settle up
  * and "What you paid and owe" are sheets over it, and so is adding or opening an expense.
@@ -75,8 +73,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const { data, refetch } = expensesQuery
   const { data: participants = [] } = useParticipants(trip.id)
   const { data: allParticipants = [] } = useAllParticipants(trip.id)
-  const carryoversQuery = useSettlementCarryovers(trip.id)
-  const carryovers = carryoversQuery.data ?? NO_CARRYOVERS
+  const carried = useCarriedBalances(trip.id)
+  const { carryovers } = carried
   const inputsSettled = useMoneyInputsSettled(trip.id)
   const pendingPayment = usePendingPayment(trip.id, user?.id)
 
@@ -206,10 +204,9 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
     setAdding(true)
   }
 
-  const loaded = loadView(expensesQuery)
   // Balances brought over from another trip move the figures: drawn without them they are wrong, and "Settle up" can vanish under a finger.
-  // A first read only: one that has failed or waits for signal does not hold the screen.
-  if (loaded === 'loading' || carryoversQuery.isLoading) {
+  const loaded = loadView(expensesQuery, carried.query)
+  if (loaded === 'loading') {
     return (
       <div className="space-y-6">
         <Skeleton variant="card" height={220} />
@@ -221,7 +218,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }
 
   if (loaded === 'failed') {
-    return <ExpenseFetchErrorState label="expenses" onRetry={() => refetch()} />
+    return <ExpenseFetchErrorState label="expenses" onRetry={() => { void refetch(); void carried.query.refetch() }} />
   }
 
   return (

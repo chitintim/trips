@@ -1,6 +1,6 @@
 import { useBookings } from '../../../lib/queries/useBookings'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { useSettleRows } from '../lib/useSettleRows'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
 import { bookedForLine } from '../lib/droppingOut'
@@ -23,14 +23,14 @@ interface BookedForYouProps {
 export function BookedForYou({ tripId, userId, activeUserIds, baseCurrency, frozen }: BookedForYouProps) {
   const { data: bookings } = useBookings(tripId)
   const { data: expensesData } = useExpenses(tripId)
-  const { data: carryovers } = useSettlementCarryovers(tripId)
+  const carried = useCarriedBalances(tripId)
   const rows = useSettleRows(tripId)
   const booked = bookings && expensesData ? bookedForLine(userId, bookings, expensesData.expenses, baseCurrency) : null
   const guard = evaluateRemovalGuard({
     userId,
-    expenses: carryovers ? expensesData?.expenses : undefined,
+    expenses: carried.known ? expensesData?.expenses : undefined,
     settlements: expensesData?.settlements,
-    carryovers: carryovers ?? [],
+    carryovers: carried.carryovers,
     activeUserIds,
     baseCurrency,
     frozen,

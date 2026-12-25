@@ -10,6 +10,7 @@ const payees = vi.hoisted(() => ({ names: [] as string[] }))
 vi.mock('../lib/usePayees', () => ({ usePayees: () => payees.names }))
 const holding = vi.hoisted(() => ({ held: false }))
 vi.mock('../lib/useHeld', () => ({ useHeld: () => holding.held }))
+vi.mock('../../../lib/queries/useCarriedBalances', () => ({ useCarriedBalances: () => ({ pending: false }) }))
 afterEach(() => {
   cleanup()
   payees.names = []

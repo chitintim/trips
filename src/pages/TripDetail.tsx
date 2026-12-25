@@ -22,7 +22,8 @@ import { useTimeline } from '../lib/queries/useTimeline'
 import { answerTodoList } from '../lib/todos/computeTodos'
 import { isTripFinished, isOwnChoice } from '../lib/answers/answers'
 import { useExpenses } from '../lib/queries/useExpenses'
-import { useSettlements, useSettlementCarryovers } from '../lib/queries/useSettlements'
+import { useSettlements } from '../lib/queries/useSettlements'
+import { useCarriedBalances } from '../lib/queries/useCarriedBalances'
 import { heldPayers } from '../lib/money/position'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queries/queryKeys'
@@ -151,7 +152,7 @@ function TripDetailScreen() {
   const { data: expensesData } = useExpenses(tripId)
   // Same cache the to-dos snapshot reads, so a just-created settlement is found.
   const { data: settlementsData } = useSettlements(tripId)
-  const { data: carryoverData } = useSettlementCarryovers(tripId)
+  const carried = useCarriedBalances(tripId)
   const loading = tripLoading || participantsLoading
 
   // One realtime subscription per trip — mounted exactly once, here.
@@ -389,12 +390,13 @@ function TripDetailScreen() {
       settlements: snapshot.settlements,
       held:
         !!user &&
+        carried.known &&
         heldPayers({
           expenses: expensesData?.expenses ?? [],
           settlements: settlementsData ?? [],
           participantIds: participants.map((p) => p.user_id),
           baseCurrency: trip.base_currency,
-          carryovers: carryoverData ?? [],
+          carryovers: carried.carryovers,
           frozen: trip.settlement_snapshot != null,
         }).has(user.id),
       expenses: (expensesData?.expenses ?? []).map((e) => ({ id: e.id, claimCode: e.allocation_link?.code ?? null, paidBy: e.paid_by })),
@@ -403,7 +405,7 @@ function TripDetailScreen() {
       ownChoiceSectionIds,
       chatEnabled: chatOn,
     }
-  }, [trip, snapshot, settlementsData, carryoverData, timelineData, user, isOrganizer, myParticipant, participants, allTodos, expensesData, chatOn])
+  }, [trip, snapshot, settlementsData, carried.known, carried.carryovers, timelineData, user, isOrganizer, myParticipant, participants, allTodos, expensesData, chatOn])
 
   const applyDeepLinkPlan = (plan: DeepLinkPlan) => {
     // A link to a form that writes must not open it on an archived trip: say why instead.

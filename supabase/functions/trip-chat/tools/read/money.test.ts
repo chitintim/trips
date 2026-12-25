@@ -147,5 +147,5 @@ Deno.test('get_balances, the per-person figures and the to-dos agree with the he
 
 Deno.test('the words beside the figure read as the app says them: several waiting payments, what has not arrived said once', () => {
   const no = { receipt_disputed_at: '2026-08-03T00:00:00Z' }
-  assertEquals(headline('sam', [sent('sam', 'olivia', 20), sent('sam', 'olivia', 40, no)])[3], "Before these, you owed £100.00. You sent Olivia £20.00, not confirmed yet. You sent Olivia £40.00, not confirmed yet. Olivia says it hasn't arrived. How this adds up shows the sum.")
+  assertEquals(headline('sam', [sent('sam', 'olivia', 20), sent('sam', 'olivia', 40, no)])[3], "Before these, you owed £100.00. You sent Olivia £20.00, not confirmed yet. You sent Olivia £40.00, not confirmed yet. Olivia says it hasn't arrived.")
 })

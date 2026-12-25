@@ -201,7 +201,7 @@ function several(i: PositionWordsInput, sent: Waiting[], received: Waiting[]): W
     ...sent.map((p) => `You sent ${p.name} ${money(p.minor)}, not confirmed yet.${p.disputed ? ` ${p.name} says it hasn't arrived.` : ''}`),
     ...received.map((p) => `${p.name} says they sent you ${money(p.minor)}, not confirmed yet.`),
   ]
-  return { why: lines.join(' '), next: 'How this adds up shows the sum.' }
+  return { why: lines.join(' '), next: null }
 }
 
 export function positionWords(i: PositionWordsInput): { headline: string; why: string | null; next: string | null; /** `countingSentence`, where it applies. */ check?: string } {

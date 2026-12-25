@@ -9,7 +9,7 @@ import { useMoneyRead } from '../../../lib/queries/useHeld'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { useMoneyInputsSettled } from '../../expenses/money-space/useMoneyInputsSettled'
 import { buildMoneyPositionView } from '../../expenses/money-space/moneyPositionView'
-import { payOnHold, positions } from '../../../lib/money/position'
+import { payOnHold } from '../../../lib/money/position'
 import { frozenReader } from '../../expenses/settle-up/frozenReader'
 import { displayNames } from '../../expenses/claims/claimNames'
 import { personName } from '../../people/lib/personName'
@@ -58,10 +58,9 @@ export function useMoneyPosition(trip: Trip) {
         nameOf: (id) => names[id],
       }),
     })
-    const stands = positions({ expenses: expensesData?.expenses ?? [], settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: trip.settlement_snapshot != null })
     return {
-      /** Payments that look the same stand in the way of paying (`payOnHold`, over everybody who is owed). */
-      onHold: payOnHold(settlements, user.id, trip.base_currency, [...stands].filter(([, minor]) => minor > 0).map(([id]) => id)),
+      /** Their own payments that look the same stand in the way of paying again (`payOnHold`). */
+      onHold: payOnHold(settlements, user.id, trip.base_currency),
       view: buildMoneyPositionView(equation),
       kind: equation.headline.kind,
       amount: equation.headline.amount,

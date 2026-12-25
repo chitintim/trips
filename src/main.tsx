@@ -5,6 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './lib/queries/queryClient'
 import { blockInstallBanner } from './lib/blockInstallBanner'
 import { installRefreshOnReturn } from './lib/queries/refreshOnReturn'
+import { clearSavedCopies } from './lib/clearSavedCopies'
 import { registerShareTargetSw } from './lib/registerShareTargetSw'
 import { reportError } from './lib/reportError'
 import { rearmChunkReload, reloadForNewVersion } from './lib/chunkRecovery'
@@ -23,6 +24,7 @@ if (window.top && window.top !== window.self) {
   }
 }
 
+void clearSavedCopies()
 registerShareTargetSw()
 
 // Errors nobody caught used to die in a person's console. Report them (deduped and capped by reportError), so they can be read later.

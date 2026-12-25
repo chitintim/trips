@@ -1334,6 +1334,77 @@ const ROUND_TWO: Record<string, Step> = {
 }
 Object.assign(STEPS, ROUND_TWO)
 
+/** Guided backcountry day as a question each person answers for themselves, with nothing of Priya's on it yet. */
+const ownChoice: NonNullable<Step['before']> = ({ mock }) => {
+  const options = new Set(mock.db.options.filter((o) => o.section_id === D.qGuide).map((o) => o.id))
+  const section = mock.db.planning_sections.find((s) => s.id === D.qGuide)!
+  Object.assign(section, { metadata: { ...(section.metadata as Row | null), decision_shape: 'personal' }, allow_multiple_selections: true })
+  mock.db.option_votes = mock.db.option_votes.filter((v) => !options.has(v.option_id))
+  mock.db.selections = mock.db.selections.filter((v) => !options.has(v.option_id))
+}
+const signUpRefused = (hint: string, confirmedDaysAgo: number, says: string): Step => ({
+  before: ({ mock }) => {
+    signup(mock)
+    mock.currentUserId = P.nora
+    const session = sessionFor(mock.user())
+    Object.assign(session.user, { email_confirmed_at: at(-confirmedDaysAgo), last_sign_in_at: at(0) })
+    reply(mock, 'auth/v1/verify', session)
+    reply(mock, 'rpc/join_trip_via_link', { code: 'P0001', message: hint, hint }, 400)
+  },
+  act: async (c) => {
+    await c.page.getByLabel(/^Email/).fill('nora@example.test')
+    await c.page.getByLabel(/^First name/).fill('Nora')
+    await c.page.getByLabel(/^Last name/).fill('Sample')
+    await onPage(c, 'Send my code')
+    await c.page.getByRole('textbox', { name: '6-digit code' }).fill('123456')
+    await onPage(c, 'Verify and create my account')
+    await see(c, says)
+  },
+})
+Object.assign(STEPS, {
+  'today-held-during': { before: hardMoney('too-much') },
+  'today-held-after': { before: hardMoney('too-much') },
+  'money-held-spending': { before: hardMoney('too-much'), act: async (c) => { await open(c, /How this adds up/); await press(c, /By category and day/); await into(c, /would go back/i) } },
+  'freeze-step-held': { before: hardMoney('too-much'), act: freezeStep },
+  'settle-held-frozen': {
+    before: (ctx) => {
+      // Frozen with the one payment the sums listed: Olivia would send back £50.00, and it waits for her to confirm Priya's money.
+      void hardMoney('too-much')(ctx)
+      const { db } = ctx.mock
+      db.settlements.push(payment('w-listed', P.olivia, P.priya, 50, 'suggested'))
+      const name = (id: string) => who(db, id).full_name as string
+      Object.assign(japow(db), {
+        settlement_snapshot: { fewest: true, transactions: [{ from: P.olivia, to: P.priya, fromName: name(P.olivia), toName: name(P.priya), amount: 50, settled: false }], balances: [{ userId: P.olivia, name: name(P.olivia), netBalance: -50 }, { userId: P.priya, name: name(P.priya), netBalance: 50 }], created_at: at(-1) },
+        settlement_snapshot_at: at(-1),
+        settlement_snapshot_by: P.olivia,
+      })
+    },
+    act: async (c) => {
+      await settleUp(c)
+      await into(c, /Waits for Olivia to confirm/)
+    },
+  },
+  'profile-delete-held': {
+    before: ({ mock }) => {
+      reply(mock, 'rpc/account_deletion_check', { can_delete: false, blockers: [{ kind: 'balance', trip_id: D.japow, trip_name: 'Japow 2027', amount_minor: -5000, currency: 'GBP' }] })
+      reply(mock, 'rpc/my_pay_held', true)
+    },
+    act: async (c) => { await onPage(c, /Delete my account/); await sheet(c); await into(c, /isn.t confirmed yet/) },
+  },
+  'answer-own-tick-first': { before: ownChoice, act: async (c) => { await sheet(c); await press(c, 'Save my answer'); await into(c, 'Tick what you want first.') } },
+  'answer-own-saved': {
+    before: ownChoice,
+    act: async (c) => {
+      await sheet(c)
+      await dialog(c.page).getByRole('checkbox').first().check()
+      await press(c, 'Save my answer')
+      await into(c, 'Saved. Change something to save again.')
+    },
+  },
+  'sign-up-refused-existing': signUpRefused('revoked', 30, 'You’re signed in'),
+  'sign-up-refused-new': signUpRefused('used_up', 0, 'Your account is ready'),
+} satisfies Record<string, Step>)
+
 export function wantedScreens(): Screen[] {
   return WANTED.flatMap((w, i) => {
     if (w.impossible) return []

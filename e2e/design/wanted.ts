@@ -328,7 +328,25 @@ export const WANTED: Wanted[] = [
   ...hardStates(),
   // Added at the end: a number, once given, stays.
   ...fixRoundTwo(),
+  ...repairs(),
 ]
+
+/** The repairs after the final reviews: the states their reports ask to be pictured again that had no screen. */
+function repairs(): Wanted[] {
+  const src = 'I4, repair reports'
+  return [
+    w('today-held-during', 'organiser', J, 'under way, Priya has sent Olivia £150.00 that waits', ['Priya says they sent you £150.00'], src, { db: 'during' }),
+    w('today-held-after', 'organiser', J, 'over, Priya has sent Olivia £150.00 that waits', ['Priya says they sent you £150.00'], src, { now: '2027-02-03T09:30:00.000Z' }),
+    w('money-held-spending', 'organiser', `${J}/money`, 'the same: what you paid and owe', [/would go back/i], src),
+    w('freeze-step-held', 'organiser', `${J}/money`, 'the freeze step while a payment of theirs waits to be confirmed', [/to confirm the payment/], src),
+    w('settle-held-frozen', 'participant', `${J}/money`, 'frozen; the listed payment to Priya waits for Olivia to confirm hers', [/Waits for Olivia to confirm/], src),
+    w('profile-delete-held', 'organiser', '/?profile=1', 'deleting the account while a payment to them is not confirmed', [/isn't confirmed yet/], src),
+    w('answer-own-tick-first', 'participant', `${J}?open=question:00000000-0000-4000-8000-000000000305`, 'an own-choice question, saved with nothing ticked', ['Tick what you want first.'], src),
+    w('answer-own-saved', 'participant', `${J}?open=question:00000000-0000-4000-8000-000000000305`, 'an own-choice question, answered and unchanged', ['Saved. Change something to save again.'], src),
+    w('sign-up-refused-existing', 'anonymous', '/signup?code=LINKCODE1', 'the link was switched off, the account was there already', ['Your account hasn’t changed.'], src),
+    w('sign-up-refused-new', 'anonymous', '/signup?code=LINKCODE1', 'the link was used up, the account is new', ['Your account is ready'], src),
+  ]
+}
 
 /** Fix round 2: the states asked for by the package reports and the capture's own list. */
 function fixRoundTwo(): Wanted[] {

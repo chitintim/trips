@@ -125,3 +125,23 @@ test('somebody who is not held, the read failing and then working: the link ends
   await again.click()
   await expect(page.getByRole('dialog', { name: 'Mark as paid' }).getByRole('button', { name: 'Mark as paid' })).toBeVisible({ timeout: 20_000 })
 })
+
+// Review 171 S1: a read that matters only to the figures does not take the expenses away with it.
+test('Money with the carried balances unread: the expenses that loaded, no figure, no pay button, and "Try again" brings them back', async ({ page, mock }) => {
+  await start(page, mock, false)
+  // not frozen, so that expenses can still be added
+  Object.assign(mock.db.trips.find((t) => t.id === D.japow)!, { settlement_snapshot: null })
+  mock.db.settlements = []
+  const mend = broken(mock, 'settlement_carryovers')
+  await page.goto(`${J}/money`)
+  const main = page.locator('main')
+  await expect(main).toContainText("Couldn't load the balances from other trips", { timeout: 20_000 })
+  await expect(main).toContainText(mock.db.expenses.find((e) => e.trip_id === D.japow)!.description as string)
+  await expect(main.getByRole('button', { name: 'Add expense' })).toBeVisible()
+  await expect(main.getByRole('button', { name: /Settle up|Record a payment/ })).toHaveCount(0)
+  await expect(main).not.toContainText(/You owe|You're owed|All square|Couldn't load expenses/)
+  mend()
+  await main.getByRole('button', { name: 'Try again' }).click()
+  await expect(main).toContainText('You owe', { timeout: 20_000 })
+  await expect(main.getByRole('button', { name: 'Settle up', exact: true })).toBeVisible()
+})

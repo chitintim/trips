@@ -357,7 +357,8 @@ function OwnChoice({
               hint={row.description}
             />
             {titleLink(row.optionId)}
-            {voters?.(row.voterIds, row.title)}
+            {/* The faces' button reaches 8px past its picture on each side: this keeps it that far from the tick box and what follows. */}
+            {!!voters && row.voterIds.length > 0 && <div className="py-1">{voters(row.voterIds, row.title)}</div>}
 
             {row.checked && (
               <div className="space-y-3">

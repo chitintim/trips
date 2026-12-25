@@ -37,11 +37,13 @@ const usePaidTo = (trip: Trip, position: MoneyPosition | null) => usePayees(trip
 export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCardProps) {
   const payees = usePaidTo(trip, position)
   if (!position || (position.view.square && !position.hasExpenses)) return null
-  const meta = underTitle(trip, position).join(' ')
+  // Each sentence is a line of its own: run together they make one long paragraph of small text.
+  const lines = underTitle(trip, position)
+  const meta = lines.length === 0 ? undefined : lines.map((line, i) => <span key={line} className="block">{i > 0 ? ' ' : ''}{line}</span>)
   return (
     <Section title="Money">
       <Card noPadding>
-        <Row title={title(position, payees)} meta={meta || undefined} onClick={() => onNavigate('money')} />
+        <Row title={title(position, payees)} meta={meta} onClick={() => onNavigate('money')} />
       </Card>
     </Section>
   )

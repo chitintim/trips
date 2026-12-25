@@ -130,6 +130,8 @@ test('the payee sends a reminder in two taps from Money, and copies who pays who
   await page.clock.setFixedTime(new Date('2027-01-11T12:00:00Z'))
   mock.clock = '2027-01-11T12:00:00Z'
   await open(page, mock, 'organiser')
+  // The message says whether my details are in the app, so they have to have arrived before it is written.
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'My payment details' })).toContainText('Bank')
   await page.getByRole('button', { name: 'Send a reminder' }).first().click()
   const origin = new URL(page.url()).origin
   await expect(message(page)).toHaveValue(`Hi Gina, when you get a moment, could you send me £30.00 for Alpine Planning? My payment details are in the app.\n${origin}/${ID.tripPlan}?open=settle`)

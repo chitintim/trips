@@ -21,7 +21,9 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Half as much again as the slowest run seen (20 m 17 s on 25 December 2026, nearly all of it the unit and database suites; the same steps
+    # took a quarter less on a faster runner the same day).
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

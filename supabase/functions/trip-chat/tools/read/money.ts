@@ -24,7 +24,7 @@ import {
 } from '../../../_shared/money/balances.ts'
 import { fromMinorUnits, toMinorExact, toMinorUnits } from '../../../_shared/money/minorUnits.ts'
 import { countWaiting, findDuplicatePayments, positions } from '../../../_shared/money/position.ts'
-import { confirmWords, HELD_CONFIRM, HELD_DISPUTED, positionSums, positionWords, saysTheySent, shareNoteWords, type LookAlike, type PositionWordsInput, type Waiting } from '../../../_shared/money/positionWords.ts'
+import { confirmWords, heldWhy, positionSums, positionWords, saysTheySent, shareNoteWords, type LookAlike, type PositionWordsInput, type Waiting } from '../../../_shared/money/positionWords.ts'
 import type { ExpenseWithDetails, Settlement } from '../../../_shared/money/balanceTypes.ts'
 import { snapshotHeld, type SnapshotData } from '../../../_shared/todos/snapshot.ts'
 import { S, dateWords, failed, loadData, moneyExact, nameOf, personName, readTool, settlementStatusWords, z } from './shared.ts'
@@ -228,9 +228,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
 export function heldSentence(m: MoneyComputation, userId: string): string | null {
   if (!snapshotHeld(m.data).has(userId)) return null
   const mine = m.data.settlements.filter((s) => s.to_user_id === userId && s.status === 'marked_paid')
-  return mine.every((s) => !!s.receipt_disputed_at)
-    ? HELD_DISPUTED
-    : HELD_CONFIRM
+  return heldWhy(mine.length, mine.every((s) => !!s.receipt_disputed_at))
 }
 
 /** A listed payment whose payer is held is not asked for yet: its state says so instead of "to pay". */
@@ -384,7 +382,7 @@ export const getBalancesTool: ToolModule = readTool({
   name: 'get_balances',
   description:
     'Everyone\'s balance on this trip: the same numbers as the Settle up page. For each person what they paid, their share, payments sent and received, and whether they owe money or are owed. Payments sent and not confirmed yet are counted in a balance, in both directions; payments that are only suggested are not. Also lists receipts nobody has claimed yet (counted as the payer\'s own share until shared).',
-  statusLabel: 'Checking the balances…',
+  statusLabel: 'Checking who owes what…',
   access: 'money',
   inputSchema: S.object({}),
   schema: z.object({}).passthrough(),

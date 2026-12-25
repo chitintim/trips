@@ -113,7 +113,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
     <>
       {paidVia && (
         <p className="text-meta text-[var(--text-muted)]">
-          {s.status === 'confirmed' ? 'Paid via' : 'Sent by'} {s.payment_method ?? 'an unspecified method'} on {paidDate}
+          {s.status === 'confirmed' ? 'Paid' : 'Sent'}{s.payment_method ? ` ${s.status === 'confirmed' ? 'via' : 'by'} ${s.payment_method}` : ''} on {paidDate}
           {showNote ? ` — "${s.notes}"` : ''}
         </p>
       )}

@@ -4,7 +4,7 @@
  */
 import { toMinorUnits } from '../../../lib/money'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
-import { HELD_CONFIRM, HELD_DISPUTED, paymentWaitingFor } from '../../expenses/lib/heldWords'
+import { HELD_CONFIRM_ALONE, HELD_DISPUTED, HELD_DISPUTED_ALONE, paymentWaitingFor } from '../../expenses/lib/heldWords'
 
 export function isArchived(trip: object | null | undefined): boolean {
   return !!(trip as { archived_at?: string | null } | null | undefined)?.archived_at
@@ -101,7 +101,7 @@ export function blockerSentences(
     }
   })
   // a held person with nothing else said still learns what is in the way
-  if (meHeld && sentences.length === 0 && blockers.some((b) => b.code === 'balance' || b.code === 'open_payment')) return [held.disputed ? HELD_DISPUTED : HELD_CONFIRM]
+  if (meHeld && sentences.length === 0 && blockers.some((b) => b.code === 'balance' || b.code === 'open_payment')) return [held.disputed ? HELD_DISPUTED_ALONE : HELD_CONFIRM_ALONE]
   return [...new Set(sentences)]
 }
 

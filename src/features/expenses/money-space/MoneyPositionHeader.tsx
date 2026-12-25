@@ -382,7 +382,7 @@ function PositionCard({
                     <Note>
                       {toPayWords
                         ? `This is only what the two of you paid for each other. Settle up combines it all into fewer payments, so the amounts there are different: ${toPayWords}.`
-                        : `This is only what the two of you paid for each other. ${view.held ? view.held.ask : "There's nothing left to pay."}`}
+                        : `This is only what the two of you paid for each other. ${view.held ? view.held.alone : "There's nothing left to pay."}`}
                     </Note>
                   </div>
                   {perPerson.map((row) => {

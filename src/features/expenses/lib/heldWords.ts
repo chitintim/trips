@@ -5,7 +5,7 @@
 import { HELD_CONFIRM, HELD_DISPUTED } from '../../../lib/money/positionWords'
 // (no type from the queries here: the deep-link plan reads this file and is also run by a server test, which cannot load what they import)
 
-export { HELD_CONFIRM, HELD_DISPUTED } from '../../../lib/money/positionWords'
+export { HELD_CONFIRM, HELD_CONFIRM_ALONE, HELD_DISPUTED, HELD_DISPUTED_ALONE, heldWhy } from '../../../lib/money/positionWords'
 /** About somebody else, to a person who cannot confirm it for them. */
 export const paymentWaitingFor = (name: string, disputed = false) =>
   !disputed ? `A payment to ${name} isn't confirmed yet` : `${name === 'you' ? "You've said" : `${name} says`} a payment hasn't arrived. It needs sorting out first`

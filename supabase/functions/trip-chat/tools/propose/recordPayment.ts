@@ -87,7 +87,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   if (paidOn > ctx.today) return refuse("That day hasn't happened yet.")
 
   const data = await loadData(ctx)
-  if (!data) return refuse('I could not read the balances just now. Try again in a moment.')
+  if (!data) return refuse('I could not read the trip\'s money just now. Try again in a moment.')
   const from = v.direction === 'i_paid' ? ctx.userId : v.person_id
   const to = v.direction === 'i_paid' ? v.person_id : ctx.userId
   const other = personRef(ctx, v.person_id)
@@ -117,7 +117,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   const owes = Math.max(0, -(net + pending))
   if (amount > owes + Math.ceil(owes / 10)) {
     return refuse(
-      `That is more than ${v.direction === 'i_paid' ? 'the person owes' : `${other.name} owes`} (${formatMinor(owes, base)} by the current balances), so I have not suggested it. Check the amount; if it is right they can record it on Settle up, which asks them to confirm that. ${openSettle}`,
+      `That is more than ${v.direction === 'i_paid' ? 'the person owes' : `${other.name} owes`} (${formatMinor(owes, base)} by what is on the trip now), so I have not suggested it. Check the amount; if it is right they can record it on Settle up, which asks them to confirm that. ${openSettle}`,
     )
   }
 

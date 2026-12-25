@@ -40,6 +40,12 @@ export interface PositionWordsInput {
 /** Why nothing is asked of a held person; the second once they have answered that none of it arrived. */
 export const HELD_CONFIRM = "Nothing to pay back until you've confirmed it."
 export const HELD_DISPUTED = "Nothing to pay back while you're saying it hasn't arrived."
+/** The same two where no sentence before them has named the money, so that "it" would point at nothing (wording review 164, S3). */
+export const HELD_CONFIRM_ALONE = "Nothing to pay back until you've confirmed the money sent to you."
+export const HELD_DISPUTED_ALONE = "Nothing to pay back while you're saying money sent to you hasn't arrived."
+/** `HELD_CONFIRM` / `HELD_DISPUTED` after a sentence naming the money, for however many payments it named. */
+export const heldWhy = (payments: number, disputed: boolean): string =>
+  payments < 2 ? (disputed ? HELD_DISPUTED : HELD_CONFIRM) : disputed ? "Nothing to pay back while you're saying they haven't arrived." : "Nothing to pay back until you've confirmed them."
 /** The result line of a held person's sum, and the row of their statement, where anybody else reads "You owe". */
 export const HELD_RESULT = 'Would go back'
 

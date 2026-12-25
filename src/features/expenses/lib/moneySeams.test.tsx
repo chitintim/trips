@@ -53,7 +53,7 @@ interface Assistant {
 }
 
 const NOW = new Date('2027-03-20T09:00:00Z')
-const CONFIRM = "Nothing to pay back until you've confirmed it."
+import { heldWhy } from '../../../lib/money/positionWords'
 const DISPUTED = "Nothing to pay back while you're saying it hasn't arrived."
 const ASKS_TO_PAY = /You can pay now|to pay from the list|pay when you|Settle up first|Settle up while|still owe|has something to pay|to pay$/
 
@@ -137,6 +137,7 @@ describe('(a) one person, one set of words', () => {
   ]
   it.each(STATES)('%s', async (name, me, expenses, settlements, headline) => {
     const said = await surfaces(me, expenses, settlements)
+    const confirm = heldWhy((settlements as Array<{ status: string }>).filter((s) => s.status === 'marked_paid').length, false)
     expect(said.headline).toBe(headline)
     expect(said.money).toContain(headline)
     expect(said.card).toContain(headline)
@@ -152,13 +153,13 @@ describe('(a) one person, one set of words', () => {
         expect(what, where).not.toMatch(/You owe\b|you owe\)|All square|Nobody owes|you owe nothing/)
       }
       expect(said.statementLast).toMatch(/^Would go back /)
-      expect(said.csv).toContain(`Where you stand,${headline}. ${CONFIRM}`)
+      expect(said.csv).toContain(`Where you stand,${headline}. ${confirm}`)
     }
     // held: Today's card and the assistant say the same sentence; the cost row says what there is to confirm in its place
-    expect(said.assistant.held).toBe(held ? CONFIRM : null)
-    expect(said.card.includes(CONFIRM)).toBe(held)
-    expect(said.row.includes(CONFIRM)).toBe(held)
-    if (held) expect(said.cost).toBe(`${headline}. ${CONFIRM}`)
+    expect(said.assistant.held).toBe(held ? confirm : null)
+    expect(said.card.includes(confirm)).toBe(held)
+    expect(said.row.includes(confirm)).toBe(held)
+    if (held) expect(said.cost).toBe(`${headline}. ${confirm}`)
     if (name === 'owes') expect(said.cost).toContain('You can pay now')
   })
 })

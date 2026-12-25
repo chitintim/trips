@@ -546,7 +546,7 @@ function DaySection({ id, title, note, action, quiet = false, stuckAbove, childr
   const [ref, height] = useElementHeight()
   const sticks = maySitStuck(height, stuckAbove, useWindowHeight())
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-[calc(var(--header-h,0px)+var(--subheader-h,0px))]">
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-[var(--subheader-h,0px)]">
       <div
         ref={ref}
         data-plan-day-header

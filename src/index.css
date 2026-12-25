@@ -358,11 +358,18 @@ html {
   }
 }
 
-/* What takes the focus is scrolled clear of the sticky trip header above it, going back up as well as down (WCAG 2.4.11). `--header-h` is set
-   on the trip page while its header sticks, so sheets, which are outside it, are not moved. */
+/* What takes the focus is scrolled clear of the sticky trip header above it, going back up as well as down (WCAG 2.4.11). The header's height is
+   padding on what scrolls, the document: WebKit counts a control that is in the window as seen, and looks no further than the padding to move it
+   (a margin on the control alone did not). For a text field WebKit shows the line being typed rather than the box, hence 16px of air. `--scroll-header-h`
+   is set by the trip page while its header sticks; without it there is none. Sheets scroll by themselves. */
+html {
+  scroll-padding-top: calc(var(--scroll-header-h, -16px) + 16px);
+}
+
+/* The room under a bar stuck below the header, and a little air. */
 @layer base {
   :where(a, button, input, select, textarea, summary, [tabindex]) {
-    scroll-margin-top: calc(var(--header-h, 0px) + var(--subheader-h, 0px) + 8px);
+    scroll-margin-top: calc(var(--subheader-h, 0px) + 8px);
   }
 }
 

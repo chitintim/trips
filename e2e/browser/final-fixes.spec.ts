@@ -78,27 +78,48 @@ test('a row of the kept-on-phone list shows that it opens', async ({ page, mock,
   await context.setOffline(false)
 })
 
-test('going back with Shift+Tab never leaves the focused control under the trip header', async ({ page, mock, browserName }) => {
-  test.skip(browserName === 'webkit', 'WebKit on a phone does not move focus with Tab')
-  await page.setViewportSize({ width: 390, height: 700 })
-  await japow(page, mock, `/${D.japow}/money`)
-  await expect(page.getByRole('button', { name: 'How this adds up' })).toBeVisible()
-  await page.mouse.wheel(0, 4000)
+/** Walks back up the page from its last control with the keyboard, and says what was reached and what was under the trip header. */
+async function walkBack(page: Page, key: string) {
+  await page.mouse.wheel(0, 8000).catch(() => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)))
   await page.waitForTimeout(300)
-  // start at the last control of the page and walk back to the top
   await page.locator('main button:visible, main a:visible').last().focus()
-  const hidden: string[] = []
-  for (let i = 0; i < 40; i++) {
-    await page.keyboard.press('Shift+Tab')
-    const under = await page.evaluate(() => {
+  const reached: string[] = []
+  const covered: string[] = []
+  for (let i = 0; i < 45; i++) {
+    await page.keyboard.press(key)
+    // the page may move once more after the focus has
+    await page.waitForTimeout(50)
+    const at = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null
       if (!el || !el.closest('main')) return null
       const box = el.getBoundingClientRect()
       const header = [...document.querySelectorAll<HTMLElement>('header')].find((h) => getComputedStyle(h).position === 'sticky')
       const bottom = header?.getBoundingClientRect().bottom ?? 0
-      return box.bottom <= bottom + 1 ? (el.textContent ?? el.tagName).trim().slice(0, 40) : null
+      return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40), top: box.top, header: bottom }
     })
-    if (under) hidden.push(under)
+    if (!at) continue
+    reached.push(at.name)
+    // no part of the control may be under the header
+    if (at.top < at.header - 1) covered.push(`${at.name}: top ${Math.round(at.top)}, header ends ${Math.round(at.header)}`)
   }
-  expect(hidden).toEqual([])
-})
+  return { reached, covered }
+}
+
+for (const [screen, path, wanted] of [
+  ['Money', 'money', 'Find an expense'],
+  ['Today', '', null],
+  ['People', 'people', null],
+  ['Plan', 'plan', null],
+] as const) {
+  test(`going back with the keyboard never leaves the focused control under the trip header: ${screen}`, async ({ page, mock, browserName }) => {
+    await page.setViewportSize({ width: 390, height: 700 })
+    await japow(page, mock, `/${D.japow}/${path}`)
+    await expect(page.locator('main button:visible').first()).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    // under WebKit on a Mac plain Tab does not reach buttons: Option+Tab does
+    const { reached, covered } = await walkBack(page, browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab')
+    expect(reached.length).toBeGreaterThan(5)
+    if (wanted) expect(reached).toContain(wanted)
+    expect(covered).toEqual([])
+  })
+}

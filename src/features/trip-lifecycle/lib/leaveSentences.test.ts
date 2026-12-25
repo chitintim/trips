@@ -116,8 +116,8 @@ describe('the Leave, remove and archive sheets agree with heldPayers and positio
       for (const id of P) {
         const asks = lines.filter((l) => l.startsWith(`${nameOf(id)} pays `))
         const waits = lines.filter((l) => l.startsWith(paymentWaitingFor(nameOf(id), false)) || l.startsWith(paymentWaitingFor(nameOf(id), true)))
-        if (asks.length && (held.has(id) || stands.get(id)! >= 0)) bad.length < 5 && bad.push(`archive asks ${id}: ${lines}`)
-        if (waits.length && !held.has(id)) bad.length < 5 && bad.push(`archive holds ${id}: ${lines}`)
+        if (asks.length && (held.has(id) || stands.get(id)! >= 0) && bad.length < 5) bad.push(`archive asks ${id}: ${lines}`)
+        if (waits.length && !held.has(id) && bad.length < 5) bad.push(`archive holds ${id}: ${lines}`)
       }
     }
     expect(bad).toEqual([])

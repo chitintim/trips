@@ -8,6 +8,10 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { pgAdapter } from '../lib/pgAdapter.mjs'
 
+// The fewest checks each suite run here may report: a suite that ran nothing, or stopped early and still printed a count, does not pass. Set a little
+// under what it reports today (4990 for phase2 on PGlite); raise it as checks are added.
+const MINIMUM = { phase2: 4800 }
+
 const stop = why => { console.log(`\nphase2 on real Postgres: DID NOT RUN. ${why}`); process.exit(1) }
 const url = process.env.TEST_PG_URL
 if (!url) stop('TEST_PG_URL is not set.')
@@ -31,4 +35,6 @@ const [passed, failed] = [+total[1], +total[2]]
 console.log(`\n---- phase2 on real Postgres: ${passed} passed, ${failed} failed ----`)
 const names = out.split('\n').filter(l => l.startsWith('FAIL '))
 console.log(failed ? 'failing checks:\n' + names.join('\n') : `failing checks: none of ${passed}`)
-process.exit(code === 0 && passed > 0 && failed === 0 ? 0 : 1)
+const tooFew = passed + failed < MINIMUM.phase2
+if (tooFew) console.log(`phase2 ran ${passed + failed} checks, fewer than the ${MINIMUM.phase2} it must: something did not run.`)
+process.exit(code === 0 && !tooFew && failed === 0 ? 0 : 1)

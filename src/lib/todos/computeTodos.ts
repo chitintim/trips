@@ -18,7 +18,7 @@
  * deep link, and src/lib/answers/answers.ts for "has this person answered".
  */
 import { toMinorUnits } from '../money/minorUnits'
-import { findDuplicatePayments, payOnHold, receivedListed, receivedUnlisted, receivedWaiting } from '../money/position'
+import { findDuplicatePayments, receivedListed, receivedUnlisted, receivedWaiting } from '../money/position'
 import { countingSentence, notListedSentence } from '../money/positionWords'
 import { tripToday, tripZone } from '../time/tripToday'
 import { addDays, diffDays, isOverdue } from '../time/ymd'
@@ -544,7 +544,7 @@ function unlistedFor(ctx: Ctx, userId: string): string | undefined {
   return notListedSentence(
     later.map((s) => ({ personId: s.from_user_id, name: nameOf(ctx, s.from_user_id), minor: toMinorUnits(s.amount, base) })),
     base,
-    payOnHold(ctx.s.settlements as Parameters<typeof payOnHold>[0], userId, base) === 0
+    !ctx.s.onHold?.[userId]
   )
 }
 
@@ -1104,7 +1104,7 @@ export function computeInfo(snapshot: TripSnapshot, userId: string, now: Date = 
   if (!ctx.byUser.has(userId) || !ctx.finished || ctx.frozen || ctx.held.has(userId)) return []
   const owed = settleOwed(ctx, userId)
   if (!isOwed(owed, snapshot.trip.base_currency)) return []
-  const onHold = payOnHold(ctx.s.settlements as Parameters<typeof payOnHold>[0], userId, snapshot.trip.base_currency)
+  const onHold = ctx.s.onHold?.[userId] ?? 0
   return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text: settleUpInfoText(formatMoney(owed, snapshot.trip.base_currency), countingFor(ctx, userId), onHold) }]
 }
 

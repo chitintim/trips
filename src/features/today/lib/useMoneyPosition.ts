@@ -15,6 +15,8 @@ import { displayNames } from '../../expenses/claims/claimNames'
 import { personName } from '../../people/lib/personName'
 import type { Trip } from '../../../types'
 
+const NONE: never[] = []
+
 /**
  * Where the person stands, using the SAME balance maths and words as the Money tab (explainMoneyPosition + buildMoneyPositionView), so money already
  * marked paid is never called "You owe", and a frozen trip with stale suggested rows is never called square. Null until everything it is made of has been read (`useMoneyRead`).
@@ -59,8 +61,8 @@ export function useMoneyPosition(trip: Trip) {
       }),
     })
     return {
-      /** Their own payments that look the same stand in the way of paying again (`payOnHold`). */
-      onHold: payOnHold(settlements, user.id, trip.base_currency),
+      /** Payments that look the same, unanswered, could change what they are asked to pay (`payOnHold`). */
+      onHold: payOnHold({ expenses: expensesData?.expenses ?? NONE, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: trip.settlement_snapshot != null }, user.id),
       view: buildMoneyPositionView(equation),
       kind: equation.headline.kind,
       amount: equation.headline.amount,

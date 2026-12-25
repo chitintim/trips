@@ -6,6 +6,7 @@
  */
 import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { toMinorUnits } from './minorUnits'
+import { minimizeTransactions } from './fewestPayments'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
 
@@ -65,16 +66,6 @@ export function findDuplicatePayments(settlements: Settlement[], baseCurrency: s
   return out
 }
 
-/**
- * Is the reader's OWN payment on hold? Only while payments THEY made look the same and are not all answered: nobody is invited to pay again then
- * (triage A3). Look-alikes between other people, or sent to the reader, hold nothing of theirs (review 171 M2). The one rule for Settle up, Today,
- * the to-do line and the email. How many look the same, in the largest such group; 0 = not on hold.
- */
-export function payOnHold(settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; amount: number; currency: string | null; created_at?: string | null }>, userId: string, baseCurrency: string): number {
-  const open = findDuplicatePayments(settlements as Settlement[], baseCurrency).filter((g) => g.from === userId && g.rows.some((r) => r.status === 'marked_paid'))
-  return Math.max(0, ...open.map((g) => g.rows.length))
-}
-
 /** How many payments of a look-alike group the sums count: each one confirmed, or one of them while none is (`countWaiting`). */
 export const countedOfGroup = (g: DuplicatePaymentGroup): number => g.rows.filter((r) => r.status === 'confirmed').length || 1
 
@@ -113,6 +104,63 @@ export function positions({ expenses, settlements, participantIds, baseCurrency,
   const raw = computeBalances(expenses, counted, ids, baseCurrency, carryovers).balances
   const balances = frozen ? settleFrozenDrift(raw, expenses, counted, baseCurrency) : raw
   return new Map(balances.map((b) => [b.userId, b.netBalanceMinor]))
+}
+
+/** Each person's pay rows in the fewest-payments list made from these positions: "to whom: how much", as one comparable string. */
+function payRows(stands: Map<string, number>): Map<string, string> {
+  const list = minimizeTransactions([...stands].map(([userId, netBalance]) => ({ userId, name: userId, netBalance })), 1)
+  const by = new Map<string, string[]>()
+  for (const t of list) by.set(t.from, [...(by.get(t.from) ?? []), `${t.to}:${t.amount}`])
+  return new Map([...by].map(([id, rows]) => [id, rows.sort().join(' ')]))
+}
+
+/**
+ * For everybody whose pay-ask is on hold, how many payments look the same in the largest open question that holds it.
+ *
+ * On hold means: the answer to an unanswered look-alike question could change what THAT person is asked to pay, the amount or to whom. So each open
+ * group is tried every way it can be answered (more of it arrived than is counted now, up to all of it), one group at a time with the others as they
+ * are counted now, and whoever's rows come out different is held. That includes somebody who made none of them (the person they pay may turn out to be
+ * owed less), and leaves out everybody whose rows cannot move.
+ *
+ * After a freeze the listed payments stand as listed, so only a payer's own look-alikes hold theirs.
+ */
+function holds(input: PositionInput): Map<string, number> {
+  const { settlements, baseCurrency } = input
+  const held = new Map<string, number>()
+  const hold = (id: string, count: number) => held.set(id, Math.max(count, held.get(id) ?? 0))
+  const open = findDuplicatePayments(settlements, baseCurrency).filter((g) => g.rows.some((r) => r.status === 'marked_paid'))
+  if (open.length === 0) return held
+  if (input.frozen) {
+    for (const g of open) hold(g.from, g.rows.length)
+    return held
+  }
+  const now = payRows(positions(input))
+  for (const g of open) {
+    const waiting = g.rows.filter((r) => r.status === 'marked_paid').map((r) => r.id)
+    const confirmed = g.rows.length - waiting.length
+    for (let count = countedOfGroup(g) + 1; count <= g.rows.length; count++) {
+      const arrived = new Set(waiting.slice(0, count - confirmed))
+      // "this many arrived": those are received, and the rest of the group were never payments
+      const answered = settlements.flatMap((s) => (!waiting.includes(s.id) ? [s] : arrived.has(s.id) ? [{ ...s, status: 'confirmed' }] : []))
+      const then = payRows(positions({ ...input, settlements: answered }))
+      for (const id of new Set([...now.keys(), ...then.keys()])) if (now.get(id) !== then.get(id)) hold(id, g.rows.length)
+    }
+  }
+  return held
+}
+
+/** The last answer for each list of expenses: every screen asks about several people from the same figures. */
+const lastHolds = new WeakMap<object, { key: unknown[]; held: Map<string, number> }>()
+
+/**
+ * Is this person's pay-ask on hold (`holds`)? The one rule for Settle up, Today, the to-do line and the email. How many payments look the same, in the
+ * largest open question that holds it; 0 = not on hold.
+ */
+export function payOnHold(input: PositionInput, userId: string): number {
+  const key = [input.settlements, input.carryovers?.length ? input.carryovers : null, input.participantIds.join(' '), input.baseCurrency, !!input.frozen]
+  let last = lastHolds.get(input.expenses)
+  if (!last || last.key.some((part, i) => part !== key[i])) lastHolds.set(input.expenses, (last = { key, held: holds(input) }))
+  return last.held.get(userId) ?? 0
 }
 
 /**

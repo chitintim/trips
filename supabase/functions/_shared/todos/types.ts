@@ -210,6 +210,11 @@ export interface TripSnapshot {
    * balances are frozen or the trip is finished.
    */
   held?: ReadonlyArray<string>
+  /**
+   * The people whose pay-ask is on hold while payments that look the same are unanswered, with how many look the same (`payOnHold`,
+   * lib/money/position.ts). Read with `held`.
+   */
+  onHold?: Readonly<Record<string, number>>
   /** Timeline events (travel-details events are recognised by metadata). */
   travelEvents: ReadonlyArray<SnapshotTravelEvent>
   /** Live and cancelled bookings (used to decide whether a decided winner still needs booking). */

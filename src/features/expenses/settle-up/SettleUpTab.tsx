@@ -213,8 +213,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // Freeze is blocked (here and in the server function) while a payment recorded twice is unresolved.
   const doubled = useMemo(() => unresolvedDuplicateGroups(settlements, trip.base_currency), [settlements, trip.base_currency])
   const freezeBlockedByDuplicates = largestGroup(doubled)
-  // Nobody is asked to pay again while payments they made look the same: both may be real. The same rule as Today, the to-dos and the emails.
-  const isDoubled = (from: string) => payOnHold(settlements, from, trip.base_currency)
+  // Nobody is asked to pay while the answer about payments that look the same could change what they pay. The same rule as Today, the to-dos and the emails.
+  const isDoubled = (from: string) => payOnHold({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen }, from)
   const secrets = useTripSecrets(trip.id)
 
   // Freeze and Unfreeze (which leads to a refreeze) are also paused while a payment is flagged "hasn't arrived": a flagged

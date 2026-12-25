@@ -153,12 +153,16 @@ test('two payments that look the same: rows with either person offer nothing to 
   await expect(page.locator('#duplicate-payments')).toBeInViewport()
 })
 
-test('two payments that look the same: the person owed cannot send a reminder about them', async ({ page, mock }) => {
+test('two payments that look the same: the person owed can remind only somebody whose payment no answer changes', async ({ page, mock }) => {
   mock.db.settlements.push(payment('00000000-0000-4000-9000-00000000f201', 5), payment('00000000-0000-4000-9000-00000000f202', 5))
   await open(page, mock, 'organiser')
   await expect(page.getByRole('dialog').getByText("Two payments look the same, so hold off on this one until that's sorted out.").first()).toBeVisible()
-  // Pat, who made them, is not chased. Gina made none of them: her row is as her own screens have it, and she can be reminded (review 171 M2).
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Send a reminder' })).toHaveCount(1)
+  // The rule: on hold only where the answer could change what somebody is asked to pay. Pat pays £10 if one arrived and £5 if both did, so Pat is not
+  // chased. Gina pays Olive £30 whatever the answer, so hers is the one reminder offered.
+  const sheet = page.getByRole('dialog')
+  await expect(sheet.getByRole('button', { name: 'Send a reminder' })).toHaveCount(1)
+  await sheet.getByRole('button', { name: 'Send a reminder' }).click()
+  await expect(page.getByRole('dialog', { name: 'Remind Gina' })).toContainText('£30.00')
 })
 
 test('with no signal "I\'ve paid this" and "Record a payment" say so, and nothing is kept to send later', async ({ page, context, mock }) => {

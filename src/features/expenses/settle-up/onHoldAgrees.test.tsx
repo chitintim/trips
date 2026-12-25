@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * "Hold off paying" is said for one thing only: payments the READER made that look the same and are not all answered (`payOnHold`). Today, the to-do
- * line in the app and on the server, and Settle up give the same answer for every person on random trips with look-alike payments (review 171 M2).
+ * A person's pay-ask is on hold if and only if the answer to an unanswered look-alike question could change what THAT person is asked to pay, the
+ * amount or to whom (`payOnHold`). After a freeze the listed payments stand, and only a payer's own look-alikes hold theirs. Today, the to-do line in
+ * the app and on the server, and Settle up give the same answer for every person (review 171 M2).
  */
 import { cleanup, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -38,7 +39,8 @@ import { useMoneyPosition } from '../../today/lib/useMoneyPosition'
 import { payLine } from '../../today/lib/costSoFar'
 import { computeInfo } from '../../../lib/todos/computeTodos'
 import { moneyForTodos } from '../../../lib/queries/useTodos'
-import { heldPayers, payOnHold, positions } from '../../../lib/money/position'
+import { heldPayers, payOnHold, positions, type PositionInput } from '../../../lib/money/position'
+import { computeRemainingSuggestions, findDuplicatePayments } from './settleUpLogic'
 import type { TripSnapshot } from '../../../lib/todos/types'
 import type { Trip } from '../../../types'
 
@@ -76,45 +78,102 @@ function make(seed: number) {
 const HOLD = /hold off/
 const INVITE = /You can pay now/
 
-describe('on hold: one answer for one person', () => {
-  it('on random trips, Today, both to-do lines and Settle up agree', async () => {
-    const server = (await import(/* @vite-ignore */ SERVER)) as { computeInfo: typeof computeInfo }
-    const seen = { held: 0, invited: 0, otherPeoples: 0 }
-    for (let seed = 1; seed <= 250; seed++) {
-      const { expenses, settlements } = make(seed)
-      state.expenses = expenses
-      state.settlements = settlements
-      const input = { expenses: expenses as never, settlements: settlements as never, participantIds: IDS, baseCurrency: 'GBP' }
-      const stands = positions(input)
-      const held = heldPayers(input)
+type Trip_ = { expenses: ReturnType<typeof make>['expenses']; settlements: ReturnType<typeof make>['settlements'] }
+const input = ({ expenses, settlements }: Trip_, frozen = false): PositionInput => ({ expenses: expenses as never, settlements: settlements as never, participantIds: IDS, baseCurrency: 'GBP', carryovers: [], frozen })
+
+/** What Settle up would ask each person to pay: "to whom: how much", from the screen's own list function. */
+function rows(expenses: unknown, settlements: unknown, me: string): string {
+  const persons = IDS.map((id) => ({ userId: id, name: id }))
+  return computeRemainingSuggestions(expenses as never, settlements as never, persons, 'GBP', true, []).filter((t) => t.from === me).map((t) => `${t.to}:${t.amount.toFixed(2)}`).sort().join(' ')
+}
+
+/** The rule by brute force: every other answer to every open question, one question at a time, and whether the person's rows come out different. */
+function couldChange({ expenses, settlements }: Trip_, me: string): boolean {
+  const now = rows(expenses, settlements, me)
+  return findDuplicatePayments(settlements as never, 'GBP').some((g) => {
+    const open = g.rows.filter((r) => r.status === 'marked_paid').map((r) => r.id)
+    const confirmed = g.rows.length - open.length
+    if (open.length === 0) return false
+    // "this many arrived": from what is counted now up to all of them
+    for (let k = Math.max(1, confirmed) + 1; k <= g.rows.length; k++) {
+      const arrived = new Set(open.slice(0, k - confirmed))
+      const after = settlements.flatMap((s) => (!open.includes(s.id) ? [s] : arrived.has(s.id) ? [{ ...s, status: 'confirmed' }] : []))
+      if (rows(expenses, after, me) !== now) return true
+    }
+    return false
+  })
+}
+
+/** What the four surfaces say to `me` about paying now: [on hold, invited]. A surface that is saying something else first says nothing here. */
+async function surfaces(world: Trip_, me: string): Promise<Array<[string, boolean, boolean, string]>> {
+  const server = (await import(/* @vite-ignore */ SERVER)) as { computeInfo: typeof computeInfo }
+  state.me = me
+  state.expenses = world.expenses
+  state.settlements = world.settlements
+  const out: Array<[string, boolean, boolean, string]> = []
+  const position = renderHook(() => useMoneyPosition(trip as unknown as Trip)).result.current!
+  const today = payLine({ position, frozen: false }).text
+  if (!position.view.check) out.push(['Today', HOLD.test(today), INVITE.test(today), today])
+  const snapshot = { trip, participants: people, allParticipants: people, sections: [], votes: [], passes: [], actions: [], checklists: [], expenses: world.expenses, settlements: world.settlements, travelEvents: [], bookings: [], ...moneyForTodos(trip as never, IDS, world.expenses as never, world.settlements as never, [], NOW) } as unknown as TripSnapshot
+  for (const [where, info] of [['to-do, app', computeInfo], ['to-do, server', server.computeInfo]] as const) {
+    const line = info(snapshot, me, NOW).map((i) => i.text).join(' ')
+    if (!/counting/.test(line)) out.push([where, HOLD.test(line), INVITE.test(line), line])
+  }
+  renderWithProviders(<ToastProvider><SettleUpTab trip={trip as unknown as Trip} /></ToastProvider>)
+  const sheet = document.body.textContent!
+  out.push(['Settle up', HOLD.test(sheet), INVITE.test(sheet), sheet])
+  cleanup()
+  return out
+}
+
+const spent = (id: string, payer: string, debtor: string, amount: number) => ({ id, trip_id: 't', description: 'x', amount, currency: 'GBP', fx_rate: null, paid_by: payer, status: null, ai_parsed: false, payment_date: '2027-03-02', line_items: [], claims: [], splits: [{ user_id: debtor, amount }] })
+const twice = (from: string, to: string, amount: number) => [0, 1].map((i) => ({ id: `${from}-${to}-${i}`, trip_id: 't', from_user_id: from, to_user_id: to, amount, currency: 'GBP', status: 'marked_paid', created_at: `2027-03-08T00:0${i}:00.000Z`, settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null }))
+
+describe('on hold: whether an open question could change what you are asked to pay', () => {
+  // Anna owes Ben £60. Cal owed Ben £40 and has written it down twice: if both arrived, Ben is owed only £20 and Anna pays Cal too.
+  const payee = { expenses: [spent('e1', 'ben', 'anna', 60), spent('e2', 'ben', 'cal', 40)], settlements: twice('cal', 'ben', 40) }
+  // Anna owes Ben £100. Cal owed Dee £10 and has written it down twice: whatever the answer, Anna pays Ben £100.
+  const apart = { expenses: [spent('e1', 'ben', 'anna', 100), spent('e2', 'dee', 'cal', 10)], settlements: twice('cal', 'dee', 10) }
+
+  it('a doubled payment to the person you pay, which would lower what they are owed: on hold everywhere', async () => {
+    expect(couldChange(payee, 'anna')).toBe(true)
+    for (const [where, held, invited, said] of await surfaces(payee, 'anna')) expect([held, invited], `${where}: ${said}`).toEqual([true, false])
+  })
+
+  it('a doubled payment that cannot change your rows: not on hold anywhere, and you are asked to pay', async () => {
+    expect(couldChange(apart, 'anna')).toBe(false)
+    const said = await surfaces(apart, 'anna')
+    expect(said).toHaveLength(4)
+    for (const [where, held, invited, text] of said) expect([held, invited], `${where}: ${text}`).toEqual([false, true])
+  })
+
+  it('after a freeze the listed payments stand: only a payer’s own look-alikes hold theirs', () => {
+    expect(payOnHold(input(payee, true), 'anna')).toBe(0)
+    expect(payOnHold(input(payee, true), 'cal')).toBe(2)
+    expect(payOnHold(input(payee, false), 'anna')).toBe(2)
+  })
+
+  it('on random trips the rule matches brute force for every person, and Today, both to-do lines and Settle up agree', async () => {
+    const seen = { held: 0, invited: 0, notTheirs: 0 }
+    for (let seed = 1; seed <= 400; seed++) {
+      const world = make(seed)
+      const stands = positions(input(world))
+      const owedNothingFor = heldPayers(input(world))
       for (const me of IDS) {
-        if ((stands.get(me) ?? 0) >= 0 || held.has(me)) continue
-        state.me = me
-        const want = payOnHold(settlements as never, me, 'GBP') > 0
+        const want = couldChange(world, me)
         const context = `seed ${seed}, ${me}`
-        // the rule itself: a payment of mine that looks like another of mine, not all of them answered
-        expect(want, context).toBe(settlements.some((s) => s.from_user_id === me && s.status === 'marked_paid'))
-        if (!want && settlements.length) seen.otherPeoples++
-
-        const position = renderHook(() => useMoneyPosition(trip as unknown as Trip)).result.current!
-        const today = payLine({ position, frozen: false }).text
-        if (!position.view.check) expect([HOLD.test(today), INVITE.test(today)], `Today: ${context}: ${today}`).toEqual([want, !want])
-
-        const snapshot = { trip, participants: people, allParticipants: people, sections: [], votes: [], passes: [], actions: [], checklists: [], expenses, settlements, travelEvents: [], bookings: [], ...moneyForTodos(trip as never, IDS, expenses as never, settlements as never, [], NOW) } as unknown as TripSnapshot
-        for (const [where, info] of [['app', computeInfo], ['server', server.computeInfo]] as const) {
-          const line = info(snapshot, me, NOW).map((i) => i.text).join(' ')
-          if (!/counting/.test(line)) expect([HOLD.test(line), INVITE.test(line)], `to-do, ${where}: ${context}: ${line}`).toEqual([want, !want])
-        }
-
-        renderWithProviders(<ToastProvider><SettleUpTab trip={trip as unknown as Trip} /></ToastProvider>)
-        const sheet = document.body.textContent!
-        expect([HOLD.test(sheet), INVITE.test(sheet)], `Settle up: ${context}: ${sheet}`).toEqual([want, !want])
-        cleanup()
+        expect(payOnHold(input(world), me) > 0, context).toBe(want)
+        // frozen: the listed rows stand
+        expect(payOnHold(input(world, true), me) > 0, context).toBe(world.settlements.some((s) => s.from_user_id === me && s.status === 'marked_paid'))
+        if ((stands.get(me) ?? 0) >= 0 || owedNothingFor.has(me)) continue
+        for (const [where, held, invited, said] of await surfaces(world, me)) expect([held, invited], `${where}: ${context}: ${said}`).toEqual([want, !want])
         seen[want ? 'held' : 'invited']++
+        if (want && !world.settlements.some((s) => s.from_user_id === me)) seen.notTheirs++
       }
     }
-    expect(seen.held).toBeGreaterThan(30)
+    expect(seen.held).toBeGreaterThan(50)
     expect(seen.invited).toBeGreaterThan(100)
-    expect(seen.otherPeoples).toBeGreaterThan(100)
-  }, 120_000)
+    // held by somebody else's doubled payment
+    expect(seen.notTheirs).toBeGreaterThan(5)
+  }, 240_000)
 })

@@ -90,14 +90,22 @@ for (const [when, at] of [['before', '2026-08-01T00:00:00Z'], ['after', '2026-08
   })
 }
 
-// triage A3: nobody with a payment on hold (two that look the same) is told they can pay now.
+// triage A3, review 171 M2: nobody whose rows an open question could change is told they can pay now.
 Deno.test('the to-do line does not invite paying while the payment looks recorded twice', () => {
   const at = '2027-03-10T00:00:00Z'
   const row = (id: string) => ({ id, from_user_id: 'ben', to_user_id: 'anna', amount: 30, currency: 'GBP', status: 'marked_paid', created_at: at, receipt_disputed_at: null })
-  assertEquals(payOnHold([row('a'), row('b')] as Any, 'ben', 'GBP'), 2)
-  assertEquals(payOnHold([row('a')] as Any, 'ben', 'GBP'), 0)
-  // only the payer's own: not the person it was sent to, nor somebody else who owes them (review 171 M2)
-  assertEquals(payOnHold([row('a'), row('b')] as Any, 'anna', 'GBP'), 0)
-  assertEquals(payOnHold([row('a'), row('b')] as Any, 'cat', 'GBP'), 0)
+  const spent = (id: string, payer: string, debtor: string, amount: number) => ({ id, paid_by: payer, amount, currency: 'GBP', splits: [{ user_id: debtor, amount }], claims: [], line_items: [], ai_parsed: false, status: null, fx_rate: null })
+  const sent = (id: string, from: string, to: string, amount: number) => ({ ...row(id), from_user_id: from, to_user_id: to, amount })
+  const world = (expenses: unknown[], settlements: unknown[], frozen = false) => ({ expenses, settlements, participantIds: ['anna', 'ben', 'cal', 'dee'], baseCurrency: 'GBP', frozen }) as Any
+  // Anna owes Ben £60, and Cal wrote £40 to Ben down twice: if both arrived Ben is owed less and Anna pays Cal too
+  const payee = [spent('e1', 'ben', 'anna', 60), spent('e2', 'ben', 'cal', 40)]
+  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)]), 'anna'), 2)
+  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40)]), 'anna'), 0)
+  // Cal wrote £10 to Dee down twice: whatever the answer, Anna pays Ben £100
+  const apart = [spent('e1', 'ben', 'anna', 100), spent('e2', 'dee', 'cal', 10)]
+  assertEquals(payOnHold(world(apart, [sent('a', 'cal', 'dee', 10), sent('b', 'cal', 'dee', 10)]), 'anna'), 0)
+  // after a freeze the listed payments stand: only the payer's own
+  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)], true), 'anna'), 0)
+  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)], true), 'cal'), 2)
   assertEquals(settleUpInfoText('£70.00', undefined, 2), 'You owe £70.00. Two payments look the same, so hold off paying until that\'s sorted out.')
 })

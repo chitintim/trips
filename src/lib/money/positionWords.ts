@@ -3,6 +3,7 @@
  * The ONE home of those strings: the app and the assistant both call it. It works out no position (lib/money/position does); it only words the
  * figures it is given. Pure; amounts in minor units. A twin of this file lives in supabase/functions/_shared/money/.
  */
+import { countWord } from '../todos/copy'
 import { formatMoneyExact } from './format'
 import { fromMinorUnits } from './minorUnits'
 
@@ -19,6 +20,8 @@ export interface LookAlike {
   name: string
   minor: number
   count: number
+  /** How many of them are counted (`countedOfGroup`); one when not said. */
+  counted?: number
 }
 
 export interface PositionWordsInput {
@@ -64,10 +67,13 @@ function peopleOf(list: ReadonlyArray<Pick<Waiting, 'personId' | 'name'>>): { na
 
 const sumOf = (list: ReadonlyArray<Pick<Waiting, 'minor'>>) => list.reduce((s, p) => s + p.minor, 0)
 
+/** "only one is counted", "only two are counted". */
+const onlyCounted = (n = 1) => (n === 1 ? 'only one is counted' : `only ${countWord(n)} are counted`)
+
 /** M42. */
 export function lookAlikeSentence(l: LookAlike, currency: string): string {
   const many = l.count === 2 ? 'Two' : String(l.count)
-  return `${many} payments of ${print(l.minor, currency)} ${l.direction === 'sent' ? 'to' : 'from'} ${l.name} look the same, so only one is counted until that's sorted out.`
+  return `${many} payments of ${print(l.minor, currency)} ${l.direction === 'sent' ? 'to' : 'from'} ${l.name} look the same, so ${onlyCounted(l.counted)} until that's sorted out.`
 }
 
 /** "Ben says they sent you £40.00"; `to` names a held person on somebody else's screen. */
@@ -221,7 +227,7 @@ export function positionWords(i: PositionWordsInput): { headline: string; why: s
   // The pair the one waiting payment belongs to is said without "to Olivia": the sentence before has just named them (M11, M12).
   const own = only ? i.lookAlikes.find((l) => l.direction === only.direction && l.name === only.name && l.minor === only.minor) : undefined
   if (own) {
-    why += ` ${own.count === 2 ? 'Two' : own.count} payments of ${print(own.minor, i.currency)} look the same, so only one is counted until that's sorted out.`
+    why += ` ${own.count === 2 ? 'Two' : own.count} payments of ${print(own.minor, i.currency)} look the same, so ${onlyCounted(own.counted)} until that's sorted out.`
     // What is left once both are confirmed; where that cannot be said truthfully, nothing is said (the card and Settle up do).
     const left = -i.ledgerMinor - own.count * own.minor
     next = own.direction === 'sent' && own.count === 2 && left > 0 ? `If you sent both, ${print(left, i.currency)} is left once ${own.name} confirms them. If you sent one, take the other back in Settle up.` : null

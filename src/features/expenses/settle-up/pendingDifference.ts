@@ -8,15 +8,16 @@ import { countWord } from '../../../lib/todos/copy'
  * are on their card (confirmPayments), and the sender reads it at the top of the page (141 M27).
  */
 export function pendingDifference(p: { payerName: string; receiverName: string; paid: number; suggested: number; currency: string;
-  /** The payment is one of several that look the same (`received`: one of them is confirmed already): said of the group, once (triage A5). */
-  group?: { count: number; received: boolean } }): { text: string; partOnly: boolean } {
+  /** The payment is one of several that look the same (`counted` of them count; `received`: confirmed already): said of the group, once (triage A5). */
+  group?: { count: number; counted: number; received: boolean } }): { text: string; partOnly: boolean } {
   const money = (v: number) => formatMoney(v, p.currency)
   const owed = `${p.payerName} owed ${p.receiverName} ${money(p.suggested)}`
   if (p.suggested < balanceEpsilonMajor(p.currency)) {
     return { text: `Settle up wasn't expecting a payment from ${p.payerName} to ${p.receiverName}. Worth asking them before anyone confirms ${p.group ? 'one' : 'it'}.`, partOnly: false }
   }
   if (p.group) {
-    const one = `Only one of these ${countWord(p.group.count)} ${money(p.paid)} payments is counted`
+    const { count, counted } = p.group
+    const one = `Only ${counted === 1 ? 'one' : countWord(counted)} of these ${countWord(count)} ${money(p.paid)} payments ${counted === 1 ? 'is' : 'are'} counted`
     // with one received, what is asked for now already takes it off
     if (p.group.received) return { text: `${one}, and ${p.payerName} still owes ${p.receiverName} ${money(p.suggested)}.`, partOnly: true }
     if (p.suggested > p.paid) return { text: `${owed}. ${one}, so ${money(p.suggested - p.paid)} is left.`, partOnly: true }

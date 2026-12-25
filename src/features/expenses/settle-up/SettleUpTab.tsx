@@ -49,7 +49,7 @@ import { whyThisPerson } from './whyThisPerson'
 import { formatMoney } from '../lib/formatMoney'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { computeBalances, findFreezeBlockingReceipts, partitionCarryovers } from '../lib/balances'
-import { payOnHold, positions } from '../../../lib/money/position'
+import { countedOfGroup, payOnHold, positions } from '../../../lib/money/position'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
 import { settleUnavailable } from '../../../lib/money/settleSupport'
@@ -829,7 +829,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       if (!g) return null
       // said under the last of them on the screen
       const last = history.filter((s) => s.status === 'marked_paid' && g.rows.some((r) => r.id === s.id)).pop()
-      return { count: g.rows.length, received: g.rows.some((r) => r.status === 'confirmed'), speaks: last?.id === id }
+      return { count: g.rows.length, counted: countedOfGroup(g), received: g.rows.some((r) => r.status === 'confirmed'), speaks: last?.id === id }
     },
     firstName,
     holdReminder,

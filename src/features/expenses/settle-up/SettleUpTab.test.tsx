@@ -107,6 +107,14 @@ describe('a payment of your own on hold (triage A3, A5)', () => {
     expect(document.body.textContent).toContain('You can pay before that.')
   })
 
+  it('says how many of three look-alikes are counted when two are confirmed (review 171 M3)', () => {
+    state.me = 'cat'
+    state.expenses = [room]
+    show([row('a', 'ben', 'anna', 'confirmed'), row('b', 'ben', 'anna', 'confirmed'), row('c', 'ben', 'anna', 'marked_paid')], false)
+    expect(document.body.textContent).toContain('Only two of these three £40.00 payments are counted, and Ben still owes Anna £20.00.')
+    expect(document.body.textContent).not.toContain('Only one of these')
+  })
+
   it('says once what three look-alikes leave, to somebody outside the pair', () => {
     state.me = 'cat'
     state.expenses = [room]

@@ -96,7 +96,7 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
       const waiting = (r: SettlementRow) => ({ personId: r.from_user_id, name: nameById.get(r.from_user_id) ?? 'someone', minor: toMinorUnits(Number(r.amount), base) })
       const inList = receivedListed(waitingRows, chase.userId, base)
       const later = receivedUnlisted(waitingRows, chase.userId, base)
-      const footnote = [...(inList.length > 0 ? [countingSentence(inList.map(waiting), base)] : []), ...(later.length > 0 ? [notListedSentence(later.map(waiting), base, payOnHold(waitingRows, chase.userId, base, [s.to_user_id]) === 0)] : [])].join(' ')
+      const footnote = [...(inList.length > 0 ? [countingSentence(inList.map(waiting), base)] : []), ...(later.length > 0 ? [notListedSentence(later.map(waiting), base, payOnHold(waitingRows, chase.userId, base) === 0)] : [])].join(' ')
       const item = makeItem(trip, chase.userId, 'unpaid_settlement', 'settlement', s.id, payDescription(trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Pay ${nameById.get(s.to_user_id) ?? 'your share'} to settle up`,
       })

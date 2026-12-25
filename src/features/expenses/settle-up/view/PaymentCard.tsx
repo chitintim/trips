@@ -54,7 +54,7 @@ export interface PaymentContext {
   /** How many look-alike payments touch either person; 0 when none. */
   isDoubled: (from: string) => number
   /** A sent payment that is one of several looking the same; `speaks` on the one row that says what that leaves. Null for any other. */
-  alikeOf?: (settlementId: string) => { count: number; received: boolean; speaks: boolean } | null
+  alikeOf?: (settlementId: string) => { count: number; counted: number; received: boolean; speaks: boolean } | null
   behalfBusy: boolean
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void

@@ -80,6 +80,9 @@ export function payOnHold(settlements: ReadonlyArray<{ id: string; from_user_id:
   return Math.max(0, ...open.map((g) => g.rows.length))
 }
 
+/** How many payments of a look-alike group the sums count: each one confirmed, or one of them while none is (`countWaiting`). */
+export const countedOfGroup = (g: DuplicatePaymentGroup): number => g.rows.filter((r) => r.status === 'confirmed').length || 1
+
 /**
  * The payments as the sums count them: a waiting ('marked_paid') payment in the trip's currency is turned into a received one, and a look-alike
  * pair is counted once (none at all when a received row of the pair is already in the ledger). The returned rows are for the maths only, never

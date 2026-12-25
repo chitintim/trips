@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // reportError.ts imports the shared supabase client purely to call
@@ -96,4 +97,44 @@ describe('reportError', () => {
     const [, args] = rpcMock.mock.calls[0]
     expect(args.p_message).toBe('a plain string error')
   })
+  it('holds a request that got no answer for a moment, then reports it', () => {
+    vi.useFakeTimers()
+    reportError(new TypeError('Load failed'), 'query-cache')
+    expect(rpcMock).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1_000)
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['pagehide', 'beforeunload'])('does not report a request that leaving the page cut off (%s)', (event) => {
+    vi.useFakeTimers()
+    reportError({ message: 'TypeError: Failed to fetch' }, 'rpc:get_my_profile')
+    window.dispatchEvent(new Event(event))
+    reportError(new TypeError('Load failed'), 'query-cache')
+    vi.advanceTimersByTime(5_000)
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
+  it('still reports a fault of the app while the page is being left', () => {
+    window.dispatchEvent(new Event('pagehide'))
+    reportError(new Error('boom'), 'ctx')
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports again when the page is shown again', () => {
+    vi.useFakeTimers()
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pageshow'))
+    reportError(new TypeError('Load failed'), 'query-cache')
+    vi.advanceTimersByTime(1_000)
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a missing part of the app at once, but not one that leaving cut off', () => {
+    reportError(new TypeError('Failed to fetch dynamically imported module: /assets/a.js'), 'preload-error')
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('beforeunload'))
+    reportError(new TypeError('Importing a module script failed.'), 'preload-error')
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+  })
+
 })

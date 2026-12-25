@@ -12,9 +12,18 @@ export function useElementHeight(): [(node: HTMLElement | null) => void, number]
     const measure = () => setHeight(node.getBoundingClientRect().height)
     measure()
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
+    // Looked at in the next frame, so nothing is changed while the browser is still handing out sizes: a change made then comes out as the
+    // "ResizeObserver loop" error.
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    })
     observer.observe(node)
-    return () => observer.disconnect()
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
   }, [node])
   return [setNode, height]
 }

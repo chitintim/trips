@@ -58,9 +58,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (!stack || !shown) return
     const measure = () => style.setProperty('--toast-room', `${Math.ceil(stack.getBoundingClientRect().height) + 16}px`)
     measure()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    // In the next frame: --toast-room resizes the sheet, which must not happen while the browser is still handing out sizes (it reports a
+    // "ResizeObserver loop").
+    let frame = 0
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    }
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
     observer?.observe(stack)
     return () => {
+      cancelAnimationFrame(frame)
       observer?.disconnect()
       style.removeProperty('--toast-room')
     }

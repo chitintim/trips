@@ -27,6 +27,10 @@ import { APP_BUILD } from './appVersion'
  *   - Capped: at most MAX_REPORTS_PER_SESSION reports are ever sent for
  *     the lifetime of this tab, as a belt-and-braces flood guard on top of
  *     dedupe.
+ *   - A request that leaving the page cut off (a reload, a link away) is not
+ *     a fault: a failure to reach the server is held for a moment and dropped
+ *     if the page is being left, so no row is written and no log request is
+ *     started that the browser would cut off in turn.
  *   - Disabled in dev (`import.meta.env.DEV`): logs to console.error
  *     instead of hitting the network, so local development never writes
  *     rows into the shared table.
@@ -43,10 +47,34 @@ const MAX_REPORTS_PER_SESSION = 20
 const recentlyReported = new Map<string, number>()
 let reportCount = 0
 
+/** What the browsers say when a request got no answer at all: Safari, Chrome, Firefox. */
+const NO_ANSWER = /load failed|failed to fetch|networkerror when attempting/i
+/** The same for a part of the app that did not arrive. */
+const NO_CHUNK = /importing a module script failed|dynamically imported module|unable to preload/i
+/** Long enough for the page to say it is being left: a browser fails the requests in flight as it starts to leave. */
+const NO_ANSWER_HOLD_MS = 1_000
+/** A leaving that did not happen (the person chose to stay) is forgotten after this long. */
+const STAYED_MS = 10_000
+
+let leftAt: number | null = null
+const beingLeft = (): boolean => leftAt !== null && Date.now() - leftAt < STAYED_MS
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  // Safari on a phone has no `beforeunload`; `pagehide` is the one every browser sends.
+  const leaving = () => {
+    leftAt = Date.now()
+  }
+  window.addEventListener('beforeunload', leaving)
+  window.addEventListener('pagehide', leaving)
+  window.addEventListener('pageshow', () => {
+    leftAt = null
+  })
+}
+
 /** Test-only: resets module-level dedupe/cap state between test cases. */
 export function __resetReportErrorStateForTests(): void {
   recentlyReported.clear()
   reportCount = 0
+  leftAt = null
 }
 
 function normalize(error: unknown): { message: string; stack: string | undefined } {
@@ -102,6 +130,18 @@ export function reportError(error: unknown, context: string): void {
     return
   }
 
+  // Not held: a part that is missing after a deploy is followed by a reload of the app's own, which must not swallow its report. It is dropped
+  // only where the person's leaving had already begun.
+  if (NO_CHUNK.test(message) && beingLeft()) return
+  if (NO_CHUNK.test(message) || !NO_ANSWER.test(message)) return send(message, stack, context)
+  const path = currentPath()
+  setTimeout(() => {
+    if (beingLeft()) console.debug(`reportError: ${context} was cut off by leaving the page`)
+    else send(message, stack, context, path)
+  }, NO_ANSWER_HOLD_MS)
+}
+
+function send(message: string, stack: string | undefined, context: string, path = currentPath()): void {
   const dedupeKey = `${context}::${message}`
   if (!shouldReport(dedupeKey, Date.now())) return
 
@@ -120,7 +160,7 @@ export function reportError(error: unknown, context: string): void {
         p_message: message,
         p_stack: stack ?? null,
         p_context: context,
-        p_url: currentPath(),
+        p_url: path,
         p_user_agent: currentUserAgent(),
         p_app_version: APP_BUILD,
       } as never)

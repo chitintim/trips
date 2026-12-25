@@ -1384,6 +1384,33 @@ Object.assign(STEPS, {
       await into(c, /Waits for Olivia to confirm/)
     },
   },
+  'settle-frozen-money-after-list': {
+    before: ({ mock }) => {
+      simpleMoney(mock.db)
+      const { db } = mock
+      const name = (id: string) => who(db, id).full_name as string
+      // the list was made a day ago: Priya pays Olivia £100.00; Marcus's money came after it
+      db.settlements.push({ ...payment('w-list', P.priya, P.olivia, 100, 'suggested'), recorded_adhoc: false, created_at: at(-1) }, payment('w-later', P.marcus, P.priya, 40))
+      Object.assign(japow(db), {
+        settlement_snapshot: { fewest: true, transactions: [{ from: P.priya, to: P.olivia, fromName: name(P.priya), toName: name(P.olivia), amount: 100, settled: false }], balances: [], created_at: at(-1) },
+        settlement_snapshot_at: at(-1),
+        settlement_snapshot_by: P.olivia,
+      })
+    },
+    act: async (c) => { await settleUp(c); await into(c, /isn.t in the list of payments/) },
+  },
+  'settle-reminder-no-details': {
+    before: ({ mock }) => reply(mock, 'rpc/get_payees', { message: 'down' }, 500),
+    act: async (c) => { await settleUp(c); await into(c, /Couldn.t load your payment details/) },
+  },
+  'leave-held-receiver': {
+    before: (ctx) => {
+      void hardMoney('too-much')(ctx)
+      ctx.mock.db.settlements.push(payment('w-listed', P.olivia, P.priya, 50, 'suggested'))
+      reply(ctx.mock, 'rpc/trip_leave_check', { can_leave: false, blockers: [{ code: 'open_payment', direction: 'receive', status: 'suggested', other_name: 'Olivia', amount: 50, currency: 'GBP' }] })
+    },
+    act: async (c) => { await openMenu(c, 'Leave trip'); await into(c, /Ask Olivia to confirm it/) },
+  },
   'profile-delete-held': {
     before: ({ mock }) => {
       reply(mock, 'rpc/account_deletion_check', { can_delete: false, blockers: [{ kind: 'balance', trip_id: D.japow, trip_name: 'Japow 2027', amount_minor: -5000, currency: 'GBP' }] })

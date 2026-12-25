@@ -3,7 +3,7 @@
  * The balances carried from other trips move every figure, so no screen says one until they are read: a wait while they are on their way, and when they
  * cannot be had, "Couldn't load" or nothing at all (review 171 S2). One test per place; break a place's gate and its test goes red.
  */
-import { cleanup, render, renderHook } from '@testing-library/react'
+import { cleanup, render, renderHook, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -19,6 +19,7 @@ vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read(trip), useT
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => read({ expenses: [room], settlements: state.settlements }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
   useSettlements: () => read(state.settlements),
+  useUpdateSettlementStatus: () => ({ mutate: () => undefined, isPending: false }),
   useSettlementCarryovers: () =>
     state.carried === 'known' ? read([]) : { data: undefined, isLoading: state.carried === 'pending', isError: state.carried === 'failed', errorUpdatedAt: state.carried === 'failed' ? 1 : 0, refetch: state.refetch },
 }))
@@ -32,6 +33,11 @@ vi.mock('../../../lib/queries/useTimeline', () => ({ useTimeline: () => ({ ...re
 import { StatementSheet } from '../settle-up/statement/StatementSheet'
 import { MySpendingTab } from '../my-spending/MySpendingTab'
 import { BookedForYou } from '../../people/components/BookedForYou'
+import { MarkPaidSheet } from '../settle-up/MarkPaidSheet'
+import { PayReturnPrompt } from '../settle-up/pay/PayReturnPrompt'
+import { askAboutPayment, clearPayment } from '../settle-up/pay/pendingPayment'
+import { renderWithProviders } from '../../../test/renderWithProviders'
+import { ToastProvider } from '../../../components/ui'
 import { useSettleRows } from '../../people/lib/useSettleRows'
 import { useChatLive } from '../../chat/lib/live'
 import { recordPaymentModule } from '../../chat/actions/recordPayment'
@@ -128,6 +134,45 @@ describe('the to-dos on a frozen trip', () => {
       expect(renderHook(() => useTripSnapshot('t')).result.current.snapshot).not.toBeNull()
     } finally {
       Object.assign(trip, { settlement_snapshot: null })
+    }
+  })
+})
+
+describe('“Mark as paid” and “Did you pay?”', () => {
+  const sheet = () => renderWithProviders(<ToastProvider><MarkPaidSheet isOpen onClose={() => {}} tripId="t" toName="Anna" settlement={{ id: 'l', from_user_id: 'ben', status: 'suggested' } as never} /></ToastProvider>)
+  const question = () => {
+    askAboutPayment({ userId: 'ben', tripId: 't', settlementId: null, toUserId: 'anna', toName: 'Anna', amountMinor: 10000, currency: 'GBP', method: 'Bank transfer', clientId: 'c' })
+    renderWithProviders(<ToastProvider><PayReturnPrompt tripId="t" userId="ben" /></ToastProvider>)
+  }
+  afterEach(clearPayment)
+
+  it.each(['pending', 'failed'] as const)('offer nothing to press that says money was paid while the carried balances are %s', (carried) => {
+    state.carried = carried
+    sheet()
+    expect(screen.queryByRole('button', { name: 'Mark as paid' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' }) === null).toBe(carried === 'pending')
+    cleanup()
+    question()
+    expect(screen.queryByRole('button', { name: /mark as paid/i })).toBeNull()
+  })
+  it('both do once they are read', () => {
+    sheet()
+    expect(screen.getByRole('button', { name: 'Mark as paid' })).toBeTruthy()
+    cleanup()
+    question()
+    expect(screen.getByRole('button', { name: 'Yes, mark as paid' })).toBeTruthy()
+  })
+  it('a held person is asked neither', () => {
+    state.settlements = [{ id: 'w', from_user_id: 'anna', to_user_id: 'ben', amount: 150, currency: 'GBP', status: 'marked_paid', created_at: '2027-03-03T00:00:00Z' }]
+    Object.assign(room, { paid_by: 'ben' })
+    try {
+      sheet()
+      expect(screen.getByRole('dialog', { name: 'Nothing to pay yet' })).toBeTruthy()
+      cleanup()
+      question()
+      expect(screen.queryByRole('button', { name: /mark as paid/i })).toBeNull()
+    } finally {
+      Object.assign(room, { paid_by: 'anna' })
     }
   })
 })

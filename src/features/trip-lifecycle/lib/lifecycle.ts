@@ -66,7 +66,7 @@ export function blockerSentences(
       case 'last_organiser':
         return ['You’re the only organiser. Make someone else an organiser first (People tab).']
       case 'missing_rates':
-        return ['Some expenses you are part of have no exchange rate yet, so your balance isn’t known. Add the rates first.']
+        return ['Some expenses you are part of have no exchange rate yet, so where you stand isn’t known. Add the rates first.']
       case 'open_payment': {
         const money = formatMoneyMinor(toMinorUnits(Number(b.amount), b.currency as string), b.currency as string)
         const who = b.other_name ?? 'someone'

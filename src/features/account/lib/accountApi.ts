@@ -76,7 +76,7 @@ export function blockerText(b: Blocker, subject: 'you' | 'they' = 'you'): string
       return b.archived ? `${verb} ${money} on ${trip}, which is archived. Ask an organiser to unarchive it, then settle up.` : `${verb} ${money} on ${trip}. Settle up first, or ask an organiser.`
     }
     case 'balance_unknown':
-      return `An expense on ${trip} has no exchange rate yet, so ${you ? 'your' : 'their'} balance is not known. Ask an organiser to fix it first.`
+      return `An expense on ${trip} has no exchange rate yet, so where ${you ? 'you stand' : 'they stand'} is not known. Ask an organiser to fix it first.`
     case 'last_organiser':
       return `${you ? 'You are' : 'They are'} the only organiser of ${trip}. Make someone else an organiser first, or archive or delete the trip.`
     case 'open_receipt':

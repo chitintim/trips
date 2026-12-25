@@ -70,7 +70,7 @@ export function CarriedOver({
           <Card noPadding>
             {moved.map((c) => (
               // named as the debt it was, not as the turned-round line the sums use
-              <Row key={c.id} title={sentence(c.to_user_id, c.from_user_id)} meta="This is on another trip now. Pay it there, not here." trailing={formatMoney(c.amount, c.currency)} />
+              <Row key={c.id} title={sentence(c.to_user_id, c.from_user_id)} meta="This is on another trip now. It gets paid there, not here." trailing={formatMoney(c.amount, c.currency)} />
             ))}
           </Card>
           <p className="pt-2 text-meta text-[var(--text-muted)]">{leftOut(moved) ?? 'These are already taken off the amounts above.'}</p>
@@ -107,7 +107,7 @@ export function OtherTripsDisclosure({
   return (
     <div className="inset-line">
       <Disclosure title="Not settled on other trips" meta={oneWay ? <MetaText parts={[otherTripsLine(candidates), counted]} /> : counted}>
-        <p className="px-4 pb-2 text-meta text-[var(--text-muted)]">Money still owed on earlier trips. You can settle it here with the rest, if an organiser adds it.</p>
+        <p className="px-4 pb-2 text-meta text-[var(--text-muted)]">Money still owed on earlier trips. {canFold ? 'Add it to settle it here with the rest.' : 'You can settle it here with the rest, if an organiser adds it.'}</p>
         {candidates.map((c) => {
           const reason = why(c)
           return (

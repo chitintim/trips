@@ -13,7 +13,7 @@ describe('a balance the database would refuse', () => {
   it('has no button, and the reason is said once for the trip', () => {
     render(<OtherTripsDisclosure candidates={[row('Sam', 'source_frozen'), row('Kim', 'source_frozen'), row('Jo', null)]} canFold folding={false} onFold={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: /Not settled on other trips/ }))
-    expect(screen.getAllByText('Balances on Sicily are frozen, so only somebody who organises both trips can bring this over.')).toHaveLength(1)
+    expect(screen.getAllByText('Balances on Sicily are frozen, so only an organiser of both trips can add this.')).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Add to this trip' })).toHaveLength(1)
   })
 })

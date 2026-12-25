@@ -24,7 +24,7 @@ export function positionParagraphs(eq: MoneyEquation): string[] {
 
   const out: string[] = []
   // An over-claimed or rounded receipt can leave the payer's part below nothing: said as that, never as "your part is -¥1".
-  if (share < 0) out.push(paid ? `You paid ${money(paid)}, and ${money(-share)} more than that is counted as claimed back.` : `${money(-share)} is counted to you from receipts claimed over their total.`) // copy-ok: no agreed words for a receipt picked over its total, for the wording review
+  if (share < 0) out.push(paid ? `You paid ${money(paid)}. ${money(-share)} more comes back to you, because a receipt was picked more than its total.` : `${money(-share)} comes back to you, because a receipt was picked more than its total.`)
   else if (paid && share) out.push(`You paid ${money(paid)} and your part is ${money(share)}.`)
   else if (paid) out.push(`You paid ${money(paid)}.`)
   else if (share) out.push(`Your part is ${money(share)}.`)

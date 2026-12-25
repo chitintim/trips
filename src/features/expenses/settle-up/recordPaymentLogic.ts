@@ -64,7 +64,7 @@ export function recordHint(direction: PaymentDirection, otherName: string): stri
 export function recordedToast(status: string, direction: PaymentDirection, otherName: string, replayed: boolean): { message: string; description?: string } {
   if (replayed) return { message: 'Payment recorded', description: 'It was already saved.' }
   return status === 'confirmed' || direction === 'they_paid'
-    ? { message: 'Payment recorded', description: `${otherName}'s payment is counted in the balances.` }
+    ? { message: 'Payment recorded', description: `${otherName}'s payment is counted.` }
     : { message: 'Payment recorded', description: `Not confirmed yet. ${otherName} is asked to confirm it.` }
 }
 
@@ -72,7 +72,7 @@ export function recordedToast(status: string, direction: PaymentDirection, other
 export function overDebtWarning(figuresOwesMinor: number, currency: string, direction: PaymentDirection, otherName: string): string {
   const who = direction === 'i_paid' ? 'you owe' : `${otherName} owes`
   return figuresOwesMinor <= 0
-    ? `By the current balances ${direction === 'i_paid' ? 'you owe nothing' : `${otherName} owes nothing`}. Record it anyway if it is right.`
+    ? `By what's on the trip now ${direction === 'i_paid' ? 'you owe nothing' : `${otherName} owes nothing`}. Record it anyway if it is right.`
     : `That is more than the ${formatMoneyMinor(figuresOwesMinor, currency)} ${who} in total. Record it anyway if it is right.`
 }
 
@@ -85,7 +85,7 @@ export const GONE_LINE = 'So nothing has been saved. Record it now?'
 
 /** Where that payment stands. `receiverName` is null when the viewer is the one receiving it. */
 export function duplicateStatusLine(status: string, receiverName: string | null): string {
-  if (status === 'confirmed') return 'It has been received and is counted in the balances.'
+  if (status === 'confirmed') return 'It has been received and is counted.'
   return receiverName === null ? 'You haven’t confirmed it yet. “It’s the same one” confirms it.' : `${receiverName} hasn’t confirmed it yet.`
 }
 
@@ -141,5 +141,5 @@ export function removePaymentErrorMessage(err: unknown): string {
 export const REMOVE_PAYMENT_TITLE = 'Remove this payment?'
 export const removePaymentBody = (receiverName: string, confirmed: boolean) =>
   confirmed
-    ? `It was recorded by hand and ${receiverName} has already received it. Removing it puts the money back on the balances.`
+    ? `It was recorded by hand and ${receiverName} has already received it. Removing it means it is no longer counted.`
     : `It was recorded by hand, so there is no suggestion to go back to. ${receiverName} is no longer asked to confirm it.`

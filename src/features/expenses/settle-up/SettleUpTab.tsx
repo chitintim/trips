@@ -854,6 +854,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const freezeControls = (bare: boolean) => (
     <FreezeSection
       bare={bare}
+      readerPays={openPayments.some((p) => p.from === user?.id)}
       canManageTrip={canManageTrip}
       organiserNames={organiserNames}
       onAskThem={askToFreeze}
@@ -932,7 +933,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {leftPeople.length > 0 && (
         <Banner>
-          {leftPeople.map((p) => p.name).join(', ')} left the trip. Their expenses and payments below still count, so balances stay complete.
+          {leftPeople.map((p) => p.name).join(', ')} left the trip. Their expenses and payments below still count, so the sums stay complete.
         </Banner>
       )}
 
@@ -941,6 +942,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       {isFrozen && (
         <FrozenSection
           archived={!!archived}
+          plain={openPayments.length === 0 || !!position?.stale}
           canManageTrip={canManageTrip}
           organiserNames={organiserNames}
           onUnfreeze={handleUnfreeze}
@@ -1079,7 +1081,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             !payees ? (
               noSignal ? "Payment details aren't kept on this phone. They show when you're back online." : payeesFailed ? "Couldn't load your payment details." : <Skeleton variant="text" lines={1} width={160} className="py-1" />
             ) : myDetails.length === 0 ? (
-              'Add these so people know how to pay you.'
+              openPayments.some((p) => p.to === user?.id) ? 'Add these so people know how to pay you.' : 'None added.'
             ) : (
               <>
                 {myDetails.map((line, i) => (

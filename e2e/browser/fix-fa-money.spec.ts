@@ -203,7 +203,7 @@ test('a debt brought into another trip is not asked for again here', async ({ pa
   await expect(page.getByRole('dialog', { name: 'How this adds up' })).toContainText(/Now on .*you owed Olive/)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /^(Settle up|Open Settle up)/ }).first().click()
-  await expect(dialog(page).getByText('This is on another trip now. Pay it there, not here.')).toBeVisible()
+  await expect(dialog(page).getByText('This is on another trip now. It gets paid there, not here.')).toBeVisible()
   await expect(dialog(page).getByRole('button', { name: "I've paid this" })).toHaveCount(0)
 })
 

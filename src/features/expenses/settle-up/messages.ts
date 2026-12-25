@@ -56,10 +56,10 @@ export const whoPaysWhomMessage = (a: { trip: string; payments: ReadonlyArray<Pa
   ].join('\n')
 
 /** "Once everything is in, Olivia or Marcus freezes balances, so the amounts stay put. You can pay before that." */
-export function whoFreezesLine(organiserNames: ReadonlyArray<string>): string {
+export function whoFreezesLine(organiserNames: ReadonlyArray<string>, readerPays = true): string {
   const names = organiserNames.map((n) => n.trim()).filter(Boolean)
   const who = names.length === 0 ? 'an organiser' : names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
-  return `Once everything is in, ${who} freezes balances, so the amounts stay put. You can pay before that.`
+  return `Once everything is in, ${who} freezes balances, so the amounts stay put.${readerPays ? ' You can pay before that.' : ''}`
 }
 
 /** "£265.00 owed to you from other trips". Candidates are only offered in this trip's own currency, so they can be added up. */

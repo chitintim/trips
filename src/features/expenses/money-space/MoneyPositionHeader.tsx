@@ -223,7 +223,8 @@ function PositionCard({
   const openRow = !alone && square
   const line = frozen ? (
     <>
-      <span className="text-[var(--text-primary)]">Balances are frozen.</span> <span className="text-[var(--text-muted)]">Expenses can’t be added or changed while people settle up.</span>
+      {/* "while people settle up" is not said where nobody is paying, or beside "the amounts have changed since they were frozen" */}
+      <span className="text-[var(--text-primary)]">Balances are frozen.</span> <span className="text-[var(--text-muted)]">{square || view?.stale ? 'Nobody can add or change an expense.' : 'Expenses can’t be added or changed while people settle up.'}</span>
     </>
   ) : square ? (
     expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'

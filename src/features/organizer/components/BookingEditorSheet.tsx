@@ -635,7 +635,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               checked={removeExpense}
               onChange={setRemoveExpense}
               title="Remove the linked expense"
-              hint="It will leave everyone's balances. Only the payer or an organiser can do this."
+              hint="It will no longer count in anybody's money. Only the payer or an organiser can do this."
             />
           )}
           {booking?.timeline_event_id && (

@@ -6,8 +6,8 @@ const base = { currency: 'JPY', paid: 5000, share: -1, sentWaiting: 0, receivedW
 
 describe('a part below nothing', () => {
   it.each([
-    [base, 'You paid ¥5,000, and ¥1 more than that is counted as claimed back.'],
-    [{ ...base, paid: 0, position: 1, net: 1 }, '¥1 is counted to you from receipts claimed over their total.'],
+    [base, 'You paid ¥5,000. ¥1 more comes back to you, because a receipt was picked more than its total.'],
+    [{ ...base, paid: 0, position: 1, net: 1 }, '¥1 comes back to you, because a receipt was picked more than its total.'],
   ])('is said in words', (eq, words) => {
     expect(positionSentence(eq as never)).toBe(words)
   })

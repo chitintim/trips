@@ -1,19 +1,19 @@
 // @vitest-environment happy-dom
-/** Settle up gives the freeze preview and the frozen list what they need to say who a held person's line waits for (review 166 S2). */
+/** Settle up itself: what it gives the freeze preview and the frozen list (review 166 S2), and who is told they can pay now (triage F1). */
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ settlements: [] as unknown[] }))
+const state = vi.hoisted(() => ({ me: 'ben', expenses: [] as unknown[], settlements: [] as unknown[] }))
 const people = vi.hoisted(() => ['anna', 'ben'].map((id) => ({ user_id: id, role: id === 'ben' ? 'organizer' : 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person` } })))
 const { read, write } = vi.hoisted(() => ({
   read: (data: unknown) => ({ data, isSuccess: true, isError: false, isPending: false, isLoading: false, refetch: async () => ({ data }) }),
   write: () => ({ mutate: () => undefined, mutateAsync: async () => undefined, isPending: false }),
 }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
-vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'ben' } }) }))
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: state.me } }) }))
 vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: true, isTripOrganizer: true }) }))
 vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read({}), useTrips: () => read([]), useParticipants: () => read(people), useAllParticipants: () => read(people) }))
-vi.mock('../../../lib/queries/useExpenses', () => ({ useShareLeftovers: write, useLeftoversPreview: () => read(undefined), useExpenses: () => read({ expenses: [], settlements: state.settlements }) }))
+vi.mock('../../../lib/queries/useExpenses', () => ({ useShareLeftovers: write, useLeftoversPreview: () => read(undefined), useExpenses: () => read({ expenses: state.expenses, settlements: state.settlements }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
   useSettlements: () => read(state.settlements), useSettlementCarryovers: () => read([]), fetchSettlements: async () => state.settlements,
   useUpdateSettlementStatus: write, useFreezeSettlements: write, useUnfreezeSettlements: write, useCreateSettlementCarryover: write, useSettleOnBehalf: write,
@@ -31,7 +31,11 @@ import { ToastProvider } from '../../../components/ui/Toast'
 import { SettleUpTab } from './SettleUpTab'
 import type { Trip } from '../../../types'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  state.me = 'ben'
+  state.expenses = []
+})
 
 const row = (id: string, from: string, to: string, status: string) => ({ id, trip_id: 't', from_user_id: from, to_user_id: to, amount: 40, currency: 'GBP', status, created_at: '2027-03-10T00:00:00Z', settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null })
 /** Ben says nothing is owed by him; Anna owes only because of the £40 he says he sent her: she is held. */
@@ -53,5 +57,28 @@ describe('a held person’s listed line', () => {
     show([sent], false)
     fireEvent.click(screen.getByRole('button', { name: 'Freeze balances' }))
     expect(screen.getByRole('dialog', { name: 'Freeze balances?' }).textContent).toContain(WAITS)
+  })
+})
+
+describe('"You can pay now"', () => {
+  const room = { id: 'e', trip_id: 't', description: 'Room', amount: 200, currency: 'GBP', fx_rate: null, paid_by: 'anna', status: null, ai_parsed: false, payment_date: '2027-03-02', line_items: [], claims: [], splits: [{ user_id: 'anna', amount: 100 }, { user_id: 'ben', amount: 100 }] }
+  const see = (me: string, settlements: unknown[] = []) => {
+    state.me = me
+    state.expenses = [room]
+    show(settlements, false)
+    return screen.queryByText(/You can pay now/)
+  }
+
+  it('is said to somebody with something to pay', () => {
+    expect(see('ben')).toBeTruthy()
+  })
+
+  it('is not said to somebody who is owed', () => {
+    expect(see('anna')).toBeNull()
+    expect(screen.getByText('Who pays whom')).toBeTruthy()
+  })
+
+  it('is not said above a payment that looks recorded twice', () => {
+    expect(see('ben', [row('a', 'ben', 'anna', 'marked_paid'), row('b', 'ben', 'anna', 'marked_paid')])).toBeNull()
   })
 })

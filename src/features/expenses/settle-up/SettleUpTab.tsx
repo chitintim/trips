@@ -1005,7 +1005,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {(listed > 0 || waiting.length > 0) && (
         <Section title={listed > 0 ? 'Who pays whom' : 'Not confirmed yet'} count={listed > 0 ? listed : waiting.length}>
-          {!isFrozen && !archived && listed > 0 && <p className="pb-2 text-meta text-[var(--text-muted)]">You can pay now. If expenses change later, only the difference is left.</p>}
+          {/* only to somebody with something to pay now: not to who is owed or square, nor above a payment held back as recorded twice */}
+          {!isFrozen && !archived && !settleOff && mySuggested.some((t) => t.from === user?.id && !isDoubled(t.from, t.to)) && <p className="pb-2 text-meta text-[var(--text-muted)]">You can pay now. If expenses change later, only the difference is left.</p>}
           {why && (
             <div className="pb-2">
               <p className="pb-2 text-body text-[var(--text-secondary)]">{why.sentence}</p>

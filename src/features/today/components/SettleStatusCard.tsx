@@ -60,7 +60,7 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
   const notes = [
     position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`,
     ...underTitle(trip, position),
-    owe && waiting && !position.view.check && 'You can pay now. If expenses change later, only the difference is left.',
+    owe && waiting && !position.view.check && !position.onHold && 'You can pay now. If expenses change later, only the difference is left.',
   ].filter(Boolean) as string[]
   return (
     <Card data-testid="settle-status-card">

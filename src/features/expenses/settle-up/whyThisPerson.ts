@@ -3,7 +3,8 @@
  * (`computeRemainingSuggestions(…, false)`). Words only: both lists are worked out elsewhere.
  */
 import type { Transaction } from '../../../lib/debtMinimization'
-import { toMinorUnits } from '../../../lib/money'
+import { formatMoney } from '../lib/formatMoney'
+import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
 
 export interface Why {
   sentence: string
@@ -25,10 +26,18 @@ export function whyThisPerson(input: { suggested: ReadonlyArray<Transaction>; di
 
   // "they pass on what the others are due" only of somebody who does owe others: not after a balance has moved to another trip, where they keep it all
   const paysTheLot = mine.length === 1 && minor(mine[0].amount) > (alone.get(mine[0].to) ?? 0) + ROUNDING_MINOR && direct.some((t) => t.from === mine[0].to)
+  // the two totals, net of anything coming the other way: "the same" is said only where they are (triage A1)
+  const net = (list: ReadonlyArray<Transaction>) => list.reduce((s, t) => s + (t.from === viewerId ? minor(t.amount) : t.to === viewerId ? -minor(t.amount) : 0), 0)
+  const here = net(suggested)
+  const apart = net(direct)
+  const money = (m: number) => formatMoney(fromMinorUnits(m, currency), currency)
+  const equal = here === apart
+  const combined = paysTheLot
+    ? `You pay ${firstName(mine[0].to)} the lot, and they pass on what the others are due. That way there are fewer payments${equal ? ', and your total is the same' : ''}.`
+    : `Payments are combined so there are fewer of them, which is why you may be paying somebody you don't owe directly.${equal ? ' Your total is the same.' : ''}`
   return {
-    sentence: paysTheLot
-      ? `You pay ${firstName(mine[0].to)} the lot, and they pass on what the others are due. That way there are fewer payments, and your total is the same.`
-      : 'Payments are combined so there are fewer of them, which is why you may be paying somebody you don\'t owe directly. Your total is the same.',
+    // pennies of rounding are no difference worth two figures
+    sentence: Math.abs(here - apart) <= ROUNDING_MINOR || apart <= 0 ? combined : `Person by person it comes to ${money(apart)}, not the ${money(here)} shown here.`,
     without: [
       ...direct.filter((t) => t.from === viewerId).map((t) => ({ userId: t.to, name: firstName(t.to), amount: t.amount, theyPayMe: false })),
       ...direct.filter((t) => t.to === viewerId).map((t) => ({ userId: t.from, name: firstName(t.from), amount: t.amount, theyPayMe: true })),

@@ -3,6 +3,8 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+let canManage = true
+const manage = () => canManage
 const state = vi.hoisted(() => ({ me: 'ben', expenses: [] as unknown[], settlements: [] as unknown[] }))
 const people = vi.hoisted(() => ['anna', 'ben'].map((id) => ({ user_id: id, role: id === 'ben' ? 'organizer' : 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person` } })))
 const { read, write } = vi.hoisted(() => ({
@@ -11,7 +13,7 @@ const { read, write } = vi.hoisted(() => ({
 }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: state.me } }) }))
-vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: true, isTripOrganizer: true }) }))
+vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: manage(), isTripOrganizer: manage() }) }))
 vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read({}), useTrips: () => read([]), useParticipants: () => read(people), useAllParticipants: () => read(people) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useShareLeftovers: write, useLeftoversPreview: () => read(undefined), useExpenses: () => read({ expenses: state.expenses, settlements: state.settlements }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
@@ -35,6 +37,7 @@ afterEach(() => {
   cleanup()
   state.me = 'ben'
   state.expenses = []
+  canManage = true
 })
 
 const row = (id: string, from: string, to: string, status: string) => ({ id, trip_id: 't', from_user_id: from, to_user_id: to, amount: 40, currency: 'GBP', status, created_at: '2027-03-10T00:00:00Z', settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null })
@@ -80,6 +83,35 @@ describe('"You can pay now"', () => {
 
   it('is not said above a payment that looks recorded twice', () => {
     expect(see('ben', [row('a', 'ben', 'anna', 'marked_paid'), row('b', 'ben', 'anna', 'marked_paid')])).toBeNull()
+  })
+})
+
+describe('a payment of your own on hold (triage A3, A5)', () => {
+  const room = { id: 'e', trip_id: 't', description: 'Room', amount: 200, currency: 'GBP', fx_rate: null, paid_by: 'anna', status: null, ai_parsed: false, payment_date: '2027-03-02', line_items: [], claims: [], splits: [{ user_id: 'anna', amount: 100 }, { user_id: 'ben', amount: 100 }] }
+  const twice = [row('a', 'ben', 'anna', 'marked_paid'), row('b', 'ben', 'anna', 'marked_paid')]
+
+  it('is not invited before the freeze either', () => {
+    canManage = false
+    state.expenses = [room]
+    show(twice, false)
+    expect(document.body.textContent).toContain('hold off on this one')
+    expect(document.body.textContent).not.toMatch(/You can pay/)
+    expect(document.body.textContent).toContain('freezes balances, so the amounts stay put.')
+  })
+
+  it('and without a look-alike, is', () => {
+    canManage = false
+    state.expenses = [room]
+    show([], false)
+    expect(document.body.textContent).toContain('You can pay before that.')
+  })
+
+  it('says once what three look-alikes leave, to somebody outside the pair', () => {
+    state.me = 'cat'
+    state.expenses = [room]
+    show([...twice, row('c', 'ben', 'anna', 'marked_paid')], false)
+    expect(screen.getAllByText(/is counted, so/)).toHaveLength(1)
+    expect(screen.queryByText(/This is part of it/)).toBeNull()
   })
 })
 

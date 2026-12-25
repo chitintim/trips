@@ -95,12 +95,12 @@ describe('random frozen trips with unconfirmed payments from before and after th
           expect(listedMinor - -without, `seed ${seed} ${me}`).toBe(sum)
           expect(lines[0], 'under the first of them').toContain(counting[0])
         }
-        const notListed = lines.filter((l) => l.includes("isn't in the list"))
+        const notListed = lines.filter((l) => l.includes("what's listed"))
         expect(notListed.length, `seed ${seed} ${me}`).toBe(todos.length > 0 && unlisted.length > 0 ? 1 : 0)
         if (notListed[0]) {
           said++
           const sum = unlisted.reduce((s, p) => s + Math.round(p.amount * 100), 0) / 100
-          expect(notListed[0], `seed ${seed} ${me}`).toContain(`sent you ${formatMoneyExact(sum, 'GBP')}. That isn't in the list of payments.`)
+          expect(notListed[0], `seed ${seed} ${me}`).toContain(`Pay what's listed as it is; the ${formatMoneyExact(sum, 'GBP')} `)
         }
         // Money, beside what is still to be paid from the list: the same sentence, or none
         const eq = explainMoneyPosition({ expenses: t.expenses as never, settlements: t.settlements as never, participantUserIds: IDS, currentUserId: me, baseCurrency: 'GBP', frozen: true, names: { anna: 'Anna', ben: 'Ben', cal: 'Cal', dee: 'Dee' } })
@@ -136,6 +136,6 @@ describe('random frozen trips with unconfirmed payments from before and after th
     const snapshot = { trip, participants: people, allParticipants: people, sections: [], votes: [], passes: [], actions: [], checklists: [], expenses, settlements, travelEvents: [], bookings: [], ...moneyForTodos(trip as never, IDS, expenses as never, settlements as never, [], NOW) } as unknown as TripSnapshot
     const [todo] = computeTodos(snapshot, 'ben', NOW).filter((x) => x.kind === 'pay')
     expect(todo?.title).toContain('£50.00')
-    expect(todo?.subtitle).toBe("Cal says they sent you £40.00. That isn't in the list of payments.")
+    expect(todo?.subtitle).toBe("Cal says they sent you £40.00. Pay what's listed as it is; the £40.00 is separate and waits for you to confirm it.")
   })
 })

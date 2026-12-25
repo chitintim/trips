@@ -37,11 +37,17 @@ describe('counted money is said once', () => {
     expect(statementStands(statement, null).line).toBe('Counting the £40.00 Olivia says they sent you. Check that before you pay.')
   })
 
-  it('after a freeze, beside the listed amount, that it is not in the list', () => {
+  it('after a freeze, beside the listed amount, what to do now (triage A4)', () => {
     const t = see([row('l', 'priya', 'olivia', 100, 'suggested', '2027-03-10T00:00:00Z'), coming], true)
     for (const where of [t.money, t.settle]) {
-      expect(where).toContain("Olivia says they sent you £40.00. That isn't in the list of payments.")
+      expect(where).toContain("Olivia says they sent you £40.00. Pay what's listed as it is; the £40.00 is separate and waits for you to confirm it.")
       expect(where).not.toMatch(/Counting/)
     }
+  })
+
+  it('and does not ask somebody with nothing listed to pay what is listed', () => {
+    const t = see([row('l', 'cal', 'olivia', 1, 'suggested', '2027-03-10T00:00:00Z'), coming], true)
+    expect(t.settle).toContain("Olivia says they sent you £40.00. That isn't in the list of payments.")
+    expect(t.settle).not.toContain("what's listed")
   })
 })

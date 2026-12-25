@@ -345,9 +345,10 @@ function repairs(): Wanted[] {
     w('answer-own-saved', 'participant', `${J}?open=question:00000000-0000-4000-8000-000000000305`, 'an own-choice question, answered and unchanged', ['Saved. Change something to save again.'], src),
     w('sign-up-refused-existing', 'anonymous', '/signup?code=LINKCODE1', 'the link was switched off, the account was there already', ['Your account hasn’t changed.'], src),
     w('sign-up-refused-new', 'anonymous', '/signup?code=LINKCODE1', 'the link was used up, the account is new', ['Your account is ready'], src),
-    w('settle-frozen-money-after-list', 'participant', `${J}/money`, 'frozen; Marcus says he sent Priya money after the list was made', ["That isn't in the list of payments."], 'RX, review 166'),
+    w('settle-frozen-money-after-list', 'participant', `${J}/money`, 'frozen; Marcus says he sent Priya money after the list was made', ["Pay what's listed as it is"], 'RX, review 166'),
     w('settle-reminder-no-details', 'organiser', `${J}/money`, 'the payment details cannot be read: no reminder is written', ["Couldn't load your payment details."], 'RX, review 168'),
     w('leave-held-receiver', 'participant', J, "leaving while a held person's listed payment to them waits", ['Ask Olivia to confirm it.'], 'RX, review 166'),
+    w('settle-take-one-off-three', 'organiser', `${J}/money`, "Priya's £30.00 is written down three times: the confirm step", ['The other two stay.', 'keep all three'], 'RZ, triage A2'),
   ]
 }
 

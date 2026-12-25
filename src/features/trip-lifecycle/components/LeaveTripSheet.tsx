@@ -10,7 +10,7 @@ import { heldPayers, positions } from '../../../lib/money/position'
 import { heldIsDisputed } from '../../expenses/lib/heldWords'
 import { SETTLE_UP_LINK } from '../../expenses/money-space/moneyPositionView'
 import { personName } from '../../people/lib/personName'
-import { blockerSentences, type LeaveBlocker, type PersonBalance } from '../lib/lifecycle'
+import { blockerSentences, sentBy, type LeaveBlocker, type PersonBalance } from '../lib/lifecycle'
 import { useLeaveCheck, useLeaveTrip } from '../lib/useTripLifecycle'
 
 interface Props {
@@ -53,7 +53,7 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   const heldIds = money
     ? heldPayers({ expenses: money.expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen: trip?.settlement_snapshot != null })
     : new Set<string>()
-  const held = { ids: heldIds, disputed: heldIsDisputed(settlements, userId), disputedIds: new Set([...heldIds].filter((id) => heldIsDisputed(settlements, id))) }
+  const held = { ids: heldIds, disputed: heldIsDisputed(settlements, userId), disputedIds: new Set([...heldIds].filter((id) => heldIsDisputed(settlements, id))), sentByMe: sentBy(settlements, userId, baseCurrency) }
 
   // Everyone's balance, only to name who to pay; whether the person may leave is the database's answer.
   let balances: PersonBalance[] | null = null

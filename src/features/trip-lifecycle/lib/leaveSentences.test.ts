@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { archiveLines, blockerSentences, type LeaveBlocker } from './lifecycle'
+import { archiveLines, blockerSentences, sentBy, type LeaveBlocker } from './lifecycle'
 import { settleRows } from '../../people/lib/settleRows'
 import { evaluateRemovalGuard } from '../../people/lib/removalGuard'
 import { removalReason } from '../../people/lib/removalReason'
@@ -32,9 +32,20 @@ function sheet(ids: string[], expenses: never[], settlements: Array<ReturnType<t
     .map((s) => ({ code: 'open_payment', direction: s.from_user_id === me ? 'pay' : 'receive', other_name: nameOf(s.from_user_id === me ? s.to_user_id : s.from_user_id), amount: s.amount, currency: 'GBP', status: s.status }))
   const ledger = computeBalances(expenses, settlements as never, ids, 'GBP', []).balances.find((b) => b.userId === me)!.netBalanceMinor
   if (Math.abs(ledger) > 1) blockers.push({ code: 'balance', net_minor: ledger, currency: 'GBP' })
-  const said = blockerSentences(blockers, balances, me, rows, { ids: held, disputed: heldIsDisputed(settlements, me), disputedIds: new Set([...held].filter((id) => heldIsDisputed(settlements, id))) })
+  const said = blockerSentences(blockers, balances, me, rows, { ids: held, disputed: heldIsDisputed(settlements, me), disputedIds: new Set([...held].filter((id) => heldIsDisputed(settlements, id))), sentByMe: sentBy(settlements, me, 'GBP') })
   return { said, held, stands, rows, input }
 }
+
+describe('whose payment the held person has to confirm (triage A6)', () => {
+  const ids = ['ben', 'anna', 'cal']
+  const expenses = [expense('e', 100, 'ben', [['cal', 100]])] as never[]
+  const list = (disputed: boolean) => [row('w', 'ben', 'anna', 'marked_paid', 150, '2027-01-02T00:00:00Z', disputed), row('l', 'anna', 'ben', 'suggested', 50, '2027-01-03T00:00:00Z')]
+
+  it('is said to be the reader’s own, with its amount', () => {
+    expect(sheet(ids, expenses, list(false), true, 'ben').said).toContain("Anna is listed to pay you £50.00, once they've confirmed the £150.00 you sent them. Ask Anna to confirm it.")
+    expect(sheet(ids, expenses, list(true), true, 'ben').said).toContain("Anna is listed to pay you £50.00, but says the £150.00 you sent them hasn't arrived. It needs sorting out first.")
+  })
+})
 
 describe('leaving while a listed payer is held, with an equal split (review 170 MF1)', () => {
   const ids = ['ben', 'anna', 'cal', 'dee']

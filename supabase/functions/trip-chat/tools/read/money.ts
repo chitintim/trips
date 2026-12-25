@@ -23,7 +23,7 @@ import {
   type BalanceComputationResult,
 } from '../../../_shared/money/balances.ts'
 import { fromMinorUnits, toMinorExact, toMinorUnits } from '../../../_shared/money/minorUnits.ts'
-import { countWaiting, findDuplicatePayments, positions, receivedUnlisted } from '../../../_shared/money/position.ts'
+import { countWaiting, findDuplicatePayments, payOnHold, positions, receivedUnlisted } from '../../../_shared/money/position.ts'
 import { confirmWords, heldWhy, notListedSentence, positionSums, positionWords, saysTheySent, shareNoteWords, type LookAlike, type PositionWordsInput, type Waiting } from '../../../_shared/money/positionWords.ts'
 import type { ExpenseWithDetails, Settlement } from '../../../_shared/money/balanceTypes.ts'
 import { snapshotHeld, type SnapshotData } from '../../../_shared/todos/snapshot.ts'
@@ -189,7 +189,9 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
   const said = positionWords(words)
   // frozen: money that came after the list was made is in no listed amount (review 166 M1)
   const later = frozen(data) && !words.held ? receivedUnlisted(data.settlements, ctx.userId, base) : []
-  const unlisted = later.length > 0 ? notListedSentence(later.map((s) => ({ personId: s.from_user_id, name: nameFor(s.from_user_id), minor: toMinorUnits(s.amount, base) })), base) : null
+  const listedPayees = data.settlements.filter((s) => s.from_user_id === ctx.userId && s.status === 'suggested').map((s) => s.to_user_id)
+  const youPay = listedPayees.length > 0 && payOnHold(data.settlements, ctx.userId, base, listedPayees) === 0
+  const unlisted = later.length > 0 ? notListedSentence(later.map((s) => ({ personId: s.from_user_id, name: nameFor(s.from_user_id), minor: toMinorUnits(s.amount, base) })), base, youPay) : null
 
   // The one payment waiting for this person has its own card in the app: what each answer to it would leave (M20 to M24).
   const only = waiting.length === 1 && lookAlikes.length === 0 && waiting[0]!.direction === 'received' && !waiting[0]!.disputed ? waiting[0]! : null

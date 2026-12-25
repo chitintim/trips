@@ -3,7 +3,7 @@
  * The balances carried from other trips move every figure, so no screen says one until they are read: a wait while they are on their way, and when they
  * cannot be had, "Couldn't load" or nothing at all (review 171 S2). One test per place; break a place's gate and its test goes red.
  */
-import { cleanup, render, renderHook, screen } from '@testing-library/react'
+import { cleanup, render, renderHook } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 

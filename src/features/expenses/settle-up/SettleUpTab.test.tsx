@@ -82,3 +82,11 @@ describe('"You can pay now"', () => {
     expect(see('ben', [row('a', 'ben', 'anna', 'marked_paid'), row('b', 'ben', 'anna', 'marked_paid')])).toBeNull()
   })
 })
+
+describe('the "Freeze balances?" sheet', () => {
+  it('says what freezing does and that it can be undone', () => {
+    show([sent], false)
+    fireEvent.click(screen.getByRole('button', { name: 'Freeze balances' }))
+    expect(screen.getByRole('dialog', { name: 'Freeze balances?' }).textContent).toContain('While balances are frozen, nobody can add or change an expense. You can unfreeze them again.')
+  })
+})

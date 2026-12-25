@@ -239,6 +239,15 @@ describe('helpers', () => {
     expect([...escalatedUserIds([n('x', '1', 'a'), n('x', '1', 'a'), n('x', '1', 'a')], 3)]).toEqual(['a'])
   })
 
+  // triage F3: a place offer, news or a notice about something done is not a reminder
+  it('lastRemindedByUser counts reminders only', () => {
+    const at = (kind: string, sent_at: string) => ({ user_id: 'u1', kind, sent_at, channel: 'email', status: 'sent' as const })
+    const notReminders = ['digest', 'waitlist_offer', 'group_update', 'decision', 'payment_paid_notice', 'payment_confirmed_notice', 'payment_retracted_notice', 'payment_disputed_notice', 'receipt_table', 'receipt_result']
+    expect(lastRemindedByUser(notReminders.map((kind) => at(kind, '2026-07-03T00:00:00Z'))).size).toBe(0)
+    expect(lastRemindedByUser([at('pending_rsvp', '2026-07-01T00:00:00Z'), at('waitlist_offer', '2026-07-05T00:00:00Z')]).get('u1')).toBe('2026-07-01T00:00:00Z')
+    for (const kind of ['receipt_reminder', 'payment_reask_notice', 'unpaid_settlement']) expect(lastRemindedByUser([at(kind, '2026-07-02T00:00:00Z')]).size).toBe(1)
+  })
+
   it('lastRemindedByUser keeps the latest', () => {
     const m = lastRemindedByUser([
       { user_id: 'a', sent_at: '2026-07-01T00:00:00Z' },

@@ -32,7 +32,7 @@
   const whole = fs.readFileSync(M + '../rehearsal/20261222150000_reminders_cron_cutover.sql', 'utf8')
   const section = whole.slice(whole.indexOf('-- 8. EXCHANGE RATES'))
   await db.exec(section)
-  const commands = () => qa(`select jobname, schedule, command from cron.job where jobname in ('auto-chase-daily','refresh-fx-rates-daily') order by jobname`)
+  const commands = () => qa(`select jobname, schedule, command from cron.job where jobname in ('auto-chase-daily','refresh-fx-rates-daily') order by jobname collate "C"`)
   const after = await commands()
   const secret = async () => (await qa(`select value from app_secrets where name = 'refresh_fx_rates_cron_secret'`))[0]?.value
   const first = await secret()

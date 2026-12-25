@@ -225,7 +225,7 @@ const F = '10000000-0000-0000-0000-0000000000f1'
   await db.query(`delete from activity_feed where verb='receipt_table_share_changed'`)
   const n0 = (await q1(`select count(*)::int n from notifications`)).n
   await call(21, `select respond_to_receipt($1,'not_there') j`, [E.id])
-  const ev = await qa(`select actor::text a, metadata->>'user_id' u, (metadata->>'from')::float f, (metadata->>'to')::float t, metadata->>'line' l from activity_feed where verb='receipt_table_share_changed' order by 2`)
+  const ev = await qa(`select actor::text a, metadata->>'user_id' u, (metadata->>'from')::float f, (metadata->>'to')::float t, metadata->>'line' l from activity_feed where verb='receipt_table_share_changed' order by (metadata->>'user_id') collate "C"`)
   eq('"I wasn\'t there": each person whose table share went up gets an activity entry (3.00 -> 4.00), caused by the person who said it', ev.map(e => [e.u, e.f, e.t, e.l, e.a]), [U(2), U(3), U(4)].map(u => [u, 3, 4, 'bread', U(21)]))
   eq('... and no email/notification row is written', (await q1(`select count(*)::int n from notifications`)).n, n0)
   await db.query(`delete from activity_feed where verb='receipt_table_share_changed'`)

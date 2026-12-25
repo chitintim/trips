@@ -34,8 +34,8 @@ await applyFile(MIG5, 'MIG5'); await applyFile(MIG6, 'MIG6'); await applyFile(MI
   const ins = (u, role, text, turn = null, thread = u) => db.query(`insert into trip_chat_messages(trip_id,user_id,role,content,thread_user_id,turn_id) values ($1,$2,$3,$4,$5,$6) returning id`, [CH, u == null ? null : U(u), role, text, thread == null ? null : U(thread), turn])
   await db.query(`insert into trip_chat_messages(trip_id,user_id,role,content) values ($1,$2,'user','legacy shared question')`, [CH, U(2)])
   await ins(2, 'user', 'Alice private question', crypto.randomUUID()); await ins(3, 'user', 'Bob private question', crypto.randomUUID()); await ins(null, 'assistant', 'answer to Bob', crypto.randomUUID(), 3)
-  const seen = async u => (await call(u, `select content from trip_chat_messages where trip_id=$1 order by content`, [CH]).then(() => null), (await qa(`select 1`)), null)
-  const rows = async u => { await jwt(u); await db.exec('SET ROLE authenticated'); try { return (await db.query(`select content from trip_chat_messages where trip_id=$1 order by content`, [CH])).rows.map(r => r.content) } finally { await db.exec('RESET ROLE') } }
+  const seen = async u => (await call(u, `select content from trip_chat_messages where trip_id=$1 order by content collate "C"`, [CH]).then(() => null), (await qa(`select 1`)), null)
+  const rows = async u => { await jwt(u); await db.exec('SET ROLE authenticated'); try { return (await db.query(`select content from trip_chat_messages where trip_id=$1 order by content collate "C"`, [CH])).rows.map(r => r.content) } finally { await db.exec('RESET ROLE') } }
   eq('threads: Alice sees her own thread plus the legacy history, never Bob\'s', await rows(2), ['Alice private question', 'legacy shared question'])
   eq('threads: Bob sees his question, the assistant answer in his thread and the legacy history', await rows(3), ['Bob private question', 'answer to Bob', 'legacy shared question'])
   eq('threads: a member with no thread sees only the legacy history', await rows(10), ['legacy shared question'])

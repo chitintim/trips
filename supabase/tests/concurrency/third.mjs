@@ -208,7 +208,7 @@ for (let it = 0; it < ITER; it++) {
 const RECORD = `select record_payment($1, $2, $3, null, $4, $5) j`
 const STATUS = `select set_payment_status($1, $2, $3) j`
 const FREEZE = `select freeze_settlements($1, '{"transactions":[]}', $2::jsonb, '{}'::uuid[]) j`
-const rowsOf = t => q(`select id::text, from_user_id::text f, to_user_id::text t, amount::float a, status from settlements where trip_id = $1 order by status, amount`, [t])
+const rowsOf = t => q(`select id::text, from_user_id::text f, to_user_id::text t, amount::float a, status from settlements where trip_id = $1 order by status collate "C", amount`, [t])
 const must = (r, what) => { if (!r.ok) throw new Error('setup, ' + what + ': ' + r.msg); return r }
 // a trip where bob owes the organiser `owes`; frozen = that one payment is on the list
 const owing = async (owes, frozen) => {

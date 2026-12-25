@@ -61,7 +61,12 @@ export const test = base.extend<{ mock: MockBackend; problems: Problems }>({
       })
     })
     const watch = (page: Page) => {
-      page.on('pageerror', (err) => problems.pageErrors.push(`${err.name}: ${err.message}`))
+      page.on('pageerror', (err) => {
+        const text = `${err.name}: ${err.message}`
+        // WebKit's words for the error log's own request when a reload or a leaving cuts it off. Only that request: any other is a failure.
+        if (/Fetch API cannot load \S+\/rest\/v1\/rpc\/log_client_error due to access control checks\.$/.test(text)) return
+        problems.pageErrors.push(text)
+      })
       page.on('console', (msg) => {
         if (msg.type() !== 'error') return
         const text = msg.text()

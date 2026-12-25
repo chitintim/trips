@@ -8,13 +8,17 @@ import type { MoneyPosition } from '../lib/useMoneyPosition'
 
 const payees = vi.hoisted(() => ({ names: [] as string[] }))
 vi.mock('../lib/usePayees', () => ({ usePayees: () => payees.names }))
-const holding = vi.hoisted(() => ({ held: false }))
-vi.mock('../lib/useHeld', () => ({ useHeld: () => holding.held }))
-vi.mock('../../../lib/queries/useCarriedBalances', () => ({ useCarriedBalances: () => ({ pending: false }) }))
+const holding = vi.hoisted(() => ({ held: false, unread: null as null | { pending: boolean; carriedFailed: boolean }, retry: vi.fn() }))
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
+vi.mock('../../../lib/queries/useHeld', () => {
+  const unread = () => holding.unread && { known: false, retry: holding.retry, ...holding.unread }
+  return { useMoneyRead: () => unread() ?? { known: true }, useHeld: () => unread() ?? { known: true, held: holding.held } }
+})
 afterEach(() => {
   cleanup()
   payees.names = []
   holding.held = false
+  holding.unread = null
 })
 
 const trip = { id: 't', settlement_snapshot: {}, settlement_snapshot_at: '2027-02-01T10:00:00Z' } as never
@@ -64,5 +68,29 @@ describe('held payments (147 HP 1)', () => {
     const said = card()
     expect(said).toContain('Settle up')
     expect(said).toContain('You can pay now')
+  })
+})
+
+describe('while the money is not known (review 171 M1)', () => {
+  const owe = position({ kind: 'owe', amount: 50 })
+  const draw = {
+    'the finished trip’s card': (p: MoneyPosition | null) => <SettleStatusCard trip={trip} position={p} onNavigate={() => {}} filled waiting />,
+    'the row under "Money"': (p: MoneyPosition | null) => <MoneyNowSection trip={trip} position={p} onNavigate={() => {}} />,
+  }
+
+  it.each(Object.entries(draw))('%s waits: no figure, nothing to press', (_name, card) => {
+    holding.unread = { pending: true, carriedFailed: false }
+    const { container } = render(<MemoryRouter>{card(owe)}</MemoryRouter>)
+    expect(container.textContent).not.toMatch(/£|Settle up|You owe/)
+    expect(container.querySelector('[data-skeleton]')).toBeTruthy()
+  })
+
+  it.each(Object.entries(draw))('%s says it could not load, with a way to try again', (_name, card) => {
+    holding.unread = { pending: false, carriedFailed: true }
+    const view = render(<MemoryRouter>{card(owe)}</MemoryRouter>)
+    expect(view.container.textContent).toContain("Couldn't load the balances from other trips")
+    expect(view.container.textContent).not.toMatch(/£|Settle up|You owe/)
+    view.getByRole('button', { name: 'Try again' }).click()
+    expect(holding.retry).toHaveBeenCalled()
   })
 })

@@ -1,10 +1,11 @@
 import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../../../hooks/useAuth'
 import { Button, Card, Row, Section, Skeleton } from '../../../components/ui'
-import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
+import { useHeld, useMoneyRead } from '../../../lib/queries/useHeld'
+import { MoneyUnread } from '../../expenses/components/MoneyUnread'
 import { formatMoney } from '../../../lib/money/format'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import type { MoneyPosition } from '../lib/useMoneyPosition'
-import { useHeld } from '../lib/useHeld'
 import { usePayees } from '../lib/usePayees'
 import type { Trip } from '../../../types'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
@@ -43,8 +44,10 @@ const waitingCard = (
 /** During the trip: one row under "Money". */
 export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCardProps) {
   const payees = usePaidTo(trip, position)
-  const carried = useCarriedBalances(trip.id)
-  if (carried.pending) return <Section title="Money">{waitingCard}</Section>
+  const read = useMoneyRead(trip.id)
+  if (!read.known) {
+    return <Section title="Money">{read.pending ? waitingCard : <Card><MoneyUnread carriedFailed={read.carriedFailed} onRetry={read.retry} /></Card>}</Section>
+  }
   if (!position || (position.view.square && !position.hasExpenses)) return null
   // Each sentence is a line of its own: run together they make one long paragraph of small text.
   const lines = underTitle(trip, position)
@@ -61,13 +64,14 @@ export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCard
 /** A finished trip: what you owe or are owed, said once, at the top. Money you owe is in normal ink. */
 export function SettleStatusCard({ trip, position, onNavigate, filled, waiting = false, nothingLeft = false, willEmail = false }: SettleStatusCardProps & { filled: boolean; waiting?: boolean; nothingLeft?: boolean; willEmail?: boolean }) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const payees = usePaidTo(trip, position)
-  const held = useHeld(trip)
-  const carried = useCarriedBalances(trip.id)
-  if (carried.pending) return waitingCard
+  const held = useHeld(trip.id, user?.id)
+  const read = useMoneyRead(trip.id)
+  if (!read.known) return read.pending ? waitingCard : <Card><MoneyUnread carriedFailed={read.carriedFailed} onRetry={read.retry} /></Card>
   if (!position) return null
   // Money that is only waiting to be confirmed is nothing to pay yet: no way to Settle up is offered for it.
-  const owe = position.kind === 'owe' && !position.view.square && !held
+  const owe = position.kind === 'owe' && !position.view.square && held.known && !held.held
   const notes = [
     position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`,
     ...underTitle(trip, position),

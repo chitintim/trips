@@ -1,7 +1,7 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { isDeletedMember } from '../../../lib/deletedMember'
 import { tripZone } from '../../../lib/time/tripToday'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { type QueryClient } from '@tanstack/react-query'
 import { isTripFinished } from '../../../lib/answers/answers'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -9,9 +9,9 @@ import { useActions, useTodoWhoSupport, type ActionWithCompletions } from '../..
 import { useChecklists, type ChecklistItem } from '../../../lib/queries/useChecklists'
 import { questionPassesKey, useQuestionPasses, useSections, useVotes, type OptionVoteWithUser, type QuestionPass, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { useTimeline } from '../../../lib/queries/useTimeline'
-import { useExpenses, type ExpenseWithDetails } from '../../../lib/queries/useExpenses'
-import { useSettlements, type Settlement, type SettlementCarryover } from '../../../lib/queries/useSettlements'
-import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
+import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
+import { useMoneyRead } from '../../../lib/queries/useHeld'
 import { claimResponsesKey, useClaimResponses, type ClaimResponseRow } from '../../../lib/queries/useClaimResponses'
 import { useParticipants, useTrip, type ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent, Trip } from '../../../types'
@@ -30,6 +30,7 @@ interface Inputs {
   events: TimelineEvent[] | undefined
   todoWho: boolean
   money?: LiveData['money']
+  moneyUnread?: LiveData['moneyUnread']
 }
 
 /** The person's full name as the trip knows them (cards disambiguate and never shorten it; see `personName`). */
@@ -59,6 +60,7 @@ export function buildLive(i: Inputs): LiveData {
     trip: i.trip,
     participants: i.participants,
     money: i.money,
+    moneyUnread: i.moneyUnread,
   }
 }
 
@@ -79,15 +81,21 @@ export function useChatLive(trip: Trip, userId: string | undefined, canManage: b
   const events = timelineStatus === 'success' ? timeline : undefined
   const todoWho = useTodoWhoSupport()
   const moneyId = needsMoney ? id : undefined
-  const { data: expenseData } = useExpenses(moneyId)
-  const { data: settlements } = useSettlements(moneyId)
-  const carried = useCarriedBalances(moneyId)
-  const carryovers = carried.known ? carried.carryovers : undefined
+  // the expenses, payments, carried balances and people, all or nothing (`useMoneyRead`)
+  const read = useMoneyRead(moneyId)
+  const input = read.known ? read.input : null
   const responses = useClaimResponses(moneyId)
   const money = useMemo(
-    () => (expenseData && settlements && carryovers && !responses.isPending ? { expenses: expenseData.expenses, settlements, carryovers, responses: responses.rows } : undefined),
-    [expenseData, settlements, carryovers, responses.isPending, responses.rows]
+    () => (input && !responses.isPending ? { expenses: input.expenses, settlements: input.settlements, carryovers: input.carryovers ?? [], responses: responses.rows } : undefined),
+    [input, responses.isPending, responses.rows]
   )
+  const unread = moneyId && !read.known && !read.pending ? read : undefined
+  const unreadFailed = !!unread
+  const carriedFailed = !!unread?.carriedFailed
+  // the newest retry, without rebuilding the view on every render
+  const retry = useRef(() => {})
+  retry.current = unread?.retry ?? (() => {})
+  const moneyUnread = useMemo(() => (unreadFailed ? { carriedFailed, retry: () => retry.current() } : undefined), [unreadFailed, carriedFailed])
   return useMemo(
     () =>
       userId
@@ -104,9 +112,10 @@ export function useChatLive(trip: Trip, userId: string | undefined, canManage: b
             events,
             todoWho,
             money,
+            moneyUnread,
           })
         : null,
-    [userId, tripData, trip, canManage, participants, sections, votes, passesResult.available, passesResult.passes, actions, checklists, events, todoWho, money]
+    [userId, tripData, trip, canManage, participants, sections, votes, passesResult.available, passesResult.passes, actions, checklists, events, todoWho, money, moneyUnread]
   )
 }
 

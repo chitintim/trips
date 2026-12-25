@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { removalReason } from './removalReason'
 import type { RemovalGuardResult } from './removalGuard'
 
-const clear: RemovalGuardResult = { loading: false, netBalanceMinor: 0, hasBalance: false, hasOpenSettlement: false, hasUnconvertedExpenses: false, blocked: false }
-const why = (guard: Partial<RemovalGuardResult>, over: { isSoleOrganizer?: boolean; firstName?: string; rows?: Array<{ name: string; minor: number }> } = {}) =>
-  removalReason({ isSoleOrganizer: false, firstName: 'Elif', currency: 'GBP', rows: [], guard: { ...clear, ...guard }, ...over })
+const clear: RemovalGuardResult = { loading: false, netBalanceMinor: 0, hasBalance: false, hasOpenSettlement: false, hasUnconvertedExpenses: false, blocked: false, held: false, heldDisputed: false }
+const why = (guard: Partial<Omit<RemovalGuardResult, 'loading'>> & { loading?: boolean }, over: { isSoleOrganizer?: boolean; firstName?: string; rows?: Array<{ name: string; minor: number }> } = {}) =>
+  removalReason({ isSoleOrganizer: false, firstName: 'Elif', currency: 'GBP', rows: [], guard: { ...clear, ...guard } as RemovalGuardResult, ...over })
 
 describe('why "Remove from trip" cannot be done', () => {
   it('says nothing when it can', () => {

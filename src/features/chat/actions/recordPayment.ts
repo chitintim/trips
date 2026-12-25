@@ -130,6 +130,9 @@ export const recordPaymentModule: ActionModule = {
     }
   },
 
+  // saying "I paid" waits until it is known that there is something to pay (`heldPayers` needs all of the money)
+  waits: (action, live) => p(action).direction === 'i_paid' && !live.money,
+
   recheck(action, live) {
     const params = p(action)
     if (live.frozen) return FROZEN

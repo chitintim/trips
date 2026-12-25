@@ -6,7 +6,7 @@ import { renderHook } from '@testing-library/react'
 const state = vi.hoisted(() => ({ expenses: [] as unknown[], settlements: [] as unknown[] }))
 const people = ['me', 'olivia', 'jun'].map((id) => ({ user_id: id, user: { full_name: `${id[0].toUpperCase()}${id.slice(1)} Person` } }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
-vi.mock('../../../lib/queries/useTrip', () => ({ useParticipants: () => ({ data: people }), useAllParticipants: () => ({ data: people }) }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: { id: 't', base_currency: 'GBP', settlement_snapshot: null } }), useParticipants: () => ({ data: people }), useAllParticipants: () => ({ data: people }) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: { expenses: state.expenses } }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlements: () => ({ data: state.settlements }), useSettlementCarryovers: () => ({ data: [] }) }))
 

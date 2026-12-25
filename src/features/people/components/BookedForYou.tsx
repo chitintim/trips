@@ -41,8 +41,8 @@ export function BookedForYou({ tripId, userId, activeUserIds, baseCurrency, froz
   return (
     <div className="space-y-2" data-testid="booked-for-you">
       {booked && <p>{booked}</p>}
-      {owes > 0 && guard.held && <p>{`${paymentWaitingFor('you')}. ${heldAsk(expensesData?.settlements ?? [], userId)}`}</p>}
-      {owes > 0 && !guard.held && (
+      {owes > 0 && !guard.loading && guard.held && <p>{`${paymentWaitingFor('you')}. ${heldAsk(expensesData?.settlements ?? [], userId)}`}</p>}
+      {owes > 0 && !guard.loading && !guard.held && (
         <p>
           At the moment you owe {formatMoneyMinor(owes, baseCurrency)}
           {to.length === 1 ? ` to ${to[0].toName}` : to.length > 1 ? ` to ${to.length} people` : ''}.

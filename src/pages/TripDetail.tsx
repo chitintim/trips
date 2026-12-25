@@ -23,8 +23,7 @@ import { answerTodoList } from '../lib/todos/computeTodos'
 import { isTripFinished, isOwnChoice } from '../lib/answers/answers'
 import { useExpenses } from '../lib/queries/useExpenses'
 import { useSettlements } from '../lib/queries/useSettlements'
-import { useCarriedBalances } from '../lib/queries/useCarriedBalances'
-import { heldPayers } from '../lib/money/position'
+import { useHeld } from '../lib/queries/useHeld'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queries/queryKeys'
 import { effectiveTripStage } from '../lib/tripStage'
@@ -32,6 +31,7 @@ import { useElementHeight, useWindowHeight } from '../lib/useElementHeight'
 import { stuckHeader } from '../lib/stickiness'
 import {
   planDeepLink,
+  planPaymentLink,
   deepLinkMustWait,
   fallbackDeepLinkPlan,
   resolveOpenParam,
@@ -148,11 +148,19 @@ function TripDetailScreen() {
 
   const { data: trip = null, isLoading: tripLoading, error: tripError, refetch: refetchTrip } = useTrip(tripId)
   const { data: currentUserRow } = useCurrentUserRow(user?.id)
-  const { data: participants = [], isLoading: participantsLoading } = useParticipants(tripId)
+  const participantsQuery = useParticipants(tripId)
+  const { data: participants = [] } = participantsQuery
+  // A read that has failed once is not "loading" again while it is retried: the page under it would be taken down and put up for ever.
+  const peopleFailed = participantsQuery.data === undefined && (participantsQuery.isError || participantsQuery.errorUpdatedAt > 0)
+  const participantsLoading = participantsQuery.isLoading && !peopleFailed
   const { data: expensesData } = useExpenses(tripId)
   // Same cache the to-dos snapshot reads, so a just-created settlement is found.
   const { data: settlementsData } = useSettlements(tripId)
-  const carried = useCarriedBalances(tripId)
+  // Three answers: a payment's link asks for nothing while it is not known.
+  const answer = useHeld(tripId, user?.id)
+  const heldKnown = answer.known
+  const isHeld = answer.known && answer.held
+  const held = useMemo(() => (heldKnown ? { known: true as const, held: isHeld } : { known: false as const }), [heldKnown, isHeld])
   const loading = tripLoading || participantsLoading
 
   // One realtime subscription per trip — mounted exactly once, here.
@@ -210,6 +218,8 @@ function TripDetailScreen() {
   const [pendingOpen, setPendingOpen] = useState<OpenTarget | null>(null)
   const [answerSectionIds, setAnswerSectionIds] = useState<string[] | null>(null)
   const [markPaidSettlementId, setMarkPaidSettlementId] = useState<string | null>(null)
+  // A payment's link is kept while it is not known whether this person may be asked to pay; they wait on Money.
+  const waitingOnMoney = useRef<'no' | 'going' | 'there'>('no')
   const [todosScrollNonce, setTodosScrollNonce] = useState(0)
   // ?open=decide:<sectionId> / book:<optionId> -> that question's Manage sheet, opened into Decide / Mark booked.
   const [manageRequest, setManageRequest] = useState<{ sectionId: string; mode: 'decide' | 'book'; optionId?: string } | null>(null)
@@ -388,24 +398,14 @@ function TripDetailScreen() {
       actionIds: new Set(snapshot.actions.map((a) => a.id)),
       checklistIds: new Set(snapshot.checklists.map((c) => c.id)),
       settlements: snapshot.settlements,
-      held:
-        !!user &&
-        carried.known &&
-        heldPayers({
-          expenses: expensesData?.expenses ?? [],
-          settlements: settlementsData ?? [],
-          participantIds: participants.map((p) => p.user_id),
-          baseCurrency: trip.base_currency,
-          carryovers: carried.carryovers,
-          frozen: trip.settlement_snapshot != null,
-        }).has(user.id),
+      held,
       expenses: (expensesData?.expenses ?? []).map((e) => ({ id: e.id, claimCode: e.allocation_link?.code ?? null, paidBy: e.paid_by })),
       itemIds,
       options,
       ownChoiceSectionIds,
       chatEnabled: chatOn,
     }
-  }, [trip, snapshot, settlementsData, carried.known, carried.carryovers, timelineData, user, isOrganizer, myParticipant, participants, allTodos, expensesData, chatOn])
+  }, [trip, snapshot, held, timelineData, user, isOrganizer, myParticipant, participants, allTodos, expensesData, chatOn])
 
   const applyDeepLinkPlan = (plan: DeepLinkPlan) => {
     // A link to a form that writes must not open it on an archived trip: say why instead.
@@ -487,10 +487,30 @@ function TripDetailScreen() {
   }
 
   useEffect(() => {
-    if (!pendingOpen || !deepLinkContext || todosLoading) return
-    // ?open=ask waits for the assistant's availability (off => opens nothing; error/missing => opens).
-    if (deepLinkMustWait(pendingOpen, { chatLoading })) return
-    const plan = planDeepLink(pendingOpen, deepLinkContext)
+    if (!pendingOpen || !trip) return
+    let plan: DeepLinkPlan
+    if (pendingOpen.kind === 'payment') {
+      // A payment's link waits only for what says whether money may be asked for.
+      plan = planPaymentLink(pendingOpen.id, { userId: user?.id ?? null, settlements: settlementsData, held })
+      if (plan.open?.sheet === 'payment-wait') {
+        // Money says that it is waiting, or that it could not load and offers to try again. Somebody who goes elsewhere has dropped the link.
+        if (waitingOnMoney.current === 'no') {
+          waitingOnMoney.current = 'going'
+          goSpace('money', { replace: openFromAddress.current })
+        } else if (activeSpace === 'money') waitingOnMoney.current = 'there'
+        else if (waitingOnMoney.current === 'there') {
+          waitingOnMoney.current = 'no'
+          setPendingOpen(null)
+        }
+        return
+      }
+      waitingOnMoney.current = 'no'
+    } else {
+      if (!deepLinkContext || todosLoading) return
+      // ?open=ask waits for the assistant's availability (off => opens nothing; error/missing => opens).
+      if (deepLinkMustWait(pendingOpen, { chatLoading })) return
+      plan = planDeepLink(pendingOpen, deepLinkContext)
+    }
     // A saved copy cannot say that something is gone: wait for fresh data, and without signal say what is needed.
     if (savedAt !== null && (plan.toast || plan.missing)) {
       if (online) return
@@ -503,12 +523,13 @@ function TripDetailScreen() {
     applyDeepLinkPlan(plan)
     // applyDeepLinkPlan only calls state setters, navigate and showToast.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingOpen, deepLinkContext, todosLoading, chatLoading, savedAt, online])
+  }, [pendingOpen, trip, settlementsData, held, activeSpace, deepLinkContext, todosLoading, chatLoading, savedAt, online])
 
   // The link must never fail silently: if the data errors or never finishes
   // loading (the router above waits for ALL of it), land on Today with a toast.
   useEffect(() => {
-    if (!pendingOpen) return
+    // a payment's link waits on Money, which says for itself what could not be read: it is never "no longer available" for that
+    if (!pendingOpen || pendingOpen.kind === 'payment') return
     const fallback = () => {
       setPendingOpen(null)
       const plan = fallbackDeepLinkPlan(pendingOpen)
@@ -600,6 +621,10 @@ function TripDetailScreen() {
   // A failed load (offline, a hiccup) is not the same as "no such trip": LoadFailure says which, and offers Retry only where it can help.
   if (!trip) {
     return <LoadFailure error={tripError} onRetry={() => void refetchTrip()} onBack={leaveTrip} />
+  }
+  // Without the people there is nobody to say anything about: not who is coming, and not who owes.
+  if (peopleFailed) {
+    return <LoadFailure error={participantsQuery.error} onRetry={() => void participantsQuery.refetch()} onBack={leaveTrip} />
   }
 
   const openQuickCapture = () => {

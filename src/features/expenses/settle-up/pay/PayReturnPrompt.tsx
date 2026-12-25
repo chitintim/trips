@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, useToast } from '../../../../components/ui'
 import { useSettlements, useUpdateSettlementStatus } from '../../../../lib/queries/useSettlements'
+import { useHeld } from '../../../../lib/queries/useHeld'
 import { SAVING_PAYMENT, useSavingPayment } from '../../../../lib/queries/moneySaving'
 import { duplicateOf, isOnRecord, overDebtFigures, readPaymentsNow, useRecordPayment, type AskedDuplicate } from '../../../../lib/queries/useRecordPayment'
 import { newExpenseClientId } from '../../editor/clientId'
@@ -37,11 +38,14 @@ export interface PayReturnPromptProps {
 
 export function PayReturnPrompt({ tripId, userId, onDone, primary = false, suggestedNowMinor, changeable = true }: PayReturnPromptProps) {
   const pending = usePendingPayment(tripId, userId)
+  // "Yes, mark as paid" waits until it is known that they are not held. The question is kept, and the screen around it says why it waits.
+  const held = useHeld(tripId, userId)
+  const mayAsk = held.known && !held.held
   // held here, not in the question: copying something inside the sheet starts the question afresh and must not close it
   const [changing, setChanging] = useState<PendingPayment | null>(null)
   return (
     <>
-      {pending && !settleUnavailable(pending.currency) && (
+      {pending && mayAsk && !settleUnavailable(pending.currency) && (
         <Question
           key={`${pending.clientId}:${pending.startedAt}`}
           pending={pending}

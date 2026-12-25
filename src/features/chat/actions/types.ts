@@ -52,6 +52,8 @@ export interface LiveData {
   participants?: ParticipantWithUser[]
   /** Expenses, payments and carried-over debts, read only while a card needs them. undefined = not loaded. */
   money?: { expenses: ExpenseWithDetails[]; settlements: Settlement[]; carryovers: SettlementCarryover[]; responses: ClaimResponseRow[] }
+  /** A read that `money` needs failed (or no signal and nothing saved), so a card cannot wait for it: it says so, with `retry`. */
+  moneyUnread?: { carriedFailed: boolean; retry: () => void }
   /** The clock the cards judge dates against (tests set it). */
   now?: Date
 }
@@ -113,6 +115,8 @@ export interface ActionModule {
   view(action: ChatActionEnvelope, live: LiveData): CardView
   /** Why this suggestion is no longer safe to run (against live data), or null. */
   recheck(action: ChatActionEnvelope, live: LiveData): string | null
+  /** True while it cannot be told whether this may be offered at all (unknown is not "yes"): no button to run it, and nothing runs. */
+  waits?(action: ChatActionEnvelope, live: LiveData): boolean
   /**
    * Why Undo must NOT be offered now (the thing the action wrote has since been changed by someone), or null when it is still safe.
    * Checked against live data both when the button is drawn and again, after a refresh, when it is tapped.

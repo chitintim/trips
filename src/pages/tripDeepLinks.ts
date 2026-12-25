@@ -158,8 +158,11 @@ export interface DeepLinkContext {
   actionIds: ReadonlySet<string>
   checklistIds: ReadonlySet<string>
   settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; receipt_disputed_at?: string | null }>
-  /** The viewer owes only because of money not yet confirmed (`heldPayers`): a payment link never opens "Mark as paid" for them. */
-  held?: boolean
+  /**
+   * Whether the viewer owes only because of money not yet confirmed (`lib/queries/useHeld`): a payment link never opens "Mark as paid" for them,
+   * nor while that is not known yet.
+   */
+  held: { known: false } | { known: true; held: boolean }
   expenses: ReadonlyArray<{ id: string; claimCode: string | null; /** Who paid: the payer's claim link opens on "Who had what". */ paidBy?: string | null }>
   /** Timeline event ids and option ids (what `item:` can point at). */
   itemIds: ReadonlySet<string>
@@ -177,6 +180,8 @@ export type DeepLinkSheet =
   | { sheet: 'actions'; segment: 'actions' | 'bring'; highlightId?: string }
   | { sheet: 'travel-details' }
   | { sheet: 'mark-paid'; settlementId: string }
+  /** Not yet known whether this person may be asked to pay: Money shows its own waiting or "couldn't load" state and the link is kept until it is known. */
+  | { sheet: 'payment-wait' }
   | { sheet: 'confirm-payment'; settlementId: string }
   | { sheet: 'plan-item'; id: string }
   | { sheet: 'plan-question'; id: string }
@@ -245,6 +250,30 @@ export function fallbackDeepLinkPlan(target: OpenTarget): DeepLinkPlan {
   return soft(DEEP_LINK_GONE_TOAST)
 }
 
+/** A payment's link needs only the payments and whether the viewer is held, so it waits for nothing else on the trip. */
+export function planPaymentLink(id: string, ctx: Pick<DeepLinkContext, 'userId' | 'held'> & { settlements: DeepLinkContext['settlements'] | undefined }): DeepLinkPlan {
+  // not read yet, or not to be had: unknown is not "no", so nothing is opened that asks for money
+  if (!ctx.settlements || !ctx.held.known) return { space: 'money', open: { sheet: 'payment-wait' } }
+  const st = ctx.settlements.find((s) => s.id === id)
+  if (!st) return { space: 'money', open: { sheet: 'settle-up' }, toast: DEEP_LINK_TOASTS.payment }
+  // The payer marks a suggested payment as paid in the MarkPaid sheet.
+  if (st.from_user_id === ctx.userId && st.status === 'suggested') {
+    if (ctx.held.held) {
+      // nothing to pay yet: the thing to do is answer the payment that is waiting for them
+      const waiting = ctx.settlements.find((s) => s.to_user_id === ctx.userId && s.status === 'marked_paid' && !s.receipt_disputed_at)
+      if (waiting) return { space: 'money', open: { sheet: 'confirm-payment', settlementId: waiting.id }, toast: HELD_CONFIRM_ALONE }
+      return { space: 'money', open: { sheet: 'settle-up' }, toast: HELD_DISPUTED_ALONE }
+    }
+    return { space: 'money', open: { sheet: 'mark-paid', settlementId: st.id } }
+  }
+  // The receiver's "confirm" opens its confirm step directly.
+  if (st.to_user_id === ctx.userId && st.status === 'marked_paid') {
+    return { space: 'money', open: { sheet: 'confirm-payment', settlementId: st.id } }
+  }
+  // Anything else (already settled, or not the viewer's payment) lives on Settle up.
+  return { space: 'money', open: { sheet: 'settle-up' } }
+}
+
 /** Where a parsed `?open=` target lands, given the current data. Pure; unknown/stale ids fail soft to Today + toast. */
 export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLinkPlan {
   switch (target.kind) {
@@ -297,26 +326,8 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
     case 'settle':
       return { space: 'money', open: { sheet: 'settle-up' } }
 
-    case 'payment': {
-      const st = ctx.settlements.find((s) => s.id === target.id)
-      if (!st) return { space: 'money', open: { sheet: 'settle-up' }, toast: DEEP_LINK_TOASTS.payment }
-      // The payer marks a suggested payment as paid in the MarkPaid sheet.
-      if (st.from_user_id === ctx.userId && st.status === 'suggested') {
-        if (ctx.held) {
-          // nothing to pay yet: the thing to do is answer the payment that is waiting for them
-          const waiting = ctx.settlements.find((s) => s.to_user_id === ctx.userId && s.status === 'marked_paid' && !s.receipt_disputed_at)
-          if (waiting) return { space: 'money', open: { sheet: 'confirm-payment', settlementId: waiting.id }, toast: HELD_CONFIRM_ALONE }
-          return { space: 'money', open: { sheet: 'settle-up' }, toast: HELD_DISPUTED_ALONE }
-        }
-        return { space: 'money', open: { sheet: 'mark-paid', settlementId: st.id } }
-      }
-      // The receiver's "confirm" opens its confirm step directly.
-      if (st.to_user_id === ctx.userId && st.status === 'marked_paid') {
-        return { space: 'money', open: { sheet: 'confirm-payment', settlementId: st.id } }
-      }
-      // Anything else (already settled, or not the viewer's payment) lives on Settle up.
-      return { space: 'money', open: { sheet: 'settle-up' } }
-    }
+    case 'payment':
+      return planPaymentLink(target.id, ctx)
 
     case 'claim': {
       const expense = ctx.expenses.find((e) => e.id === target.id)

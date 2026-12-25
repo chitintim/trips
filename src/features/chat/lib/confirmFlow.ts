@@ -32,6 +32,7 @@ export type ConfirmOutcome =
 
 export const INVALID_MESSAGE = "I can't show this suggestion properly, so it can't be run from here."
 export const GENERIC_FAILURE = "That didn't go through. Please check the screen and try again."
+export const MONEY_UNREAD = "Couldn't check what's owed. Check your connection and try again."
 
 /** Taps in flight on this device, by action id: a double tap never starts the work twice, even before the server answers. */
 const inFlight = new Set<string>()
@@ -72,6 +73,7 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
     const now = ctx.live()
     const stale = now.archived ? ARCHIVED_REFUSAL : mod.recheck(action, now)
     if (stale) return { kind: 'stale', reason: stale }
+    if (mod.waits?.(action, now)) return { kind: 'blocked', message: MONEY_UNREAD }
 
     let started
     try {
@@ -142,6 +144,8 @@ export async function resolveDuplicate(action: ChatActionEnvelope, choice: Dupli
   try {
     await ctx.refresh().catch(() => undefined)
     if (ctx.live().archived) return { kind: 'duplicate', existing, message: ARCHIVED_REFUSAL }
+    // "it's the same one" writes nothing about paying; anything else does
+    if (choice !== 'same' && mod.waits?.(action, ctx.live())) return { kind: 'duplicate', existing, message: MONEY_UNREAD }
     let outcome
     try {
       outcome = await mod.resolveDuplicate(action, ctx, choice, existing)
@@ -307,7 +311,7 @@ export function mergeAction(prev: ChatActionEnvelope | undefined, incoming: Chat
   return incoming
 }
 
-export type CardPhase = 'proposed' | 'running' | 'done' | 'failed' | 'dismissed' | 'expired' | 'edited' | 'stuck' | 'working_elsewhere' | 'stale' | 'blocked' | 'actions_off'
+export type CardPhase = 'proposed' | 'running' | 'done' | 'failed' | 'dismissed' | 'expired' | 'edited' | 'stuck' | 'working_elsewhere' | 'stale' | 'blocked' | 'actions_off' | 'checking'
 
 /** What the card shows, from the stored status plus this device's transient state. Pure. */
 export function cardPhase(action: ChatActionEnvelope, local: { running: boolean; stale: string | null; blocked?: string | null; actionsOff?: boolean }, nowMs: number): CardPhase {

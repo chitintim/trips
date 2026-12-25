@@ -5,10 +5,10 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../components/ui/Toast', async (orig) => ({ ...(await orig<object>()), useToast: () => ({ showToast: vi.fn() }) }))
 vi.mock('../../../lib/reportError', () => ({ reportError: vi.fn() }))
-const money = vi.hoisted(() => ({ data: undefined as unknown, people: [] as unknown[] }))
+const money = vi.hoisted(() => ({ data: { expenses: [], settlements: [] } as unknown, people: [] as unknown[], carried: [] as unknown[] | undefined }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: money.data }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
-  useSettlementCarryovers: () => ({ data: [] }),
+  useSettlementCarryovers: () => ({ data: money.carried }),
   useSettlements: () => ({ data: (money.data as { settlements?: unknown[] } | undefined)?.settlements ?? [] }),
 }))
 vi.mock('../../../lib/queries/useTrip', () => ({
@@ -26,7 +26,8 @@ import { LeaveTripSheet } from './LeaveTripSheet'
 afterEach(() => {
   cleanup()
   resetSupabaseMock()
-  money.data = undefined
+  money.data = { expenses: [], settlements: [] }
+  money.carried = []
   money.people = []
 })
 

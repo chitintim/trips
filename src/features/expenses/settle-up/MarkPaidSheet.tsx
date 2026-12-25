@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Modal, SheetForm, Input, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
+import { Button, Modal, SheetForm, Input, Select, Skeleton, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useUpdateSettlementStatus, type Settlement } from '../../../lib/queries/useSettlements'
 import { todayLocal } from '../../../lib/localDate'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { buildMarkPaidDetails } from './paymentPayloads'
-import { useHeldAsk } from './useHeldAsk'
+import { useHeld } from '../../../lib/queries/useHeld'
+import { MoneyUnread } from '../components/MoneyUnread'
 import { HELD_CONFIRM, HELD_CONFIRM_ALONE, HELD_DISPUTED, HELD_DISPUTED_ALONE } from '../lib/heldWords'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
@@ -43,9 +44,10 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   const { showToast } = useToast()
   const updateStatus = useUpdateSettlementStatus(tripId)
   const logTypedActivity = useTripActivityLog(tripId)
-  const held = useHeldAsk(tripId, settlement?.from_user_id)
+  const held = useHeld(tripId, settlement?.from_user_id)
   // This sheet says nothing else about the money, so "it" would point at nothing.
-  const notAsked = held === HELD_CONFIRM ? HELD_CONFIRM_ALONE : held === HELD_DISPUTED ? HELD_DISPUTED_ALONE : held
+  const ask = held.known && held.held ? held.ask : null
+  const notAsked = ask === HELD_CONFIRM ? HELD_CONFIRM_ALONE : ask === HELD_DISPUTED ? HELD_DISPUTED_ALONE : ask
 
   const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }) // copy-ok: the name of a way to pay
   const [method, setMethod] = useState(initial.current.method)
@@ -83,6 +85,15 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   const handleClose = () => confirmClose(onClose)
 
   if (!settlement) return null
+
+  // Not known yet whether they may be asked to pay: nothing here can be pressed that says they have.
+  if (!held.known) {
+    return (
+      <Modal isOpen={isOpen} onClose={onClose} title="Settle up" size="sm">
+        {held.pending ? <Skeleton variant="list" lines={3} /> : <MoneyUnread carriedFailed={held.carriedFailed} onRetry={held.retry} />}
+      </Modal>
+    )
+  }
 
   // They owe only because of money not yet confirmed: there is nothing to mark as paid, whatever opened this.
   if (notAsked) {

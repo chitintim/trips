@@ -1397,7 +1397,14 @@ Object.assign(STEPS, {
         settlement_snapshot_by: P.olivia,
       })
     },
-    act: async (c) => { await settleUp(c); await into(c, /isn.t in the list of payments/) },
+    act: async (c) => { await settleUp(c); await into(c, /Pay what.s listed as it is/) },
+  },
+  'settle-take-one-off-three': {
+    before: ({ mock }) => {
+      simpleMoney(mock.db)
+      HARD.three(mock.db)
+    },
+    act: async (c) => { await settleUp(c); await onPage(c, 'Take one off'); await into(c, /The other two stay/) },
   },
   'settle-reminder-no-details': {
     before: ({ mock }) => reply(mock, 'rpc/get_payees', { message: 'down' }, 500),

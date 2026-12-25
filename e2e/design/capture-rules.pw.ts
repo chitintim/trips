@@ -58,7 +58,7 @@ test('126: no blank receipt', async ({ page, mock }) => {
   // The gallery is at the end of the sheet.
   await page.evaluate(scrollSheet, true)
   // Every tile has something drawn in it: a picture that loaded, or (for a PDF) the receipt icon.
-  const tiles = page.locator('[role="dialog"] ul.grid > li')
+  const tiles = page.locator('[role="dialog"] ul.grid > li:has(button)')
   await expect(tiles.last()).toBeInViewport()
   await expect
     .poll(() =>

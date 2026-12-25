@@ -4,6 +4,7 @@ const invoke = vi.fn()
 vi.mock('../supabase', () => ({ supabase: { functions: { invoke: (...a: unknown[]) => invoke(...a) } } }))
 
 import { buildPaymentNoticeBody, shouldNotifyPaymentEvent, notifyPaymentEvent, notifyPaymentEventAndRefresh, invokePaymentNotice } from './notifyPaymentEvent'
+import { moneyQueryKeys } from './refreshMoney'
 
 beforeEach(() => {
   invoke.mockReset()
@@ -41,12 +42,12 @@ describe('notifyPaymentEvent', () => {
 })
 
 describe('notifyPaymentEventAndRefresh', () => {
-  it('refreshes the activity feed and settlements after the function answers, even on failure', async () => {
+  it('reads all the money again after the function answers, even on failure', async () => {
     const invalidateQueries = vi.fn()
     invoke.mockResolvedValue({ data: null, error: { message: 'nope' } })
     expect(await notifyPaymentEventAndRefresh({ invalidateQueries } as never, 't1', 's1', 'paid')).toBe(false)
-    const keys = invalidateQueries.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey.join('/'))
-    expect(keys).toEqual(['trip/t1/activityFeed', 'trip/t1/settlements'])
+    const keys = invalidateQueries.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey)
+    expect(keys).toEqual(moneyQueryKeys('t1'))
   })
 })
 

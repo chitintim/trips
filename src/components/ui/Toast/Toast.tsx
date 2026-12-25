@@ -102,12 +102,15 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false)
         }}
-        className={`flex items-start gap-3 rounded-card bg-[var(--surface-sheet)] p-4 text-body text-[var(--text-primary)] shadow-float ${TOAST_ANIMATION_CLASSES} ${className}`.trim()}
+        className={`@container rounded-card bg-[var(--surface-sheet)] text-body text-[var(--text-primary)] shadow-float ${TOAST_ANIMATION_CLASSES} ${className}`.trim()}
         {...props}
       >
+        {/* Room around the words is in px: it does not grow with the text. Where the words would be squeezed to a column (large text on a small
+            phone) they take the whole width, under the icon and the cross. */}
+        <div className="flex flex-wrap items-start gap-[12px] p-[16px]">
         <Icon name={tone.icon} className={tone.ink} />
 
-        <div className="min-w-0 flex-1 break-words">
+        <div className="min-w-0 flex-1 break-words @max-[16em]:order-last @max-[16em]:basis-full">
           <p className="font-semibold">{message}</p>
           {description && <p className="text-[var(--text-secondary)]">{description}</p>}
           {action && (
@@ -125,7 +128,8 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
           )}
         </div>
 
-        {showCloseButton && onClose && <IconButton icon="close" label="Dismiss notification" onClick={onClose} className="-my-2 -mr-2" />}
+        {showCloseButton && onClose && <IconButton icon="close" label="Dismiss notification" onClick={onClose} className="-my-2 -mr-2 @max-[16em]:ml-auto" />}
+        </div>
       </div>
     )
   }

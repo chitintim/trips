@@ -59,6 +59,8 @@ export function blockerSentences(
   held: { ids: ReadonlySet<string>; disputed: boolean; /** Which held people have answered that it hasn't arrived. */ disputedIds?: ReadonlySet<string> } = { ids: new Set(), disputed: false },
 ): string[] {
   const meHeld = held.ids.has(userId)
+  // held people whose listed payment to the reader has been explained already, so the balance does not say it again
+  const explained = new Set<string>()
   const sentences = blockers.flatMap((b) => {
     switch (b.code) {
       case 'not_member':
@@ -72,6 +74,20 @@ export function blockerSentences(
         const who = b.other_name ?? 'someone'
         if (b.direction === 'receive') {
           if (meHeld && held.disputed && b.status === 'marked_paid') return [`${who} says they sent you ${money}. ${HELD_DISPUTED}`]
+          // a listed payment of a held person: nobody can settle it until that person has answered (review 166 S1)
+          const amount = toMinorUnits(Number(b.amount), b.currency as string)
+          const payer =
+            b.status === 'marked_paid'
+              ? undefined
+              : (rows.find((t) => t.to === userId && held.ids.has(t.from) && t.minor === amount)?.from ?? balances?.find((p) => held.ids.has(p.userId) && p.name === b.other_name)?.userId)
+          if (payer) {
+            explained.add(payer)
+            return [
+              held.disputedIds?.has(payer)
+                ? `${who} is listed to pay you ${money}, but says a payment sent to them hasn't arrived. It needs sorting out first.`
+                : `${who} is listed to pay you ${money}, once they've confirmed a payment sent to them. Ask ${who} to confirm it.`,
+            ]
+          }
           return [b.status === 'marked_paid' ? `${who} says they sent you ${money}. Confirm it first.` : `${who} is due to pay you ${money}. Settle up first.`]
         }
         // a listed payment of a held person is not asked for
@@ -89,7 +105,8 @@ export function blockerSentences(
           const money = formatMoneyMinor(Math.abs(net), currency)
           return [net < 0 ? `You still owe ${money}. Settle up first.` : `You are still owed ${money}. Settle up first.`]
         }
-        return named.map((t) => {
+        return named.flatMap((t) => {
+          if (net > 0 && explained.has(t.from)) return []
           // somebody held is listed as paying, and pays nothing until they have answered
           if (net > 0 && held.ids.has(t.from)) return `${paymentWaitingFor(t.fromName, held.disputedIds?.has(t.from))}.`
           const money = formatMoneyMinor(t.minor, currency)

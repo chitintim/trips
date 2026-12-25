@@ -16,11 +16,11 @@ const SCOPE_OPTIONS: { value: ActionsScope; label: string }[] = [
   { value: 'all', label: 'All trips' },
 ]
 const CHAT_OPTIONS = [
-  { value: 'inherit', label: 'Same as the whole site' },
+  { value: 'inherit', label: 'Site setting' },
   { value: 'off', label: 'Off' },
 ]
 const ACTIONS_OPTIONS = [
-  { value: 'inherit', label: 'Same as the whole site' },
+  { value: 'inherit', label: 'Site setting' },
   { value: 'off', label: 'Off' },
   { value: 'on', label: 'On' },
 ]

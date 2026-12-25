@@ -225,6 +225,27 @@ describe('S4: the Leave trip sheet', () => {
     expect(blockerSentences(own, ben, 'ben', rows, { ids: new Set(['anna']), disputed: false })).toEqual(["A payment to Anna isn't confirmed yet."])
   })
 
+  // review 166 S1: nobody can settle a held person's listed payment yet, so the receiver is not told to
+  const waitsFor: LeaveBlocker[] = [
+    { code: 'open_payment', direction: 'receive', status: 'suggested', other_name: 'Anna', amount: 50, currency: 'GBP' },
+    { code: 'balance', net_minor: 5000, currency: 'GBP' },
+  ]
+  const ben = [{ userId: 'ben', name: 'Ben', netBalanceMinor: 5000 }, { userId: 'anna', name: 'Anna', netBalanceMinor: -5000 }]
+
+  it('tells the receiver of a held person’s listed payment what it waits for and who can do it', () => {
+    expect(blockerSentences(waitsFor, ben, 'ben', rows, { ids: new Set(['anna']), disputed: false })).toEqual(["Anna is listed to pay you £50.00, once they've confirmed a payment sent to them. Ask Anna to confirm it."])
+    // the same when Settle up's rows are not read yet
+    expect(blockerSentences(waitsFor, ben, 'ben', [], { ids: new Set(['anna']), disputed: false })[0]).toBe("Anna is listed to pay you £50.00, once they've confirmed a payment sent to them. Ask Anna to confirm it.")
+  })
+
+  it('says so too when the held person has answered that it has not arrived', () => {
+    expect(blockerSentences(waitsFor, ben, 'ben', rows, { ids: new Set(['anna']), disputed: false, disputedIds: new Set(['anna']) })).toEqual(["Anna is listed to pay you £50.00, but says a payment sent to them hasn't arrived. It needs sorting out first."])
+  })
+
+  it('still asks to settle up where the payer really owes', () => {
+    expect(blockerSentences(waitsFor, ben, 'ben', rows, { ids: new Set(), disputed: false })[0]).toBe('Anna is due to pay you £50.00. Settle up first.')
+  })
+
   it('says a debt once, not twice, to a person who really owes', () => {
     const own: LeaveBlocker[] = [
       { code: 'open_payment', direction: 'pay', status: 'suggested', other_name: 'Anna', amount: 100, currency: 'GBP' },

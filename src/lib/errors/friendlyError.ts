@@ -195,7 +195,7 @@ export function friendlyError(err: unknown): FriendlyError {
   const msg = p.message
 
   // 1. The database's own refusals (phase 4 hints): their wording is already written and tested.
-  const refusal = refusalMessage({ hint: p.hint })
+  const refusal = refusalMessage({ hint: p.hint, message: p.message })
   if (refusal) return make('refused', refusal, '', false, technical)
   const byHint = p.hint ? HINT_MESSAGES[p.hint] : undefined
   const own = ownSentence(p)

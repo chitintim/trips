@@ -64,15 +64,24 @@ for (const c of held.cases as Any[]) {
   })
 }
 
-// wording review 164, M6: somebody who really owes and has unconfirmed money coming in is reminded, and told to check it first
-Deno.test('the reminder email of a real debtor with money coming in says the figure counts it', async () => {
-  const c = (held.cases as Any[]).find((x) => x.name === 'a debt that stood before the waiting money')
-  const r = rows(c)
-  const w = world({
-    trips: [r.trip], trip_actions: [], users: held.people.map((u) => user(u, u)), trip_participants: held.people.map((u) => person(r.trip.id, u, u === 'olivia' ? { role: 'organizer' } : {})),
-    expenses: r.expenses, expense_splits: r.expense_splits, settlements: r.settlements,
+// review 166 M1: beside a listed amount nothing says it counts money; money sent after the list is said once in the email, however many payments are listed
+for (const [when, at] of [['before', '2026-08-01T00:00:00Z'], ['after', '2026-08-05T00:00:00Z']] as const) {
+  Deno.test(`the reminder email of a real debtor, money sent to them ${when} the list was made`, async () => {
+    const c = (held.cases as Any[]).find((x) => x.name === 'a debt that stood before the waiting money')
+    const r = rows(c)
+    const listed = r.settlements.find((s: Any) => s.status === 'suggested' && s.from_user_id === c.payer)
+    const settlements = [
+      ...r.settlements.map((s: Any) => ({ ...s, created_at: s.status === 'suggested' ? '2026-08-02T00:00:00Z' : at })),
+      { ...listed, id: 'second-listed', amount: 1, created_at: '2026-08-02T00:00:00Z' },
+    ]
+    const w = world({
+      trips: [r.trip], trip_actions: [], users: held.people.map((u) => user(u, u)), trip_participants: held.people.map((u) => person(r.trip.id, u, u === 'olivia' ? { role: 'organizer' } : {})),
+      expenses: r.expenses, expense_splits: r.expense_splits, settlements,
+    })
+    await w.run()
+    const sent = JSON.stringify(w.sender)
+    assert(!sent.includes('Counting'), sent.slice(0, 2000))
+    const text = (w.sender as Any).sent[0].text as string
+    assertEquals(text.split("olivia says they sent you £40.00. That isn't in the list of payments.").length - 1, when === 'after' ? 1 : 0, text)
   })
-  await w.run()
-  const sent = JSON.stringify(w.sender)
-  assert(sent.includes('Counting the £40.00 olivia says they sent you. Check that in Money before you pay.'), sent.slice(0, 2000))
-})
+}

@@ -30,13 +30,11 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
   const day = formatInstantDay(settlement.settled_at, deviceZone())
 
   const currency = settlement.currency || baseCurrency
+  // Awaited, not given to `mutate`: the card leaves the screen as the payment is shown confirmed, and `mutate`'s callbacks are dropped with it.
   const confirm = () =>
-    updateStatus.mutate(
-      { settlementId: settlement.id, status: 'confirmed' },
-      {
-        onSuccess: () => logActivity({ verb: 'settlement_confirmed', entity: { type: 'settlement', id: settlement.id, label: `${payerName} → ${receiverName}` } }), // design-ok: stored label, the same as Settle up writes
-        onError: (err) => showToast({ type: 'error', message: "Couldn't confirm payment", description: friendlyMessage(err) }),
-      }
+    void updateStatus.mutateAsync({ settlementId: settlement.id, status: 'confirmed' }).then(
+      () => logActivity({ verb: 'settlement_confirmed', entity: { type: 'settlement', id: settlement.id, label: `${payerName} → ${receiverName}` } }), // design-ok: stored label, the same as Settle up writes
+      (err) => showToast({ type: 'error', message: "Couldn't confirm payment", description: friendlyMessage(err) })
     )
 
   return (

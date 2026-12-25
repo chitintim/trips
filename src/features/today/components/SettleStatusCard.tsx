@@ -29,7 +29,7 @@ function title({ view, kind, amount, currency }: MoneyPosition, payees: string[]
 
 /** Under the title: the why line, what there is to check, and that the figures are final. */
 const underTitle = (trip: Trip, position: MoneyPosition): string[] =>
-  [position.why, position.view.check, position.view.held?.ask, position.toConfirm && 'Check it in Money.', frozen(trip) && 'Balances are frozen.'].filter(Boolean) as string[]
+  [position.why, position.view.check, position.view.unlisted, position.view.held?.ask, position.toConfirm && !position.view.check && 'Check it in Money.', frozen(trip) && 'Balances are frozen.'].filter(Boolean) as string[]
 
 const usePaidTo = (trip: Trip, position: MoneyPosition | null) => usePayees(trip, position?.kind === 'owe' && !position.view.square ? position.amount : null)
 

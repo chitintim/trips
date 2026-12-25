@@ -3,7 +3,8 @@ import { computeBalances, withMoneyParticipants } from '../../expenses/lib/balan
 import { heldPayers } from '../../expenses/settle-up/heldPayments'
 import { heldAsk } from '../../expenses/lib/heldWords'
 import { DELETED_REFUSAL, overDebtWarning, PAYMENT_CHECK_FAILED, recordHint, recordPaymentErrorMessage } from '../../expenses/settle-up/recordPaymentLogic'
-import { duplicateOf, invalidateAfterPaymentChange, isOnRecord, overDebtFigures } from '../../../lib/queries/useRecordPayment'
+import { duplicateOf, isOnRecord, overDebtFigures } from '../../../lib/queries/useRecordPayment'
+import { refreshMoney } from '../../../lib/queries/refreshMoney'
 import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
 import { deletedPartyRefused } from '../../expenses/settle-up/recordRefusal'
 import type { Settlement } from '../../../lib/queries/useSettlements'
@@ -244,6 +245,6 @@ export const recordPaymentModule: ActionModule = {
   },
 
   invalidate(ctx) {
-    invalidateAfterPaymentChange(ctx.queryClient, ctx.tripId)
+    void refreshMoney(ctx.queryClient, ctx.tripId)
   },
 }

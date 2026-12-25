@@ -201,11 +201,17 @@ function wentOut(n: Pick<LogRow, 'channel' | 'status'>): boolean {
   return wasSent({ status: (n.status ?? null) as 'sent' | null, channel: n.channel ?? 'email' })
 }
 
+/** Emails in the log that remind nobody of anything: a place offer, news, a notice of something done. (`digest` is the day's lock row.) */
+const NOT_REMINDERS = new Set([
+  DAILY_LOCK_KIND, 'waitlist_offer', 'group_update', 'decision', 'payment_paid_notice', 'payment_confirmed_notice', 'payment_retracted_notice',
+  'payment_disputed_notice', 'receipt_table', 'receipt_result',
+])
+
 /** Latest reminder time per recipient, from the notifications log. */
-export function lastRemindedByUser(notifications: ReadonlyArray<Pick<LogRow, 'user_id' | 'sent_at' | 'channel' | 'status'>>): Map<string, string> {
+export function lastRemindedByUser(notifications: ReadonlyArray<Pick<LogRow, 'user_id' | 'sent_at' | 'channel' | 'status'> & { kind?: string }>): Map<string, string> {
   const out = new Map<string, string>()
   for (const n of notifications) {
-    if (!n.sent_at || !wentOut(n)) continue
+    if (!n.sent_at || !wentOut(n) || (n.kind && NOT_REMINDERS.has(n.kind))) continue
     const prev = out.get(n.user_id)
     if (!prev || new Date(n.sent_at).getTime() > new Date(prev).getTime()) out.set(n.user_id, n.sent_at)
   }

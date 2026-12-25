@@ -28,6 +28,7 @@ vi.mock('./usePlanning', () => ({ questionPassesKey: (id: string) => ['trip', id
 vi.mock('./useClaimResponses', () => ({ claimResponsesKey: (id: string) => ['trip', id, 'expenses', 'claimResponses'], useClaimResponses: () => ({ available: false }) }))
 
 import { makeThrottledFlush, useTripRealtime } from './useTripRealtime'
+import { moneyQueryKeys } from './refreshMoney'
 
 beforeEach(() => { channels.length = 0; vi.useFakeTimers() })
 afterEach(() => vi.useRealTimers())
@@ -105,5 +106,12 @@ describe('useTripRealtime', () => {
     spy.mockClear()
     main.status!('SUBSCRIBED')
     expect(spy).not.toHaveBeenCalled()
+  })
+
+  // somebody else marks or confirms a payment: Money reads it with the expenses, so every money query is read again (review 168 B1)
+  it.each(['settlements', 'settlement_carryovers'])('a change of %s reads all the money again', (table) => {
+    const { spy, main } = setup()
+    main.handlers[table]()
+    for (const key of moneyQueryKeys('t1')) expect(keys(spy)).toContain(JSON.stringify(key))
   })
 })

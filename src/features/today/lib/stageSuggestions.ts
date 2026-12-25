@@ -49,8 +49,8 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
       return {
         key: `sync-${storedStatus}-trip_completed`,
         to: 'trip_completed',
-        title: 'Tidy up: save the trip as completed',
-        detail: 'The trip is already shown as finished because its dates have passed. This just updates the saved status to match.',
+        title: 'Mark the trip finished',
+        detail: 'The dates have passed, so it already shows as finished. This adds the Recap to the trip menu.',
         kind: 'sync',
       }
     }

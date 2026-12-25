@@ -8,7 +8,7 @@ const ON_OFF = [
   { value: 'off', label: 'Off' },
 ]
 const FORCE = [
-  { value: 'inherit', label: 'Same as the whole site' },
+  { value: 'inherit', label: 'Site setting' },
   { value: 'off', label: 'Off' },
   { value: 'on', label: 'On' },
 ]

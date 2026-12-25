@@ -17,8 +17,9 @@ import { inTripCurrencyMinor, tripForeignRates } from './foreignPaid'
 import { amountText as moneyText } from './pay/providers'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { currencySymbol, formatMoney } from '../lib/formatMoney'
-import { useRecordPayment, overDebtFigures, duplicateOf, invalidateAfterPaymentChange, isOnRecord, readPaymentsNow, type RecordPaymentResult } from '../../../lib/queries/useRecordPayment'
+import { useRecordPayment, overDebtFigures, duplicateOf, isOnRecord, readPaymentsNow, type RecordPaymentResult } from '../../../lib/queries/useRecordPayment'
 import { confirmReceivedPayment } from '../../../lib/queries/useSettlements'
+import { refreshMoney } from '../../../lib/queries/refreshMoney'
 import { refusedAnyway } from './recordRefusal'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { draftKey, openState, recordPaymentState } from './recordPaymentState'
@@ -287,7 +288,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       if (form.direction !== 'they_paid' || found.row.status !== 'marked_paid') return done('Nothing new was recorded')
       // design-ok: the activity log's stored wording
       if (await confirmReceivedPayment(queryClient, tripId, id)) logActivity({ verb: 'settlement_confirmed', entity: { type: 'settlement', id, label: `${name} → You` } })
-      invalidateAfterPaymentChange(queryClient, tripId)
+      void refreshMoney(queryClient, tripId)
       done('Payment confirmed')
     } catch (err) {
       setError(friendlyMessage(err))

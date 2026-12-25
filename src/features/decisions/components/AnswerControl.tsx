@@ -46,6 +46,8 @@ export interface AnswerControlProps {
   onStateChange?: (state: AnswerControlModel['myState']) => void
   /** Called after an answer was written successfully. */
   onAnswered?: (plan: AnswerPlan) => void
+  /** The option that won: marked "Chosen" in its row. */
+  chosenOptionId?: string | null
   /** Option to emphasise and scroll into view (the item sheet opened from this option's card). Answering is unchanged. */
   focusOptionId?: string | null
   /** The host says "Answers closed" on its own meta line, so the control does not say it again. */
@@ -63,7 +65,7 @@ const FOCUSED = 'rounded-card outline-2 outline-offset-2 outline-[var(--action)]
  * ("No preference" / "None for me"), why it is disabled when it is, and the
  * results inline when the question's stored setting makes them visible.
  */
-export function AnswerControl({ trip, section, closed, renderPrice, hideInstruction, hideResults, quiet = false, onStateChange, onAnswered, focusOptionId = null, hideClosedLabel = false, className = '' }: AnswerControlProps) {
+export function AnswerControl({ trip, section, closed, renderPrice, hideInstruction, hideResults, quiet = false, onStateChange, onAnswered, focusOptionId = null, chosenOptionId = null, hideClosedLabel = false, className = '' }: AnswerControlProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const { control, passesAvailable, headcount, participants, viewer } = useQuestionAnswers(trip, section, { closed })
   const { data: allVotes } = useVotes(trip.id)
@@ -205,8 +207,9 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
                   price={price(row.optionId)}
                   spokenPrice={spokenPrice(row.optionId)}
                   footer={
-                    who || suggested || link ? (
+                    who || suggested || link || chosenOptionId === row.optionId ? (
                       <>
+                        {chosenOptionId === row.optionId && <Badge variant="success">Chosen</Badge>}
                         {who}
                         {link}
                         {suggested}

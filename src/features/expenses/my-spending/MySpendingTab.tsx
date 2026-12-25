@@ -1,13 +1,15 @@
 import { useMemo } from 'react'
-import { heldPayers } from '../../../lib/money/position'
-import { HELD_RESULT } from '../../../lib/money/positionWords'
-import { Banner, Card, Section, Skeleton } from '../../../components/ui'
-import { MetaText } from '../../../components/ui/MetaText'
+import { Banner, Card, Note, Section, Skeleton } from '../../../components/ui'
+import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
+import { buildMoneyPositionView } from '../money-space/moneyPositionView'
+import { firstNames } from '../settle-up/firstNames'
+import { SumRows } from '../components/SumRows'
+import { standingSum } from './standingSum'
 import { loadView } from '../../../lib/queries/loadView'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
-import { useParticipants, useAllParticipants } from '../../../lib/queries/useTrip'
+import { useParticipants, useAllParticipants, useTrips } from '../../../lib/queries/useTrip'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from '../settle-up/settleUpPeople'
 import { formatMoney } from '../lib/formatMoney'
 import { computePersonalOverview, computeCategoryBreakdown, computeDayBreakdown, computePaidVsOwed } from './personalAnalytics'
@@ -35,6 +37,9 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
   // Folded cross-trip carryovers move real money here -- without them the
   // "net balance" stat disagrees with the Money header/Settle Up.
   const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
+
+  // only to name a trip that money was carried to or from
+  const { data: trips = [] } = useTrips()
 
   const expenses = useMemo(() => data?.expenses ?? [], [data])
   const settlements = useMemo(() => data?.settlements ?? [], [data])
@@ -70,6 +75,22 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
     [expenses, settlements, people, trip.base_currency, carryovers]
   )
 
+  const standing = useMemo(() => {
+    if (!user || participants.length === 0) return null
+    const equation = explainMoneyPosition({
+      expenses,
+      settlements,
+      participantUserIds: participants.map((p) => p.user_id),
+      currentUserId: user.id,
+      baseCurrency: trip.base_currency,
+      carryovers,
+      frozen: trip.settlement_snapshot != null,
+      names: firstNames(allParticipants, participants),
+      carryoverTripNames: Object.fromEntries(trips.map((t) => [t.id, t.name])),
+    })
+    return { equation, view: buildMoneyPositionView(equation) }
+  }, [user, expenses, settlements, participants, allParticipants, trip.base_currency, trip.settlement_snapshot, carryovers, trips])
+
   // Saved figures with a failed refresh are shown as they are (143 item 10).
   const loaded = loadView(query)
   if (loaded === 'loading' || (loaded === 'ready' && !overview)) {
@@ -81,31 +102,27 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
   }
 
   const money = (v: number) => formatMoney(v, trip.base_currency)
-  const owed = overview.netBalanceMajor >= 0
-  // somebody who owes only because of money not yet confirmed is never told they owe (`heldPayers`): the figure is what would go back
-  const held = !!user && heldPayers({ expenses, settlements, participantIds: people.map((p) => p.userId), baseCurrency: trip.base_currency, carryovers, frozen: trip.settlement_snapshot != null }).has(user.id)
-  const figures: [string, string][] = [
-    ['I paid', money(overview.totalPaidMajor)],
-    ['My share', money(overview.myShareMajor)],
-    ['Daily average', money(overview.dailyAverageMajor)],
-  ]
+  const view = standing?.view
+  const equation = standing?.equation
+  const rows = equation && view ? standingSum(equation, view) : []
+  // Money's own words about where they stand: the headline, why, and what happens next.
+  const said = view ? [view.why, view.next, view.unlisted, view.stale, view.held?.ask].filter((l): l is string => !!l) : []
 
   return (
     <div className="space-y-6">
-      <Card className="space-y-3">
-        <div>
-          <p className="text-meta text-[var(--text-muted)]"><MetaText parts={['Where you stand', owed ? 'owed to you' : held ? HELD_RESULT.toLowerCase() : 'you owe']} /></p>
-          <p className={`break-words text-title tabular-nums ${overview.netBalanceMajor > 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{money(Math.abs(overview.netBalanceMajor))}</p>
-        </div>
-        <dl className="space-y-1 text-body">
-          {figures.map(([label, value]) => (
-            <div key={label} className="flex flex-wrap justify-between gap-x-3">
-              <dt className="text-[var(--text-secondary)]">{label}</dt>
-              <dd className="ml-auto min-w-0 text-right font-medium tabular-nums text-[var(--text-primary)] [overflow-wrap:anywhere]">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </Card>
+      {view && (
+        <Card className="space-y-3">
+          <div className="space-y-1">
+            <p className="text-meta text-[var(--text-muted)]">Where you stand</p>
+            <h2 className={`text-balance break-words text-heading tabular-nums ${view.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{view.headline}</h2>
+            {said.map((line) => (
+              <Note key={line}>{line}</Note>
+            ))}
+          </div>
+          {rows.length > 0 && <SumRows rows={rows} />}
+          {view.foreignNote && <p className="text-meta text-[var(--text-muted)]">{view.foreignNote}</p>}
+        </Card>
+      )}
 
       {overview.expensesMissingRate.length > 0 && (
         <Banner tone="warn">
@@ -122,6 +139,7 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
       <Section title="Spend per day">
         <Card>
           <DayByDayBarChart entries={dayBreakdown} currency={trip.base_currency} />
+          <p className="pt-3 text-meta text-[var(--text-muted)]">Your share averages {money(overview.dailyAverageMajor)} a day of the trip.</p>
         </Card>
       </Section>
 

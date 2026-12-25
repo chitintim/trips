@@ -80,6 +80,7 @@ export function FreezeStep({ onClose, listFor, currency, viewerId, nameOf, freez
   return (
     <Modal isOpen onClose={freezing ? () => undefined : onClose} title="Freeze balances?" size="sm">
       <div ref={holdFocus} className="space-y-4">
+        <p className="text-body text-[var(--text-secondary)]">While balances are frozen, nobody can add or change an expense. You can unfreeze them again.</p>
         {!same && (
           <div
             ref={group}

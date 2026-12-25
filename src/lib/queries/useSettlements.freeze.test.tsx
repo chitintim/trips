@@ -8,7 +8,7 @@ vi.mock('../supabase', async () => (await import('../../test/supabaseMock')).sup
 
 import { supabaseMock, resetSupabaseMock } from '../../test/supabaseMock'
 import { renderHookWithProviders } from '../../test/renderWithProviders'
-import { queryKeys } from './queryKeys'
+import { moneyQueryKeys } from './refreshMoney'
 import { useFreezeSettlements, useUnfreezeSettlements } from './useSettlements'
 
 const TRIP = 'trip-1'
@@ -40,15 +40,9 @@ describe('useFreezeSettlements', () => {
     })
     expect(out).toEqual({ inserted: 2, deletedSuggested: 1, skippedDuplicates: 0 })
 
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(5))
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(moneyQueryKeys(TRIP).length))
     const keys = invalidate.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey)
-    expect(keys).toEqual([
-      queryKeys.settlements(TRIP),
-      queryKeys.tripDetail(TRIP),
-      queryKeys.expenses(TRIP),
-      queryKeys.activityFeed(TRIP),
-      queryKeys.actions(TRIP),
-    ])
+    expect(keys).toEqual(moneyQueryKeys(TRIP))
   })
 
   it('shows the server message when the database refuses, and still refreshes', async () => {
@@ -58,7 +52,7 @@ describe('useFreezeSettlements', () => {
     await act(async () => {
       await expect(result.current.mutateAsync({ snapshot: {}, suggestions: [], knownPaidIds: [] })).rejects.toThrow('Only organisers can freeze the balances')
     })
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(5))
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(moneyQueryKeys(TRIP).length))
   })
 })
 

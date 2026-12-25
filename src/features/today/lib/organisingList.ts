@@ -84,7 +84,7 @@ export function organisingList({ deadlines, todos, winningDates, stage, waitingP
     rows.push({ id: 'dates', icon: 'plan', title: 'Set the trip dates', meta: `The dates question has closed: ${winningDates}`, tone: 'muted', action: { type: 'dates' } })
   }
   if (!readOnly && stage) {
-    rows.push({ id: 'stage', icon: 'flag', title: stageTitle(stage), meta: stage.kind === 'sync' ? `The trip moves to ${getTripStatusLabel(stage.to)}` : stage.title, tone: 'muted', action: { type: 'stage' } })
+    rows.push({ id: 'stage', icon: 'flag', title: stageTitle(stage), meta: stage.kind !== 'sync' ? stage.title : stage.to === 'trip_completed' ? 'Adds the Recap to the trip menu' : `The trip moves to ${getTripStatusLabel(stage.to)}`, tone: 'muted', action: { type: 'stage' } })
   }
   if (waitingPeople > 0) {
     rows.push({

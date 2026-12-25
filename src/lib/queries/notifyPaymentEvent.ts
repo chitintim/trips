@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
-import { queryKeys } from './queryKeys'
+import { refreshMoney } from './refreshMoney'
 
 export type PaymentEvent = 'paid' | 'confirmed' | 're_ask' | 'retracted' | 'disputed'
 
@@ -14,8 +14,7 @@ export function buildPaymentNoticeBody(settlementId: string, event: PaymentEvent
  * state shortly after the status change, so refresh them once it has answered (success or not).
  */
 export function refreshAfterPaymentNotice(queryClient: QueryClient, tripId: string): void {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed(tripId) })
-  void queryClient.invalidateQueries({ queryKey: queryKeys.settlements(tripId) })
+  void refreshMoney(queryClient, tripId)
 }
 
 /** notifyPaymentEvent, then refresh what the function may have written. Never throws. */

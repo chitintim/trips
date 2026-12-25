@@ -17,6 +17,7 @@ import { formatMoney } from '../../lib/formatMoney'
 import { onBehalfActions, onBehalfLabel, type OnBehalfAction, type OnBehalfRecord } from '../settleOnBehalf'
 import { paymentNoticeLines, type PaymentNoticeInfo } from '../paymentNoticeStatus'
 import { archivedDisputeView, disputeView, reAsksUsed } from '../paymentDispute'
+import type { Blocked } from '../../../../components/ui/blocked'
 import { OnBehalfMenu } from '../OnBehalfMenu'
 import { DisputeActions } from '../DisputeActions'
 import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
@@ -57,6 +58,8 @@ export interface PaymentContext {
   onMarkPaid: (settlementId: string) => void
   onConfirm: (s: Settlement) => void
   onRemind: (s: Settlement) => void
+  /** Why a reminder cannot be written yet. */
+  remindBlocked?: Blocked | null
   payPanel: (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => ReactNode
 }
 
@@ -150,7 +153,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </Button>
       )}
       {!held && !c.archived && toMe && s.status === 'suggested' && !reminder && (
-        <Button variant="quiet" onClick={() => c.onRemind(s)}>
+        <Button variant="quiet" blocked={c.remindBlocked} onClick={() => c.onRemind(s)}>
           Send a reminder
         </Button>
       )}

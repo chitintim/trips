@@ -41,6 +41,9 @@ export function ExpenseRow({ expense, participantsByUserId, baseCurrency, curren
   else if (itemized && expense.claims.length === 0) meta = `${paid} · nobody has picked yet`
   else meta = `${paid} · ${isPayer ? 'none of it is yours' : "you're not in this"}`
   if (!toClaim && expense.claims.length > 0 && notPickedMinor > 0) meta += ` · ${formatMoneyMinor(onItems - notPickedMinor, expense.currency)} of ${formatMoneyMinor(onItems, expense.currency)} picked`
+  // the row's total can be more than the items come to (service, rounding): said, or the two totals on one row disagree (triage F7)
+  const onNoItem = toMinorUnits(expense.amount, expense.currency) - onItems
+  if (!toClaim && expense.claims.length > 0 && notPickedMinor > 0 && onNoItem > 0) meta += ` · ${formatMoneyMinor(onNoItem, expense.currency)} on no item`
 
   const foreign = expense.currency !== baseCurrency
   const code = expense.allocation_link?.code

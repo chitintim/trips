@@ -40,4 +40,8 @@ describe('a receipt in the Money list', () => {
     row([{ line_item_id: 'a', user_id: 'u2', quantity_claimed: 1, amount_owed: 90 }], 'u1')
     expect(said()).toContain('You paid · none of it is yours · £90.00 of £100.00 picked')
   })
+  it('says what of the total is on no item, so that the two totals on the row do not disagree', () => {
+    row([{ line_item_id: 'a', user_id: 'u2', quantity_claimed: 1, amount_owed: 90 }], 'u1')
+    expect(said()).toContain('£90.00 of £100.00 picked · £1.00 on no item')
+  })
 })

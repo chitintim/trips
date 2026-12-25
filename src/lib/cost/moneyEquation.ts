@@ -39,8 +39,8 @@ import { computeMoneyPosition, type MoneyPositionKind } from '../../features/exp
 import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
-import { countWaiting, findDuplicatePayments, heldPayers, positions } from '../money/position'
-import { positionWords, type LookAlike, type PositionWordsInput, type Waiting } from '../money/positionWords'
+import { countWaiting, findDuplicatePayments, heldPayers, positions, receivedUnlisted } from '../money/position'
+import { notListedSentence, positionWords, type LookAlike, type PositionWordsInput, type Waiting } from '../money/positionWords'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
 
@@ -118,6 +118,8 @@ export interface PositionHeadline {
   next: string | null
   /** For somebody who owes with unconfirmed money coming in: that the figure counts it, to be checked before paying. */
   check?: string
+  /** Frozen: money sent to them after the list was made, which no listed amount counts (`notListedSentence`). */
+  unlisted?: string | null
   /** The "amounts have changed since they were frozen" line, when the headline is not that line itself. */
   stale?: string | null
 }
@@ -357,7 +359,10 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     lookAlikes: alike,
   }
   const words = positionWords(wordsInput)
-  const said = { text: words.headline, why: words.why, next: words.next, ...(words.check ? { check: words.check } : {}) }
+  // frozen: money that came after the list was made is in no listed amount (review 166 M1)
+  const later = input.frozen && !held ? receivedUnlisted(settlements, currentUserId, baseCurrency) : []
+  const unlisted = later.length > 0 ? notListedSentence(later.map((s) => ({ personId: s.from_user_id, name: nameOf(s.from_user_id), minor: toMinorUnits(s.amount, baseCurrency) })), baseCurrency) : null
+  const said = { text: words.headline, why: words.why, next: words.next, ...(words.check ? { check: words.check } : {}), ...(unlisted ? { unlisted } : {}) }
 
   let headline: PositionHeadline
   if (overpaid > 0) headline = { kind: 'overpaid', amount: overpaid, ...said }

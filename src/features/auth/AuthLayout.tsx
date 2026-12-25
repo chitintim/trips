@@ -19,7 +19,7 @@ export function AuthLayout({ title, subtitle, step, describedBy, children }: Aut
   return (
     <PublicShell>
       <div>
-        <h1 ref={heading} tabIndex={step === undefined ? undefined : -1} aria-describedby={describedBy ?? (step !== undefined && subtitle ? id : undefined)} className="break-words text-title text-[var(--text-primary)]">
+        <h1 ref={heading} tabIndex={step === undefined ? undefined : -1} aria-describedby={describedBy ?? (step !== undefined && subtitle ? id : undefined)} className="break-words text-title text-[var(--text-primary)] outline-none">
           {title}
         </h1>
         {subtitle && (

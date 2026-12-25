@@ -104,6 +104,7 @@ export async function composeDigest(
   today: string,
 ): Promise<ReturnType<typeof renderDigestEmail>> {
   const sectionsByTrip = new Map<string, DigestTripSection>()
+  const noted = new Set<string>()
   for (const i of items) {
     let s = sectionsByTrip.get(i.tripId)
     if (!s) {
@@ -115,7 +116,12 @@ export async function composeDigest(
     else if (i.decision) (s.decisions ??= []).push({ headline: i.decision.headline, details: i.decision.details, link: i.deepLink })
     else if (i.actionReminder) {
       s.actionRows.push({ title: i.actionReminder.title, deadlineLabel: i.actionReminder.deadlineLabel, chipLabel: i.actionReminder.chipLabel, chipTone: i.actionReminder.chipTone, link: i.deepLink })
-    } else s.otherLines.push({ description: i.description, link: i.deepLink })
+    } else {
+      // once per trip, however many listed payments there are
+      const footnote = i.footnote && !noted.has(`${i.tripId} ${i.footnote}`) ? i.footnote : null
+      if (footnote) noted.add(`${i.tripId} ${footnote}`)
+      s.otherLines.push({ description: footnote ? `${i.description}. ${footnote}` : i.description, link: i.deepLink })
+    }
   }
   const sections = [...sectionsByTrip.values()]
   const lead = digestLead(items.map((i) => ({ kind: i.kind, tripId: i.tripId, tripName: i.tripName, link: i.deepLink, day: i.day })), today)

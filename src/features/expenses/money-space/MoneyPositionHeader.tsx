@@ -241,7 +241,7 @@ function PositionCard({
     <Card noPadding>
       <div className="@container px-[16px] pb-2 pt-3">
         <div>
-          <h2 data-focus-next="" className="break-words text-[var(--text-primary)]">
+          <h2 data-focus-next="" className="text-balance break-words text-[var(--text-primary)]">
             {square ? (
               <span className="block text-title">All square</span>
             ) : parts ? (
@@ -268,7 +268,8 @@ function PositionCard({
           )}
           {view?.why && <Note>{view.why}</Note>}
           {view?.next && <Note>{view.next}</Note>}
-          {view?.check && <Note>{view.check}</Note>}
+          {/* no "Counting…" line here: the why line has said it and the card to answer it is just below (triage F5) */}
+          {view?.unlisted && <Note>{view.unlisted}</Note>}
           {view?.stale && <Note tone="warn">{view.stale}</Note>}
           {view?.held?.note && <Note>{view.held.note}</Note>}
         </div>

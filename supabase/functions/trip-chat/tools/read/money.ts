@@ -23,8 +23,8 @@ import {
   type BalanceComputationResult,
 } from '../../../_shared/money/balances.ts'
 import { fromMinorUnits, toMinorExact, toMinorUnits } from '../../../_shared/money/minorUnits.ts'
-import { countWaiting, findDuplicatePayments, positions } from '../../../_shared/money/position.ts'
-import { confirmWords, heldWhy, positionSums, positionWords, saysTheySent, shareNoteWords, type LookAlike, type PositionWordsInput, type Waiting } from '../../../_shared/money/positionWords.ts'
+import { countWaiting, findDuplicatePayments, positions, receivedUnlisted } from '../../../_shared/money/position.ts'
+import { confirmWords, heldWhy, notListedSentence, positionSums, positionWords, saysTheySent, shareNoteWords, type LookAlike, type PositionWordsInput, type Waiting } from '../../../_shared/money/positionWords.ts'
 import type { ExpenseWithDetails, Settlement } from '../../../_shared/money/balanceTypes.ts'
 import { snapshotHeld, type SnapshotData } from '../../../_shared/todos/snapshot.ts'
 import { S, dateWords, failed, loadData, moneyExact, nameOf, personName, readTool, settlementStatusWords, z } from './shared.ts'
@@ -122,6 +122,8 @@ export interface MyMoneyHeadline {
   waitingFor: string[]
   /** `countingSentence`, where the figure counts money they have not confirmed. */
   check: string | null
+  /** Frozen: money sent to them after the list was made, which no listed amount counts. */
+  unlisted: string | null
   /** Marked-paid money in another currency: not in any figure above (no exchange rate in the ledger). */
   excludedForeign: number
   /** What the words were made from: the rows of the sum use the same figures. */
@@ -185,6 +187,9 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
   const ledgerMinor = position - sum(sentRows) + sum(receivedRows)
   const words: PositionWordsInput = { currency: base, ledgerMinor, positionMinor: position, waiting, lookAlikes, held: snapshotHeld(data).has(ctx.userId) }
   const said = positionWords(words)
+  // frozen: money that came after the list was made is in no listed amount (review 166 M1)
+  const later = frozen(data) && !words.held ? receivedUnlisted(data.settlements, ctx.userId, base) : []
+  const unlisted = later.length > 0 ? notListedSentence(later.map((s) => ({ personId: s.from_user_id, name: nameFor(s.from_user_id), minor: toMinorUnits(s.amount, base) })), base) : null
 
   // The one payment waiting for this person has its own card in the app: what each answer to it would leave (M20 to M24).
   const only = waiting.length === 1 && lookAlikes.length === 0 && waiting[0]!.direction === 'received' && !waiting[0]!.disputed ? waiting[0]! : null
@@ -205,7 +210,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     kind,
     amount,
     text: said.headline,
-    note: [said.check, said.why, said.next, card].filter(Boolean).join(' ') || null,
+    note: [said.check, unlisted, said.why, said.next, card].filter(Boolean).join(' ') || null,
     ledgerKind,
     ledgerAmount,
     paid: major(mine?.totalPaidMinor ?? 0),
@@ -215,6 +220,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     sentWaiting: major(sum(sentRows)),
     receivedWaiting: major(sum(receivedRows)),
     check: said.check ?? null,
+    unlisted,
     waitingFor: sentRows.map((s) => nameFor(s.to_user_id)),
     excludedForeign: data.settlements.filter((s) => s.status === 'marked_paid' && !inBase(s) && (s.from_user_id === ctx.userId || s.to_user_id === ctx.userId)).length,
     words,
@@ -281,7 +287,7 @@ export async function computeMyMoneyLine(ctx: ToolCtx): Promise<string | null> {
     const h = myMoneyHeadline(m, ctx)
     const line = h.kind === 'owe' || h.kind === 'owed' ? `${h.text} overall` : h.text
     const held = heldSentence(m, ctx.userId)
-    const also = held ?? h.check
+    const also = held ?? ([h.check, h.unlisted].filter(Boolean).join(' ') || null)
     return also ? `${line}. ${also}` : line
   } catch {
     return null
@@ -399,7 +405,8 @@ export const getBalancesTool: ToolModule = readTool({
     const held = snapshotHeld(data)
     // a held person is worded as their own screen words it, never as owing
     const nameFor = firstNames(ctx.roster)
-    const myCheck = myMoneyHeadline(m, ctx).check
+    const mineNow = myMoneyHeadline(m, ctx)
+    const myCheck = [mineNow.check, mineNow.unlisted].filter(Boolean).join(' ')
     const heldBalance = (id: string) => {
       const received = counted.filter((s) => s.to_user_id === id).map((s) => ({ personId: s.from_user_id, name: s.from_user_id === ctx.userId ? 'you' : nameFor(s.from_user_id), minor: toMinorExact(s.amount, base) }))
       return saysTheySent(received, base, id === ctx.userId ? 'you' : nameFor(id))

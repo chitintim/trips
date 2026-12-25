@@ -427,7 +427,8 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
 
       {nothing && gaps.length === 0 && <EmptyState title={WAITING_ON_EMPTY} compact />}
 
-      {notAsking && <p className="text-meta text-[var(--text-muted)]">{notAsking}</p>}
+      {/* a trip that is over sends nobody a reminder, so it explains none (triage F9) */}
+      {notAsking && !tripFinished && <p className="text-meta text-[var(--text-muted)]">{notAsking}</p>}
 
       {!nothing && <Card noPadding>{view === 'person' ? waitingOn.byPerson.map(personRow) : waitingOn.byItem.map(itemRow)}</Card>}
 

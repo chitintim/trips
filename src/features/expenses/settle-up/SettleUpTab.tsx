@@ -72,6 +72,7 @@ import { FreezeUnclaimedDialog, type ReceiptCandidate } from './FreezeUnclaimedD
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { freezeGate, isOverclaimedReceiptsError, isUnclaimedReceiptsError, parseServerReceiptDetail, receiptsForNotice, type ServerReceiptReport } from './unclaimedReceipts'
 import { isMissingRatesError, isStaleLedgerError, missingRatesCountFromError, missingRatesMessage, STALE_LEDGER_MESSAGE } from './freezeRefusals'
+import type { Blocked } from '../../../components/ui/blocked'
 import { PaymentDetailsSheet } from './PaymentDetailsSheet'
 import { MarkPaidSheet } from './MarkPaidSheet'
 import { RecordPaymentSheet } from './RecordPaymentSheet'
@@ -551,6 +552,15 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const online = useOnline()
   const savedAt = useSavedCopyAt()
   const noSignal = !online || savedAt !== null
+  // A reminder says whether my details are in the app, so none is written until that is known (review 168 S1).
+  const remindBlocked: Blocked | null =
+    user && payees?.[user.id]
+      ? null
+      : noSignal
+        ? { text: 'Needs signal' }
+        : payeesFailed
+          ? { text: "Couldn't load your payment details.", action: { label: 'Try again', onClick: () => void payeesQuery.refetch() } }
+          : { text: 'Loading your payment details.' }
 
   const handleFoldInCarryover = async (candidate: (typeof carryoverCandidates)[number]) => {
     if (!user) return
@@ -715,7 +725,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       key: `remind:${fromId}`,
       title: `Remind ${firstName(fromId)}`,
       text: reminderFor(fromId, amount, currency),
-      intro: payees && myDetails.length === 0 ? 'Add your payment details first, so they can see how to pay you.' : undefined,
+      intro: myDetails.length === 0 ? 'Add your payment details first, so they can see how to pay you.' : undefined,
     })
   const askToFreeze = () => setMessage({ key: 'freeze', title: 'Ask them', text: freezeRequestMessage({ trip: trip.name, link: settleLink, organisers: organiserNames.filter(Boolean) }) })
   const copyWhoPaysWhom = () => {
@@ -830,6 +840,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     behalfBusy: settleOnBehalf.isPending || settleAllRunning,
     onBehalf: handleOnBehalf,
     onMarkPaid: setMarkPaidTargetId,
+    remindBlocked,
     onRemind: (s) => remind(s.from_user_id, Number(s.amount), s.currency ?? trip.base_currency),
     onConfirm: (s) => {
       const label = `${nameById[s.from_user_id] ?? 'Someone'} → ${nameById[s.to_user_id] ?? 'someone'}` // design-ok: the activity log's wording, not this screen's
@@ -876,7 +887,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     <div ref={holdFocus} className="space-y-6">
       {position && (
         <div className="space-y-1">
-          <p data-focus-next="" className={`break-words ${position.tone === 'waiting' ? 'text-heading' : 'text-title tabular-nums'} ${position.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
+          <p data-focus-next="" className={`text-balance break-words ${position.tone === 'waiting' ? 'text-heading' : 'text-title tabular-nums'} ${position.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
             {statement.headline}
           </p>
           {statement.lines.map((line) => (
@@ -994,7 +1005,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {(listed > 0 || waiting.length > 0) && (
         <Section title={listed > 0 ? 'Who pays whom' : 'Not confirmed yet'} count={listed > 0 ? listed : waiting.length}>
-          {!isFrozen && !archived && listed > 0 && <p className="pb-2 text-meta text-[var(--text-muted)]">You can pay now. If expenses change later, only the difference is left.</p>}
+          {/* only to somebody with something to pay now: not to who is owed or square, nor above a payment held back as recorded twice */}
+          {!isFrozen && !archived && !settleOff && mySuggested.some((t) => t.from === user?.id && !isDoubled(t.from, t.to)) && <p className="pb-2 text-meta text-[var(--text-muted)]">You can pay now. If expenses change later, only the difference is left.</p>}
           {why && (
             <div className="pb-2">
               <p className="pb-2 text-body text-[var(--text-secondary)]">{why.sentence}</p>
@@ -1017,6 +1029,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                   context={context}
                   onPaid={canSayPaid ? sayPaid : null}
                   filled={primary === 'paid_this'}
+                  remindBlocked={remindBlocked}
                   onRemind={archived ? undefined : (t) => remind(t.from, t.amount, trip.base_currency)}
                 />
               )}

@@ -3,6 +3,7 @@ import { supabase } from '../supabase'
 import { carriedOutAsLines } from '../money/carried'
 import { Tables, TablesInsert, Json } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
+import { refreshMoney } from './refreshMoney'
 import { fetchAll } from './fetchAll'
 import { sharedRead } from './sharedRead'
 import { fetchSettlements } from './readSettlements'
@@ -89,9 +90,13 @@ const setPaymentStatus = (settlementId: string, from: string, to: string, detail
 
 /** The receiver's "Confirm received" outside a screen (the trip assistant): the same write and the same email as useUpdateSettlementStatus. Only the receiver calls it. */
 export async function confirmReceivedPayment(queryClient: ReturnType<typeof useQueryClient>, tripId: string, settlementId: string): Promise<boolean> {
-  const { payment, changed } = await setPaymentStatus(settlementId, 'marked_paid', 'confirmed')
-  if (changed) void notifyPaymentEventAndRefresh(queryClient, tripId, payment.id, 'confirmed')
-  return changed
+  try {
+    const { payment, changed } = await setPaymentStatus(settlementId, 'marked_paid', 'confirmed')
+    if (changed) void notifyPaymentEventAndRefresh(queryClient, tripId, payment.id, 'confirmed')
+    return changed
+  } finally {
+    void refreshMoney(queryClient, tripId)
+  }
 }
 
 export interface UpdateSettlementStatusVars {
@@ -113,13 +118,14 @@ export interface UpdateSettlementStatusVars {
  */
 export function useUpdateSettlementStatus(tripId: string) {
   const queryClient = useQueryClient()
-  return useOptimisticMutation<Settlement, UpdateSettlementStatusVars, Settlement[]>({
+  return useOptimisticMutation<Settlement, UpdateSettlementStatusVars, Settlement[] | { settlements: Settlement[] } | undefined>({
     mutationFn: async ({ settlementId, status, payment_method, notes, settled_at }) => {
       const details: Record<string, unknown> = {}
       if (payment_method !== undefined) details.payment_method = payment_method
       if (notes !== undefined) details.notes = notes
       if (settled_at !== undefined) details.settled_at = settled_at
 
+      try {
       // Transition the existing row, and only from the status the lifecycle allows.
       const { payment, changed } = await setPaymentStatus(settlementId, expectedPriorStatus(status) ?? 'marked_paid', status, details)
       if (changed) {
@@ -133,20 +139,30 @@ export function useUpdateSettlementStatus(tripId: string) {
           .catch(() => undefined)
       }
       return payment
+      } finally {
+        // whatever the answer: Money reads its payments with the expenses, so both copies are read again
+        void refreshMoney(queryClient, tripId)
+      }
     },
-    queryKey: () => queryKeys.settlements(tripId),
-    updater: (settlements, { settlementId, status, payment_method, notes, settled_at }) =>
-      (settlements || []).map((s) =>
-        s.id === settlementId
-          ? {
-              ...s,
-              status,
-              ...(payment_method !== undefined ? { payment_method } : {}),
-              ...(notes !== undefined ? { notes } : {}),
-              ...(settled_at !== undefined ? { settled_at } : {}),
-            }
-          : s
-      ),
+    // Both copies of the payments are patched, so that no screen shows the old amount while the write is on its way.
+    queryKey: () => [queryKeys.settlements(tripId), queryKeys.expenses(tripId)],
+    updater: (cached, { settlementId, status, payment_method, notes, settled_at }) => {
+      const move = (rows: Settlement[]) =>
+        rows.map((s) =>
+          s.id === settlementId
+            ? {
+                ...s,
+                status,
+                ...(payment_method !== undefined ? { payment_method } : {}),
+                ...(notes !== undefined ? { notes } : {}),
+                ...(settled_at !== undefined ? { settled_at } : {}),
+              }
+            : s
+        )
+      if (Array.isArray(cached)) return move(cached)
+      // the expenses query: nothing to patch where it has not been read
+      return cached?.settlements ? { ...cached, settlements: move(cached.settlements) } : cached
+    },
     // One status change at a time per trip: a double tap queues behind the
     // first write, then finds the row already moved and resolves as a no-op.
     options: { scope: { id: `settlement-status-${tripId}` } },
@@ -167,17 +183,10 @@ export function useCreateSettlementCarryover(tripId: string) {
         p_currency: input.currency,
       })
     },
-    onSuccess: (_data, input) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.settlementCarryovers(tripId) })
-      // the trip it came from stops asking for it
-      queryClient.invalidateQueries({ queryKey: queryKeys.settlementCarryovers(input.source_trip_id) })
-      // useCarryoverCandidates keys on ['carryoverCandidates', tripId, userId]
-      // (not part of the queryKeys factory -- it's not trip-detail-prefixed
-      // data). Invalidate the whole family by its literal string prefix so
-      // de-dupe reflects this fold immediately instead of waiting out its
-      // 5-minute staleTime, for whichever trip(s) the candidate was surfaced
-      // from/into.
-      queryClient.invalidateQueries({ queryKey: ['carryoverCandidates'] })
+    // both trips: the one it came from stops asking for it
+    onSettled: (_data, _err, input) => {
+      void refreshMoney(queryClient, tripId)
+      void refreshMoney(queryClient, input.source_trip_id)
     },
   })
 }
@@ -187,16 +196,6 @@ export function useCreateSettlementCarryover(tripId: string) {
 // 20261118100000_settlement_freeze.sql). Live since 20261118: no client-side
 // fallback (the database refuses direct writes to the snapshot columns).
 // ---------------------------------------------------------------------------
-
-function invalidateSettlementState(queryClient: ReturnType<typeof useQueryClient>, tripId: string) {
-  queryClient.invalidateQueries({ queryKey: queryKeys.settlements(tripId) })
-  queryClient.invalidateQueries({ queryKey: queryKeys.tripDetail(tripId) })
-  // The Money header reads its settlements from the expenses query, so a freeze/unfreeze must refresh that too or the two disagree.
-  queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })
-  queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed(tripId) })
-  // To-dos ("Confirm X paid you", pay reminders) derive from settlements and actions.
-  queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) })
-}
 
 export interface FreezeSettlementsVars {
   snapshot: unknown
@@ -226,7 +225,7 @@ export function useFreezeSettlements(tripId: string) {
       const r = (data ?? {}) as { inserted?: number; deleted_suggested?: number; skipped_duplicates?: number }
       return { inserted: r.inserted ?? 0, deletedSuggested: r.deleted_suggested ?? 0, skippedDuplicates: r.skipped_duplicates ?? 0 }
     },
-    onSettled: () => invalidateSettlementState(queryClient, tripId),
+    onSettled: () => void refreshMoney(queryClient, tripId),
   })
 }
 
@@ -238,7 +237,7 @@ export function useUnfreezeSettlements(tripId: string) {
       const { error } = await supabase.rpc('unfreeze_settlements', { p_trip_id: tripId })
       if (error) throw toRpcError(error, "Couldn't unfreeze the balances")
     },
-    onSettled: () => invalidateSettlementState(queryClient, tripId),
+    onSettled: () => void refreshMoney(queryClient, tripId),
   })
 }
 
@@ -250,7 +249,7 @@ export function useRemoveDuplicateSettlement(tripId: string) {
       const { error } = await supabase.rpc('remove_duplicate_settlement', { p_settlement_id: settlementId })
       if (error) throw toRpcError(error, "Couldn't remove the duplicate")
     },
-    onSettled: () => invalidateSettlementState(queryClient, tripId),
+    onSettled: () => void refreshMoney(queryClient, tripId),
   })
 }
 
@@ -312,10 +311,11 @@ export function useSettleOnBehalf(tripId: string) {
       return { row: data, logged: !logError }
     },
     onSuccess: ({ row }) => {
-      queryClient.setQueryData<Settlement[]>(queryKeys.settlements(tripId), (old) => (old ? old.map((s) => (s.id === row.id ? row : s)) : old))
+      const put = (rows: Settlement[]) => rows.map((s) => (s.id === row.id ? row : s))
+      queryClient.setQueryData<Settlement[]>(queryKeys.settlements(tripId), (old) => (old ? put(old) : old))
+      queryClient.setQueryData<{ settlements: Settlement[] }>(queryKeys.expenses(tripId), (old) => (old?.settlements ? { ...old, settlements: put(old.settlements) } : old))
     },
-    // Settle up, the Money header, Waiting on and the to-do list all read the settlements query.
-    onSettled: () => invalidateSettlementState(queryClient, tripId),
+    onSettled: () => void refreshMoney(queryClient, tripId),
     scope: { id: `settlement-status-${tripId}` },
   })
 }
@@ -335,7 +335,7 @@ export function useReceiverDisputeReceipt(tripId: string) {
       if (changed) void notifyPaymentEventAndRefresh(queryClient, tripId, payment.id, 'disputed')
       return payment
     },
-    onSettled: () => invalidateSettlementState(queryClient, tripId),
+    onSettled: () => void refreshMoney(queryClient, tripId),
   })
 }
 
@@ -366,7 +366,7 @@ export function useAskReceiverAgain(tripId: string) {
       const outcome = await invokePaymentNotice(settlementId, 're_ask')
       if (!outcome.ok) throw new Error(askAgainErrorMessage(outcome.status, outcome.reason, receiverName))
     },
-    onSettled: () => invalidateSettlementState(queryClient, tripId),
+    onSettled: () => void refreshMoney(queryClient, tripId),
   })
 }
 
@@ -380,6 +380,6 @@ export function useRetractPayment(tripId: string) {
       if (changed) void notifyPaymentEventAndRefresh(queryClient, tripId, payment.id, 'retracted')
       return payment
     },
-    onSettled: () => invalidateSettlementState(queryClient, tripId),
+    onSettled: () => void refreshMoney(queryClient, tripId),
   })
 }

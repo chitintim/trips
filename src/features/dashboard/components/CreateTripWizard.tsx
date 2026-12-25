@@ -615,7 +615,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
                 />
               </div>
             )}
-            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
+            {/* wide enough for "GBP — British Pound": on a phone the two stand one under the other */}
+            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
               <Input id="trip-cost" label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="e.g. 450" />
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>

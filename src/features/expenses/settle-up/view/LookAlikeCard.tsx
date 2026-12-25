@@ -4,7 +4,7 @@
  */
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { queryKeys } from '../../../../lib/queries/queryKeys'
+import { refreshMoney } from '../../../../lib/queries/refreshMoney'
 import { Badge, Button, ButtonStack, useToast } from '../../../../components/ui'
 import { useReceiverDisputeReceipt, useUpdateSettlementStatus } from '../../../../lib/queries/useSettlements'
 import { useTripActivityLog } from '../../../organizer/lib/activity'
@@ -70,8 +70,8 @@ export function LookAlikeCard({ tripId, group, payerName, receiverName, primary,
       }
       showToast({ type: 'success', message: recorded[choice] })
     } finally {
-      // read again whatever happened, so that what somebody else did in between is what is drawn (Money reads its payments with the expenses)
-      await Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.settlements(tripId) }), queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })])
+      // read again whatever happened, so that what somebody else did in between is what is drawn 
+      await refreshMoney(queryClient, tripId)
       running.current = false
       setBusy(null)
     }

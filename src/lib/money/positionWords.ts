@@ -86,6 +86,14 @@ export function countingSentence(received: ReadonlyArray<Pick<Waiting, 'personId
   return to === 'you' ? `${clause} Check that in Money before you pay.` : clause
 }
 
+/**
+ * Beside an amount on the frozen list, for money that came after the list was made (`receivedUnlisted`): the listed amount stands as listed, so it
+ * is never said to count this. Said once to each person, never once for each listed payment (review 166 M1).
+ */
+export function notListedSentence(received: ReadonlyArray<Pick<Waiting, 'personId' | 'name' | 'minor'>>, currency: string): string {
+  return `${saysTheySent(received, currency)}. That isn't in the list of payments.`
+}
+
 /** `countingSentence` run on after a headline: "You owe £140.00, counting …". */
 export const withCounting = (headline: string, sentence: string) => `${headline}, c${sentence.slice(1)}`
 

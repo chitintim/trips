@@ -114,7 +114,7 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
         <Card className="space-y-3">
           <div className="space-y-1">
             <p className="text-meta text-[var(--text-muted)]">Where you stand</p>
-            <h2 className={`break-words text-heading tabular-nums ${view.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{view.headline}</h2>
+            <h2 className={`text-balance break-words text-heading tabular-nums ${view.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{view.headline}</h2>
             {said.map((line) => (
               <Note key={line}>{line}</Note>
             ))}

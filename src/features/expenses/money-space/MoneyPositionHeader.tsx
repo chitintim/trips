@@ -241,7 +241,7 @@ function PositionCard({
     <Card noPadding>
       <div className="@container px-[16px] pb-2 pt-3">
         <div>
-          <h2 data-focus-next="" className="break-words text-[var(--text-primary)]">
+          <h2 data-focus-next="" className="text-balance break-words text-[var(--text-primary)]">
             {square ? (
               <span className="block text-title">All square</span>
             ) : parts ? (

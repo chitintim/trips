@@ -34,7 +34,7 @@ function TripSelect({ row, setting }: { row: AdminChatTripRow; setting: 'chat' |
   const save = useSetTripChatSettings(row.tripId)
   const saving = useSavingTripChat(row.tripId)
   return (
-    <div className="w-36 text-left">
+    <div className="w-60 max-w-full text-left">
       <Select
         aria-label={`${setting === 'chat' ? 'Assistant' : 'Actions'} on ${row.name}`}
         options={setting === 'chat' ? CHAT_OPTIONS : ACTIONS_OPTIONS}

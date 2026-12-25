@@ -887,7 +887,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     <div ref={holdFocus} className="space-y-6">
       {position && (
         <div className="space-y-1">
-          <p data-focus-next="" className={`break-words ${position.tone === 'waiting' ? 'text-heading' : 'text-title tabular-nums'} ${position.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
+          <p data-focus-next="" className={`text-balance break-words ${position.tone === 'waiting' ? 'text-heading' : 'text-title tabular-nums'} ${position.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
             {statement.headline}
           </p>
           {statement.lines.map((line) => (

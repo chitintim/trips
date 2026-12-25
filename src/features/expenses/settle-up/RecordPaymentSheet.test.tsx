@@ -17,9 +17,9 @@ vi.mock('../../../lib/queries/useTrip', () => ({
 }))
 
 // what the sheet reads to fill itself in: nothing suggested here (the filling in has its own browser tests)
-const h = vi.hoisted(() => ({ expenses: { expenses: [] as unknown[] }, settlements: [] as unknown[], carryovers: [] as unknown[] }))
+const h = vi.hoisted(() => ({ expenses: { expenses: [] as unknown[] }, settlements: [] as unknown[], carryovers: [] as unknown[] | undefined, carriedLoading: false }))
 vi.mock('../../../lib/queries/useExpenses', async (real) => ({ ...(await real<object>()), useExpenses: () => ({ data: h.expenses }) }))
-vi.mock('../../../lib/queries/useSettlements', async (real) => ({ ...(await real<object>()), useSettlements: () => ({ data: h.settlements }), useSettlementCarryovers: () => ({ data: h.carryovers }) }))
+vi.mock('../../../lib/queries/useSettlements', async (real) => ({ ...(await real<object>()), useSettlements: () => ({ data: h.settlements }), useSettlementCarryovers: () => ({ data: h.carryovers, isLoading: h.carriedLoading }) }))
 
 // whom they pay and how is Settle up's concern; here only the writes may take a queued rpc answer
 vi.mock('./pay/usePayees', async (real) => ({ ...(await real<object>()), usePayees: () => ({ data: {} }) }))
@@ -328,5 +328,37 @@ describe('RecordPaymentSheet: already on record (nothing is written until the pe
     tap('Record anyway')
     await calledTimes(3)
     expect(calls()[2][1]).toMatchObject({ p_confirm_over: true, p_ask_duplicate: false })
+  })
+})
+
+describe('while the balances carried from other trips are being read', () => {
+  const dinner = { id: 'e', paid_by: 'sam', amount: 40, currency: 'GBP', base_currency_amount: 40, status: 'confirmed', split_type: 'equal', splits: ['me', 'sam'].map((user_id) => ({ user_id, amount: 20, base_currency_amount: 20 })) }
+  const sheet = () => (
+    <ToastProvider>
+      <RecordPaymentSheet isOpen onClose={vi.fn()} tripId="t1" baseCurrency="GBP" frozen={false} />
+    </ToastProvider>
+  )
+  const amount = () => (screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value
+
+  it('suggests no amount and records nothing; then fills in the right one', async () => {
+    Object.assign(h, { expenses: { expenses: [dinner] }, carryovers: undefined, carriedLoading: true })
+    const view = renderWithProviders(sheet())
+    expect(amount()).toBe('')
+    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+    expect(amount()).toBe('')
+    // a figure typed by hand is kept, and still waits to be recorded
+    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: /Record that I paid/ }))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(supabaseMock.rpc).not.toHaveBeenCalled()
+    cleanup()
+    view.unmount()
+
+    const second = renderWithProviders(sheet())
+    expect(amount()).toBe('')
+    Object.assign(h, { carryovers: [], carriedLoading: false })
+    second.rerender(sheet())
+    await waitFor(() => expect(amount()).toBe('20.00'))
+    Object.assign(h, { expenses: { expenses: [] }, carryovers: [] })
   })
 })

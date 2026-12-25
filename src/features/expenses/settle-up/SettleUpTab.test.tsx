@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 let canManage = true
 const manage = () => canManage
-const state = vi.hoisted(() => ({ me: 'ben', expenses: [] as unknown[], settlements: [] as unknown[] }))
+const state = vi.hoisted(() => ({ me: 'ben', expenses: [] as unknown[], settlements: [] as unknown[], carriedPending: false }))
 const people = vi.hoisted(() => ['anna', 'ben'].map((id) => ({ user_id: id, role: id === 'ben' ? 'organizer' : 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person` } })))
 const { read, write } = vi.hoisted(() => ({
   read: (data: unknown) => ({ data, isSuccess: true, isError: false, isPending: false, isLoading: false, refetch: async () => ({ data }) }),
@@ -17,7 +17,7 @@ vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => 
 vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read({}), useTrips: () => read([]), useParticipants: () => read(people), useAllParticipants: () => read(people) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useShareLeftovers: write, useLeftoversPreview: () => read(undefined), useExpenses: () => read({ expenses: state.expenses, settlements: state.settlements }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
-  useSettlements: () => read(state.settlements), useSettlementCarryovers: () => read([]), fetchSettlements: async () => state.settlements,
+  useSettlements: () => read(state.settlements), useSettlementCarryovers: () => (state.carriedPending ? { data: undefined, isLoading: true, isError: false, refetch: async () => ({}) } : read([])), fetchSettlements: async () => state.settlements,
   useUpdateSettlementStatus: write, useFreezeSettlements: write, useUnfreezeSettlements: write, useCreateSettlementCarryover: write, useSettleOnBehalf: write,
   useReceiverDisputeReceipt: write, useRetractPayment: write, useAskReceiverAgain: write, useRemoveDuplicateSettlement: write, confirmReceivedPayment: async () => true,
 }))
@@ -37,6 +37,7 @@ afterEach(() => {
   cleanup()
   state.me = 'ben'
   state.expenses = []
+  state.carriedPending = false
   canManage = true
 })
 
@@ -120,5 +121,14 @@ describe('the "Freeze balances?" sheet', () => {
     show([sent], false)
     fireEvent.click(screen.getByRole('button', { name: 'Freeze balances' }))
     expect(screen.getByRole('dialog', { name: 'Freeze balances?' }).textContent).toContain('While balances are frozen, nobody can add or change an expense. You can unfreeze them again.')
+  })
+})
+
+describe('while the balances carried from other trips are being read', () => {
+  it('shows no payment and no button', () => {
+    state.carriedPending = true
+    show([row('l', 'ben', 'anna', 'suggested')], true)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(document.body.textContent).not.toContain('£')
   })
 })

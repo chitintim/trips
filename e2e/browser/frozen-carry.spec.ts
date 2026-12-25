@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 import carried from '../support/fixtures/frozenCarry.json' with { type: 'json' }
 import { STORAGE_KEY } from '../support/env'
 import { sessionFor, type MockBackend } from '../support/mock'
-import { expect, ID, test } from '../support/test'
+import { duringTrip, expect, ID, test } from '../support/test'
 
 type Case = (typeof carried.cases)[number]
 type Key = 'a' | 'b' | 'c' | 'd'
@@ -153,6 +153,75 @@ test('Money shows no figure and no button until the carried balances have been r
   release()
   await expect(page.locator('main').getByRole('heading', { name: 'All square' })).toBeVisible()
   await expect(page.locator('main').getByRole('button', { name: /^Open Settle up/ })).toBeVisible()
+})
+
+// The same wait on Today and in "Record a payment". The read is three seconds late; the rest of the trip is answered at once.
+const LATE = 3_000
+async function lateCarry(page: Page) {
+  const state = { landed: false }
+  await page.route(/\/rest\/v1\/settlement_carryovers/, async (route) => {
+    await new Promise((done) => setTimeout(done, LATE))
+    state.landed = true
+    await route.fallback()
+  })
+  return state
+}
+/** The trip has drawn and everything answered at once is on it, while the late read is still out. */
+async function drawn(page: Page, trip: string, path = '') {
+  const expenses = page.waitForResponse(/\/rest\/v1\/expenses/)
+  await page.goto(`/${trip}${path}`)
+  await (await expenses).finished()
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.waitForTimeout(1_000)
+}
+const WHERE_THEY_STAND = /You owe|You’re owed|You're owed|All square|You pay /
+
+for (const [k, after] of [['a', 'All square'], ['d', 'You owe £50.00 to Nora']] as const) {
+  test(`Today on a finished trip says nothing about ${k}'s money until the carried balances have been read`, async ({ page, mock }) => {
+    const c = carried.cases[0]!
+    frozenTrip(mock, c)
+    carry(mock, c)
+    await signInAs(page, mock, WHO[k])
+    const late = await lateCarry(page)
+    await drawn(page, ID.tripDone)
+    const main = page.locator('main')
+    await expect(main).not.toContainText(WHERE_THEY_STAND)
+    await expect(main.getByRole('button', { name: /^(Open )?Settle up\b/ })).toHaveCount(0)
+    expect(late.landed).toBe(false)
+    await expect(page.getByTestId('settle-status-card')).toContainText(after)
+  })
+}
+
+for (const when of ['before the trip', 'on the trip'] as const) {
+  test(`Today ${when} gives no figure for where somebody stands until the carried balances have been read`, async ({ page, mock }) => {
+    const c = carried.cases[0]!
+    if (when === 'on the trip') await duringTrip(page, mock)
+    frozenTrip(mock, c)
+    carry(mock, c)
+    await signInAs(page, mock, WHO.b)
+    const late = await lateCarry(page)
+    await drawn(page, ID.tripPlan)
+    const main = page.locator('main')
+    await expect(main).not.toContainText(WHERE_THEY_STAND)
+    await expect(main.getByTestId('cost-figure')).toHaveCount(0)
+    await expect(main.getByTestId('cost-pay')).toHaveCount(0)
+    expect(late.landed).toBe(false)
+    await expect(main).toContainText(when === 'on the trip' ? 'You owe £65.00 to Olive' : 'You owe £65.00. You can pay now')
+  })
+}
+
+test('"Record a payment" is not offered before the carried balances have been read, and then suggests the amount with them in it', async ({ page, mock }) => {
+  const c = carried.cases[0]!
+  frozenTrip(mock, c)
+  carry(mock, c)
+  await signInAs(page, mock, WHO.b)
+  const late = await lateCarry(page)
+  await drawn(page, ID.tripPlan, '/money')
+  await expect(page.locator('main').getByRole('button', { name: /Record a payment|Settle up/ })).toHaveCount(0)
+  expect(late.landed).toBe(false)
+  await page.locator('main').getByRole('button', { name: /^(Open )?Settle up\b/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Record a payment/ }).first().click()
+  await expect(page.getByRole('dialog', { name: 'Record a payment' }).getByLabel('Amount (GBP)')).toHaveValue('65.00')
 })
 
 test('somebody who organises only the trip it would come to is told why it cannot be added, and is offered no button', async ({ page, mock }) => {

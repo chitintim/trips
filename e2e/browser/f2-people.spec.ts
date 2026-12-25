@@ -125,7 +125,7 @@ test('the box that makes a trip public says what that shows', async ({ page, moc
   await named(page, 'Trip menu').getByRole('button', { name: 'Edit trip' }).click()
   const edit = named(page, 'Edit trip')
   await expect(edit.getByRole('checkbox', { name: /^Make this trip publicly visible/ })).toBeVisible()
-  await expect(edit.getByText('Other people with an account see only its name, place, dates and how many are going. They can’t open it or join from it.')).toBeVisible()
+  await expect(edit.getByText('Others with an account see only its name, place, dates and how many are going. They can’t open or join it.')).toBeVisible()
   await expect(edit.getByText(/ask to join/)).toHaveCount(0)
 })
 

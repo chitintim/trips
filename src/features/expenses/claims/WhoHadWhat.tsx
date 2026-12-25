@@ -392,7 +392,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
               ? closed && leftoversText
                 ? `Everything is picked. Shared as leftovers: ${leftoversText}`
                 : 'Everything is picked'
-              : `Not picked yet (${unassignedCount} ${unassignedCount === 1 ? 'item' : 'items'} · ${formatMoneyMinor(unassignedMinor, currency)})`}
+              : `Not picked yet: ${unassignedCount} ${unassignedCount === 1 ? 'item' : 'items'}, ${formatMoneyMinor(unassignedMinor, currency)}`}
           </p>
           {unassignedCount > 0 && !closed && (
             <p className="text-meta text-[var(--text-secondary)]">{staysWithLine(labelOfUser(expense.paid_by, people, participants), !!user && user.id === expense.paid_by)}</p>

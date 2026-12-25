@@ -445,7 +445,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       checked={isPublic}
       onChange={setIsPublic}
       title="Make this trip publicly visible"
-      hint="Other people with an account see only its name, place, dates and how many are going. They can’t open it or join from it."
+      hint="Others with an account see only its name, place, dates and how many are going. They can’t open or join it."
     />
   )
 

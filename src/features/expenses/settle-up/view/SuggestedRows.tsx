@@ -1,5 +1,6 @@
 /** The suggested payments while balances are not frozen: sentences, with what I can do about each one under it. */
 import { Button, Row, UserAvatar } from '../../../../components/ui'
+import type { Blocked } from '../../../../components/ui/blocked'
 import { toMinorUnits } from '../../../../lib/money/minorUnits'
 import { formatMoney } from '../../lib/formatMoney'
 import type { computeRemainingSuggestions } from '../settleUpLogic'
@@ -19,14 +20,16 @@ export interface SuggestedRowsProps {
   filled?: boolean
   /** "Send a reminder" under each one owed to me. */
   onRemind?: (t: Suggestion) => void
+  /** Why a reminder cannot be written yet. */
+  remindBlocked?: Blocked | null
 }
 
 /** "Send a reminder", or what has to be answered before anybody is chased. */
-function Reminder({ wait, onRemind }: { wait: { line: string | null } | null; onRemind: () => void }) {
+function Reminder({ wait, blocked, onRemind }: { wait: { line: string | null } | null; blocked?: Blocked | null; onRemind: () => void }) {
   if (wait) return wait.line ? <p className="px-4 pb-3 text-meta text-[var(--text-secondary)]">{wait.line}</p> : null
   return (
     <div className="px-4 pb-3">
-      <Button variant="quiet" onClick={onRemind}>
+      <Button variant="quiet" blocked={blocked} onClick={onRemind}>
         Send a reminder
       </Button>
     </div>
@@ -37,7 +40,7 @@ function Reminder({ wait, onRemind }: { wait: { line: string | null } | null; on
 const mineFirst = (suggested: Suggestion[], viewerId: string | undefined) =>
   [...suggested].sort((a, b) => Number(b.from === viewerId) - Number(a.from === viewerId) || Number(b.to === viewerId) - Number(a.to === viewerId) || b.amount - a.amount)
 
-export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind }: SuggestedRowsProps) {
+export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind, remindBlocked }: SuggestedRowsProps) {
   const ordered = mineFirst(suggested, c.viewerId)
   const firstToPay = ordered.find((t) => t.from === c.viewerId && !c.isDoubled(t.from, t.to))
   return (
@@ -70,7 +73,7 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
               </div>
             )}
             {toMe && !held && onRemind && (
-              <Reminder wait={c.holdReminder(t.from)} onRemind={() => onRemind(t)} />
+              <Reminder wait={c.holdReminder(t.from)} blocked={remindBlocked} onRemind={() => onRemind(t)} />
             )}
           </div>
         )

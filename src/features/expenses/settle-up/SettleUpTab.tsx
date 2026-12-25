@@ -72,6 +72,7 @@ import { FreezeUnclaimedDialog, type ReceiptCandidate } from './FreezeUnclaimedD
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { freezeGate, isOverclaimedReceiptsError, isUnclaimedReceiptsError, parseServerReceiptDetail, receiptsForNotice, type ServerReceiptReport } from './unclaimedReceipts'
 import { isMissingRatesError, isStaleLedgerError, missingRatesCountFromError, missingRatesMessage, STALE_LEDGER_MESSAGE } from './freezeRefusals'
+import type { Blocked } from '../../../components/ui/blocked'
 import { PaymentDetailsSheet } from './PaymentDetailsSheet'
 import { MarkPaidSheet } from './MarkPaidSheet'
 import { RecordPaymentSheet } from './RecordPaymentSheet'
@@ -551,6 +552,15 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const online = useOnline()
   const savedAt = useSavedCopyAt()
   const noSignal = !online || savedAt !== null
+  // A reminder says whether my details are in the app, so none is written until that is known (review 168 S1).
+  const remindBlocked: Blocked | null =
+    user && payees?.[user.id]
+      ? null
+      : noSignal
+        ? { text: 'Needs signal' }
+        : payeesFailed
+          ? { text: "Couldn't load your payment details.", action: { label: 'Try again', onClick: () => void payeesQuery.refetch() } }
+          : { text: 'Loading your payment details.' }
 
   const handleFoldInCarryover = async (candidate: (typeof carryoverCandidates)[number]) => {
     if (!user) return
@@ -715,7 +725,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       key: `remind:${fromId}`,
       title: `Remind ${firstName(fromId)}`,
       text: reminderFor(fromId, amount, currency),
-      intro: payees && myDetails.length === 0 ? 'Add your payment details first, so they can see how to pay you.' : undefined,
+      intro: myDetails.length === 0 ? 'Add your payment details first, so they can see how to pay you.' : undefined,
     })
   const askToFreeze = () => setMessage({ key: 'freeze', title: 'Ask them', text: freezeRequestMessage({ trip: trip.name, link: settleLink, organisers: organiserNames.filter(Boolean) }) })
   const copyWhoPaysWhom = () => {
@@ -830,6 +840,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     behalfBusy: settleOnBehalf.isPending || settleAllRunning,
     onBehalf: handleOnBehalf,
     onMarkPaid: setMarkPaidTargetId,
+    remindBlocked,
     onRemind: (s) => remind(s.from_user_id, Number(s.amount), s.currency ?? trip.base_currency),
     onConfirm: (s) => {
       const label = `${nameById[s.from_user_id] ?? 'Someone'} → ${nameById[s.to_user_id] ?? 'someone'}` // design-ok: the activity log's wording, not this screen's
@@ -1017,6 +1028,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                   context={context}
                   onPaid={canSayPaid ? sayPaid : null}
                   filled={primary === 'paid_this'}
+                  remindBlocked={remindBlocked}
                   onRemind={archived ? undefined : (t) => remind(t.from, t.amount, trip.base_currency)}
                 />
               )}

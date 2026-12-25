@@ -23,8 +23,8 @@
  * deep link, and src/lib/answers/answers.ts for "has this person answered".
  */
 import { toMinorUnits } from '../money/minorUnits.ts'
-import { findDuplicatePayments, receivedWaiting } from '../money/position.ts'
-import { countingSentence } from '../money/positionWords.ts'
+import { findDuplicatePayments, receivedUnlisted, receivedWaiting } from '../money/position.ts'
+import { countingSentence, notListedSentence } from '../money/positionWords.ts'
 import { tripToday, tripZone } from '../time/tripToday.ts'
 import { addDays, diffDays, isOverdue } from '../time/ymd.ts'
 import { endOfDayInZone, toInstant } from '../time/zones.ts'
@@ -370,16 +370,18 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // balances are frozen (freezing creates them; unfreezing leaves them stale),
   // so an unfrozen trip never produces per-payment "Pay" rows. Somebody who owes only because of money not yet confirmed is asked for nothing.
   const held = ctx.held.has(userId)
-  // part of what they owe may be money they have not confirmed: said under the to-do, before they pay
+  // Money they have not confirmed is counted only in a figure that is their position; a listed amount stands as it was listed, and money sent
+  // after the list is said once, under the first of them.
   const counting = countingFor(ctx, userId)
+  const unlisted = unlistedFor(ctx, userId)
   const suggestedFromMe = ctx.frozen && !held ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
-  for (const st of suggestedFromMe) {
+  for (const [i, st] of suggestedFromMe.entries()) {
     out.push(
       finish(ctx, userId, {
         kind: 'pay',
         entityId: st.id,
         title: payTitle(nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
-        ...(counting ? { subtitle: counting } : {}),
+        ...(unlisted && i === 0 ? { subtitle: unlisted } : {}),
         due: null,
         link: DEEP_LINKS.payment(st.id),
       })
@@ -531,6 +533,17 @@ function countingFor(ctx: Ctx, userId: string): string | undefined {
   if (received.length === 0) return undefined
   return countingSentence(
     received.map((s) => ({ personId: s.from_user_id, name: nameOf(ctx, s.from_user_id), minor: toMinorUnits(s.amount, base) })),
+    base
+  )
+}
+
+/** `notListedSentence` for `userId`, when money came to them after the frozen list was made. */
+function unlistedFor(ctx: Ctx, userId: string): string | undefined {
+  const base = ctx.s.trip.base_currency
+  const later = receivedUnlisted(ctx.s.settlements, userId, base)
+  if (later.length === 0) return undefined
+  return notListedSentence(
+    later.map((s) => ({ personId: s.from_user_id, name: nameOf(ctx, s.from_user_id), minor: toMinorUnits(s.amount, base) })),
     base
   )
 }

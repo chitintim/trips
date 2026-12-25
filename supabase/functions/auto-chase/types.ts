@@ -81,6 +81,8 @@ export interface ChaseItem {
   dedupeKey?: string
   /** One plain sentence for the email and for the log. */
   description: string
+  /** Said after the sentence of the first such item of a trip in one person's email, and nowhere twice. */
+  footnote?: string
   /** What the organiser's log shows (short, no deep detail). Defaults to `description`. */
   title?: string
   deepLink: string

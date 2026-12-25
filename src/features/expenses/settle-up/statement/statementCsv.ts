@@ -51,7 +51,8 @@ export function statementStands(statement: Statement, other: string | null): { h
   const tooMuch = net > 0 && sent.length > 0 && ledger <= 0
   if (!other) {
     const words = positionWords({ currency: c, ledgerMinor: ledger, positionMinor: net, waiting, lookAlikes: [] })
-    return { headline: words.headline, line: tooMuch ? owedBackOnce(sent) : (words.check ?? null) }
+    // read inside Money, so it does not send anybody there (triage F5)
+    return { headline: words.headline, line: tooMuch ? owedBackOnce(sent) : words.check ? countingSentence(received, c).replace(' in Money', '') : null }
   }
   if (tooMuch) return { headline: sentTooMuch(other, net, c), line: null }
   const amount = formatMoneyMinor(Math.abs(net), c)

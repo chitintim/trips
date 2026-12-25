@@ -164,7 +164,17 @@ describe('(a) one person, one set of words', () => {
   })
 })
 
-describe('(b) after "Only one arrived"', () => {
+describe('money coming in to somebody who owes', () => {
+  it('Today says to check it once, not twice', async () => {
+    const said = await surfaces('ben', paidByAnna(100), [pay('a', 'anna', 'ben', 40, 'marked_paid')])
+    for (const where of [said.card, said.row]) {
+      expect(where).toContain('Check that in Money before you pay.')
+      expect(where).not.toContain('Check it in Money.')
+    }
+  })
+})
+
+describe('(b) after "Only one arrived", () => {
   // Ben owed £30.00 and recorded £30.00 twice; Anna answered that only one arrived.
   const expenses = paidByAnna(30)
   const answered = [pay('a', 'ben', 'anna', 30, 'confirmed'), pay('bb', 'ben', 'anna', 30, 'marked_paid', { receipt_disputed_at: '2027-03-09T00:00:00Z' })]

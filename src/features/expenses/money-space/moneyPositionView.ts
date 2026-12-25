@@ -29,6 +29,8 @@ export interface MoneyPositionView {
   stale: string | null
   /** The figure counts money they have not confirmed, to be checked before paying (`countingSentence`). */
   check: string | null
+  /** Frozen: money sent to them after the list was made, which no listed amount counts. */
+  unlisted: string | null
   /** `why` and `stale` as one line, for Today. */
   note: string | null
   tone: PositionTone
@@ -133,6 +135,7 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     next: h.next,
     stale,
     check: h.check ?? null,
+    unlisted: h.unlisted ?? null,
     note: [h.why, stale].filter(Boolean).join(' ') || null,
     tone,
     sums,

@@ -106,7 +106,7 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
   const equation = standing?.equation
   const rows = equation && view ? standingSum(equation, view) : []
   // Money's own words about where they stand: the headline, why, and what happens next.
-  const said = view ? [view.why, view.next, view.stale, view.held?.ask].filter((l): l is string => !!l) : []
+  const said = view ? [view.why, view.next, view.unlisted, view.stale, view.held?.ask].filter((l): l is string => !!l) : []
 
   return (
     <div className="space-y-6">

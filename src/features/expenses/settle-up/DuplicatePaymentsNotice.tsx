@@ -65,6 +65,12 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
 
   const confirmRow = confirming ? confirming.group.rows.find((r) => r.id === confirming.rowId) : undefined
 
+  // the confirm step speaks of however many there are (triage A2)
+  const count = confirming?.group.rows.length ?? 2
+  const others = count === 2 ? 'The other one stays.' : `The other ${countWord(count - 1)} stay.`
+  const times = count === 2 ? 'twice' : `${countWord(count)} times`
+  const keepThem = count === 2 ? 'both' : `all ${countWord(count)}`
+
   const handleRemove = () => {
     if (!confirming || !confirmRow || deleteSettlement.isPending) return
     deleteSettlement.mutate(confirmRow.id, {
@@ -133,12 +139,12 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
           <div className="space-y-4">
             <p className="text-body text-[var(--text-secondary)]">
               {shortNameOf(confirming.group.from)} to {shortNameOf(confirming.group.to)}, {formatMoney(confirming.group.amount, confirming.group.currency)}, written down{' '}
-              {formatDate(confirmRow.created_at)}. The other one stays. This can&apos;t be undone.
+              {formatDate(confirmRow.created_at)}. {others} This can&apos;t be undone.
             </p>
-            <p className="text-body text-[var(--text-secondary)]">If {shortNameOf(confirming.group.from)} really paid twice, keep both.</p>
+            <p className="text-body text-[var(--text-secondary)]">If {shortNameOf(confirming.group.from)} really paid {times}, keep {keepThem}.</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" className="flex-1" onClick={() => setConfirming(null)} disabled={deleteSettlement.isPending}>
-                Keep both
+                Keep {keepThem}
               </Button>
               <Button variant="danger" className="flex-1" onClick={handleRemove} isLoading={deleteSettlement.isPending} disabled={deleteSettlement.isPending}>
                 Take it off

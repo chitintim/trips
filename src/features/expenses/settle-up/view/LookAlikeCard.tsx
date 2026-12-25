@@ -44,6 +44,7 @@ export function LookAlikeCard({ tripId, group, payerName, receiverName, primary,
   const n = group.rows.length
   const money = (v: number) => formatMoney(v, group.currency)
   const all = fromMinorUnits(toMinorUnits(group.amount, group.currency) * n, group.currency)
+  const nWord = `${countWord(n)[0]!.toUpperCase()}${countWord(n).slice(1)}`
   const someReceived = group.rows.some((r) => r.status === 'confirmed')
 
   /** What was recorded, said once (the card is gone by then, and the heading it leaves may read as before). */
@@ -103,7 +104,7 @@ export function LookAlikeCard({ tripId, group, payerName, receiverName, primary,
         })}
       </ul>
       <ButtonStack>
-        {button('all', n === 2 ? `Two arrived, ${money(all)} in all` : `All ${n} arrived`, false)}
+        {button('all', `${nWord} arrived, ${money(all)} in all`, false)}
         {(canDispute || !someReceived) && button('one', 'Only one arrived', true)}
         {canDispute && !someReceived && button('none', n === 2 ? 'Neither has arrived' : 'None have arrived', false)}
         {n > 2 && onSomeOfThem && (

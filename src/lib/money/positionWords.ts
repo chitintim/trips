@@ -61,7 +61,7 @@ const sumOf = (list: ReadonlyArray<Pick<Waiting, 'minor'>>) => list.reduce((s, p
 /** M42. */
 export function lookAlikeSentence(l: LookAlike, currency: string): string {
   const many = l.count === 2 ? 'Two' : String(l.count)
-  return `${many} payments of ${print(l.minor, currency)} ${l.direction === 'sent' ? 'to' : 'from'} ${l.name} look the same, so it's counted once until that's sorted out.`
+  return `${many} payments of ${print(l.minor, currency)} ${l.direction === 'sent' ? 'to' : 'from'} ${l.name} look the same, so only one is counted until that's sorted out.`
 }
 
 /** "Ben says they sent you £40.00"; `to` names a held person on somebody else's screen. */
@@ -204,7 +204,7 @@ export function positionWords(i: PositionWordsInput): { headline: string; why: s
   // The pair the one waiting payment belongs to is said without "to Olivia": the sentence before has just named them (M11, M12).
   const own = only ? i.lookAlikes.find((l) => l.direction === only.direction && l.name === only.name && l.minor === only.minor) : undefined
   if (own) {
-    why += ` ${own.count === 2 ? 'Two' : own.count} payments of ${print(own.minor, i.currency)} look the same, so it's counted once until that's sorted out.`
+    why += ` ${own.count === 2 ? 'Two' : own.count} payments of ${print(own.minor, i.currency)} look the same, so only one is counted until that's sorted out.`
     // What is left once both are confirmed; where that cannot be said truthfully, nothing is said (the card and Settle up do).
     const left = -i.ledgerMinor - own.count * own.minor
     next = own.direction === 'sent' && own.count === 2 && left > 0 ? `If you sent both, ${print(left, i.currency)} is left once ${own.name} confirms them. If you sent one, take the other back in Settle up.` : null

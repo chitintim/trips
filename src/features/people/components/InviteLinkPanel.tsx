@@ -126,7 +126,7 @@ export function InviteLinkPanel({ tripId, tripName, asking = true, onAskThem }: 
           <p className="text-body text-[var(--text-secondary)]">Anyone with this link can join the trip. You aren&apos;t asking if people are coming.</p>
           {onAskThem && (
             <Button variant="secondary" size="sm" onClick={onAskThem}>
-              Ask them
+              Ask if they're coming
             </Button>
           )}
         </div>

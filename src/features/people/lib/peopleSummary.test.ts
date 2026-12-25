@@ -36,7 +36,7 @@ describe('a place held for the waitlist', () => {
   }
   it('is not described as the trip being full', () => {
     expect(held().placeHeld).toBe(true)
-    expect(notAskingLine([{ name: 'Tim', standing: held() }])).toBe('Not asking: Tim — not sure, a free place goes to the waitlist first.')
+    expect(notAskingLine([{ name: 'Tim', standing: held() }])).toBe('No reminders for Tim (not sure), because a free place goes to the waitlist first.')
     const standings = computeRsvpStandings(trip(), people('confirmed', 'waitlist', 'interested'), NOW)
     expect(notSureSummary(1, standings)).toBe('1 not sure')
   })
@@ -49,12 +49,12 @@ describe('notAskingLine', () => {
     return rsvpStanding({ trip: t, stage: t.status, person: list[2], places: tripPlaces(t, list), today: '2026-11-16', now: NOW })
   }
   it('explains who is not being asked and why', () => {
-    expect(notAskingLine([{ name: 'Tim', standing: standing('interested') }])).toBe('Not asking: Tim — not sure, but the trip is full.')
-    expect(notAskingLine([{ name: 'Sam', standing: standing('pending') }])).toBe('Not asking: Sam — no reply, but the trip is full.')
+    expect(notAskingLine([{ name: 'Tim', standing: standing('interested') }])).toBe('No reminders for Tim (not sure), because the trip is full.')
+    expect(notAskingLine([{ name: 'Sam', standing: standing('pending') }])).toBe('No reminders for Sam (no reply), because the trip is full.')
   })
   it('says the trip is booked when places are free but the trip is booked', () => {
     const s = standing('interested', { capacity_limit: 9, status: 'booked_awaiting_departure' })
-    expect(notAskingLine([{ name: 'Tim', standing: s }])).toBe('Not asking: Tim — not sure, and the trip is booked.')
+    expect(notAskingLine([{ name: 'Tim', standing: s }])).toBe('No reminders for Tim (not sure), because the trip is booked.')
   })
   it('is null when everyone is asked as normal', () => {
     expect(notAskingLine([{ name: 'Tim', standing: standing('interested', { capacity_limit: 9 }) }])).toBeNull()

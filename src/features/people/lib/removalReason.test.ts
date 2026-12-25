@@ -21,7 +21,7 @@ describe('why "Remove from trip" cannot be done', () => {
       "Elif still has £1,033.74 to pay: £900.00 to Olivia and £133.74 to Marcus. Once that's settled you can remove them."
     )
     expect(why({ hasBalance: true, netBalanceMinor: 103374 }, { rows: [{ name: 'Priya', minor: 103374 }] })).toBe(
-      "Elif is still due £1,033.74: £1,033.74 from Priya. Once that's settled you can remove them."
+      "Elif is still due £1,033.74 from Priya. Once that's settled you can remove them."
     )
   })
   it('drops the list when Settle up has no row for them', () => {

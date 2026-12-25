@@ -242,7 +242,7 @@ describe('S5: sentences to organisers', () => {
   it('removal: a held person has a payment waiting, and nothing to pay', () => {
     expect(reason({ held: true })).toBe("A payment to Anna isn't confirmed yet. Once that's settled you can remove them.")
     expect(reason({ held: true, firstName: '' })).toBe("A payment to you isn't confirmed yet.")
-    expect(reason({ held: false })).toBe("Anna still has £50.00 to pay: £50.00 to Ben. Once that's settled you can remove them.")
+    expect(reason({ held: false })).toBe("Anna still has £50.00 to pay Ben. Once that's settled you can remove them.")
   })
 
   it('the removal guard says who is held', () => {

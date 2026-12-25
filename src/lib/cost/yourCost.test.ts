@@ -409,7 +409,7 @@ describe('C5: an open opt-in total divides by the people who opted in', () => {
     const votes = [ME, 'a', 'b', 'c'].map((u) => ({ option_id: 'b', user_id: u }))
     const m = run({ sections: [s], votes })
     expect(m.lines[0]).toMatchObject({ low: 150, high: 150 })
-    expect(m.lines[0].basisLine).toBe('£600 total · 4 in · est.')
+    expect(m.lines[0].basisLine).toBe('£600 total · 4 in · estimate')
   })
 })
 
@@ -492,12 +492,12 @@ describe('headcount noun follows the in-scope rule', () => {
   it('tracking off: everyone active is "going"', () => {
     const m = run({ sections: [s], headcount: { count: 9, isEstimate: true }, confirmationEnabled: false })
     expect(m.headcountNoun).toBe('going')
-    expect(m.lines[0].basisLine).toBe('£1,800 total · 9 going · est.')
+    expect(m.lines[0].basisLine).toBe('£1,800 total · 9 going · estimate')
   })
   it('tracking on and nobody confirmed: "invited"', () => {
     const m = run({ sections: [s], headcount: { count: 9, isEstimate: true }, confirmationEnabled: true })
     expect(m.headcountNoun).toBe('invited')
-    expect(m.lines[0].basisLine).toBe('£1,800 total · 9 invited · est.')
+    expect(m.lines[0].basisLine).toBe('£1,800 total · 9 invited · estimate')
   })
 })
 

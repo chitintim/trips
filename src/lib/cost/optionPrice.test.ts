@@ -19,7 +19,7 @@ describe('Tokyo Airbnb: per-night basis x nights / headcount', () => {
     expect(p.isEstimate).toBe(true)
     expect(p.approximate).toBe(true)
     expect(p.headline).toBe('≈£222 each')
-    expect(p.basisLine).toBe('£250/night · 8 nights · £2,000 total · 9 invited · est.')
+    expect(p.basisLine).toBe('£250/night · 8 nights · £2,000 total · 9 invited · estimate')
   })
 
   it('says "going" when the headcount is confirmed', () => {
@@ -89,7 +89,7 @@ describe('per-person lift pass (each)', () => {
     expect(p.approximate).toBe(false)
     expect(p.dividedByHeadcount).toBe(false)
     expect(p.headline).toBe('€54 each')
-    expect(p.basisLine).toBe('per person · est.')
+    expect(p.basisLine).toBe('per person · estimate')
   })
   it('the retired per_person_tiered reads as each', () => {
     const p = computeOptionPrice({ ...pass, price_type: 'per_person_tiered', price: 120 }, TRIP, REAL(5))!
@@ -117,7 +117,7 @@ describe('by-group-size chalet', () => {
     expect(p.total).toBe(600)
     expect(p.perPerson).toBe(66.67)
     expect(p.headline).toBe('≈£67 each')
-    expect(p.basisLine).toBe('£600 total · 9 invited · est.')
+    expect(p.basisLine).toBe('£600 total · 9 invited · estimate')
     expect(p.sensitivity?.aboveTop).toBe(false)
     expect(p.sensitivity?.line).toBe('£75 each if 6 · £50 each if 12')
   })
@@ -201,7 +201,7 @@ describe('review B3: per-night with no derivable nights', () => {
     expect(p.approximate).toBe(true)
     expect(p.isEstimate).toBe(true)
     expect(p.headline).toBe('≈£28 each')
-    expect(p.basisLine).toBe('£250/night · nights not set · 9 going · decided · est.')
+    expect(p.basisLine).toBe('£250/night · nights not set · 9 going · decided · estimate')
   })
   it('with trip nights it is exact', () => {
     const p = computeOptionPrice({ price: 250, currency: 'GBP', price_type: 'total_split', metadata: { price_basis: 'per_night' } }, TRIP, REAL(9), { decided: true })!
@@ -213,13 +213,13 @@ describe('review B3: per-night with no derivable nights', () => {
 describe('review: the headcount noun follows the in-scope rule', () => {
   const o = { price: 1800, currency: 'GBP', price_type: 'total_split', metadata: null }
   it('tracking off: guessed headcount still says going', () => {
-    expect(computeOptionPrice(o, TRIP, GUESS(9), { confirmationEnabled: false })!.basisLine).toBe('£1,800 total · 9 going · est.')
+    expect(computeOptionPrice(o, TRIP, GUESS(9), { confirmationEnabled: false })!.basisLine).toBe('£1,800 total · 9 going · estimate')
   })
   it('tracking on, nobody confirmed: invited', () => {
-    expect(computeOptionPrice(o, TRIP, GUESS(9), { confirmationEnabled: true })!.basisLine).toBe('£1,800 total · 9 invited · est.')
+    expect(computeOptionPrice(o, TRIP, GUESS(9), { confirmationEnabled: true })!.basisLine).toBe('£1,800 total · 9 invited · estimate')
   })
   it('omitted flag keeps the old wording', () => {
-    expect(computeOptionPrice(o, TRIP, GUESS(9))!.basisLine).toBe('£1,800 total · 9 invited · est.')
+    expect(computeOptionPrice(o, TRIP, GUESS(9))!.basisLine).toBe('£1,800 total · 9 invited · estimate')
     expect(headcountLabel(9, true, false)).toBe('9 going')
   })
 })

@@ -32,8 +32,10 @@ export function removalReason({
     if (!firstName) return 'Settle up first.'
     const net = guard.netBalanceMinor ?? 0
     const owes = net < 0
-    const to = list(rows.map((r) => `${money(r.minor)} ${owes ? 'to' : 'from'} ${r.name}`))
-    const open = owes ? `${firstName} still has ${money(-net)} to pay` : `${firstName} is still due ${money(net)}`
+    // one payment of the whole figure is said once, with who it is to
+    const only = rows.length === 1 && rows[0].minor === Math.abs(net) ? rows[0] : null
+    const to = only ? '' : list(rows.map((r) => `${money(r.minor)} ${owes ? 'to' : 'from'} ${r.name}`))
+    const open = owes ? `${firstName} still has ${money(-net)} to pay${only ? ` ${only.name}` : ''}` : `${firstName} is still due ${money(net)}${only ? ` from ${only.name}` : ''}`
     return `${open}${to ? `: ${to}` : ''}. Once that's settled you can remove them.`
   }
   if (guard.hasUnconvertedExpenses) return 'Add the missing exchange rates first.'

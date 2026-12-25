@@ -40,7 +40,7 @@ export const CERTAINTY_ORDER: readonly Certainty[] = ['est', 'decided', 'booked'
 
 /** The word printed for each rung. */
 export const CERTAINTY_WORD: Record<Certainty, string> = {
-  est: 'est.',
+  est: 'estimate',
   decided: 'decided',
   booked: 'booked',
   paid: 'paid',
@@ -300,7 +300,7 @@ export function computeOptionPrice(
   } else if (effectiveBasis === 'each' && !bookingLive) {
     basisLine = `per person · ${word}`
   } else if (nightsAssumed) {
-    basisLine = `${money(Number(entered))}/night · nights not set · ${hc} · ${word === 'est.' ? word : `${word} · est.`}`
+    basisLine = `${money(Number(entered))}/night · nights not set · ${hc} · ${word === 'estimate' ? word : `${word} · estimate`}`
   } else if (effectiveBasis === 'per_night' && !bookingLive && nights != null) {
     basisLine = `${money(Number(entered))}/night · ${nights} ${nights === 1 ? 'night' : 'nights'} · ${money(total)} total · ${hc} · ${word}`
   } else {

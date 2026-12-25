@@ -164,7 +164,7 @@ export const respondPaymentTitle = (receiverName: string, amount: string) => `${
 export const confirmPaymentTitle = (fromName: string, amount: string) => `Did ${fromName}'s ${amount} arrive?`
 /** Two or more waiting payments that look like the same one: one to-do for the group. */
 export const lookAlikePaymentTitle = (fromName: string, amount: string, count = 2) => `Did you get one ${amount} from ${fromName}, or ${countWord(count)}?`
-export const LOOK_ALIKE_LABEL = 'Look'
+export const LOOK_ALIKE_LABEL = 'See the payments'
 /** Tells two otherwise identical payment lines apart ("Did Tim's £619.18 arrive? (12 Jun)"). */
 export const distinguishedTitle = (title: string, label: string) => `${title} (${label})`
 export const claimTitle = (description: string, amount: string) => `What did you have on ${description}? (${amount})`
@@ -237,7 +237,7 @@ export function answerAllLabel(count: number): string {
   return `Answer all (${count}) · about ${minutes} min →`
 }
 
-export const WAITING_ON_EMPTY = 'Nobody owes anything right now.'
+export const WAITING_ON_EMPTY = 'Nobody has anything left to do right now.'
 
 /** Email footer link text (every email links to `?open=todos`). */
 export const EMAIL_TODOS_FOOTER = 'See all your to-dos'

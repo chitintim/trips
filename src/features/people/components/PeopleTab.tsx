@@ -100,7 +100,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const readOnly = !!tripWriteState(trip).readOnly
   // Asked only for organisers: a member never requests an address.
   const emails = useTripEmails(isOrganizer ? tripId : undefined)
-  const unplaced = useUnplacedPeople(isOrganizer ? tripId : undefined)
+  const unplaced = useUnplacedPeople(tripId)
   const notJoined = useMemo(
     () => new Set(emails.available ? people.filter((p) => !emails.hasJoined(p.user_id)).map((p) => p.user_id) : []),
     [emails, people]
@@ -170,7 +170,9 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const askNow = notReplied && !readOnly && !standingTakesOver
   const myOffer =
     chip === 'waitlist' ? getWaitlistQueue(people as QueueParticipant[]).find((e) => e.participant.user_id === me?.user_id && e.hasActiveOffer) : undefined
-  const reply = chip && chip !== 'no-reply' && !standingTakesOver ? MY_REPLY[chip] : null
+  const myReply = chip && chip !== 'no-reply' && !standingTakesOver ? MY_REPLY[chip] : null
+  // as "Where you stand" and "Good to have" say it: coming, but not yet given a place
+  const reply = myReply && chip === 'going' && !isOrganizer && unplaced.ids.includes(user?.id ?? '') ? { ...myReply, title: "You're down as coming" } : myReply
 
   const waitingCount = confirmationEnabled
     ? people.filter((p) => p.confirmation_status === 'conditional' && (p.conditional_type === 'users' || p.conditional_type === 'both')).length

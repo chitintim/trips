@@ -28,7 +28,7 @@ describe('RsvpStandingNotice', () => {
     expect(standingReplacesAnswerButton(s)).toBe(true)
     expect(html).toContain("Japow is full. You&#x27;re down as not sure.")
     expect(html).toContain('I&#x27;d still like to come')
-    expect(html).toContain('I&#x27;m out')
+    expect(html).toContain('Can&#x27;t make it')
   })
 
   it('offers only "I\'m out" while a freed place is going to the waitlist first', () => {
@@ -36,7 +36,7 @@ describe('RsvpStandingNotice', () => {
     expect(s.placeHeld).toBe(true)
     const html = render(s)
     expect(html).not.toContain('still like to come')
-    expect(html).toContain('I&#x27;m out')
+    expect(html).toContain('Can&#x27;t make it')
   })
 
   it('shows no closed line and no buttons once the trip is under way or over', () => {

@@ -29,7 +29,7 @@ export function RsvpStandingNotice({ standing, tripName, onAnswer, primary = fal
   const maybe = standing.status === 'interested' || standing.status === 'conditional'
   const join =
     standing.kind === 'no_place' && canJoin && !standing.underway
-      ? `${maybe ? 'Being not sure doesn\'t hold a place.' : 'You haven\'t replied.'} To queue for one, tap "${STILL_COMING_LABEL}" and join the waitlist.`
+      ? `${maybe ? 'Being not sure doesn\'t hold a place.' : 'You haven\'t replied.'} To queue for a place, tap "${STILL_COMING_LABEL}" and join the waitlist.`
       : null
   // With something offered below, the line must not also say there is nothing to do.
   const full = `${tripName} is full.`

@@ -155,8 +155,8 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
           {rails.map((rail, i) => (
             <div key={i}>
               <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-2">
-                <Input label={i === 0 ? 'Method' : undefined} aria-label="Method" placeholder="e.g. PayNow" maxLength={60} value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} />
-                <Input label={i === 0 ? 'Handle / details' : undefined} aria-label="Handle or details" placeholder="Handle or account" maxLength={200} value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} />
+                <Input label={i === 0 ? 'How' : undefined} aria-label="How" placeholder="e.g. PayNow" maxLength={60} value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} />
+                <Input label={i === 0 ? 'Name or number' : undefined} aria-label="Name or number" placeholder="Name or number" maxLength={200} value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} />
               </div>
               <div className="mt-2 flex justify-end">
                 <Button type="button" variant="quiet" size="sm" onClick={() => setRails((prev) => prev.filter((_, x) => x !== i))}>

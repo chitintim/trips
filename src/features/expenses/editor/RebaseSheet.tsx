@@ -83,7 +83,8 @@ export function RebaseSheet({ result, by, choices, onChoose, onApply, onClose }:
     >
       <div className="space-y-4">
         <div>
-          <p className="text-body text-[var(--text-primary)]">{by.line}</p>
+          {/* With nobody to name, the title has already said it. */}
+          {by.whose !== 'someone else' && <p className="text-body text-[var(--text-primary)]">{by.line}</p>}
           <p className="text-body text-[var(--text-secondary)]">Nothing is saved until you save the form.</p>
         </div>
         {result.conflicts.map((c) => (

@@ -972,6 +972,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         nameOf={(id) => nameById[id] ?? 'Someone'}
         viewerId={user?.id}
         shortNameOf={firstName}
+        askedAbove={new Set(lookAlikes.map((g) => g.key))}
       />
 
       {statement.showSettled && (

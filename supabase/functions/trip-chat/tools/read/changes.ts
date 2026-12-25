@@ -20,7 +20,7 @@ const PHRASES: Record<string, (label: string | null) => string> = {
   question_deleted: (e) => `deleted the question ${e ? `"${e}"` : ''}`.trim(),
   option_added: (e) => `added the option ${e ? `"${e}"` : ''}`.trim(),
   option_suggested: (e) => `suggested ${e ? `"${e}"` : 'an option'}`,
-  expense_added: (e) => `added the expense ${e ? `"${e}"` : ''}`.trim(),
+  expense_added: (e) => (e ? `added the expense "${e}"` : 'added an expense'),
   settlement_confirmed: () => 'confirmed a payment',
   settlement_marked_paid: () => 'recorded a payment as sent',
   settlement_duplicate_removed: () => 'removed a duplicate payment',

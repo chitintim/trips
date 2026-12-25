@@ -260,7 +260,7 @@ describe('D3/E3: money in another currency is never read 1:1', () => {
     expect(eq.ledgerAmount).toBeCloseTo(4698.61, 2)
     expect(eq.sentWaiting).toBe(2349.3)
     expect(eq.hasDuplicatePayments).toBe(true)
-    expect(eq.headline).toEqual({ kind: 'owe', amount: 2349.31, text: 'You owe £2,349.31', why: "That's the £4,698.61 you owed, less £2,349.30 you sent Alex. Two payments of £2,349.30 look the same, so it's counted once until that's sorted out.", next: "If you sent both, £0.01 is left once Alex confirms them. If you sent one, take the other back in Settle up." })
+    expect(eq.headline).toEqual({ kind: 'owe', amount: 2349.31, text: 'You owe £2,349.31', why: "That's the £4,698.61 you owed, less £2,349.30 you sent Alex. Two payments of £2,349.30 look the same, so only one is counted until that's sorted out.", next: "If you sent both, £0.01 is left once Alex confirms them. If you sent one, take the other back in Settle up." })
   })
 
   it('sent beyond the debt by payments that are not look-alikes is an overpayment', () => {

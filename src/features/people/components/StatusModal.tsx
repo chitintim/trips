@@ -1,3 +1,4 @@
+import { useUnplacedPeople } from '../../../lib/queries/useTripContacts'
 import { useEffect, useRef, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
 import {
@@ -204,6 +205,7 @@ function StatusModalBody({
   yourCostText,
   roughConversion,
 }: StatusModalProps) {
+  const unplacedIds = useUnplacedPeople(tripId).ids
   const { data: trip } = useTrip(tripId)
   const costLine = buildRsvpCostLine(trip, yourCostText, roughConversion)
   // A freed place is being offered to the waitlist first: "I'm in" would jump the queue.
@@ -333,7 +335,7 @@ function StatusModalBody({
   // confirmation with the same warning copy the recap used to show.
   if (wasConfirmed && !showCancelFlow) {
     return (
-      <Modal isOpen={isOpen} onClose={onClose} size="lg" title="You're going" data-status-modal-readonly>
+      <Modal isOpen={isOpen} onClose={onClose} size="lg" title={unplacedIds.includes(participant.user_id) ? "You're down as coming" : "You're going"} data-status-modal-readonly>
         <div className="space-y-4">
           <p className="text-body text-[var(--text-secondary)]">
             You said you're in on{' '}
@@ -350,7 +352,7 @@ function StatusModalBody({
           )}
           <Banner tone="warn" title="Need to back out?">
             <div className="space-y-2">
-              <p>You can cancel your place yourself below. The organiser is told either way.</p>
+              <p>You can cancel your place yourself below. The organiser is told if you do.</p>
               {bookedForYou}
             </div>
           </Banner>
@@ -441,7 +443,7 @@ function StatusModalBody({
   const when = !trip
     ? ''
     : datesUndecided(trip)
-      ? `${trip.name}. The dates aren't decided yet, so you can change your reply once they are.`
+      ? `${trip.name}. The dates aren't decided yet. You can change your reply once they are.`
       : `${trip.name}, ${formatDateRange(trip.start_date, trip.end_date)}.`
   const tripLine = trip ? [when, replyByText].filter(Boolean).join(' ') : null
   const nameOf = (p: ParticipantWithUser) => personName(p.user)

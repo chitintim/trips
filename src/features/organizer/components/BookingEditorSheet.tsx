@@ -586,7 +586,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               disabled={!canCreateEvent}
               onChange={(checked) => updateField('createEvent', checked)}
               title="Add to the plan on that date"
-              hint={!canCreateEvent ? 'Set the date of stay or travel to enable' : undefined}
+              hint={!canCreateEvent ? 'Add a date first' : undefined}
             />
             {isFrozen ? (
               <p className="text-meta text-[var(--text-muted)]" role="status">
@@ -599,7 +599,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
                 disabled={!canCreateExpense}
                 onChange={(checked) => updateField('createExpense', checked)}
                 title="Expense, split equally among everyone who's in (editable later)"
-                hint={!canCreateExpense ? 'Enter an amount to enable' : undefined}
+                hint={!canCreateExpense ? 'Add an amount first' : undefined}
               />
             )}
             {!isFrozen && values.createExpense && canCreateExpense && payerSelect}

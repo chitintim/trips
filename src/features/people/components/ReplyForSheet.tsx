@@ -81,7 +81,7 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
       setSaving(false)
       const hint = (err as Error & { hint?: string }).hint ?? ''
       if (err instanceof Error && REFUSALS.has(hint)) {
-        setRefusal(hint === 'they_answered' ? `They have answered for themselves, ${ONLY_THEY}` : err.message.replace(/\.?$/, '.')) // raw-error-ok: the database's refusals, by hint
+        setRefusal(hint === 'they_answered' ? `They have answered for themselves, ${ONLY_THEY}` : hint === 'they_said_no' ? `${name} answered "Not going", ${ONLY_THEY}` : err.message.replace(/\.?$/, '.')) // raw-error-ok: the database's refusals, by hint
         setChoice(null)
         // the choice has to be made again, so the focus goes to it (the busy button keeps the focus, so nothing else would move it)
         document.getElementById('reply-for')?.focus()

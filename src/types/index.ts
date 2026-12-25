@@ -102,7 +102,7 @@ export const AVATAR_BG_COLORS = [
   { value: '#10b981', label: 'Green', preview: '#10b981' },
   { value: '#8b5cf6', label: 'Purple', preview: '#8b5cf6' },
   { value: '#ec4899', label: 'Pink', preview: '#ec4899' },
-  { value: '#6b7280', label: 'Gray', preview: '#6b7280' },
+  { value: '#6b7280', label: 'Grey', preview: '#6b7280' },
   { value: '#ef4444', label: 'Red', preview: '#ef4444' },
   { value: '#eab308', label: 'Yellow', preview: '#eab308' },
 ] as const

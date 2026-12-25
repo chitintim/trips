@@ -94,6 +94,66 @@ test.describe('the payer', () => {
   }
 })
 
+/**
+ * A record on its way (review 170 S2): the new figure shows at once, and everything that records a payment is busy until the payments have been
+ * read again, so a second tap records nothing.
+ */
+test.describe('the payer, on a slow connection', () => {
+  const HELD = 6000
+  const slowReads = (mock: MockBackend) => mock.override({ match: (t, m) => m === 'GET' && /^rest\/(settlements|expenses)/.test(t), delay: HELD })
+  const records = (mock: MockBackend) => mock.writes.filter((w) => w.target === 'rpc/record_payment').length
+  const recordButton = (scope: import('@playwright/test').Locator) => scope.getByRole('button', { name: /^Record a payment/ }).first()
+
+  test('after "I\'ve paid this" the new figure shows at once and a second tap records nothing', async ({ page, mock }) => {
+    await japow(page, mock, 'priya', false)
+    await main(page).getByRole('button', { name: 'Settle up', exact: true }).click()
+    await settleSheet(page).getByRole('button', { name: "I've paid this" }).first().click()
+    slowReads(mock)
+    await settleSheet(page).getByRole('button', { name: 'Yes, mark as paid' }).click()
+    // well inside the time the re-read is held back for
+    await expect(settleSheet(page)).toContainText('£1,205.45 sent to Olivia, not confirmed yet', { timeout: HELD / 3 })
+    await expect(settleSheet(page).getByRole('button', { name: "I've paid this" })).toHaveCount(0)
+    await expect(settleSheet(page)).not.toContainText('You owe £1,205.45')
+    const record = recordButton(settleSheet(page))
+    await expect(record).toHaveAttribute('aria-disabled', 'true')
+    await expect(record).toContainText('Saving your last payment')
+    await record.click({ force: true })
+    await expect(page.getByRole('dialog', { name: 'Record a payment' })).toHaveCount(0)
+    expect(records(mock)).toBe(1)
+    await expect(record).not.toHaveAttribute('aria-disabled', 'true', { timeout: HELD * 3 })
+    await expect(settleSheet(page)).toContainText('£1,205.45 sent to Olivia, not confirmed yet')
+  })
+
+  test('after "Record a payment" on Money the new figure shows at once and the button waits', async ({ page, mock }) => {
+    await japow(page, mock, 'priya', false)
+    await recordButton(main(page)).click()
+    const sheet = page.getByRole('dialog', { name: 'Record a payment' })
+    await expect(sheet.getByRole('button', { name: /^Record .*1,205\.45/ })).toBeVisible()
+    slowReads(mock)
+    await sheet.getByRole('button', { name: /^Record .*1,205\.45/ }).dblclick()
+    await expect(headline(page)).toContainText('£1,205.45 sent to Olivia, not confirmed yet', { timeout: HELD / 3 })
+    const again = recordButton(main(page))
+    await expect(again).toHaveAttribute('aria-disabled', 'true')
+    await again.click({ force: true })
+    await expect(sheet).toHaveCount(0)
+    expect(records(mock)).toBe(1)
+    await expect(again).not.toHaveAttribute('aria-disabled', 'true', { timeout: HELD * 3 })
+  })
+
+  test('a refused record goes back to the old figure and says why', async ({ page, mock }) => {
+    await japow(page, mock, 'priya', false)
+    await main(page).getByRole('button', { name: 'Settle up', exact: true }).click()
+    await settleSheet(page).getByRole('button', { name: "I've paid this" }).first().click()
+    mock.override({ match: (t) => t === 'rpc/record_payment', delay: 1500, status: 500, body: { message: 'down' } })
+    await settleSheet(page).getByRole('button', { name: 'Yes, mark as paid' }).click()
+    await expect(settleSheet(page)).toContainText('sent to Olivia, not confirmed yet', { timeout: 1200 })
+    await expect(settleSheet(page).getByRole('alert').first()).toBeVisible()
+    await expect(settleSheet(page)).toContainText('You owe £1,205.45')
+    await expect(settleSheet(page)).not.toContainText('sent to Olivia')
+    await expect(settleSheet(page).getByRole('button', { name: "I've paid this" }).first()).not.toHaveAttribute('aria-disabled', 'true')
+  })
+})
+
 test.describe('the receiver', () => {
   const asks = (page: Page) => main(page).getByText("Jun says they sent you £150.00", { exact: true })
 

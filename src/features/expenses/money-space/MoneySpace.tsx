@@ -35,6 +35,7 @@ import { PayReturnPrompt } from '../settle-up/pay/PayReturnPrompt'
 import { usePendingPayment } from '../settle-up/pay/pendingPayment'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { RecordPaymentSheet } from '../settle-up/RecordPaymentSheet'
+import { useSavingPayment } from '../../../lib/queries/moneySaving'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { MySpendingTab } from '../my-spending/MySpendingTab'
 import { EMPTY_FILTERS, applyExpenseFilters, searchExpenses } from '../expenses-tab/ExpenseFilters'
@@ -189,6 +190,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }, [editRequest, data])
 
   const [recordOpen, setRecordOpen] = useState(false)
+  const savingPayment = useSavingPayment(trip.id)
   const holdFocus = useHoldFocus()
 
   // "Did you pay?" holds the filled button unless a payment is waiting for you to confirm.
@@ -292,6 +294,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
             : null
         }
         tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
+        saving={savingPayment}
         onRecordPayment={moneyLocked || settleUnavailable(trip.base_currency) ? null : () => setRecordOpen(true)}
         onSettleUp={() => {
           setFocusDuplicates(false)

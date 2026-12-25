@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, useToast } from '../../../../components/ui'
 import { useSettlements, useUpdateSettlementStatus } from '../../../../lib/queries/useSettlements'
+import { SAVING_PAYMENT, useSavingPayment } from '../../../../lib/queries/moneySaving'
 import { duplicateOf, isOnRecord, overDebtFigures, readPaymentsNow, useRecordPayment, type AskedDuplicate } from '../../../../lib/queries/useRecordPayment'
 import { newExpenseClientId } from '../../editor/clientId'
 import { DuplicatePaymentQuestion } from '../DuplicatePaymentQuestion'
@@ -73,6 +74,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
   const updateStatus = useUpdateSettlementStatus(tripId)
   const record = useRecordPayment(tripId)
   const logTypedActivity = useTripActivityLog(tripId)
+  const savingElsewhere = useSavingPayment(tripId)
   const [warning, setWarning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
@@ -120,7 +122,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
   }
 
   const yes = (confirmOver = false) => {
-    if (busy.current) return
+    if (busy.current || waiting) return
     busy.current = true
     setError(null)
     if (settlementId) {
@@ -146,6 +148,8 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
   }
 
   const working = updateStatus.isPending || record.isPending || checking
+  // another record still on its way
+  const waiting = savingElsewhere && !working
   // I am the payer here, so "the same one" has nothing to confirm and writes nothing
   const sameOne = async () => {
     if (!duplicate || busy.current) return
@@ -181,7 +185,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
     <div ref={holdFocus} role="region" aria-label="Did you pay?" tabIndex={-1} className="space-y-2">
       <Banner title={`Did you pay ${toName} ${money}?`}>
         <p className="text-meta text-[var(--text-secondary)]">Only say yes once the money has gone. {toName} is then asked to confirm it arrived.</p>
-        {now !== null && now !== amountMinor && (
+        {!working && now !== null && now !== amountMinor && (
           <p className="pt-2 text-[var(--text-warn)]" role="status">
             {now > 0 ? `The amount has changed to ${formatMoneyMinor(now, currency)} since.` : `Nothing is suggested to ${toName} any more. Check before you say yes.`}
           </p>
@@ -198,8 +202,9 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
         )}
         {duplicate && <DuplicatePaymentQuestion existing={duplicate.existing} viewerId={pending.userId} receiverName={toName} busy={working} primary={primary} onSame={() => void sameOne()} onAnyway={duplicate.existing.gone ? recordIt : anyway} onNotNow={leave} />}
         <div className={duplicate ? 'hidden' : 'flex flex-wrap gap-2 pt-2'}>
-          <Button write type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working} disabled={working} onClick={() => yes(!!warning)}>
+          <Button write type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working || waiting} disabled={working} onClick={() => yes(!!warning)}>
             {warning ? 'Record it anyway' : 'Yes, mark as paid'}
+            {waiting && <span className="sr-only"> {SAVING_PAYMENT}</span>}
           </Button>
           <Button type="button" variant="quiet" disabled={working} onClick={leave}>
             Not yet

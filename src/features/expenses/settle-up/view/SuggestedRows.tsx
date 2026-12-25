@@ -1,6 +1,7 @@
 /** The suggested payments while balances are not frozen: sentences, with what I can do about each one under it. */
 import { Button, Row, UserAvatar } from '../../../../components/ui'
 import type { Blocked } from '../../../../components/ui/blocked'
+import { SAVING_PAYMENT } from '../../../../lib/queries/moneySaving'
 import { toMinorUnits } from '../../../../lib/money/minorUnits'
 import { formatMoney } from '../../lib/formatMoney'
 import type { computeRemainingSuggestions } from '../settleUpLogic'
@@ -16,6 +17,8 @@ export interface SuggestedRowsProps {
   context: PaymentContext
   /** "I've paid this" under each of mine; null while it is not offered (archived). */
   onPaid?: ((t: Suggestion) => void) | null
+  /** A payment is being recorded: "I've paid this" waits. */
+  saving?: boolean
   /** "I've paid this" on the first row that offers it is the screen's one filled button. */
   filled?: boolean
   /** "Send a reminder" under each one owed to me. */
@@ -40,7 +43,7 @@ function Reminder({ wait, blocked, onRemind }: { wait: { line: string | null } |
 const mineFirst = (suggested: Suggestion[], viewerId: string | undefined) =>
   [...suggested].sort((a, b) => Number(b.from === viewerId) - Number(a.from === viewerId) || Number(b.to === viewerId) - Number(a.to === viewerId) || b.amount - a.amount)
 
-export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind, remindBlocked }: SuggestedRowsProps) {
+export function SuggestedRows({ suggested, context: c, onPaid, saving = false, filled, onRemind, remindBlocked }: SuggestedRowsProps) {
   const ordered = mineFirst(suggested, c.viewerId)
   const firstToPay = ordered.find((t) => t.from === c.viewerId && !c.isDoubled(t.from, t.to))
   return (
@@ -66,8 +69,9 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind,
               <div className="space-y-2 px-4 pb-3 empty:hidden">
                 {c.payPanel(t.to, toMinorUnits(t.amount, c.baseCurrency), c.baseCurrency, null, true)}
                 {onPaid && (
-                  <Button write fullWidth variant={filled && t === firstToPay ? 'primary' : 'secondary'} onClick={() => onPaid(t)}>
+                  <Button write fullWidth variant={filled && t === firstToPay ? 'primary' : 'secondary'} isLoading={saving} onClick={() => onPaid(t)}>
                     I&apos;ve paid this
+                    {saving && <span className="sr-only"> {SAVING_PAYMENT}</span>}
                   </Button>
                 )}
               </div>

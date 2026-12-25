@@ -17,6 +17,7 @@ import { inTripCurrencyMinor, tripForeignRates } from './foreignPaid'
 import { amountText as moneyText } from './pay/providers'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { currencySymbol, formatMoney } from '../lib/formatMoney'
+import { SAVING_PAYMENT, useSavingPayment } from '../../../lib/queries/moneySaving'
 import { useRecordPayment, overDebtFigures, duplicateOf, isOnRecord, readPaymentsNow, type RecordPaymentResult } from '../../../lib/queries/useRecordPayment'
 import { confirmReceivedPayment } from '../../../lib/queries/useSettlements'
 import { refreshMoney } from '../../../lib/queries/refreshMoney'
@@ -78,6 +79,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const { showToast } = useToast()
   const { data: participants = [] } = useParticipants(tripId)
   const record = useRecordPayment(tripId)
+  // another record still on its way (from "Did you pay?" or a sheet just closed)
+  const waiting = useSavingPayment(tripId) && !record.isPending
   const holdFocus = useHoldFocus()
   const trip = useTrip(isOpen ? tripId : undefined).data
   const tripName = trip?.name ?? 'Trip'
@@ -215,7 +218,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
 
   const save = (confirmOver: boolean, anywayId?: string) => {
     // nothing is kept to send later
-    if (submitting.current || !check.ok || !user || !online) return
+    if (submitting.current || waiting || !check.ok || !user || !online) return
     submitting.current = true
     setError(null)
     const iPaid = form.direction === 'i_paid'
@@ -456,7 +459,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             />
           ) : warning ? (
             <div className="space-y-2">
-              <Button write type="button" variant="primary" fullWidth onClick={() => save(true)} isLoading={record.isPending} disabled={record.isPending}>
+              <Button write type="button" variant="primary" fullWidth onClick={() => save(true)} isLoading={record.isPending || waiting} disabled={record.isPending}>
                 Record it anyway
               </Button>
               <Button type="button" variant="secondary" fullWidth onClick={() => setWarning(null)} disabled={record.isPending}>
@@ -470,11 +473,12 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               type="submit"
               variant="primary"
               fullWidth
-              isLoading={record.isPending}
+              isLoading={record.isPending || waiting}
               disabled={record.isPending}
               missing={check.ok ? null : { text: check.reason, field: `rec-${check.field}` }}
             >
               {recordButtonLabel(form, baseCurrency, name, check)}
+              {waiting && <span className="sr-only"> {SAVING_PAYMENT}</span>}
             </Button>
             </div>
           )}

@@ -10,6 +10,8 @@
  * policy, e.g. when reminders move to W4-B's rules).
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../../hooks/useAuth'
+import { startSaving } from './moneySaving'
 import { callRpc, isMissingRpc, rpcError, type RpcError } from './useExpenses'
 import { queryKeys } from './queryKeys'
 import { refreshMoney } from './refreshMoney'
@@ -140,20 +142,70 @@ export async function removeRecordedPayment(settlementId: string): Promise<{ rem
  * Only a payer's record, and only the first time it is saved, is emailed: the same event the Mark paid sheet sends.
  */
 export async function recordPaymentAndNotify(queryClient: ReturnType<typeof useQueryClient>, args: RecordPaymentArgs, notifyReceiver = true): Promise<RecordPaymentResult> {
+  const saved = startSaving(queryClient, args.tripId)
   try {
     const res = await recordPayment(args)
     if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, args.tripId, res.id, 'paid')
     return res
   } finally {
-    void refreshMoney(queryClient, args.tripId)
+    saved()
   }
+}
+
+/** A payment shown before the database has answered: nothing can be done to it yet (there is no row to do it to). */
+export const isBeingSaved = (s: Pick<Settlement, 'id'>) => s.id.startsWith('saving:')
+
+/** Changes both copies of the trip's payments, the settlements query and the one Money reads with the expenses. */
+function patchPayments(queryClient: ReturnType<typeof useQueryClient>, tripId: string, change: (rows: Settlement[]) => Settlement[]) {
+  queryClient.setQueryData<Settlement[]>(queryKeys.settlements(tripId), (rows) => (rows ? change(rows) : rows))
+  queryClient.setQueryData<{ settlements?: Settlement[] }>(queryKeys.expenses(tripId), (read) => (read?.settlements ? { ...read, settlements: change(read.settlements) } : read))
+}
+
+/** The row the database is about to make, as far as the screens read it. */
+function rowBeingSaved(tripId: string, viewerId: string, a: Omit<RecordPaymentArgs, 'tripId'>): Settlement {
+  const now = new Date().toISOString()
+  return {
+    id: `saving:${a.clientId}`,
+    trip_id: tripId,
+    from_user_id: a.fromUserId ?? viewerId,
+    to_user_id: a.toUserId,
+    amount: a.amountMajor,
+    currency: null,
+    // the receiver's own record counts at once; the payer's waits to be confirmed
+    status: a.toUserId === viewerId ? 'confirmed' : 'marked_paid',
+    created_at: now,
+    created_by: viewerId,
+    client_id: a.clientId,
+    settled_at: a.paidOn ? `${a.paidOn}T12:00:00.000Z` : now,
+    payment_method: a.method ?? null,
+    notes: a.note ?? null,
+    recorded_adhoc: true,
+    receipt_disputed_at: null,
+  } as unknown as Settlement
 }
 
 export function useRecordPayment(tripId: string, opts: { notifyReceiver?: boolean } = {}) {
   const queryClient = useQueryClient()
   const notifyReceiver = opts.notifyReceiver ?? true
+  const { user } = useAuth()
   return useMutation({
     mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver),
+    // The new figure is on screen from the tap, so that the old one is not there to be paid twice (review 170 S2).
+    onMutate: async (args) => {
+      if (!user) return
+      await Promise.all([queryKeys.settlements(tripId), queryKeys.expenses(tripId)].map((queryKey) => queryClient.cancelQueries({ queryKey, exact: true })))
+      const row = rowBeingSaved(tripId, user.id, args)
+      patchPayments(queryClient, tripId, (rows) => [...rows.filter((r) => r.id !== row.id), row])
+    },
+    // the row takes its real id, so that it can be acted on even where the next read fails
+    onSuccess: (res, args) =>
+      patchPayments(queryClient, tripId, (rows) => {
+        const mine = rows.find((r) => r.id === `saving:${args.clientId}`)
+        const others = rows.filter((r) => r !== mine)
+        return mine && !others.some((r) => r.id === res.id) ? [...others, { ...mine, id: res.id, status: res.status }] : others
+      }),
+    // refused: back to what it was, and the caller says why
+    onError: (_err, args) => patchPayments(queryClient, tripId, (rows) => rows.filter((r) => r.id !== `saving:${args.clientId}`)),
   })
 }
 

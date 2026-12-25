@@ -20,6 +20,7 @@ vi.mock('../supabase', () => ({
     functions: { invoke: async () => ({ error: null }) },
   },
 }))
+vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'b' } }) }))
 vi.mock('./moneyRpc', () => ({
   moneyRpc: async () => {
     if (db.fail) throw new Error('No.')

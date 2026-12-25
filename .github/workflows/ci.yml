@@ -69,12 +69,12 @@ jobs:
   # money rules or what they read; anything else finishes here in seconds. With nothing to compare against (a new branch), it runs.
   editor-table:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # A tenth of the starting states each: in one job it would not finish in the time.
+    timeout-minutes: 30
+    # A twelfth of the work each (editorTable.test.ts shares the starting states out by how long they take): in one job it would not finish.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,11 +95,11 @@ jobs:
           cache: npm
       - if: steps.changed.outputs.run == 'true'
         run: npm ci
-      - name: Editor state table (depth 4, part ${{ matrix.shard }} of 10)
+      - name: Editor state table (depth 4, part ${{ matrix.shard }} of 12)
         if: steps.changed.outputs.run == 'true'
         run: npm run test:editor-table
         env:
-          EDITOR_TABLE_SHARD: ${{ matrix.shard }}/10
+          EDITOR_TABLE_SHARD: ${{ matrix.shard }}/12
 
   # The unit tests again in two far-away time zones (one a day ahead of London, one half a day behind). A test that reads
   # "today" or prints a date in the local zone and was only ever run in UTC fails here.
@@ -166,17 +166,17 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  # The built app, signed in against a mocked backend (no real server is contacted). In twelve parts, each building the app once by the
+  # The built app, signed in against a mocked backend (no real server is contacted). In sixteen parts, each building the app once by the
   # config's web server. Parts follow the file order, so some hold only the iPhone WebKit project, the slowest here (about 4 s a test on
-  # two workers): in four parts such a one did not finish in the 20 minutes.
+  # two workers): in four parts such a one did not finish in 20 minutes, and in twelve the slowest took 16.
   e2e:
     needs: playwright-version
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
       options: --user 1001 --ipc=host
@@ -187,8 +187,8 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: E2E browser pass (part ${{ matrix.shard }} of 12)
-        run: npx playwright test -c playwright.browser.config.ts --shard=${{ matrix.shard }}/12 --reporter=list,html
+      - name: E2E browser pass (part ${{ matrix.shard }} of 16)
+        run: npx playwright test -c playwright.browser.config.ts --shard=${{ matrix.shard }}/16 --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
       - name: Keep the Playwright report when it fails
@@ -205,6 +205,11 @@ jobs:
     needs: playwright-version
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # One engine a job: each runs its tests one at a time and many wait out a real minute, so both together took 30 minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [webkit-iphone, chromium-phone]
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
       options: --user 1001 --ipc=host
@@ -215,8 +220,8 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: E2E offline pass
-        run: npx playwright test -c e2e/offline/playwright.config.ts
+      - name: E2E offline pass (${{ matrix.project }})
+        run: npx playwright test -c e2e/offline/playwright.config.ts --project=${{ matrix.project }}
 
   # Every screen at 390 and 320, measured: crowded targets, stranded dots, long small text and targets under 44px (playwright.gate.config.ts).
   # deploy.yml does not wait for it.

@@ -22,7 +22,8 @@ jobs:
   # master included, and reports it, but a red smoke test does not hold back a deploy.
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The unit tests three times (about 6 to 7 minutes each) and the database suites (about 8) make this some 29 minutes.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

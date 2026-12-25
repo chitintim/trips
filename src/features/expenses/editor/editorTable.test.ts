@@ -970,9 +970,29 @@ const env = (globalThis as { process?: { env: Record<string, string | undefined>
 /** Three events from each start in the normal run. `npm run test:editor-table` goes to four. */
 const DEPTH = Number(env.EDITOR_TABLE_DEPTH ?? 3)
 
-/** CI splits the starts over parallel jobs: "2/3" is the second third. Unset: all of them. */
+/**
+ * CI splits the starts over parallel jobs: "2/3" is the second of three. Unset: all of them. The starts differ a hundredfold in size, so they are
+ * not dealt out in turn: the largest go first, each to the part with least to do. SECONDS is what each took at depth 4 (measured on a Mac,
+ * 2026-12-25); only their proportions matter, and a start not listed counts as a middling one.
+ */
 const [SHARD, SHARDS] = (env.EDITOR_TABLE_SHARD ?? '1/1').split('/').map(Number)
-const HERE = Object.keys(STARTS).filter((_, i) => i % SHARDS === SHARD - 1)
+const SECONDS: Record<string, number> = {
+  pennies: 365, retyped: 264, asked: 254, scanned: 206, restoredScan: 201, tookAndLeft: 199, tookCustom: 199, keptNumbers: 196, onlySamTicked: 190,
+  liveDraft: 189, scanOverTyped: 181, restored: 174, discarded: 165, blank: 156, typed: 150, replacedReceipt: 141, olderItems: 113, removedInYen: 87,
+  noPayerYet: 78, itemisingTip: 31, itemising: 20, savedReceiptOnForm: 18,
+  savedItemised: 5, savedClaimed: 5, savedPlain: 12, savedReceipt: 5, savedReceiptPartly: 5, savedReceiptClaimed: 5, savedPlainReceipt: 8, savedRate: 11,
+  savedNullList: 5, savedWithLeaver: 5, savedSplitWithLeaver: 7, savedLeaverClaims: 5, savedLeaverLeftover: 5, savedOnlyLeaver: 5, savedFormer: 5,
+  savedPartlyOnForm: 5, savedClaimedOnForm: 5,
+}
+/** The long random walks, further down, run in the first part only. */
+const WALKS_SECONDS = 52
+const PARTS = Array.from({ length: SHARDS }, (_, i) => ({ seconds: i === 0 ? WALKS_SECONDS : 0, starts: [] as string[] }))
+for (const start of Object.keys(STARTS).sort((a, b) => (SECONDS[b] ?? 100) - (SECONDS[a] ?? 100))) {
+  const part = PARTS.reduce((least, p) => (p.seconds < least.seconds ? p : least))
+  part.seconds += SECONDS[start] ?? 100
+  part.starts.push(start)
+}
+const HERE = PARTS[SHARD - 1].starts
 
 describe('the expense editor keeps its rules in every order of events', () => {
   it.each(HERE)('%s: every order of events', (start) => {

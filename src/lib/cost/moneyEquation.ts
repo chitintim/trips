@@ -39,7 +39,7 @@ import { computeMoneyPosition, type MoneyPositionKind } from '../../features/exp
 import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
-import { countWaiting, findDuplicatePayments, heldPayers, payOnHold, positions, receivedUnlisted } from '../money/position'
+import { countWaiting, countedOfGroup, findDuplicatePayments, heldPayers, payOnHold, positions, receivedUnlisted } from '../money/position'
 import { notListedSentence, positionWords, type LookAlike, type PositionWordsInput, type Waiting } from '../money/positionWords'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
@@ -340,6 +340,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
       name: nameOf(g.from === currentUserId ? g.to : g.from),
       minor: toMinorUnits(g.amount, baseCurrency),
       count: g.rows.length,
+      counted: countedOfGroup(g),
     }))
   const waiting: Waiting[] = [...sentRows, ...receivedRows].map((p) => ({
     direction: sentRows.includes(p) ? 'sent' : 'received',
@@ -362,7 +363,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   // frozen: money that came after the list was made is in no listed amount (review 166 M1)
   const later = input.frozen && !held ? receivedUnlisted(settlements, currentUserId, baseCurrency) : []
   const listedPayees = settlements.filter((s) => s.from_user_id === currentUserId && s.status === 'suggested').map((s) => s.to_user_id)
-  const youPay = listedPayees.length > 0 && payOnHold(settlements, currentUserId, baseCurrency, listedPayees) === 0
+  const youPay = listedPayees.length > 0 && payOnHold(settlements, currentUserId, baseCurrency) === 0
   const unlisted = later.length > 0 ? notListedSentence(later.map((s) => ({ personId: s.from_user_id, name: nameOf(s.from_user_id), minor: toMinorUnits(s.amount, baseCurrency) })), baseCurrency, youPay) : null
   const said = { text: words.headline, why: words.why, next: words.next, ...(words.check ? { check: words.check } : {}), ...(unlisted ? { unlisted } : {}) }
 

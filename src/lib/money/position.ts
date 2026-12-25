@@ -66,14 +66,17 @@ export function findDuplicatePayments(settlements: Settlement[], baseCurrency: s
 }
 
 /**
- * A person's own payment is on hold while payments that look the same are unanswered, theirs or those of somebody they would pay (`payees`):
- * nobody is invited to pay then (triage A3). How many look the same, in the largest such group; 0 = not on hold.
+ * Is the reader's OWN payment on hold? Only while payments THEY made look the same and are not all answered: nobody is invited to pay again then
+ * (triage A3). Look-alikes between other people, or sent to the reader, hold nothing of theirs (review 171 M2). The one rule for Settle up, Today,
+ * the to-do line and the email. How many look the same, in the largest such group; 0 = not on hold.
  */
-export function payOnHold(settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; amount: number; currency: string | null; created_at?: string | null }>, userId: string, baseCurrency: string, payees: Iterable<string>): number {
-  const mine = new Set([userId, ...payees])
-  const open = findDuplicatePayments(settlements as Settlement[], baseCurrency).filter((g) => g.rows.some((r) => r.status === 'marked_paid') && (mine.has(g.from) || mine.has(g.to)))
+export function payOnHold(settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; amount: number; currency: string | null; created_at?: string | null }>, userId: string, baseCurrency: string): number {
+  const open = findDuplicatePayments(settlements as Settlement[], baseCurrency).filter((g) => g.from === userId && g.rows.some((r) => r.status === 'marked_paid'))
   return Math.max(0, ...open.map((g) => g.rows.length))
 }
+
+/** How many payments of a look-alike group the sums count: each one confirmed, or one of them while none is (`countWaiting`). */
+export const countedOfGroup = (g: DuplicatePaymentGroup): number => g.rows.filter((r) => r.status === 'confirmed').length || 1
 
 /**
  * The payments as the sums count them: a waiting ('marked_paid') payment in the trip's currency is turned into a received one, and a look-alike

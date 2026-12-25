@@ -13,6 +13,8 @@ let tripRow: Record<string, unknown>
 
 vi.mock('../lib/supabase', async () => (await import('./supabaseMock')).supabaseModule())
 vi.mock('../lib/reportError', () => ({ reportError: vi.fn() }))
+// the sheet's wait for the money has its own tests; here the person is known to owe
+vi.mock('../lib/queries/useHeld', () => ({ useHeld: () => ({ known: true, held: false }) }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../lib/queries/useTrip', async (orig) => ({
   ...(await orig<typeof import('../lib/queries/useTrip')>()),
@@ -76,8 +78,10 @@ beforeEach(() => {
 })
 
 describe('limits the browser used to hold', () => {
-  it('a payment cannot be marked paid on a future day', () => {
+  it('a payment cannot be marked paid on a future day', async () => {
     open(<MarkPaidSheet isOpen onClose={vi.fn()} tripId="trip-1" toName="Sam" settlement={{ id: 's1', status: 'suggested' } as never} />)
+    // the form waits until the money says there is something to pay
+    await screen.findByLabelText('Date paid')
     type('Date paid', '2999-01-01')
     refused(/^mark as paid$/i, 'Pick today or an earlier day.')
     type('Date paid', '2020-01-01')

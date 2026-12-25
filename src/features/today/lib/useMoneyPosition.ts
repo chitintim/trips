@@ -5,10 +5,11 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlements } from '../../../lib/queries/useSettlements'
 import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
+import { useMoneyRead } from '../../../lib/queries/useHeld'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { useMoneyInputsSettled } from '../../expenses/money-space/useMoneyInputsSettled'
 import { buildMoneyPositionView } from '../../expenses/money-space/moneyPositionView'
-import { payOnHold, positions } from '../../../lib/money/position'
+import { payOnHold } from '../../../lib/money/position'
 import { frozenReader } from '../../expenses/settle-up/frozenReader'
 import { displayNames } from '../../expenses/claims/claimNames'
 import { personName } from '../../people/lib/personName'
@@ -16,7 +17,7 @@ import type { Trip } from '../../../types'
 
 /**
  * Where the person stands, using the SAME balance maths and words as the Money tab (explainMoneyPosition + buildMoneyPositionView), so money already
- * marked paid is never called "You owe", and a frozen trip with stale suggested rows is never called square. Null until there is something to read, the carried balances included.
+ * marked paid is never called "You owe", and a frozen trip with stale suggested rows is never called square. Null until everything it is made of has been read (`useMoneyRead`).
  */
 export function useMoneyPosition(trip: Trip) {
   const { user } = useAuth()
@@ -29,9 +30,11 @@ export function useMoneyPosition(trip: Trip) {
   const carried = useCarriedBalances(trip.id)
   const { carryovers } = carried
   const inputsSettled = useMoneyInputsSettled(trip.id)
+  // no figure until everything it is made of has been read (payments not read yet are not "no payments")
+  const read = useMoneyRead(trip.id).known
 
   return useMemo(() => {
-    if (!user || participants.length === 0 || !carried.known) return null
+    if (!user || participants.length === 0 || !carried.known || !read) return null
     // First names; the fuller name only where two people on the trip share one.
     const shown = displayNames(participants.map((p) => ({ id: p.user_id, fullName: personName(p.user, { fallback: 'someone' }) })))
     const names: Record<string, string> = {}
@@ -55,10 +58,9 @@ export function useMoneyPosition(trip: Trip) {
         nameOf: (id) => names[id],
       }),
     })
-    const stands = positions({ expenses: expensesData?.expenses ?? [], settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: trip.settlement_snapshot != null })
     return {
-      /** Payments that look the same stand in the way of paying (`payOnHold`, over everybody who is owed). */
-      onHold: payOnHold(settlements, user.id, trip.base_currency, [...stands].filter(([, minor]) => minor > 0).map(([id]) => id)),
+      /** Their own payments that look the same stand in the way of paying again (`payOnHold`). */
+      onHold: payOnHold(settlements, user.id, trip.base_currency),
       view: buildMoneyPositionView(equation),
       kind: equation.headline.kind,
       amount: equation.headline.amount,
@@ -69,7 +71,7 @@ export function useMoneyPosition(trip: Trip) {
       /** Somebody says they sent this person money: theirs to confirm. */
       toConfirm: equation.receivedWaiting > 0,
     }
-  }, [user, participants, expensesData, settlements, trip.base_currency, trip.settlement_snapshot, trip.settlement_snapshot_by, canManageTrip, carried.known, carryovers, inputsSettled])
+  }, [user, participants, expensesData, settlements, trip.base_currency, trip.settlement_snapshot, trip.settlement_snapshot_by, canManageTrip, carried.known, carryovers, inputsSettled, read])
 }
 
 export type MoneyPosition = NonNullable<ReturnType<typeof useMoneyPosition>>

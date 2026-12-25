@@ -16,7 +16,7 @@ import { buildStatement } from './buildStatement'
 import { buildStatementCsv, conversionLine, statementStands, notCounted, statementFilename, statementRows } from './statementCsv'
 import { SumRows } from '../../components/SumRows'
 import { displayNames } from '../../claims/claimNames'
-import { useHeldAsk } from '../useHeldAsk'
+import { useHeld } from '../../../../lib/queries/useHeld'
 import { heldIsDisputed, paymentWaitingFor } from '../../lib/heldWords'
 
 export interface StatementSheetProps {
@@ -60,7 +60,8 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
   const { user } = useAuth()
   const other = user?.id === forUserId ? null : (names.get(forUserId)?.label ?? forName)
   // somebody who owes only because of money not yet confirmed: the figure stands, and nothing is to be paid yet
-  const ask = useHeldAsk(trip.id, forUserId)
+  const held = useHeld(trip.id, forUserId)
+  const ask = held.known && held.held ? held.ask : null
   const heldLine = ask && (other ? `${paymentWaitingFor(other, heldIsDisputed(settlements, forUserId))}.` : ask)
   const stands = statement && statementStands(statement, other)
   const under = heldLine || stands?.line

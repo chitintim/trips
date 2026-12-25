@@ -24,6 +24,7 @@ function ctx(over: Partial<DeepLinkContext> = {}): DeepLinkContext {
   return {
     userId: ME,
     isOrganizer: false,
+    held: { known: true, held: false },
     isParticipant: true,
     tripFinished: false,
     participantCount: 4,

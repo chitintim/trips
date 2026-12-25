@@ -52,9 +52,9 @@ export interface PaymentContext {
   firstName: (userId: string) => string
   /** A suggested payment between these two is held back: one of them has a payment that looks recorded twice. */
   /** How many look-alike payments touch either person; 0 when none. */
-  isDoubled: (from: string, to: string) => number
+  isDoubled: (from: string) => number
   /** A sent payment that is one of several looking the same; `speaks` on the one row that says what that leaves. Null for any other. */
-  alikeOf?: (settlementId: string) => { count: number; received: boolean; speaks: boolean } | null
+  alikeOf?: (settlementId: string) => { count: number; counted: number; received: boolean; speaks: boolean } | null
   behalfBusy: boolean
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void
@@ -87,7 +87,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   )
   const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
 
-  const twins = s.status === 'suggested' && !c.archived ? c.isDoubled(s.from_user_id, s.to_user_id) : 0
+  const twins = s.status === 'suggested' && !c.archived ? c.isDoubled(s.from_user_id) : 0
   const held = twins > 0
 
   // Bug #14: a bare status told nobody whose turn it was. One caption per status and viewer.

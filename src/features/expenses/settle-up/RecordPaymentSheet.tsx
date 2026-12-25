@@ -7,6 +7,8 @@ import { useAuth } from '../../../hooks/useAuth'
 import { useAllParticipants, useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlements } from '../../../lib/queries/useSettlements'
+import { useHeld } from '../../../lib/queries/useHeld'
+import { MoneyUnread } from '../components/MoneyUnread'
 import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { computeRemainingSuggestions } from './settleUpLogic'
 import { heldPayers } from './heldPayments'
@@ -130,20 +132,24 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const { carryovers } = carried
   const { data: allParticipants = [] } = useAllParticipants(openTripId)
   const expenses = useMemo(() => expensesData?.expenses ?? [], [expensesData])
+  // Whether the person writing this down may be asked to pay: yes, no, or not known yet.
+  const answer = useHeld(openTripId, user?.id)
+  const known = answer.known
+  const isHeld = answer.known && answer.held
   const mySuggestions = useMemo(() => {
-    if (!user || !expensesData || !settlements || !carried.known) return []
+    if (!user || !expensesData || !settlements || !carried.known || !known) return []
     const people = buildSettleUpPeople({ expenses, settlements, carryovers, baseCurrency, active: participants, all: allParticipants })
     const both = [true, false].flatMap((simplify) => computeRemainingSuggestions(expenses, settlements, people, baseCurrency, simplify, carryovers).map((t) => ({ ...t, simplify })))
     // nothing is filled in for somebody who owes only because of money not yet confirmed
     const held = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers })
     return both.filter((t) => (t.from === user.id || t.to === user.id) && !held.has(t.from))
-  }, [user, expensesData, expenses, settlements, carried.known, carryovers, baseCurrency, participants, allParticipants])
+  }, [user, expensesData, expenses, settlements, carried.known, carryovers, baseCurrency, participants, allParticipants, known])
   // For somebody who owes only because of money not yet confirmed: what there is to confirm, and that there is nothing to pay back yet.
   const held = useMemo(() => {
-    if (!user || !expensesData || !settlements || !carried.known) return null
+    if (!user || !expensesData || !settlements || !isHeld) return null
     const equation = explainMoneyPosition({ expenses, settlements, carryovers, participantUserIds: participants.map((p) => p.user_id), currentUserId: user.id, baseCurrency, names: firstNames(allParticipants, participants) })
     return buildMoneyPositionView(equation).held
-  }, [user, expensesData, expenses, settlements, carried.known, carryovers, baseCurrency, participants, allParticipants])
+  }, [user, expensesData, expenses, settlements, isHeld, carryovers, baseCurrency, participants, allParticipants])
   const suggestedFor = (otherId: string, direction: PaymentDirection) => {
     const t = mySuggestions.find((s) => s.simplify && (direction === 'i_paid' ? s.from === user?.id && s.to === otherId : s.to === user?.id && s.from === otherId))
     return t ? moneyText(toMinorUnits(t.amount, baseCurrency), baseCurrency) : ''
@@ -153,7 +159,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const [suggestionUsed, setSuggestionUsed] = useState(false)
   useEffect(() => {
     // (`form !== initial.current`: the person has typed, or the form is still being seeded afresh in this same pass)
-    if (!isOpen || frozen || suggestionUsed || !expensesData || !settlements || !carried.known || form !== initial.current) return
+    if (!isOpen || frozen || suggestionUsed || !expensesData || !settlements || !carried.known || form !== initial.current || !known) return
     setSuggestionUsed(true)
     if (presetOtherUserId || presetAmountText) return
     const largest = mySuggestions.filter((t) => t.simplify && t.from === user?.id).sort((a, b) => b.amount - a.amount)[0]
@@ -161,7 +167,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
     const seeded = blankForm(largest.to, moneyText(toMinorUnits(largest.amount, baseCurrency), baseCurrency))
     initial.current = seeded
     setForm(seeded)
-  }, [isOpen, frozen, suggestionUsed, expensesData, settlements, carried.known, mySuggestions, presetOtherUserId, presetAmountText, form, user?.id, baseCurrency])
+  }, [isOpen, frozen, suggestionUsed, expensesData, settlements, carried.known, known, mySuggestions, presetOtherUserId, presetAmountText, form, user?.id, baseCurrency])
 
   // "Paid in another currency?": null while closed.
   const rates = useMemo(() => tripForeignRates(expenses, baseCurrency), [expenses, baseCurrency])
@@ -218,9 +224,13 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const check = validateRecordPayment(form, baseCurrency, todayLocal())
   const name = form.otherUserId ? otherName(form.otherUserId) : 'them'
 
+  // "I paid" waits until it is known that there is something to pay; money somebody else sent waits only for the figures being read.
+  const notKnownYet = !answer.known && answer.pending && form.direction === 'i_paid'
+  const unreadable = !answer.known && !answer.pending && form.direction === 'i_paid' ? answer : null
+  const reading = carried.pending || notKnownYet
   const save = (confirmOver: boolean, anywayId?: string) => {
     // nothing is kept to send later
-    if (submitting.current || waiting || carried.pending || !check.ok || !user || !online) return
+    if (submitting.current || waiting || reading || unreadable || !check.ok || !user || !online) return
     submitting.current = true
     setError(null)
     const iPaid = form.direction === 'i_paid'
@@ -420,7 +430,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
 
           {form.otherUserId && <p className="text-meta text-[var(--text-muted)]">{recordHint(form.direction, name)}</p>}
 
-          {form.direction === 'i_paid' && user && payees?.[form.otherUserId] && check.ok && (
+          {form.direction === 'i_paid' && answer.known && !answer.held && user && payees?.[form.otherUserId] && check.ok && (
             <PayOptions
               payee={payees[form.otherUserId] ?? EMPTY_PAYEE}
               payeeName={name}
@@ -449,7 +459,9 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             </p>
           )}
 
-          {duplicate ? (
+          {unreadable && <MoneyUnread carriedFailed={unreadable.carriedFailed} onRetry={unreadable.retry} />}
+
+          {unreadable ? null : duplicate ? (
             <DuplicatePaymentQuestion
               existing={duplicate.existing}
               viewerId={user?.id}
@@ -461,7 +473,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             />
           ) : warning ? (
             <div className="space-y-2">
-              <Button write type="button" variant="primary" fullWidth onClick={() => save(true)} isLoading={record.isPending || waiting || carried.pending} disabled={record.isPending}>
+              <Button write type="button" variant="primary" fullWidth onClick={() => save(true)} isLoading={record.isPending || waiting || reading} disabled={record.isPending}>
                 Record it anyway
               </Button>
               <Button type="button" variant="secondary" fullWidth onClick={() => setWarning(null)} disabled={record.isPending}>
@@ -475,7 +487,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               type="submit"
               variant="primary"
               fullWidth
-              isLoading={record.isPending || waiting || carried.pending}
+              isLoading={record.isPending || waiting || reading}
               disabled={record.isPending}
               missing={check.ok ? null : { text: check.reason, field: `rec-${check.field}` }}
             >

@@ -6,7 +6,8 @@ import { Card, Disclosure, Row, Section, Skeleton } from '../../../components/ui
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlements } from '../../../lib/queries/useSettlements'
-import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
+import { useMoneyRead } from '../../../lib/queries/useHeld'
+import { MoneyUnread } from '../../expenses/components/MoneyUnread'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useTimeline } from '../../../lib/queries/useTimeline'
@@ -35,7 +36,9 @@ export function YourCostCard({ trip }: { trip: Trip }) {
   // Until the money has loaded the card cannot know what was logged or paid: it says nothing rather than something that is about to change.
   const expenses = useExpenses(trip.id)
   const settlements = useSettlements(trip.id)
-  const carried = useCarriedBalances(trip.id)
+  const read = useMoneyRead(trip.id)
+  // a person's share of the expenses is the same with or without them; nothing about paying is said without them
+  const carryovers = read.known ? read.input.carryovers : undefined
   const { data: participants = [] } = useParticipants(trip.id)
   const { data: sections = [] } = useSections(trip.id)
   const { data: events = [] } = useTimeline(trip.id)
@@ -52,17 +55,17 @@ export function YourCostCard({ trip }: { trip: Trip }) {
         ? explainMoneyPosition({
             expenses: list,
             settlements: settlements.data ?? [],
-            carryovers: carried.carryovers,
+            carryovers,
             participantUserIds: participants.map((p) => p.user_id),
             currentUserId: user.id,
             baseCurrency: trip.base_currency,
           }).share
         : 0,
-    [user, list, settlements.data, carried.carryovers, participants, trip.base_currency]
+    [user, list, settlements.data, carryovers, participants, trip.base_currency]
   )
 
   const moneyView = loadView(expenses, settlements)
-  if (isLoading || moneyView === 'loading' || carried.pending) {
+  if (isLoading || moneyView === 'loading' || (!read.known && read.pending)) {
     return (
       <Card>
         <Skeleton variant="text" lines={3} />
@@ -147,6 +150,8 @@ export function YourCostCard({ trip }: { trip: Trip }) {
             {w}
           </p>
         ))}
+        {/* on the trip and after it, "Money" higher up says this */}
+        {!over && !read.known && <div className="inset-line"><MoneyUnread carriedFailed={read.carriedFailed} onRetry={read.retry} /></div>}
         {pay && <Row data-testid="cost-pay" title={pay.text} meta={pay.owes && payees.length > 0 ? (payees.length === 1 ? `To ${payees[0]}` : `To ${payees.length} people`) : undefined} onClick={() => navigate(pay.owes ? { search: '?open=settle' } : `/${trip.id}/money`)} />}
         {hasDetail && (
           <div className="inset-line">

@@ -9,6 +9,8 @@ vi.mock('../../../../lib/queries/useSettlements', () => ({
   useSettlements: () => ({ data: h.settlements }),
   useUpdateSettlementStatus: () => ({ mutate: h.mutate, isPending: false }),
 }))
+// whether they may be asked to pay has its own tests (PayReturnPrompt.held.test.tsx): here they may
+vi.mock('../../../../lib/queries/useHeld', () => ({ useHeld: () => ({ known: true, held: false }) }))
 vi.mock('../../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
 
 import { supabaseMock, resetSupabaseMock } from '../../../../test/supabaseMock'

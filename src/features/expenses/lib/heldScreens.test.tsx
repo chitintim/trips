@@ -217,7 +217,7 @@ describe('the confirm card when two people’s payments are waiting', () => {
 })
 
 describe('S2: an old reminder link ?open=payment:<id>', () => {
-  const ctx = (scene: Scene) => ({ userId: scene.me, settlements: scene.settlements, held: held(scene).has(scene.me) }) as unknown as DeepLinkContext
+  const ctx = (scene: Scene) => ({ userId: scene.me, settlements: scene.settlements, held: { known: true, held: held(scene).has(scene.me) } }) as unknown as DeepLinkContext
 
   it('opens the confirm step for a held person, never "Mark as paid"', () => {
     expect(planDeepLink({ kind: 'payment', id: 'row' }, ctx(SCENES.tooMuch))).toEqual({ space: 'money', open: { sheet: 'confirm-payment', settlementId: 'w' }, toast: "Nothing to pay back until you've confirmed the money sent to you." })
@@ -288,7 +288,7 @@ describe('S4: the Leave trip sheet', () => {
 })
 
 describe('S5: sentences to organisers', () => {
-  const guard = { blocked: true, loading: false, hasBalance: true, netBalanceMinor: -5000, hasUnconvertedExpenses: false, hasOpenSettlement: true }
+  const guard = { blocked: true, loading: false, hasBalance: true, netBalanceMinor: -5000, hasUnconvertedExpenses: false, hasOpenSettlement: true, heldDisputed: false } as const
   const reason = ({ held, firstName = 'Anna' }: { held: boolean; firstName?: string }) => removalReason({ isSoleOrganizer: false, guard: { ...guard, held }, firstName, currency: 'GBP', rows: [{ name: 'Ben', minor: 5000 }] })
 
   it('removal: a held person has a payment waiting, and nothing to pay', () => {

@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ me: 'me', manage: false }))
 const people = ['me', 'olivia'].map((id) => ({ user_id: id, role: id === 'olivia' ? 'organizer' : 'participant', user: { full_name: `${id[0].toUpperCase()}${id.slice(1)} Person` } }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: state.me } }) }))
 vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: state.manage }) }))
-vi.mock('../../../lib/queries/useTrip', () => ({ useParticipants: () => ({ data: people }) }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: { id: 't', base_currency: 'GBP', settlement_snapshot: null } }), useParticipants: () => ({ data: people }) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: { expenses: [] } }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
   useSettlements: () => ({ data: [{ id: 's', from_user_id: 'me', to_user_id: 'olivia', amount: 10, currency: 'GBP', status: 'suggested' }] }),

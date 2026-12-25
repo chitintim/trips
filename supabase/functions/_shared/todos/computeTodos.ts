@@ -373,7 +373,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // Money they have not confirmed is said to be counted only where the amount was computed with it: a figure that is their position, or a listed
   // amount for money sent before the list. Money sent after the list is said not to be in it. Each once, under the first listed payment.
   const counting = countingFor(ctx, userId)
-  const underList = [countingSentenceFor(ctx, receivedListed(settlements, userId, trip.base_currency)), unlistedFor(ctx, userId, settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested').map((st) => st.to_user_id))].filter(Boolean).join(' ')
+  const underList = [countingSentenceFor(ctx, receivedListed(settlements, userId, trip.base_currency)), unlistedFor(ctx, userId)].filter(Boolean).join(' ')
   const suggestedFromMe = ctx.frozen && !held ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
   for (const [i, st] of suggestedFromMe.entries()) {
     out.push(
@@ -542,14 +542,14 @@ function countingSentenceFor(ctx: Ctx, received: ReturnType<typeof receivedWaiti
 }
 
 /** `notListedSentence` for `userId`, when money came to them after the frozen list was made. */
-function unlistedFor(ctx: Ctx, userId: string, payees: string[]): string | undefined {
+function unlistedFor(ctx: Ctx, userId: string): string | undefined {
   const base = ctx.s.trip.base_currency
   const later = receivedUnlisted(ctx.s.settlements, userId, base)
   if (later.length === 0) return undefined
   return notListedSentence(
     later.map((s) => ({ personId: s.from_user_id, name: nameOf(ctx, s.from_user_id), minor: toMinorUnits(s.amount, base) })),
     base,
-    payOnHold(ctx.s.settlements as Parameters<typeof payOnHold>[0], userId, base, payees) === 0
+    payOnHold(ctx.s.settlements as Parameters<typeof payOnHold>[0], userId, base) === 0
   )
 }
 
@@ -1109,9 +1109,7 @@ export function computeInfo(snapshot: TripSnapshot, userId: string, now: Date = 
   if (!ctx.byUser.has(userId) || !ctx.finished || ctx.frozen || ctx.held.has(userId)) return []
   const owed = settleOwed(ctx, userId)
   if (!isOwed(owed, snapshot.trip.base_currency)) return []
-  // who they might pay is anybody who is owed
-  const owedPeople = Object.entries(ctx.s.balances ?? {}).filter(([, minor]) => minor > 0).map(([id]) => id)
-  const onHold = payOnHold(ctx.s.settlements as Parameters<typeof payOnHold>[0], userId, snapshot.trip.base_currency, owedPeople)
+  const onHold = payOnHold(ctx.s.settlements as Parameters<typeof payOnHold>[0], userId, snapshot.trip.base_currency)
   return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text: settleUpInfoText(formatMoney(owed, snapshot.trip.base_currency), countingFor(ctx, userId), onHold) }]
 }
 

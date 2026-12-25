@@ -68,6 +68,8 @@ describe('M42', () => {
   it('both directions, and three or more', () => {
     expect(lookAlikeSentence(TWO_TO_OLIVIA, 'GBP')).toBe("Two payments of £30.00 to Olivia look the same, so only one is counted until that's sorted out.")
     expect(lookAlikeSentence({ ...TWO_FROM_PRIYA, count: 3 }, 'GBP')).toBe("3 payments of £30.00 from Priya look the same, so only one is counted until that's sorted out.")
+    // two of them answered: two are counted, and said to be (review 171 M3)
+    expect(lookAlikeSentence({ ...TWO_FROM_PRIYA, count: 3, counted: 2 }, 'GBP')).toBe("3 payments of £30.00 from Priya look the same, so only two are counted until that's sorted out.")
   })
 })
 

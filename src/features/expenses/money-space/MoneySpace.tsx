@@ -23,6 +23,8 @@ import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
+import { useMoneyRead } from '../../../lib/queries/useHeld'
+import { MoneyUnread } from '../components/MoneyUnread'
 import { useParticipants, useAllParticipants } from '../../../lib/queries/useTrip'
 import { effectiveTripStage } from '../../../lib/tripStage'
 import { MoneyPositionHeader } from './MoneyPositionHeader'
@@ -75,6 +77,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const { data: allParticipants = [] } = useAllParticipants(trip.id)
   const carried = useCarriedBalances(trip.id)
   const { carryovers } = carried
+  // Everything a figure or a pay button is made of. The list of expenses needs only the expenses.
+  const figures = useMoneyRead(trip.id)
   const inputsSettled = useMoneyInputsSettled(trip.id)
   const pendingPayment = usePendingPayment(trip.id, user?.id)
 
@@ -125,10 +129,10 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
   // What Settle up would suggest now, to say when a payment waiting here no longer matches it (the same sum as on Settle up).
   const mismatches = useMemo(() => {
-    if (toConfirm.length === 0 || !inputsSettled) return new Map<string, number>()
+    if (toConfirm.length === 0 || !inputsSettled || !carried.known) return new Map<string, number>()
     const people = buildSettleUpPeople({ expenses, settlements, carryovers, baseCurrency: trip.base_currency, active: participants, all: allParticipants })
     return mismatchesNow({ expenses, settlements, people, baseCurrency: trip.base_currency, carryovers, snapshot: trip.settlement_snapshot })
-  }, [toConfirm.length, inputsSettled, expenses, settlements, carryovers, trip.base_currency, participants, allParticipants, trip.settlement_snapshot])
+  }, [toConfirm.length, inputsSettled, carried.known, expenses, settlements, carryovers, trip.base_currency, participants, allParticipants, trip.settlement_snapshot])
 
   // "Did you pay?" says when what is suggested has changed since the pay button was tapped, as on Settle up (not once frozen).
   const suggestedNowMinor = isFrozen
@@ -205,8 +209,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }
 
   // Balances brought over from another trip move the figures: drawn without them they are wrong, and "Settle up" can vanish under a finger.
-  const loaded = loadView(expensesQuery, carried.query)
-  if (loaded === 'loading') {
+  const loaded = loadView(expensesQuery)
+  if (loaded === 'loading' || (loaded === 'ready' && !figures.known && figures.pending)) {
     return (
       <div className="space-y-6">
         <Skeleton variant="card" height={220} />
@@ -218,8 +222,58 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }
 
   if (loaded === 'failed') {
-    return <ExpenseFetchErrorState label="expenses" onRetry={() => { void refetch(); void carried.query.refetch() }} />
+    return <ExpenseFetchErrorState label="expenses" onRetry={() => { void refetch(); if (!figures.known) figures.retry() }} />
   }
+
+  // Each payment waiting for "Confirm received": confirming is safe with or without the figures; what it would mean is said only with them.
+  const toConfirmCards =
+      user && toConfirm.length > 0
+        ? [
+            ...lookAlikes.map((g, i) => (
+              <div key={g.key} className="inset-line px-[16px] py-2">
+                <LookAlikeCard
+                  tripId={trip.id}
+                  group={g}
+                  payerName={nameOf(g.from)}
+                  receiverName={nameOf(g.to)}
+                  primary={i === 0}
+                  canDispute={disputeSupported(settlements)}
+                  onSomeOfThem={() => setSettleUpOpen(true)}
+                />
+              </div>
+            )),
+            ...alone.map((s, i) => (
+              <div key={s.id} className="inset-line px-[16px] py-2">
+                <PaymentToConfirmCard
+                  tripId={trip.id}
+                  settlement={s}
+                  payerName={nameOf(s.from_user_id)}
+                  receiverName={nameOf(s.to_user_id)}
+                  baseCurrency={trip.base_currency}
+                  primary={i === 0 && lookAlikes.length === 0}
+                  canDispute={disputeSupported(settlements)}
+                  words={
+                    inputsSettled && figures.known
+                      ? receiverWords({
+                          expenses,
+                          settlements,
+                          carryovers,
+                          participantIds: participants.map((p) => p.user_id),
+                          baseCurrency: trip.base_currency,
+                          frozen: isFrozen,
+                          me: user.id,
+                          payment: s,
+                          sender: nameOf(s.from_user_id),
+                          expectedNothing: mismatches.get(s.id) === 0,
+                          canDispute: disputeSupported(settlements),
+                        })
+                      : null
+                  }
+                />
+              </div>
+            )),
+          ]
+        : null
 
   return (
     <div ref={holdFocus} className="space-y-4">
@@ -228,87 +282,46 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
       <KeptExpensesRow trip={trip} />
 
-      <MoneyPositionHeader
-        expenses={expenses}
-        settlements={settlements}
-        carryovers={carryovers}
-        participants={participants}
-        allParticipants={allParticipants}
-        currentUserId={user?.id}
-        baseCurrency={trip.base_currency}
-        frozen={isFrozen}
-        inputsSettled={inputsSettled}
-        settleIsSecondary={toConfirm.length > 0 || asking}
-        frozenReader={readerOf({
-          frozenBy: trip.settlement_snapshot_by,
-          viewerId: user?.id,
-          canManage: canManageTrip,
-          organiserIds: participants.filter((p) => p.role === 'organizer').map((p) => p.user_id),
-          nameOf: (id) => shortNames[id],
-        })}
-        confirm={
-          user && toConfirm.length > 0
-            ? [
-                ...lookAlikes.map((g, i) => (
-                  <div key={g.key} className="inset-line px-[16px] py-2">
-                    <LookAlikeCard
-                      tripId={trip.id}
-                      group={g}
-                      payerName={nameOf(g.from)}
-                      receiverName={nameOf(g.to)}
-                      primary={i === 0}
-                      canDispute={disputeSupported(settlements)}
-                      onSomeOfThem={() => setSettleUpOpen(true)}
-                    />
-                  </div>
-                )),
-                ...alone.map((s, i) => (
-                  <div key={s.id} className="inset-line px-[16px] py-2">
-                    <PaymentToConfirmCard
-                      tripId={trip.id}
-                      settlement={s}
-                      payerName={nameOf(s.from_user_id)}
-                      receiverName={nameOf(s.to_user_id)}
-                      baseCurrency={trip.base_currency}
-                      primary={i === 0 && lookAlikes.length === 0}
-                      canDispute={disputeSupported(settlements)}
-                      words={
-                        inputsSettled
-                          ? receiverWords({
-                              expenses,
-                              settlements,
-                              carryovers,
-                              participantIds: participants.map((p) => p.user_id),
-                              baseCurrency: trip.base_currency,
-                              frozen: isFrozen,
-                              me: user.id,
-                              payment: s,
-                              sender: nameOf(s.from_user_id),
-                              expectedNothing: mismatches.get(s.id) === 0,
-                              canDispute: disputeSupported(settlements),
-                            })
-                          : null
-                      }
-                    />
-                  </div>
-                )),
-              ]
-            : null
-        }
-        tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
-        saving={savingPayment}
-        onRecordPayment={moneyLocked || settleUnavailable(trip.base_currency) ? null : () => setRecordOpen(true)}
-        onSettleUp={() => {
-          setFocusDuplicates(false)
-          setSettleUpOpen(true)
-        }}
-        onSeeDuplicates={() => {
-          setFocusDuplicates(true)
-          setSettleUpOpen(true)
-        }}
-        onSeeMyBreakdown={() => setMySpendingOpen(true)}
-        onOpenExpense={read}
-      />
+      {figures.known ? (
+        <MoneyPositionHeader
+          expenses={expenses}
+          settlements={settlements}
+          carryovers={carryovers}
+          participants={participants}
+          allParticipants={allParticipants}
+          currentUserId={user?.id}
+          baseCurrency={trip.base_currency}
+          frozen={isFrozen}
+          inputsSettled={inputsSettled}
+          settleIsSecondary={toConfirm.length > 0 || asking}
+          frozenReader={readerOf({
+            frozenBy: trip.settlement_snapshot_by,
+            viewerId: user?.id,
+            canManage: canManageTrip,
+            organiserIds: participants.filter((p) => p.role === 'organizer').map((p) => p.user_id),
+            nameOf: (id) => shortNames[id],
+          })}
+          confirm={toConfirmCards}
+          tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
+          saving={savingPayment}
+          onRecordPayment={moneyLocked || settleUnavailable(trip.base_currency) ? null : () => setRecordOpen(true)}
+          onSettleUp={() => {
+            setFocusDuplicates(false)
+            setSettleUpOpen(true)
+          }}
+          onSeeDuplicates={() => {
+            setFocusDuplicates(true)
+            setSettleUpOpen(true)
+          }}
+          onSeeMyBreakdown={() => setMySpendingOpen(true)}
+          onOpenExpense={read}
+        />
+      ) : (
+        <Card noPadding>
+          {toConfirmCards}
+          <MoneyUnread carriedFailed={figures.carriedFailed} onRetry={figures.retry} />
+        </Card>
+      )}
 
       {opening && (
         <p role="status" className="fixed inset-x-0 bottom-24 z-30 mx-auto w-fit rounded-badge bg-[var(--surface-sheet)] px-4 py-2 text-meta text-[var(--text-secondary)] shadow-float">

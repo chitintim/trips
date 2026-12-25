@@ -5,10 +5,10 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../components/ui/Toast', async (orig) => ({ ...(await orig<object>()), useToast: () => ({ showToast: vi.fn() }) }))
 vi.mock('../../../lib/reportError', () => ({ reportError: vi.fn() }))
-const money = vi.hoisted(() => ({ data: undefined as unknown, people: [] as unknown[] }))
+const money = vi.hoisted(() => ({ data: { expenses: [], settlements: [] } as unknown, people: [] as unknown[], carried: [] as unknown[] | undefined }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: money.data }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
-  useSettlementCarryovers: () => ({ data: [] }),
+  useSettlementCarryovers: () => ({ data: money.carried, isError: money.carried === undefined }),
   useSettlements: () => ({ data: (money.data as { settlements?: unknown[] } | undefined)?.settlements ?? [] }),
 }))
 vi.mock('../../../lib/queries/useTrip', () => ({
@@ -26,7 +26,8 @@ import { LeaveTripSheet } from './LeaveTripSheet'
 afterEach(() => {
   cleanup()
   resetSupabaseMock()
-  money.data = undefined
+  money.data = { expenses: [], settlements: [] }
+  money.carried = []
   money.people = []
 })
 
@@ -42,6 +43,35 @@ describe('ArchiveTripSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(calls('set_trip_archived')).toEqual([{ p_trip_id: 't1', p_archived: true }])
+  })
+})
+
+// review 171 M1, S2 and S3: the sentences about money wait for all of it, and name whose payment is waiting
+describe('LeaveTripSheet and the money', () => {
+  const who = (id: string, name: string) => ({ user_id: id, active: true, role: 'participant', user: { full_name: name } })
+  const props = { tripId: 't1', tripName: 'Ski', userId: 'me', baseCurrency: 'GBP', participants: [who('me', 'Ada Person'), who('pat', 'Pat Person')] as never, onLeft: vi.fn() }
+  const blocked = { can_leave: false, blockers: [{ code: 'balance', net_minor: -5000, currency: 'GBP' }] }
+  const open = () => renderWithProviders(<LeaveTripSheet {...props} onClose={vi.fn()} />)
+
+  it('with the carried balances unreadable: no amount and no "Settle up", and it says so with "Try again"', async () => {
+    money.people = props.participants as never
+    money.carried = undefined
+    answer({ trip_leave_check: blocked })
+    open()
+    expect(await screen.findByText("Couldn't load the balances from other trips")).toBeTruthy()
+    expect(document.body.textContent).not.toContain('£')
+    expect(screen.queryByRole('button', { name: 'Settle up' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('a held payer’s line names the reader’s own payment and its amount', async () => {
+    const row = (id: string, from: string, to: string, amount: number, status: string) => ({ id, from_user_id: from, to_user_id: to, amount, currency: 'GBP', status, created_at: '2027-02-01T00:00:00Z', receipt_disputed_at: null })
+    money.people = props.participants as never
+    money.data = { expenses: [{ id: 'e', paid_by: 'pat', amount: 200, currency: 'GBP', status: 'confirmed', claims: [], line_items: [], splits: [{ user_id: 'me', amount: 100 }, { user_id: 'pat', amount: 100 }] }], settlements: [row('w', 'me', 'pat', 150, 'marked_paid'), row('l', 'pat', 'me', 50, 'suggested')] }
+    const line = { can_leave: false, blockers: [{ code: 'open_payment', direction: 'receive', status: 'suggested', other_name: 'Pat Person', amount: 50, currency: 'GBP' }] }
+    answer({ trip_leave_check: line })
+    open()
+    expect(await screen.findByText(/once they've confirmed the £150\.00 you sent them/)).toBeTruthy()
   })
 })
 

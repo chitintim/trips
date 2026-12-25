@@ -26,6 +26,8 @@ export interface ActionCardViewProps {
   onDidNot?: () => void
   /** A question that must be answered before anything is written: it takes the place of the buttons and the status lines. */
   question?: ReactNode
+  /** While it cannot be told whether the thing may be offered: the wait (or the failed read), and no button to run it. */
+  checking?: ReactNode
   /** The trip is read-only: say why, and offer no button (the database refuses Confirm, Not now and Undo alike). */
   readOnlyReason?: string
   /** Only the newest open card in the sheet has a filled button; older ones are outlined. */
@@ -59,8 +61,9 @@ const WARN = 'mt-2 rounded-control bg-[var(--surface-warn-soft)] px-3 py-2 text-
  */
 export function ActionCardView(props: ActionCardViewProps) {
   // while a question shows, the card draws its facts and the question only
-  const p = props.question && !props.readOnlyReason ? { ...props, phase: 'asking' as const } : props
-  const live = p.phase === 'proposed' || p.phase === 'running' || p.phase === 'stale' || p.phase === 'blocked' || p.phase === 'actions_off'
+  const open = props.phase === 'proposed' || props.phase === 'stale' || props.phase === 'blocked'
+  const p = props.question && !props.readOnlyReason ? { ...props, phase: 'asking' as const } : props.checking && open && !props.readOnlyReason ? { ...props, phase: 'checking' as const } : props
+  const live = p.phase === 'proposed' || p.phase === 'running' || p.phase === 'stale' || p.phase === 'blocked' || p.phase === 'actions_off' || p.phase === 'checking'
   const canConfirm = (p.phase === 'proposed' || p.phase === 'blocked') && !p.invalid
   const review = p.tier === 'review'
   const titleIsHeading = review && p.view.titleSaysIt
@@ -138,6 +141,7 @@ export function ActionCardView(props: ActionCardViewProps) {
       )}
 
       {p.phase === 'asking' && <div className="mt-3">{p.question}</div>}
+      {p.phase === 'checking' && <div className="mt-2">{p.checking}</div>}
       {live && p.readOnlyReason && (
         <p role="status" className="mt-2 text-body text-[var(--text-secondary)]">
           {p.readOnlyReason}
@@ -199,7 +203,7 @@ export function ActionCardView(props: ActionCardViewProps) {
           <Button size="md" variant="secondary" disabled={p.phase === 'running'} onClick={p.onDismiss}>
             Not now
           </Button>
-          {p.phase !== 'actions_off' && (
+          {p.phase !== 'actions_off' && p.phase !== 'checking' && (
             <Button size="md" variant={(p.primary ?? true) ? 'primary' : 'secondary'} disabled={!canConfirm} isLoading={p.phase === 'running'} onClick={p.onConfirm}>
               {p.view.confirmLabel}
             </Button>

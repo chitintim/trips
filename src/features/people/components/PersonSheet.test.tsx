@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 const give = vi.fn(async () => undefined)
 const contacts = { joined: true, unplaced: [] as string[] }
+const money = { carriedRead: true }
 const askedFor: Array<string | undefined> = []
 vi.mock('../../../lib/queries/useTripContacts', () => ({
   useTripEmails: (id?: string) => {
@@ -19,12 +20,12 @@ vi.mock('../../../lib/queries/useTodos', () => ({
 }))
 vi.mock('../../../lib/queries/useSetReplyFor', () => ({ useSetReplyFor: () => ({ available: false, setReply: vi.fn() }) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: { expenses: [], settlements: [] } }) }))
-vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlementCarryovers: () => ({ data: [] }), useSettlements: () => ({ data: [] }) }))
+vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlementCarryovers: () => ({ data: money.carriedRead ? [] : undefined, isLoading: !money.carriedRead }), useSettlements: () => ({ data: [] }) }))
 vi.mock('../../../lib/queries/useConfirmations', () => ({
   useSetParticipantActive: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSetParticipantRole: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
-vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: { name: 'Niseko', confirmation_enabled: true } }), useCurrentUserRow: () => ({ data: null }), useParticipants: () => ({ data: [] }), useAllParticipants: () => ({ data: [] }) }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: { name: 'Niseko', confirmation_enabled: true, base_currency: 'GBP' } }), useCurrentUserRow: () => ({ data: null }), useParticipants: () => ({ data: [] }), useAllParticipants: () => ({ data: [] }) }))
 vi.mock('../lib/useTripInvitations', () => ({ useTripInvitations: () => ({ data: [], isFetching: false, refetch: async () => ({ data: [] }) }) }))
 
 import { renderWithProviders } from '../../../test/renderWithProviders'
@@ -45,6 +46,7 @@ beforeEach(() => {
   contacts.joined = true
   contacts.unplaced = []
   askedFor.length = 0
+  money.carriedRead = true
 })
 
 describe('PersonSheet', () => {
@@ -86,5 +88,12 @@ describe('PersonSheet', () => {
     rerender(view())
     expect(screen.getByText('Gina has their place.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Give them a place' })).toBeNull()
+  })
+
+  it('the removal check waits for the carried balances: never "no balance" without them', () => {
+    money.carriedRead = false
+    renderWithProviders(view())
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from trip' }))
+    expect(document.body.textContent).toContain('Checking the balance')
   })
 })

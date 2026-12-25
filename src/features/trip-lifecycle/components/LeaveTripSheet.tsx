@@ -2,9 +2,9 @@ import { useNavigate } from 'react-router-dom'
 import { Banner, Button, Icon, Modal, Row, Skeleton, useToast } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlements } from '../../../lib/queries/useSettlements'
-import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
-import { useAllParticipants, useTrip, type ParticipantWithUser } from '../../../lib/queries/useTrip'
+import { useMoneyRead } from '../../../lib/queries/useHeld'
+import { MoneyUnread } from '../../expenses/components/MoneyUnread'
+import { useAllParticipants, type ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { loadView } from '../../../lib/queries/loadView'
 import { useSettleRows } from '../../people/lib/useSettleRows'
 import { heldPayers, positions } from '../../../lib/money/position'
@@ -41,27 +41,23 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   const navigate = useNavigate()
   const check = useLeaveCheck(tripId, true)
   const leave = useLeaveTrip(tripId)
-  const { data: money, isLoading: moneyLoading } = useExpenses(tripId)
-  const carried = useCarriedBalances(tripId)
-  const { carryovers } = carried
-  const { isLoading: paymentsLoading } = useSettlements(tripId)
-  const { data: trip } = useTrip(tripId)
+  const { data: money } = useExpenses(tripId)
+  // Who is held, and every amount, is told only once all of the money has been read: unknown is not "no" (review 171 M1).
+  const read = useMoneyRead(tripId)
+  const unread = !read.known && !read.pending
   // Somebody who has left is still on the old expenses, and is named.
   const { data: everyone, isLoading: peopleLoading } = useAllParticipants(tripId)
   const rows = useSettleRows(tripId)
 
   // Who is asked for nothing until a payment has been answered (`heldPayers`): their sentences say that instead of what they owe.
   const settlements = money?.settlements ?? []
-  // no sentence about who owes what is worked out without the carried balances
-  const heldIds = money && carried.known
-    ? heldPayers({ expenses: money.expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen: trip?.settlement_snapshot != null })
-    : new Set<string>()
+  const heldIds = read.known ? heldPayers(read.input) : new Set<string>()
   const held = { ids: heldIds, disputed: heldIsDisputed(settlements, userId), disputedIds: new Set([...heldIds].filter((id) => heldIsDisputed(settlements, id))), sentByMe: sentBy(settlements, userId, baseCurrency) }
 
   // Everyone's balance, only to name who to pay; whether the person may leave is the database's answer.
   let balances: PersonBalance[] | null = null
-  if (money && carried.known) {
-    const stands = positions({ expenses: money.expenses, settlements: money.settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen: trip?.settlement_snapshot != null })
+  if (read.known) {
+    const stands = positions(read.input)
     balances = [...stands].map(([id, netBalanceMinor]) => ({
       userId: id,
       netBalanceMinor,
@@ -81,9 +77,11 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   }
 
   // Settle up's rows say which person each listed payment is from: nothing is said about them until they are read.
-  const reading = rows === null && (moneyLoading || carried.pending || paymentsLoading || peopleLoading)
-  const blockers = !reading && check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId, rows ?? [], held) : []
-  const next = blockers.length > 0 ? nextStep(tripId, check.data!.blockers, heldIds.has(userId)) : null
+  const reading = (!read.known && read.pending) || (rows === null && peopleLoading)
+  // without the money, only what is in the way for another reason is said, and nothing about paying
+  const inTheWay = (check.data?.blockers ?? []).filter((b) => !unread || (b.code !== 'balance' && b.code !== 'open_payment'))
+  const blockers = !reading && check.data && !check.data.can_leave ? blockerSentences(inTheWay, balances, userId, rows ?? [], held) : []
+  const next = blockers.length > 0 ? nextStep(tripId, inTheWay, heldIds.has(userId)) : null
   const go = (to: string) => {
     onClose()
     navigate(to)
@@ -119,6 +117,7 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
             {friendlyMessage(check.error)}
           </Banner>
         )}
+        {unread && check.data && !check.data.can_leave && inTheWay.length < check.data.blockers.length && <MoneyUnread carriedFailed={read.carriedFailed} onRetry={read.retry} />}
         {blockers.length > 0 && (
           <div role="alert" className="space-y-2">
             <p className="text-body font-semibold text-[var(--text-primary)]">You can’t leave {tripName} yet.</p>

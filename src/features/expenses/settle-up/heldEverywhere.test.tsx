@@ -8,10 +8,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import held from '../../../../supabase/functions/_shared/money/heldCases.json'
 
-const state = vi.hoisted(() => ({ me: '', expenses: [] as unknown[], settlements: [] as unknown[] }))
+const state = vi.hoisted(() => ({ me: '', expenses: [] as unknown[], settlements: [] as unknown[], frozen: false }))
 const people = ['sam', 'olivia'].map((id) => ({ user_id: id, role: id === 'olivia' ? 'organizer' : 'participant', active: true, confirmation_status: 'confirmed', user: { full_name: `${id} Person` } }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: state.me } }) }))
-vi.mock('../../../lib/queries/useTrip', () => ({ useParticipants: () => ({ data: people }), useAllParticipants: () => ({ data: people }) }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: { id: 't', base_currency: 'GBP', settlement_snapshot: state.frozen ? {} : null } }), useParticipants: () => ({ data: people }), useAllParticipants: () => ({ data: people }) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: { expenses: state.expenses } }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlements: () => ({ data: state.settlements }), useSettlementCarryovers: () => ({ data: [] }) }))
 
@@ -19,7 +19,7 @@ import { heldPayers } from './heldPayments'
 import { carryableDebts } from '../../../lib/money/position'
 import { carryOffers } from './carryOffers'
 import { usePayees } from '../../today/lib/usePayees'
-import { useHeld } from '../../today/lib/useHeld'
+import { useHeld } from '../../../lib/queries/useHeld'
 import { moneyForTodos } from '../../../lib/queries/useTodos'
 import { computeInfo, computeTodos } from '../../../lib/todos/computeTodos'
 import { positions } from '../../../lib/money/position'
@@ -67,8 +67,10 @@ describe.each(held.cases)('$name', (c) => {
   it('Today: who "You owe" goes to, and whether it offers Settle up', () => {
     const owed = -positions({ expenses, settlements: rows, participantIds: ids, baseCurrency: 'GBP' }).get(c.payer)! / 100
     for (const frozen of [true, false]) {
+      state.frozen = frozen
       expect(renderHook(() => usePayees(trip(frozen), owed)).result.current).toEqual(isHeld ? [] : [c.receiver])
-      expect(renderHook(() => useHeld(trip(frozen))).result.current).toBe(isHeld)
+      state.frozen = frozen
+      expect(renderHook(() => useHeld('t', c.payer)).result.current).toMatchObject({ known: true, held: isHeld })
     }
   })
 

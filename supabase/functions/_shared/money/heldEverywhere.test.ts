@@ -94,9 +94,10 @@ for (const [when, at] of [['before', '2026-08-01T00:00:00Z'], ['after', '2026-08
 Deno.test('the to-do line does not invite paying while the payment looks recorded twice', () => {
   const at = '2027-03-10T00:00:00Z'
   const row = (id: string) => ({ id, from_user_id: 'ben', to_user_id: 'anna', amount: 30, currency: 'GBP', status: 'marked_paid', created_at: at, receipt_disputed_at: null })
-  assertEquals(payOnHold([row('a'), row('b')] as Any, 'ben', 'GBP', ['anna']), 2)
-  assertEquals(payOnHold([row('a')] as Any, 'ben', 'GBP', ['anna']), 0)
-  assertEquals(payOnHold([row('a'), row('b')] as Any, 'cat', 'GBP', ['dee']), 0)
-  assertEquals(payOnHold([row('a'), row('b')] as Any, 'cat', 'GBP', ['anna']), 2)
+  assertEquals(payOnHold([row('a'), row('b')] as Any, 'ben', 'GBP'), 2)
+  assertEquals(payOnHold([row('a')] as Any, 'ben', 'GBP'), 0)
+  // only the payer's own: not the person it was sent to, nor somebody else who owes them (review 171 M2)
+  assertEquals(payOnHold([row('a'), row('b')] as Any, 'anna', 'GBP'), 0)
+  assertEquals(payOnHold([row('a'), row('b')] as Any, 'cat', 'GBP'), 0)
   assertEquals(settleUpInfoText('£70.00', undefined, 2), 'You owe £70.00. Two payments look the same, so hold off paying until that\'s sorted out.')
 })

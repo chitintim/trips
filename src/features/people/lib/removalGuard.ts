@@ -18,21 +18,30 @@ export interface RemovalGuardInput {
   frozen?: boolean
 }
 
-export interface RemovalGuardResult {
-  /** True while the data needed to decide has not loaded: removal must stay blocked. */
-  loading: boolean
+interface RemovalGuardAnswer {
   /** Where they stand, waiting payments counted (lib/money/position), in base-currency minor units (positive = owed money): the figure to show. Null while loading. */
   netBalanceMinor: number | null
   hasBalance: boolean
   hasOpenSettlement: boolean
-  /** They owe only because of money not yet confirmed (`heldPayers`): still not settled, and nothing for them to pay. */
-  held?: boolean
-  /** Held, and they have answered that none of it arrived. */
-  heldDisputed?: boolean
   /** They paid or are split on expenses with no FX rate, so their balance is unknown. */
   hasUnconvertedExpenses: boolean
   blocked: boolean
 }
+
+export type RemovalGuardResult = RemovalGuardAnswer &
+  (
+    | {
+        /** True while the data needed to decide has not loaded: removal must stay blocked. There is no `held` to read: it is not known. */
+        loading: true
+      }
+    | {
+        loading: false
+        /** They owe only because of money not yet confirmed (`heldPayers`): still not settled, and nothing for them to pay. */
+        held: boolean
+        /** Held, and they have answered that none of it arrived. */
+        heldDisputed: boolean
+      }
+  )
 
 /**
  * Whether removing (deactivating) a participant would make money disappear.

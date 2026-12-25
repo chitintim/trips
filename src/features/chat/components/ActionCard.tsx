@@ -11,6 +11,8 @@ import { DuplicatePaymentQuestion } from '../../expenses/settle-up/DuplicatePaym
 import type { ChatActionEnvelope } from '../lib/payload'
 import { ActionCardView } from './ActionCardView'
 import { personName } from '../actions/common'
+import { Skeleton } from '../../../components/ui'
+import { MoneyUnread } from '../../expenses/components/MoneyUnread'
 import { NOT_ON_RECORD } from '../actions/recordPayment'
 import { PAYMENT_CHECK_FAILED } from '../../expenses/settle-up/recordPaymentLogic'
 
@@ -96,6 +98,8 @@ export function ActionCard({ action, live, runtime, primary = true }: { action: 
   const stale = staleNow ?? liveStale
 
   if (!mod || !live) return null
+  const unread = live.moneyUnread
+  const checking = !invalid && mod.waits?.(action, live) ? (unread ? <MoneyUnread carriedFailed={unread.carriedFailed} onRetry={unread.retry} /> : <Skeleton variant="text" lines={1} />) : undefined
   const nowMs = Date.now()
   const phase = cardPhase(action, { running, stale, blocked, actionsOff: offHere || runtime.actionsOff === true }, nowMs)
   if (action.requires === 'link') return null
@@ -279,6 +283,7 @@ export function ActionCard({ action, live, runtime, primary = true }: { action: 
       onAskAgain={runtime.askAgain ? () => runtime.askAgain?.(view.line) : undefined}
       readOnlyReason={live.archived ? ARCHIVED_REFUSAL : undefined}
       question={question}
+      checking={checking}
     />
   )
 }

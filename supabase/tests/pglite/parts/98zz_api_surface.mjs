@@ -347,7 +347,7 @@
   eq('a removed organiser is no longer an organiser', (await isp(TA, 1)).o, false)
   await owner(`update trip_participants set active=true where trip_id=$1 and user_id=$2`, [TA, U(1)])
   // visibility of other people's profiles (users policy -> shares_trip_with)
-  const seen = async u => (await rows(u, `select id::text i from users where id = any ($1::uuid[]) order by 1`, [[U(2), U(3), U(201), U(9)]])).map(r => r.i)
+  const seen = async u => (await rows(u, `select id::text i from users where id = any ($1::uuid[]) order by id::text collate "C"`, [[U(2), U(3), U(201), U(9)]])).map(r => r.i)
   eq('a member sees the people they share a trip with, INCLUDING someone removed since (their name stays in the money history), not strangers', await seen(2), [U(2), U(3), U(201)].sort())
   eq('a removed person sees only themselves', await seen(201), [U(201)])
   eq('a stranger (shares no trip) does not see the removed person either', (await seen(9)).includes(U(201)), false)

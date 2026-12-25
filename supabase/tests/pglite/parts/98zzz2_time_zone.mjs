@@ -87,7 +87,7 @@
   await fails('signed out (no JWT) -> not signed in', null, `select set_my_time_zone('Asia/Tokyo') j`, [], { code: '42501', hint: 'not_signed_in' })
   await fails('a signed-in person with no profile row -> no_profile', 9490, `select set_my_time_zone('Asia/Tokyo') j`, [], { code: '42501', hint: 'no_profile' })
   { const x = await SET(9401, 'Asia/Hong_Kong'); eq('sets the caller\'s own zone and returns it', [x.e?.message, x.r?.j], [undefined, 'Asia/Hong_Kong']) }
-  eq('only the caller\'s row changed', await qah(`select id::text, time_zone from users where id = any($1::uuid[]) order by id`, [[UA, UB]]), [{ id: UA, time_zone: 'Asia/Hong_Kong' }, { id: UB, time_zone: null }])
+  eq('only the caller\'s row changed', await qah(`select id::text, time_zone from users where id = any($1::uuid[]) order by id::text collate "C"`, [[UA, UB]]), [{ id: UA, time_zone: 'Asia/Hong_Kong' }, { id: UB, time_zone: null }])
   { const x = await SET(9401, '  Asia/Tokyo  '); eq('surrounding spaces are trimmed', x.r?.j, 'Asia/Tokyo') }
   for (const z of ['Mars/Olympus', 'posix/Asia/Tokyo', 'EST5EDT', 'x'.repeat(100)]) await fails(`refuses ${z.slice(0, 20)} with its hint and a plain message`, 9401, `select set_my_time_zone($1) j`, [z], { code: '22023', hint: 'bad_time_zone', msg: 'That time zone is not one we know' })
   eq('a refused name left the stored zone alone', (await q1h(`select time_zone from users where id=$1`, [UA])).time_zone, 'Asia/Tokyo')

@@ -25,7 +25,7 @@ const setLive = (eid, sql, p = []) => db.query(`update expenses set ${sql} where
 
 // ---- 1. structure ----------------------------------------------------------------------------------------------------------------------
 {
-  const cols = (await qa(`select table_name||'.'||column_name c, is_nullable n, data_type d, column_default df from information_schema.columns where table_schema='public' and ((table_name='expenses' and column_name in ('claim_deadline','claims_sent_at','claims_closed_at')) or (table_name='trips' and column_name='receipt_notices_enabled')) order by 1`))
+  const cols = (await qa(`select table_name||'.'||column_name c, is_nullable n, data_type d, column_default df from information_schema.columns where table_schema='public' and ((table_name='expenses' and column_name in ('claim_deadline','claims_sent_at','claims_closed_at')) or (table_name='trips' and column_name='receipt_notices_enabled')) order by (table_name||'.'||column_name) collate "C"`))
   eq('new columns', cols.map(c => [c.c, c.n, c.d]), [['expenses.claim_deadline', 'YES', 'timestamp with time zone'], ['expenses.claims_sent_at', 'YES', 'timestamp with time zone'], ['expenses.claims_closed_at', 'YES', 'timestamp with time zone'], ['trips.receipt_notices_enabled', 'NO', 'boolean']].sort((a, b) => a[0] < b[0] ? -1 : 1))
   eq('receipt_notices_enabled default true', (await q1(`select receipt_notices_enabled r from trips where id=$1`, [T])).r, true)
   eq('RLS on the three new tables', (await qa(`select relname, relrowsecurity r from pg_class where relname in ('expense_claim_responses','receipt_claim_tokens','receipt_claim_rate_limits') order by 1`)).map(r => r.r), [true, true, true])

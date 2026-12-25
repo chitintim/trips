@@ -68,10 +68,10 @@
   await db.query(`update rate_limit_config set capacity = 10 where feature = 'ingest'`)
 
   // ---- seeds and structure
-  eq('seed: rate_limit_config = the values the functions used until now', await qa(`select feature, capacity, refill_per_day r, bucket from rate_limit_config order by feature`),
+  eq('seed: rate_limit_config = the values the functions used until now', await qa(`select feature, capacity, refill_per_day r, bucket from rate_limit_config order by feature collate "C"`),
     [['ingest', 10, 10, null], ['nudge_draft', 20, 20, null], ['parse_receipt', 20, 20, null], ['payment_notice', 60, 60, null], ['receipt_notice', 60, 60, null], ['reorganize', 5, 5, null], ['trip_chat', 30, 30, null], ['trip_chat_org', 40, 40, 'trip_chat']]
       .map(([feature, capacity, r, bucket]) => ({ feature, capacity, r, bucket })))
-  eq('seed: ai_budget_config = the plan caps', await qa(`select scope, daily_usd::float d, monthly_usd::float m from ai_budget_config order by scope`),
+  eq('seed: ai_budget_config = the plan caps', await qa(`select scope, daily_usd::float d, monthly_usd::float m from ai_budget_config order by scope collate "C"`),
     [['feature:ingest', 0.5, null], ['feature:nudge_draft', 0.2, null], ['feature:parse_receipt', 1, null], ['feature:reorganize', 1, null], ['site', 15, 150], ['user:organizer', 3, null], ['user:participant', 1.5, null]].map(([scope, d, m]) => ({ scope, d, m })))
   eq('structure: RLS on, NO policy, no client privilege on the three tables; the service role has it', await qa(`select relname, relrowsecurity rls, (select count(*)::int from pg_policies p where p.tablename=c.relname) pol, has_table_privilege('anon', c.oid,'SELECT') a, has_table_privilege('authenticated', c.oid,'SELECT') s,
       has_table_privilege('authenticated', c.oid,'UPDATE') u, has_table_privilege('service_role', c.oid,'SELECT') sv from pg_class c where relnamespace='public'::regnamespace and relname in ('rate_limit_config','ai_budget_config','ai_budget_reservations') order by 1`),

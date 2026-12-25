@@ -76,7 +76,7 @@
   const arrival = (o = {}) => ({ direction: 'arrival', leg: 'main', date: '2026-12-08', time: '10:00', ...o })
   const departure = (o = {}) => ({ direction: 'departure', leg: 'main', date: '2026-12-13', time: '01:55', ...o })
   const extra = (o = {}) => ({ direction: 'arrival', leg: 'extra', title: 'Flight to Tokyo', date: '2026-12-04', ...o })
-  const rowsOf = (u, trip = TR) => qa(`select id, title, category::text cat, event_date::text d, start_time::text t, all_day, participant_ids::text[] p, created_by::text cb, metadata from trip_timeline_events where trip_id=$1 and participant_ids = ARRAY[$2::uuid] and metadata->>'travel_details'='true' order by event_date, title`, [trip, U(u)])
+  const rowsOf = (u, trip = TR) => qa(`select id, title, category::text cat, event_date::text d, start_time::text t, all_day, participant_ids::text[] p, created_by::text cb, metadata from trip_timeline_events where trip_id=$1 and participant_ids = ARRAY[$2::uuid] and metadata->>'travel_details'='true' order by event_date, title collate "C"`, [trip, U(u)])
   const hint = x => x.e?.hint
   const sk = o => Object.fromEntries(Object.entries(o).sort())   // jsonb returns keys in its own order
   const MSG = {

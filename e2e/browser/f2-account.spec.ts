@@ -219,13 +219,18 @@ test.describe('signing up from a trip link', () => {
       if (path.endsWith('/functions/v1/invite-signup') && r.postDataJSON().action === 'signup') sent.push(r.postDataJSON())
       if (/\/auth\/v1\/(resend|otp)$/.test(path)) direct.push(path)
     })
-    await page.clock.install()
     await page.goto('/signup?code=LINKCODE1')
     await page.getByRole('textbox', { name: 'Email' }).fill('olive@example.test')
     await page.getByRole('textbox', { name: 'First name' }).fill('Typed')
     await page.getByRole('textbox', { name: 'Last name' }).fill('Name')
     await page.getByRole('button', { name: 'Send my code' }).click()
+    // The request first: if this ever fails again it says whether the tap or the drawing of the answer was lost.
+    await expect.poll(() => sent.length).toBe(1)
     await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    // The clock is taken over only now, for the minute's wait: everything before runs on the browser's own timers (see support/clock.ts for
+    // what the stand-in timers cost on WebKit). The second already being counted is a real one; the ones after it are the stand-in's.
+    await page.clock.install()
+    await expect(page.getByRole('button', { name: /Send the code again \(5\ds\)/ })).toBeVisible()
     for (let i = 0; i < 61; i++) await page.clock.fastForward(1_000)
     await page.getByRole('button', { name: 'Send the code again', exact: true }).click()
     await expect(page.getByText('We’ve sent you a new code.')).toBeVisible()

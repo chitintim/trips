@@ -58,7 +58,7 @@ const STAYED_MS = 10_000
 
 let leftAt: number | null = null
 const beingLeft = (): boolean => leftAt !== null && Date.now() - leftAt < STAYED_MS
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   // Safari on a phone has no `beforeunload`; `pagehide` is the one every browser sends.
   const leaving = () => {
     leftAt = Date.now()

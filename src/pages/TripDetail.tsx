@@ -487,6 +487,7 @@ function TripDetailScreen() {
   }
 
   useEffect(() => {
+    if (pendingOpen?.kind !== 'payment') waitingOnMoney.current = 'no'
     if (!pendingOpen || !trip) return
     let plan: DeepLinkPlan
     if (pendingOpen.kind === 'payment') {

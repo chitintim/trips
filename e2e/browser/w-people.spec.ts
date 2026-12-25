@@ -197,7 +197,7 @@ test('replies and places: the switch first, and fewer places than people going i
   await expect(d.getByRole('switch', { name: "Ask people if they're coming" })).toBeVisible()
   await expect(d.getByLabel(/^Rough cost/)).toHaveCount(0)
   await d.getByLabel('Places (optional)').fill('2')
-  await expect(d.getByText('3 people are already going. Nobody is removed, but nobody new can join.')).toBeVisible()
+  await expect(d.getByText('3 people are already going. Nobody is removed, but anyone new goes on the waitlist.')).toBeVisible()
   // Another organiser sets the reply-by date meanwhile: it is shown, and saving does not put the old one back.
   trip(mock).confirmation_deadline = '2027-03-04T23:59:59.999Z'
   await page.evaluate(() => {
@@ -219,7 +219,7 @@ test('with replies off the invite sheet says so and offers to ask', async ({ pag
   await page.getByRole('button', { name: /^Invite someone/ }).click()
   await expect(sheet(page).getByText("Anyone with this link can join the trip. You aren't asking if people are coming.")).toBeVisible()
   await expect(sheet(page).getByText(/say if they/)).toHaveCount(0)
-  await sheet(page).getByRole('button', { name: 'Ask them' }).click()
+  await sheet(page).getByRole('button', { name: "Ask if they're coming" }).click()
   await expect(page.getByRole('dialog', { name: 'Replies and places' })).toBeVisible()
 })
 

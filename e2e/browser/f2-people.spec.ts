@@ -125,7 +125,7 @@ test('the box that makes a trip public says what that shows', async ({ page, moc
   await named(page, 'Trip menu').getByRole('button', { name: 'Edit trip' }).click()
   const edit = named(page, 'Edit trip')
   await expect(edit.getByRole('checkbox', { name: /^Make this trip publicly visible/ })).toBeVisible()
-  await expect(edit.getByText('Other accounts see only its name, place, dates and how many are going. They can’t open it or join from it.')).toBeVisible()
+  await expect(edit.getByText('Other people with an account see only its name, place, dates and how many are going. They can’t open it or join from it.')).toBeVisible()
   await expect(edit.getByText(/ask to join/)).toHaveCount(0)
 })
 
@@ -136,7 +136,7 @@ test('dates not decided: the reply sheet says so instead of the placeholder date
   await signIn(page, mock, 'participant')
   await page.goto(`${T}/people`)
   await page.getByRole('button', { name: /^Change my reply/ }).click()
-  await expect(page.getByRole('dialog').getByText(/Alpine Planning\. The dates aren't decided yet, so you can change your reply once they are\./)).toBeVisible()
+  await expect(page.getByRole('dialog').getByText(/Alpine Planning\. The dates aren't decided yet\. You can change your reply once they are\./)).toBeVisible()
 })
 
 test('moved dates: one sheet says nobody has been told, with no toast over it', async ({ page, mock }) => {

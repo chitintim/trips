@@ -81,7 +81,7 @@ export const SHOWS: Readonly<Record<number, Words>> = {
   81: ['Write a message first.'],
   82: ['Reminders are off'],
   83: ['Free cancellation until'],
-  84: ['added the expense'],
+  84: ['added an expense'],
   85: ['Reminder emails are off'],
   86: ['What did you book?'],
   87: ['Something needs you.'],

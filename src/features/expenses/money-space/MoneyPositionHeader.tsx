@@ -302,7 +302,7 @@ function PositionCard({
             title={view.settleHint}
             action={
               <Button variant="quiet" size="sm" onClick={onSeeDuplicates ?? onSettleUp}>
-                Look
+                See the payments
               </Button>
             }
           />

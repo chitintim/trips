@@ -522,8 +522,8 @@ const STEPS: Record<string, Step> = {
   'settle-remind-sheet': { before: payHandles, act: async (c) => { await settleUp(c); await press(c, 'Send a reminder'); await await idle(c.page) } },
   'settle-who-pays-whom': { act: async (c) => { await settleUp(c); await press(c, 'Copy who pays whom'); await idle(c.page) } },
   'settle-ask-them': { act: async (c) => { await settleUp(c); await press(c, 'Ask them'); await idle(c.page) } },
-  'settle-finished-organiser': { act: async (c) => { await settleUp(c); await into(c, 'Everybody has picked what they had') } },
-  'settle-finished-member': { act: async (c) => { await settleUp(c); await into(c, 'Everybody has picked what they had') } },
+  'settle-finished-organiser': { act: async (c) => { await settleUp(c); await into(c, 'Everybody picks what they had') } },
+  'settle-finished-member': { act: async (c) => { await settleUp(c); await into(c, 'Everybody picks what they had') } },
   'record-payment-other-currency': { act: async (c) => { await open(c, /Record a payment/); await press(c, 'Paid in another currency?'); await dialog(c.page).getByLabel('I paid ¥').fill('5500'); await into(c, /I paid/) } },
   'settle-payment-rows': { act: async (c) => { await settleUp(c); await into(c, 'Not confirmed yet') } },
   'settle-other-trips': {
@@ -897,7 +897,7 @@ const STEPS: Record<string, Step> = {
   'cost-waitlist': { before: ({ mock }) => void (mock.db.expense_splits = mock.db.expense_splits.filter((s) => s.user_id !== P.hannah)), act: async (c) => intoRegion(c, 'Your cost') },
   'cost-finished': { act: async (c) => { await onPage(c, /See what.s in it/); await idle(c.page) } },
   'cost-whats-in-it': { act: async (c) => { await intoRegion(c, 'Your cost'); const b = button(c.page.getByRole('region', { name: 'Your cost' }), /What’s in it/); if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click(); await into(c, 'Already bought') } },
-  'today-recent-activity': { act: async (c) => { await onPage(c, 'Recent activity'); await into(c, /added the expense|added/) } },
+  'today-recent-activity': { act: async (c) => { await onPage(c, 'Recent activity'); await into(c, /added an expense|added/) } },
 
   'freeze-step-both-choices': { before: ({ mock }) => chain(mock.db), act: freezeStep },
   'freeze-step-list-changed': {
@@ -1009,7 +1009,7 @@ const STEPS: Record<string, Step> = {
       await open(c, 'Write down their reply', 'sheet')
       await tap(c, 'Going', dialog(c.page).getByRole('radio', { name: /^Going/ }))
       await press(c, 'Save reply')
-      await into(c, /They said they are not going themselves/)
+      await into(c, /so only they can change it/)
     },
   },
   'reply-for-not-joined': { before: ({ mock }) => { replyFor(mock.db); mock.notJoined.add(P.nora) }, act: async (c) => { await person(c, 'Nora'); await open(c, 'Write down their reply', 'sheet') } },

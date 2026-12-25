@@ -1,4 +1,3 @@
-import { useUnplacedPeople } from '../../../lib/queries/useTripContacts'
 import { useEffect, useRef, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
 import {
@@ -205,7 +204,6 @@ function StatusModalBody({
   yourCostText,
   roughConversion,
 }: StatusModalProps) {
-  const unplacedIds = useUnplacedPeople(tripId).ids
   const { data: trip } = useTrip(tripId)
   const costLine = buildRsvpCostLine(trip, yourCostText, roughConversion)
   // A freed place is being offered to the waitlist first: "I'm in" would jump the queue.
@@ -335,7 +333,7 @@ function StatusModalBody({
   // confirmation with the same warning copy the recap used to show.
   if (wasConfirmed && !showCancelFlow) {
     return (
-      <Modal isOpen={isOpen} onClose={onClose} size="lg" title={unplacedIds.includes(participant.user_id) ? "You're down as coming" : "You're going"} data-status-modal-readonly>
+      <Modal isOpen={isOpen} onClose={onClose} size="lg" title="You're going" data-status-modal-readonly>
         <div className="space-y-4">
           <p className="text-body text-[var(--text-secondary)]">
             You said you're in on{' '}

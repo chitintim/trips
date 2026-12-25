@@ -138,7 +138,7 @@ test('replying for somebody: a refusal stays in the sheet with the choice taken 
   const reply = page.getByRole('dialog', { name: 'Reply for Nora' })
   await reply.getByRole('radio', { name: /^Going/ }).click()
   await reply.getByRole('button', { name: 'Save reply' }).click()
-  await expect(reply.getByRole('alert')).toHaveText('They said they are not going themselves. Ask them to change it.')
+  await expect(reply.getByRole('alert')).toContainText('answered "Not going", so only they can change it.')
   await expect(reply.getByRole('radio', { name: /^Going/ })).not.toBeChecked()
   await expect(page.getByText("Couldn't save their reply")).toHaveCount(0)
 })
@@ -191,7 +191,7 @@ test('the trip card says a payment needs an answer', async ({ page, mock }) => {
   mock.override({ match: (t) => t === 'rpc/my_dashboard', body: [{ trip, is_member: true, my_role: 'organizer', going: 3, invited: 1, participant_count: 5, capacity: null, attention: 3, attention_items: [{ kind: 'respond_payment', n: 2 }, { kind: 'confirm_payment', n: 1 }] }] })
   await signIn(page, mock)
   await page.goto('/')
-  await expect(page.getByText('Did a payment arrive? · 2 payments you sent haven\'t arrived')).toBeVisible()
+  await expect(page.getByText('Did a payment arrive? · They say 2 payments you sent haven\'t arrived')).toBeVisible()
 })
 
 test('moving a trip with group messages on: a saved code keeps the sheet open with the text', async ({ page, mock }) => {

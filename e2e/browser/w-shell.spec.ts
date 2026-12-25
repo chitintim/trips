@@ -252,7 +252,7 @@ test('somebody else archives while the sheet is open: the person is told, and no
   await page.goto(T)
   await openTripMenuItem(page, 'Archive trip')
   const confirm = page.getByRole('dialog', { name: 'Archive this trip?' })
-  await expect(confirm.getByText('Everybody can still read the trip. Nobody can change it, and it leaves the list.')).toBeVisible()
+  await expect(confirm.getByText('Everybody can still read the trip. Nothing on it can be added or edited, and it leaves the list.')).toBeVisible()
   mock.db.trips.find((t) => t.id === ID.tripPlan)!.archived_at = new Date().toISOString()
   // Coming back to the page reads the trip again.
   await context.setOffline(true)

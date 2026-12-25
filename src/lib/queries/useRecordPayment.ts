@@ -12,6 +12,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { callRpc, isMissingRpc, rpcError, type RpcError } from './useExpenses'
 import { queryKeys } from './queryKeys'
+import { refreshMoney } from './refreshMoney'
 import { notifyPaymentEventAndRefresh } from './notifyPaymentEvent'
 import type { Settlement } from './useSettlements'
 import { fetchSettlements } from './readSettlements'
@@ -134,22 +135,18 @@ export async function removeRecordedPayment(settlementId: string): Promise<{ rem
   return data as { removed: boolean; already: boolean }
 }
 
-/** What a payment changes on screen: Settle up, the Money header, the feed, to-dos, and the Today card. */
-export function invalidateAfterPaymentChange(queryClient: ReturnType<typeof useQueryClient>, tripId: string): void {
-  queryClient.invalidateQueries({ queryKey: queryKeys.settlements(tripId) })
-  queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })
-  queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed(tripId) })
-  queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) })
-}
-
 /**
  * Record it, then ask the receiver to confirm: the sheet's write, also made by the trip assistant. A refusal (a likely duplicate among them) throws, so nothing is sent.
  * Only a payer's record, and only the first time it is saved, is emailed: the same event the Mark paid sheet sends.
  */
 export async function recordPaymentAndNotify(queryClient: ReturnType<typeof useQueryClient>, args: RecordPaymentArgs, notifyReceiver = true): Promise<RecordPaymentResult> {
-  const res = await recordPayment(args)
-  if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, args.tripId, res.id, 'paid')
-  return res
+  try {
+    const res = await recordPayment(args)
+    if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, args.tripId, res.id, 'paid')
+    return res
+  } finally {
+    void refreshMoney(queryClient, args.tripId)
+  }
 }
 
 export function useRecordPayment(tripId: string, opts: { notifyReceiver?: boolean } = {}) {
@@ -157,7 +154,6 @@ export function useRecordPayment(tripId: string, opts: { notifyReceiver?: boolea
   const notifyReceiver = opts.notifyReceiver ?? true
   return useMutation({
     mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver),
-    onSettled: () => invalidateAfterPaymentChange(queryClient, tripId),
   })
 }
 
@@ -165,6 +161,6 @@ export function useRemoveRecordedPayment(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (settlementId: string) => removeRecordedPayment(settlementId),
-    onSettled: () => invalidateAfterPaymentChange(queryClient, tripId),
+    onSettled: () => void refreshMoney(queryClient, tripId),
   })
 }

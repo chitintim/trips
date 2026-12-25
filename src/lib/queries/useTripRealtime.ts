@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { queryKeys } from './queryKeys'
+import { refreshMoney } from './refreshMoney'
 import { questionPassesKey, useQuestionPasses } from './usePlanning'
 import { claimResponsesKey, useClaimResponses } from './useClaimResponses'
 
@@ -107,6 +108,9 @@ const INDIRECT_TABLES = [
  */
 const MAX_WAIT_MS = 1000
 
+/** Changes to these are read from more than one query (lib/queries/refreshMoney). */
+const MONEY_TABLES = new Set(['settlements', 'settlement_carryovers'])
+
 /** Events on these tables also refresh the dashboard's trip list (counts and "needs you" come from it). */
 const TRIPS_LIST_TABLES = new Set(['trips', 'trip_participants'])
 
@@ -169,7 +173,9 @@ export function useTripRealtime(tripId: string | undefined) {
     const throttle = makeThrottledFlush((tables) => {
       for (const t of tables) {
         const fn = TABLE_TO_KEY[t]
-        if (fn) queryClient.invalidateQueries({ queryKey: fn(tripId) })
+        // a payment somebody else marked or confirmed is on every money screen, not only where the payments themselves are read
+        if (MONEY_TABLES.has(t)) void refreshMoney(queryClient, tripId)
+        else if (fn) queryClient.invalidateQueries({ queryKey: fn(tripId) })
         if (TRIPS_LIST_TABLES.has(t)) queryClient.invalidateQueries({ queryKey: queryKeys.trips() })
       }
     })

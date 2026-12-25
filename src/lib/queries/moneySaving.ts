@@ -37,10 +37,17 @@ async function reread(queryClient: QueryClient, tripId: string) {
   })
 }
 
-/** Call when a record starts; call what it returns when the write has answered. */
-export function startSaving(queryClient: QueryClient, tripId: string): () => void {
+/**
+ * Call when a record starts; call what it returns when the write has answered. Recorded: the buttons wait for the re-read. Refused: the screen is
+ * already back as it was, so they are free at once (the money is still read again).
+ */
+export function startSaving(queryClient: QueryClient, tripId: string): (recorded: boolean) => void {
   add(queryClient, tripId, 1)
-  return () => void reread(queryClient, tripId).finally(() => add(queryClient, tripId, -1))
+  return (recorded) => {
+    const read = reread(queryClient, tripId)
+    if (!recorded) return add(queryClient, tripId, -1)
+    void read.finally(() => add(queryClient, tripId, -1))
+  }
 }
 
 export function useSavingPayment(tripId: string): boolean {

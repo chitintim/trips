@@ -143,12 +143,14 @@ export async function removeRecordedPayment(settlementId: string): Promise<{ rem
  */
 export async function recordPaymentAndNotify(queryClient: ReturnType<typeof useQueryClient>, args: RecordPaymentArgs, notifyReceiver = true): Promise<RecordPaymentResult> {
   const saved = startSaving(queryClient, args.tripId)
+  let recorded = false
   try {
     const res = await recordPayment(args)
+    recorded = true
     if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, args.tripId, res.id, 'paid')
     return res
   } finally {
-    saved()
+    saved(recorded)
   }
 }
 

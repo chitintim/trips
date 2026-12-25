@@ -46,7 +46,7 @@ test('person by person counts what is waiting, words it, and counts a look-alike
   // 100 + 40 received and waiting - 30 sent and waiting (once)
   await expect(page.getByRole('heading', { name: 'You owe £110.00' })).toBeVisible()
   await expect(page.locator('main')).toContainText('Before these, you owed £100.00. You sent Olivia £30.00, not confirmed yet. Olivia says they sent you £40.00, not confirmed yet.')
-  await expect(page.locator('main')).toContainText('Two payments of £30.00 to Olivia look the same, so it\'s counted once until that\'s sorted out.')
+  await expect(page.locator('main')).toContainText('Two payments of £30.00 to Olivia look the same, so only one is counted until that\'s sorted out.')
   const sum = await openSum(page)
   await expect(sum).toContainText('With what\'s not confirmed yet')
   await sum.getByRole('button', { name: 'Between you and each person' }).click()

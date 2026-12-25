@@ -142,9 +142,9 @@ test('two payments that look the same: rows with either person offer nothing to 
   mock.db.settlements.push(payment('00000000-0000-4000-9000-00000000f201', 5), payment('00000000-0000-4000-9000-00000000f202', 5))
   await open(page, mock)
   const sheet = page.getByRole('dialog')
-  const sentence = "Two payments of £5.00 to Olive look the same, so it's counted once until that's sorted out."
+  const sentence = "Two payments of £5.00 to Olive look the same, so only one is counted until that's sorted out."
   await expect(sheet.getByText(sentence)).toHaveCount(0)
-  await expect(sheet).toContainText("Two payments of £5.00 look the same, so it's counted once until that's sorted out.")
+  await expect(sheet).toContainText("Two payments of £5.00 look the same, so only one is counted until that's sorted out.")
   await expect(sheet.getByText("Two payments look the same, so hold off on this one until that's sorted out.")).toBeVisible()
   await expect(sheet.getByRole('button', { name: "I've paid this" })).toHaveCount(0)
   await expect(sheet.getByRole('link', { name: /with Monzo/ })).toHaveCount(0)

@@ -92,8 +92,8 @@ const CASES: Array<[string, Any[], Any[], Any[], Any[]?]> = [
     ['owe', 60, 'You owe £60.00', "That's the £100.00 you owed, less £40.00 you sent Olivia. Olivia says it hasn't arrived. It still counts for now, so nobody asks you for it twice. If you didn't send it, take it back in Settle up and you owe £100.00."],
     ['owed', 60, "You're owed £60.00", "That's the £100.00 you were owed, less £40.00 you said hasn't arrived. It still counts until Sam answers. If they take it back, you're owed £100.00."]],
   ['looks recorded twice', [sent('sam', 'olivia', 100), sent('sam', 'olivia', 100)],
-    ['sent_waiting', 100, '£100.00 sent to Olivia, not confirmed yet', "That's everything you owed. Two payments of £100.00 look the same, so it's counted once until that's sorted out."],
-    ['confirm_receipt', 100, 'Sam says they sent you £100.00', "That's everything you were owed. Two payments of £100.00 look the same, so it's counted once until that's sorted out."]],
+    ['sent_waiting', 100, '£100.00 sent to Olivia, not confirmed yet', "That's everything you owed. Two payments of £100.00 look the same, so only one is counted until that's sorted out."],
+    ['confirm_receipt', 100, 'Sam says they sent you £100.00', "That's everything you were owed. Two payments of £100.00 look the same, so only one is counted until that's sorted out."]],
 ]
 
 Deno.test('the headline says the ruled figure for every case of review 115 section 1.2', () => {

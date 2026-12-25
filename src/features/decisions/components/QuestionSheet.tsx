@@ -58,6 +58,8 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
   const priceOf = useOptionPrice(trip, section, headcount, settled)
   const decidedOption = card.decided ? section.options.find((o) => o.id === card.decided!.optionId) : undefined
   const price = decidedOption ? priceOf(decidedOption) : null
+  // the winner is one of the rows below (an own-choice question has no single winner)
+  const inList = !!card.decided && control.mode !== 'own' && control.rows.some((r) => r.optionId === card.decided!.optionId)
   const note = card.stage === 'decided' ? bookingNoteText({ sectionMetadata: section.metadata, actions, participants, viewerId: viewer.userId }) : null
   const { holding } = useTodos(trip.id)
   // Nothing is owed while to-dos wait for the reply, or on an archived trip.
@@ -96,7 +98,8 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
             {card.closedNote && <p className="text-meta text-[var(--text-secondary)]">{card.closedNote}</p>}
           </div>
 
-          {card.decided && (
+          {/* drawn here only where the list below does not show the winner: it is marked there, and was otherwise drawn twice (triage F8) */}
+          {card.decided && !inList && (
             <div className="flex items-start gap-3 rounded-card bg-[var(--surface-sunken)] px-4 py-3">
               <Icon name="check" size={20} />
               <div className="min-w-0 flex-1">
@@ -107,7 +110,8 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
               </div>
             </div>
           )}
-          <AnswerControl trip={trip} section={section} closed={settled} hideInstruction={card.stage !== 'open' || ideas} hideClosedLabel />
+          {inList && note && <p className="text-meta text-[var(--text-secondary)]">{note}</p>}
+          <AnswerControl trip={trip} section={section} closed={settled} chosenOptionId={inList ? card.decided!.optionId : null} hideInstruction={card.stage !== 'open' || ideas} hideClosedLabel />
           {/* The control says this itself once you have answered; the ideas say it from the start. */}
           {ideas && savesOnTap && control.myState === 'unanswered' && <p className="text-meta text-[var(--text-muted)]">{CHANGE_ANY_TIME}</p>}
 

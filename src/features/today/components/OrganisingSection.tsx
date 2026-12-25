@@ -120,7 +120,7 @@ export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsol
       {sheet === 'stage' && stage && (
         <ConfirmSheet
           title={stage.suggestion.title}
-          confirm={stage.suggestion.kind === 'sync' ? 'Save status' : 'Move it on'}
+          confirm={stage.suggestion.kind !== 'sync' ? 'Move it on' : stage.suggestion.to === 'trip_completed' ? 'Mark finished' : 'Save status'}
           pending={stage.pending}
           onConfirm={async () => {
             if (await stage.apply()) close()

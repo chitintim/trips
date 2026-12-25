@@ -358,6 +358,14 @@ html {
   }
 }
 
+/* What takes the focus is scrolled clear of the sticky trip header above it, going back up as well as down (WCAG 2.4.11). `--header-h` is set
+   on the trip page while its header sticks, so sheets, which are outside it, are not moved. */
+@layer base {
+  :where(a, button, input, select, textarea, summary, [tabindex]) {
+    scroll-margin-top: calc(var(--header-h, 0px) + var(--subheader-h, 0px) + 8px);
+  }
+}
+
 body {
   background-color: var(--surface-page);
   color: var(--text-primary);

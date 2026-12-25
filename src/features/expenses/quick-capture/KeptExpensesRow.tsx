@@ -93,9 +93,15 @@ function KeptList({
           <li key={k.clientId} data-kept={k.clientId} className="row-line">
             <Row
               title={k.draft.description}
-              meta={`${keptWords(k.draft, userId, nameOf)} · ${formatDay(k.draft.paymentDate)}`}
+              meta={
+                <>
+                  <span className="block">{`${keptWords(k.draft, userId, nameOf)} · ${formatDay(k.draft.paymentDate)}`}</span>
+                  {/* the row opens it to finish: said, so that "Remove" is not the only thing that looks tappable (triage F4) */}
+                  {!blocked && <span className="block text-[var(--action)]">Check and add</span>}
+                </>
+              }
               onClick={blocked ? undefined : () => onOpen(k)}
-              chevron={false}
+              chevron={!blocked}
               action={
                 <Button variant="danger-quiet" size="sm" aria-label={`Remove ${k.draft.description}`} onClick={() => onRemove(k)}>
                   Remove

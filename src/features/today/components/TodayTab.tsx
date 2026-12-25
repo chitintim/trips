@@ -259,7 +259,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       // ?open=todos lands on the question: it is the to-do.
       <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
         {firstRun.show ? (
-          <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} places={placesWords} youSaid={datesYouSaid(trip, sections, votes, user?.id)} onAnswer={ask} />
+          <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} places={placesWords} free={places.free} youSaid={datesYouSaid(trip, sections, votes, user?.id)} onAnswer={ask} />
         ) : (
           standingCard
         )}

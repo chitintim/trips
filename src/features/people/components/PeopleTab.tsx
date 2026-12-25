@@ -28,7 +28,7 @@ import { sameDayLine } from '../lib/arrivals'
 import { travelPeople } from '../lib/travelPeople'
 import { useNotifications } from '../../../lib/queries/useNotifications'
 import { lastRemindedByUser } from '../../organizer/lib/blockers'
-import { LATE_REPLY_NOTE } from '../lib/rsvpTerms'
+import { lateReplyNote } from '../lib/rsvpTerms'
 import { tripToday } from '../../../lib/time'
 import { RsvpStandingNotice } from './RsvpStandingNotice'
 import { ReminderEmailsCard, type ReminderRow } from './ReminderEmailsCard'
@@ -206,6 +206,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const canTrack = isOrganizer && !readOnly
   const hasRows = !!me || canInvite || showWaiting || !alone
   const offerExpires = myOffer?.participant.waitlist_offer_expires_at
+  const lateNote = replyBy?.text.startsWith('Reply by') && !myOffer ? lateReplyNote({ confirmed: me?.confirmation_status === 'confirmed', organiser: isOrganizer, free: places.free }) : null
 
   return (
     <div className="space-y-6">
@@ -222,7 +223,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
             {summary && <span className="block">{summary}</span>}
             {invited && <span className="block">{invited}</span>}
             {replyBy && <span className={`block ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : ''}`}>{replyBy.text}</span>}
-            {replyBy?.text.startsWith('Reply by') && places.capacity !== null && !myOffer && <span className="block">{LATE_REPLY_NOTE}</span>}
+            {lateNote && <span className="block">{lateNote}</span>}
             {alone && <span className="block">Nobody else is on this trip yet.{inviteButton ? ' You send a link; they join the trip and say if they’re coming.' : ''}</span>}
           </p>
         )}

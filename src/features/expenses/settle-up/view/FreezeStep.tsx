@@ -95,7 +95,7 @@ export function FreezeStep({ onClose, listFor, currency, viewerId, nameOf, freez
             }}
           >
             {option(true, 'Fewest payments', "Some people pay somebody who didn't pay for them. Nobody's total changes.")}
-            {option(false, 'Everyone pays back who paid for them', 'More payments, and easier to follow.')}
+            {option(false, 'Everyone pays back who paid for them', `Each person pays whoever paid for them. Easier to follow.${listFor(false).length > listFor(true).length ? ' More payments.' : ''}`)}
           </div>
         )}
         {changed && (

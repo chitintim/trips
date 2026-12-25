@@ -73,7 +73,7 @@ export function ArchiveTripSheet(props: Props) {
           </p>
         ) : (
           <>
-          <p className="text-body text-[var(--text-primary)]">Everybody can still read the trip. Nobody can change it, and it leaves the list.</p>
+          <p className="text-body text-[var(--text-primary)]">Everybody can still read the trip. Nothing on it can be added or edited, and it leaves the list.</p>
           {open.length > 0 && (
             <Banner tone="warn" role="alert" title="Some money isn't settled yet">
               {open

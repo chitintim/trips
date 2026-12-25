@@ -34,10 +34,8 @@ const base: StageSuggestionInput = {
 }
 
 describe('computeStageSuggestion', () => {
-  it('suggests confirming_participants once RSVPs are enabled', () => {
-    const s = computeStageSuggestion({ ...base, confirmationEnabled: true })
-    expect(s?.to).toBe('confirming_participants')
-    expect(s?.kind).toBe('advance')
+  it('offers no move between the two words for "Who\'s coming", which nobody could see', () => {
+    expect(computeStageSuggestion({ ...base, confirmationEnabled: true })).toBeNull()
   })
 
   it('stays quiet while gathering without confirmations', () => {

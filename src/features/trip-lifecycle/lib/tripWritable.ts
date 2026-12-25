@@ -45,6 +45,6 @@ export function tripWriteState(trip: object | null | undefined, viewer: TripWrit
   }
 }
 
-export const ARCHIVED_BANNER = 'This trip is archived. You can read it, but nothing can be changed and it sends no reminders.'
+export const ARCHIVED_BANNER = 'This trip is archived. You can read it, but nothing on it can be added or edited, and it sends no reminders. A payment already sent can still be confirmed.'
 export const ARCHIVED_REFUSAL = 'This trip is archived, so it can’t be changed.'
 export const FROZEN_REFUSAL = 'Balances are frozen, so expenses can’t be added or changed.'

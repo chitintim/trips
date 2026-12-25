@@ -125,7 +125,7 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
         </Card>
       </Section>
 
-      <Section title="Paid vs owed, by person">
+      <Section title="What each person paid, and their share">
         <Card>
           <PaidVsOwedChart entries={paidVsOwed} currency={trip.base_currency} />
         </Card>

@@ -2,8 +2,9 @@
  * Archive, hide, leave and delete (supabase/migrations/20261223110000_trip_lifecycle.sql). The database decides what is allowed; this file only reads the
  * columns the generated types do not know yet and puts the database's answers into plain words.
  */
-import { toMinorUnits } from '../../../lib/money'
+import { formatMoneyMinor as formatExact, toMinorUnits } from '../../../lib/money'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
+import type { SettleRow } from '../../people/lib/settleRows'
 import { HELD_CONFIRM_ALONE, HELD_DISPUTED, HELD_DISPUTED_ALONE, paymentWaitingFor } from '../../expenses/lib/heldWords'
 
 export function isArchived(trip: object | null | undefined): boolean {
@@ -54,13 +55,30 @@ export function blockerSentences(
   balances: PersonBalance[] | null,
   userId: string,
   /** Settle up's own rows (`people/lib/settleRows`), for "to whom". */
-  rows: ReadonlyArray<{ from: string; to: string; fromName: string; toName: string; minor: number }> = [],
+  rows: ReadonlyArray<Omit<SettleRow, 'currency'> & { currency?: string }> = [],
   /** Who owes only because of money not yet confirmed (`heldPayers`), and, for the reader, whether they have said it hasn't arrived. */
   held: { ids: ReadonlySet<string>; disputed: boolean; /** Which held people have answered that it hasn't arrived. */ disputedIds?: ReadonlySet<string> } = { ids: new Set(), disputed: false },
 ): string[] {
   const meHeld = held.ids.has(userId)
-  // held people whose listed payment to the reader has been explained already, so the balance does not say it again
+  // a held person's listed payment: nobody can settle it until they have answered (review 166 S1)
+  const heldLine = (payer: string, name: string, money: string) =>
+    held.disputedIds?.has(payer)
+      ? `${name} is listed to pay you ${money}, but says a payment sent to them hasn't arrived. It needs sorting out first.`
+      : `${name} is listed to pay you ${money}, once they've confirmed a payment sent to them. Ask ${name} to confirm it.`
+  // The payments listed to be made that involve the reader, by person: held is told from the id (`heldPayers`), never from a name or a sum.
+  const listed = rows.filter((t) => t.from === userId || t.to === userId)
+  // the people a listed line has been said about, so the balance does not say it again
   const explained = new Set<string>()
+  let listSaid = false
+  const listedSentences = (tripCurrency: string) =>
+    listed.flatMap((t) => {
+      const money = formatMoneyMinor(t.minor, t.currency ?? tripCurrency)
+      explained.add(t.from === userId ? t.to : t.from)
+      // a listed payment of a held person is not asked for
+      if (t.from === userId) return meHeld ? [] : [`You still owe ${t.toName} ${money}. Settle up first.`]
+      if (!held.ids.has(t.from)) return [`${t.fromName} is due to pay you ${money}. Settle up first.`]
+      return [heldLine(t.from, t.fromName, money)]
+    })
   const sentences = blockers.flatMap((b) => {
     switch (b.code) {
       case 'not_member':
@@ -70,25 +88,24 @@ export function blockerSentences(
       case 'missing_rates':
         return ['Some expenses you are part of have no exchange rate yet, so where you stand isn’t known. Add the rates first.']
       case 'open_payment': {
+        // the database names the other person but gives no id: the listed payments are said from Settle up's rows, which have one
+        if (b.status === 'suggested' && listed.length > 0) {
+          if (listSaid) return []
+          listSaid = true
+          return listedSentences(b.currency as string)
+        }
         const money = formatMoneyMinor(toMinorUnits(Number(b.amount), b.currency as string), b.currency as string)
         const who = b.other_name ?? 'someone'
         if (b.direction === 'receive') {
           if (meHeld && held.disputed && b.status === 'marked_paid') return [`${who} says they sent you ${money}. ${HELD_DISPUTED}`]
-          // a listed payment of a held person: nobody can settle it until that person has answered (review 166 S1)
-          const amount = toMinorUnits(Number(b.amount), b.currency as string)
-          const payer =
-            b.status === 'marked_paid'
-              ? undefined
-              : (rows.find((t) => t.to === userId && held.ids.has(t.from) && t.minor === amount)?.from ?? balances?.find((p) => held.ids.has(p.userId) && p.name === b.other_name)?.userId)
-          if (payer) {
-            explained.add(payer)
-            return [
-              held.disputedIds?.has(payer)
-                ? `${who} is listed to pay you ${money}, but says a payment sent to them hasn't arrived. It needs sorting out first.`
-                : `${who} is listed to pay you ${money}, once they've confirmed a payment sent to them. Ask ${who} to confirm it.`,
-            ]
+          if (b.status === 'marked_paid') return [`${who} says they sent you ${money}. Confirm it first.`]
+          // no listed row to tell the person from (not read yet): only a name that is one person's says who it is, never the sum
+          const namesakes = balances?.filter((p) => p.name === b.other_name) ?? []
+          if (namesakes.length === 1 && held.ids.has(namesakes[0]!.userId)) {
+            explained.add(namesakes[0]!.userId)
+            return [heldLine(namesakes[0]!.userId, who, money)]
           }
-          return [b.status === 'marked_paid' ? `${who} says they sent you ${money}. Confirm it first.` : `${who} is due to pay you ${money}. Settle up first.`]
+          return [`${who} is due to pay you ${money}. Settle up first.`]
         }
         // a listed payment of a held person is not asked for
         if (meHeld && b.status !== 'marked_paid') return []
@@ -106,7 +123,7 @@ export function blockerSentences(
           return [net < 0 ? `You still owe ${money}. Settle up first.` : `You are still owed ${money}. Settle up first.`]
         }
         return named.flatMap((t) => {
-          if (net > 0 && explained.has(t.from)) return []
+          if (explained.has(net > 0 ? t.from : t.to)) return []
           // somebody held is listed as paying, and pays nothing until they have answered
           if (net > 0 && held.ids.has(t.from)) return `${paymentWaitingFor(t.fromName, held.disputedIds?.has(t.from))}.`
           const money = formatMoneyMinor(t.minor, currency)
@@ -120,6 +137,14 @@ export function blockerSentences(
   // a held person with nothing else said still learns what is in the way
   if (meHeld && sentences.length === 0 && blockers.some((b) => b.code === 'balance' || b.code === 'open_payment')) return [held.disputed ? HELD_DISPUTED_ALONE : HELD_CONFIRM_ALONE]
   return [...new Set(sentences)]
+}
+
+/** What the archive sheet lists as not settled: each payment to make, then once for each held person (nothing for them to pay). */
+export function archiveLines(rows: ReadonlyArray<SettleRow>): string[] {
+  return [
+    ...rows.filter((r) => !r.held).map((r) => `${r.fromName} pays ${r.toName} ${formatExact(r.minor, r.currency, { mode: 'exact' })}`),
+    ...[...new Map(rows.filter((r) => r.held).map((r) => [r.fromName, !!r.heldDisputed]))].map(([name, disputed]) => paymentWaitingFor(name, disputed)),
+  ]
 }
 
 /** Why a trip cannot be deleted, or null when it can (with or without the admin's override). */

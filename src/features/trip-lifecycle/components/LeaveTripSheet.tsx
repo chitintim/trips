@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { Banner, Button, Icon, Modal, Row, Skeleton, useToast } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useExpenses } from '../../../lib/queries/useExpenses'
-import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useSettlementCarryovers, useSettlements } from '../../../lib/queries/useSettlements'
 import { useAllParticipants, useTrip, type ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { loadView } from '../../../lib/queries/loadView'
 import { useSettleRows } from '../../people/lib/useSettleRows'
@@ -40,11 +40,12 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   const navigate = useNavigate()
   const check = useLeaveCheck(tripId, true)
   const leave = useLeaveTrip(tripId)
-  const { data: money } = useExpenses(tripId)
-  const { data: carryovers = [] } = useSettlementCarryovers(tripId)
+  const { data: money, isLoading: moneyLoading } = useExpenses(tripId)
+  const { data: carryovers = [], isLoading: carryoversLoading } = useSettlementCarryovers(tripId)
+  const { isLoading: paymentsLoading } = useSettlements(tripId)
   const { data: trip } = useTrip(tripId)
   // Somebody who has left is still on the old expenses, and is named.
-  const { data: everyone } = useAllParticipants(tripId)
+  const { data: everyone, isLoading: peopleLoading } = useAllParticipants(tripId)
   const rows = useSettleRows(tripId)
 
   // Who is asked for nothing until a payment has been answered (`heldPayers`): their sentences say that instead of what they owe.
@@ -76,7 +77,9 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
     }
   }
 
-  const blockers = check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId, rows ?? [], held) : []
+  // Settle up's rows say which person each listed payment is from: nothing is said about them until they are read.
+  const reading = rows === null && (moneyLoading || carryoversLoading || paymentsLoading || peopleLoading)
+  const blockers = !reading && check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId, rows ?? [], held) : []
   const next = blockers.length > 0 ? nextStep(tripId, check.data!.blockers, heldIds.has(userId)) : null
   const go = (to: string) => {
     onClose()
@@ -107,7 +110,7 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
       }
     >
       <div className="space-y-4">
-        {loadView(check) === 'loading' && <Skeleton variant="text" lines={3} />}
+        {(loadView(check) === 'loading' || (reading && check.data?.can_leave === false)) && <Skeleton variant="text" lines={3} />}
         {loadView(check) === 'failed' && (
           <Banner tone="danger" role="alert" action={<Button type="button" variant="secondary" size="sm" onClick={() => check.refetch()}>Try again</Button>}>
             {friendlyMessage(check.error)}

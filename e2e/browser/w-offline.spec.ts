@@ -226,16 +226,19 @@ async function signOutFromProfile(page: Page) {
   await page.goto('/')
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
+  // Signing out draws the sign-in page at once and THEN loads it again (lib/signOut.ts): its heading and address are there before the second
+  // load, which would cut a read of the page in half. A mark left on this document is gone once the new one is here.
+  await page.evaluate(() => Object.assign(window, { signedInDocument: true }))
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
+  await page.waitForFunction(() => !('signedInDocument' in window))
   await expect(page).toHaveURL(/\/login/)
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
 }
 const storedSignIn = (page: Page) => page.evaluate((k) => localStorage.getItem(k), STORAGE_KEY)
 
 test('signing out leaves no sign-in, no saved copy and no kept files', async ({ page, mock }) => {
   await openedOnce(page, mock)
   await signOutFromProfile(page)
-  // The address changes before the sign-in page's own document is there: reading the page sooner can lose it mid-read.
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
   expect(await storedSignIn(page)).toBeNull()
   expect(await savedRecords(page)).toEqual([])
 })

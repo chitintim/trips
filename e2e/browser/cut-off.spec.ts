@@ -50,5 +50,6 @@ test('nor is it let through when the page reloads itself', async ({ page, proble
   test.skip(browserName !== 'webkit', 'only WebKit reports it as a page error')
   await askOnLeaving(page)
   await Promise.all([page.waitForEvent('domcontentloaded'), page.evaluate(() => void setTimeout(() => location.reload(), 0))])
-  await expect.poll(() => problems.pageErrors.length).toBe(1)
+  // The one asked for above, whatever else the app happened to be fetching.
+  await expect.poll(() => problems.pageErrors.filter((e) => e.includes('/rest/v1/places')).length).toBe(1)
 })

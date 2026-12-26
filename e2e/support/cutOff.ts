@@ -4,15 +4,17 @@
  * its way is cancelled and says nothing.) Which of the app's reads happen to start in that instant is chance, so a test that reads page errors
  * failed now and then, on a slow machine, for leaving a page.
  *
- * Only this is let through: those words, for the backend's address, while a navigation the test itself started is leaving the old page (from the
+ * Only this is let through: those words, for the backend's address or the app's own (a part of the app, or the page itself, asked for in the same
+ * instant), while a navigation the test itself started is leaving the old page (from the
  * request for the new document until the new document is there). The same words at any other time, a navigation the app started, and every other
  * error are failures as before.
  */
 import type { Page } from '@playwright/test'
-import { SUPABASE_URL } from './env'
+import { APP_URL, SUPABASE_URL } from './env'
 
 // Playwright splits the sentence at its first colon into the error's name and message, which puts "https: /host" where the address was.
-const REFUSED = new RegExp(`^Fetch API cannot load https: ?//?${new URL(SUPABASE_URL).host.replaceAll('.', '\\.')}/\\S* due to access control checks\\.$`)
+const OURS = [SUPABASE_URL, APP_URL].map((url) => new URL(url).host.replaceAll('.', '\\.')).join('|')
+const REFUSED = new RegExp(`^Fetch API cannot load https?: ?//?(?:${OURS})/\\S* due to access control checks\\.$`)
 
 /** Watches the page's navigations from now on. The answer says of a page error's text whether it is a request cut off by the test leaving. */
 export function cutOffByLeaving(page: Page): (text: string) => boolean {

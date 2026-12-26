@@ -3,6 +3,7 @@
  * Every write that changes a payment, a freeze or a carried balance, and the live update for them, refreshes every query money is read from
  * (review 168 B1: Money kept asking for a payment already marked, because only one of the two copies of the payments was read again).
  */
+import { PERMIT } from '../../test/payPermit'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -52,8 +53,8 @@ const hook = <V,>(use: () => { mutateAsync: (v: V) => Promise<unknown> }, vars: 
 const WRITES: Array<[string, Write]> = [
   ['mark paid and confirm received', hook(() => useUpdateSettlementStatus('t'), { settlementId: 's1', status: 'confirmed' })],
   ['the assistant’s confirm', () => confirmReceivedPayment(client, 't', 's1')],
-  ['record a payment', hook(() => useRecordPayment('t'), { toUserId: 'b', amountMajor: 5, clientId: 'c' })],
-  ['the assistant’s record', () => recordPaymentAndNotify(client, { tripId: 't', toUserId: 'b', amountMajor: 5, clientId: 'c' })],
+  ['record a payment', hook(() => useRecordPayment('t'), { toUserId: 'b', amountMajor: 5, clientId: 'c', gate: PERMIT })],
+  ['the assistant’s record', () => recordPaymentAndNotify(client, { tripId: 't', toUserId: 'b', amountMajor: 5, clientId: 'c', gate: PERMIT })],
   ['remove a recorded payment', hook(() => useRemoveRecordedPayment('t'), 's1')],
   ['take one of two off', hook(() => useRemoveDuplicateSettlement('t'), 's1')],
   ['freeze', hook(() => useFreezeSettlements('t'), { snapshot: {}, suggestions: [], knownPaidIds: [] })],

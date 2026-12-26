@@ -1,17 +1,18 @@
 // Every message Settle up writes, in full, and none of them carries anybody's bank details or email address.
+import { PERMIT } from '../../../test/payPermit'
 import { describe, expect, it } from 'vitest'
 import { freezeRequestMessage, otherTripsLine, reminderMessage, whoFreezesLine, whoPaysWhomMessage } from './messages'
 
 const link = 'https://example.test/t1?open=settle'
 const base = { trip: 'Japow 2027', link, hasDetails: true }
 const all = [
-  reminderMessage({ ...base, name: 'Jun', amount: '£150.00' }),
-  reminderMessage({ ...base, name: 'Jun', amount: '£150.00', hasDetails: false }),
-  reminderMessage({ ...base, name: 'Priya', amount: '£140.00', lent: { owed: '£100.00', sent: '£40.00', day: '8 Jan' } }),
-  reminderMessage({ ...base, name: 'Priya', amount: '£60.00', seen: '£40.00' }),
+  reminderMessage(PERMIT, { ...base, name: 'Jun', amount: '£150.00' }),
+  reminderMessage(PERMIT, { ...base, name: 'Jun', amount: '£150.00', hasDetails: false }),
+  reminderMessage(PERMIT, { ...base, name: 'Priya', amount: '£140.00', lent: { owed: '£100.00', sent: '£40.00', day: '8 Jan' } }),
+  reminderMessage(PERMIT, { ...base, name: 'Priya', amount: '£60.00', seen: '£40.00' }),
   freezeRequestMessage({ trip: 'Japow 2027', link, organisers: ['Olivia'] }),
-  whoPaysWhomMessage({ trip: 'Japow 2027', day: '8 Jan', link, combined: false, payments: [{ from: 'Priya', to: 'Olivia', amount: '£1,205.45' }, { from: 'Jun', to: 'Olivia', amount: '£150.00' }] }),
-  whoPaysWhomMessage({ trip: 'Japow 2027', day: '8 Jan', link, combined: true, payments: [{ from: 'Priya', to: 'Olivia', amount: '£1,205.45' }] }),
+  whoPaysWhomMessage({ trip: 'Japow 2027', day: '8 Jan', link, combined: false, payments: [{ from: 'Priya', to: 'Olivia', amount: '£1,205.45', permit: PERMIT }, { from: 'Jun', to: 'Olivia', amount: '£150.00', permit: PERMIT }] }),
+  whoPaysWhomMessage({ trip: 'Japow 2027', day: '8 Jan', link, combined: true, payments: [{ from: 'Priya', to: 'Olivia', amount: '£1,205.45', permit: PERMIT }] }),
 ]
 
 describe('the messages (141 P33 to P40)', () => {
@@ -34,8 +35,8 @@ describe('the messages (141 P33 to P40)', () => {
   })
 
   it('names who freezes', () => {
-    expect(whoFreezesLine(['Olivia', 'Marcus'])).toBe('Once everything is in, Olivia or Marcus freezes balances, so the amounts stay put. You can pay before that.')
-    expect(whoFreezesLine([''])).toBe('Once everything is in, an organiser freezes balances, so the amounts stay put. You can pay before that.')
+    expect(whoFreezesLine(['Olivia', 'Marcus'], PERMIT)).toBe('Once everything is in, Olivia or Marcus freezes balances, so the amounts stay put. You can pay before that.')
+    expect(whoFreezesLine([''], PERMIT)).toBe('Once everything is in, an organiser freezes balances, so the amounts stay put. You can pay before that.')
   })
 
   it('adds up what other trips left, each way', () => {

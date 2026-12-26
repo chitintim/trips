@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // "Record a payment", removing it, and Undo for a deleted expense: the exact rpc payloads, what refreshes, who is emailed (only the existing "paid" event, once).
+import { PERMIT } from '../../test/payPermit'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
 
@@ -13,7 +14,7 @@ import { restoreRefusalMessage, useRestoreExpense } from './useExpenseUndo'
 
 const TRIP = 'trip-1'
 const CID = '11111111-1111-4111-8111-111111111111'
-const ARGS = { toUserId: 'sam', amountMajor: 40, clientId: CID, note: 'cash', method: 'Cash', paidOn: '2026-12-20' }
+const ARGS = { toUserId: 'sam', amountMajor: 40, clientId: CID, note: 'cash', method: 'Cash', paidOn: '2026-12-20', gate: PERMIT }
 
 beforeEach(() => {
   resetSupabaseMock()
@@ -41,7 +42,7 @@ describe('useRecordPayment', () => {
     supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's2', status: 'confirmed', amount: 40, from_user_id: 'sam', to_user_id: 'me', replayed: false, owes_minor: 4000 }, error: null })
     const { result } = renderHookWithProviders(() => useRecordPayment(TRIP))
     await act(async () => {
-      await result.current.mutateAsync({ ...ARGS, toUserId: 'me', fromUserId: 'sam' })
+      await result.current.mutateAsync({ ...ARGS, toUserId: 'me', fromUserId: 'sam', gate: undefined })
     })
     expect(supabaseMock.rpc.mock.calls[0][1]).toMatchObject({ p_to_user: 'me', p_from_user: 'sam' })
     expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()

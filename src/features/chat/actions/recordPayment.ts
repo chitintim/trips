@@ -1,6 +1,6 @@
 /** Card for "I paid Sam £40" / "Sam paid me": the Record a payment sheet's rules, wording and write. */
 import { computeBalances, withMoneyParticipants } from '../../expenses/lib/balances'
-import { payGate } from '../../../lib/money/payGate'
+import { payGate, UNKNOWN_PAY_GATE, type PayGate } from '../../../lib/money/payGate'
 import { holdWords } from '../../../lib/money/positionWords'
 import { heldAsk } from '../../expenses/lib/heldWords'
 import { DELETED_REFUSAL, overDebtWarning, PAYMENT_CHECK_FAILED, recordHint, recordPaymentErrorMessage } from '../../expenses/settle-up/recordPaymentLogic'
@@ -65,13 +65,19 @@ function owesMinor(live: LiveData, from: string): number | null {
 }
 
 /** The write, at confirm time (`anyway`: the person has been told it looks recorded already and wants a second one). */
+/** What `from` may be asked to pay, on the money the card was checked against. */
+function gateFor(live: LiveData, from: string): PayGate {
+  if (!live.money) return UNKNOWN_PAY_GATE
+  const { expenses, settlements, carryovers } = live.money
+  return payGate({ expenses, settlements, carryovers, participantIds: live.roster.map((r) => r.user_id), baseCurrency: live.baseCurrency }, from)
+}
+
 async function record(params: RecordPaymentParams, ctx: ExecCtx, anyway: boolean, confirmOver = false): Promise<ExecOutcome> {
   let res
   try {
     res = await ctx.deps.recordPayment(ctx.queryClient, {
       tripId: ctx.tripId,
-      toUserId: params.direction === 'i_paid' ? params.other_user_id : ctx.userId,
-      fromUserId: params.direction === 'i_paid' ? null : params.other_user_id,
+      ...(params.direction === 'i_paid' ? { toUserId: params.other_user_id, fromUserId: null, gate: gateFor(ctx.live(), ctx.userId) } : { toUserId: ctx.userId, fromUserId: params.other_user_id }),
       amountMajor: fromMinorUnits(params.amount_minor, params.currency),
       note: params.note,
       method: params.method,
@@ -168,7 +174,7 @@ export const recordPaymentModule: ActionModule = {
     if (waiting) return 'That payment is already recorded and not confirmed yet.'
     // somebody held or on hold has nothing to pay back now, however the card came to be made
     if (params.direction === 'i_paid') {
-      const gate = payGate({ expenses: live.money.expenses, settlements: live.money.settlements, carryovers: live.money.carryovers, participantIds: live.roster.map((r) => r.user_id), baseCurrency: live.baseCurrency }, from)
+      const gate = gateFor(live, from)
       if (gate.kind === 'held') return heldAsk(live.money.settlements, from)
       if (gate.kind === 'onHold') return holdWords(gate.hold, from, live.userId, (id) => personName(live, id))
     }

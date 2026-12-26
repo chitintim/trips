@@ -5,7 +5,9 @@ import { Banner, Button, Card, Disclosure, Icon, Modal, Note, Row, UserAvatar } 
 import { MetaText } from '../../../components/ui/MetaText'
 import { SumRows } from '../components/SumRows'
 import { SAVING_PAYMENT } from '../../../lib/queries/moneySaving'
-import { payGate } from '../../../lib/money/payGate'
+import { mayRecord, payGate } from '../../../lib/money/payGate'
+import { paymentWaitingFor } from '../lib/heldWords'
+import { ON_HOLD_LINE, settleWhileLine } from '../lib/askWords'
 import { holdWords } from '../../../lib/money/positionWords'
 import { pairAmount } from '../../../lib/money/positionWords'
 import { firstNames } from '../settle-up/firstNames'
@@ -184,9 +186,16 @@ function PositionCard({
   const gateOf = (id: string | undefined) => payGate({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen }, id)
   const gate = gateOf(currentUserId)
   const hold = gate.kind === 'onHold' && currentUserId ? holdWords(gate.hold, currentUserId, currentUserId, nameOf) : null
-  const payments = currentUserId
-    ? myPayments({ expenses, settlements, carryovers, active: participants, all: allParticipants, me: currentUserId, baseCurrency, frozen }).filter((p) => gateOf(p.from).kind === 'pay')
+  // Every row of the list that touches them. One the gate will not ask for keeps its line and says why: an amount on hold is not gone.
+  // (Somebody held has their own words, and no line of theirs to pay.)
+  const listed = currentUserId
+    ? myPayments({ expenses, settlements, carryovers, active: participants, all: allParticipants, me: currentUserId, baseCurrency, frozen }).flatMap((p) => {
+        const theirs = gateOf(p.from)
+        if (theirs.kind === 'held') return p.from === currentUserId ? [] : [{ ...p, waits: paymentWaitingFor(nameOf(p.from)) }]
+        return [theirs.kind === 'onHold' ? { ...p, waits: ON_HOLD_LINE } : p]
+      })
     : []
+  const payments = listed.filter((p) => !p.waits)
   // An amount owed is followed at once by to whom (142 6.1 row 11): only where the rows I pay come to the figure.
   const owedTo = (() => {
     if (!equation || equation.headline.kind !== 'owe' || payments.some((p) => p.to === currentUserId)) return null
@@ -194,7 +203,7 @@ function PositionCard({
     if (mine.reduce((sum, p) => sum + toMinorUnits(p.amount, baseCurrency), 0) !== toMinorUnits(equation.remainingToPay, baseCurrency)) return null
     return mine.length === 1 ? `To ${nameOf(mine[0]!.to)}` : mine.length > 1 ? `To ${mine.length} people` : null
   })()
-  const toPayWords = currentUserId ? paymentWords(payments, currentUserId, nameOf) : null
+  const toPayWords = currentUserId ? paymentWords(listed, currentUserId, nameOf) : null
   const biggest =
     sumOpen && currentUserId
       ? expenses
@@ -235,9 +244,9 @@ function PositionCard({
     </>
   ) : square ? (
     expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'
-  ) : tripOver && !view?.held && !hold && equation?.headline.kind !== 'sent_waiting' && equation?.headline.kind !== 'overpaid' ? (
+  ) : tripOver && !view?.held && mayRecord(gate) && equation?.headline.kind !== 'sent_waiting' && equation?.headline.kind !== 'overpaid' ? (
     // not said to somebody who has sent everything and is waiting, nor to one held or on hold: there is nothing for them to pay now
-    'The trip is over. Settle up while everyone remembers.'
+    settleWhileLine(gate)
   ) : null
   // "Record a payment" sits beside "Settle up", so the list starts higher; where there is no button it is a row.
   const canRecord = !alone && onRecordPayment !== null
@@ -370,14 +379,15 @@ function PositionCard({
             )}
 
             {/* Payments first, then where they come from: side by side the two read as a contradiction (142 6.2). */}
-            {payments.length > 0 && (
+            {listed.length > 0 && (
               <section>
                 <h3 className="text-body font-semibold text-[var(--text-primary)]">To settle up</h3>
                 <div className="-mx-[16px]">
-                  {payments.map((p) => (
+                  {listed.map((p) => (
                     <Row
                       key={`${p.from}:${p.to}`}
                       title={p.from === currentUserId ? `You pay ${nameOf(p.to)}` : `${nameOf(p.from)} pays you`}
+                      meta={p.waits}
                       trailing={formatMoney(p.amount, p.currency)}
                     />
                   ))}
@@ -392,7 +402,7 @@ function PositionCard({
                     <Note>
                       {toPayWords
                         ? `This is only what the two of you paid for each other. Settle up combines it all into fewer payments, so the amounts there are different: ${toPayWords}.`
-                        : `This is only what the two of you paid for each other. ${view.held ? view.held.alone : "There's nothing left to pay."}`}
+                        : `This is only what the two of you paid for each other.${view.held ? ` ${view.held.alone}` : gate.kind === 'nothing' ? " There's nothing left to pay." : ''}`}
                     </Note>
                   </div>
                   {perPerson.map((row) => {

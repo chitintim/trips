@@ -2,7 +2,7 @@
  * One payment row on Settle up, read as a sentence: who, "pays you", how much. Everything that belongs to it sits under it: pay buttons,
  * what happened, "It hasn't arrived". The `confirm` variant is the card for a payment waiting for the viewer's "Confirm received".
  */
-import { pendingDifference } from '../pendingDifference'
+import { pendingDifference, type PendingStand } from '../pendingDifference'
 import type { ReceiverWords } from '../confirmPayments'
 import { ConfirmBody } from './ConfirmBody'
 import type { ReactNode } from 'react'
@@ -48,6 +48,8 @@ export interface PaymentContext {
   managerIds: Set<string>
   disputeOn: boolean
   mismatches: Map<string, number>
+  /** Everything counted between a payer and a payee (`pendingStand`). */
+  standOf: (from: string, to: string) => PendingStand
   /** What a payment waiting for the viewer means if it arrived and if it did not. */
   receiverWordsOf: (s: Settlement) => ReceiverWords | null
   /** Said where "Send a reminder" would be, or null to offer the button: while something between us is uncertain nobody is chased (141, P36, P37). */
@@ -61,7 +63,7 @@ export interface PaymentContext {
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void
   onConfirm: (s: Settlement) => void
-  onRemind: (s: Settlement) => void
+  onRemind: (s: Settlement, permit: PayPermit) => void
   /** Why a reminder cannot be written yet. */
   remindBlocked?: Blocked | null
   /** `permit`: the pay buttons; null for the saved details alone. */
@@ -110,8 +112,9 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
 
   const alike = c.alikeOf?.(s.id) ?? null
   const difference =
-    s.status === 'marked_paid' && mismatchAmount !== undefined && !fromMe && !toMe && (!alike || alike.speaks)
-      ? pendingDifference({ payerName: c.firstName(s.from_user_id), receiverName: c.firstName(s.to_user_id), paid: s.amount, suggested: mismatchAmount, currency, ...(alike ? { group: alike } : {}) })
+    // (a payment in another currency is in none of the sums, so there is no sum to say about it)
+    s.status === 'marked_paid' && currency === c.baseCurrency && mismatchAmount !== undefined && !fromMe && !toMe && (!alike || alike.speaks)
+      ? pendingDifference({ payerName: c.firstName(s.from_user_id), receiverName: c.firstName(s.to_user_id), paid: s.amount, suggested: mismatchAmount, currency, stand: c.standOf(s.from_user_id, s.to_user_id), ...(alike ? { group: alike } : {}) })
       : null
   const receiver = s.status === 'marked_paid' && toMe && variant === 'confirm' ? c.receiverWordsOf(s) : null
   const reminder = toMe && s.status === 'suggested' ? c.holdReminder(s.from_user_id) : null
@@ -163,7 +166,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </PayButton>
       )}
       {permit && toMe && !reminder && (
-        <Button variant="quiet" blocked={c.remindBlocked} onClick={() => c.onRemind(s)}>
+        <Button variant="quiet" blocked={c.remindBlocked} onClick={() => c.onRemind(s, permit)}>
           Send a reminder
         </Button>
       )}

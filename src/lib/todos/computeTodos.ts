@@ -17,6 +17,7 @@
  * Pure: no React, no Supabase. See src/lib/todos/copy.ts for every string and
  * deep link, and src/lib/answers/answers.ts for "has this person answered".
  */
+import type { PayPermit } from '../money/payGateTypes'
 import { toMinorUnits } from '../money/minorUnits'
 import { findDuplicatePayments, receivedListed, receivedUnlisted, receivedWaiting } from '../money/position'
 import { countingSentence, holdWords, notListedSentence } from '../money/positionWords'
@@ -249,14 +250,15 @@ function isOut(p: SnapshotParticipant): boolean {
 // Per-kind generators
 // ---------------------------------------------------------------------------
 
-type Draft = Omit<Todo, 'id' | 'userId' | 'overdue' | 'actionLabel' | 'subtitle' | 'group'> & {
+/** A pay to-do takes the gate's yes (`payGate`): one cannot be written for somebody who may not be asked. */
+type Draft = Omit<Todo, 'id' | 'userId' | 'overdue' | 'actionLabel' | 'subtitle' | 'group' | 'kind'> & ({ kind: 'pay'; permit: PayPermit } | { kind: Exclude<Todo['kind'], 'pay'>; permit?: undefined }) & {
   id?: string
   subtitle?: string | null
   actionLabel?: string
   group?: Todo['group']
 }
 
-function finish(ctx: Ctx, userId: string, d: Draft): Todo {
+function finish(ctx: Ctx, userId: string, { permit: _permit, ...d }: Draft): Todo {
   return {
     ...d,
     id: d.id ?? `${d.kind}:${d.entityId}`,
@@ -364,18 +366,20 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // balances are frozen (freezing creates them; unfreezing leaves them stale),
   // so an unfrozen trip never produces per-payment "Pay" rows. Whether this person may be asked at all is the gate's answer (`payGate`): somebody
   // held or on hold, or whose money could not be read, gets no pay to-do.
-  const mayAsk = ctx.s.asks?.[userId]?.kind === 'pay'
+  const gate = ctx.s.asks?.[userId]
+  const permit = gate?.kind === 'pay' ? gate : null
   // Money they have not confirmed is said to be counted only where the amount was computed with it: a figure that is their position, or a listed
   // amount for money sent before the list. Money sent after the list is said not to be in it. Each once, under the first listed payment.
   const counting = countingFor(ctx, userId)
   const underList = [countingSentenceFor(ctx, receivedListed(settlements, userId, trip.base_currency)), unlistedFor(ctx, userId)].filter(Boolean).join(' ')
-  const suggestedFromMe = ctx.frozen && mayAsk ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
-  for (const [i, st] of suggestedFromMe.entries()) {
+  const suggestedFromMe = ctx.frozen && permit ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
+  for (const [i, st] of permit ? suggestedFromMe.entries() : []) {
     out.push(
       finish(ctx, userId, {
         kind: 'pay',
+        permit: permit!,
         entityId: st.id,
-        title: payTitle(nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
+        title: payTitle(permit!, nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
         ...(underList && i === 0 ? { subtitle: underList } : {}),
         due: null,
         link: DEEP_LINKS.payment(st.id),
@@ -386,16 +390,17 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // Finished and balances frozen, no per-payment row: "Settle up: you owe £X"
   // is a real payment to make. NOT frozen: nobody can pay until an organiser
   // freezes balances, so it is not this person's to-do (see `computeInfo`).
-  if (ctx.finished && ctx.frozen && mayAsk && suggestedFromMe.length === 0) {
+  if (ctx.finished && ctx.frozen && permit && suggestedFromMe.length === 0) {
     const owed = settleOwed(ctx, userId)
     if (isOwed(owed, trip.base_currency)) {
       out.push(
         finish(ctx, userId, {
           kind: 'pay',
+          permit,
           // One per person, so Waiting on never merges different people's payments.
           id: `pay:settle:${userId}`,
           entityId: `${trip.id}:${userId}`,
-          title: settleUpTitle(formatMoney(owed, trip.base_currency)),
+          title: settleUpTitle(permit, formatMoney(owed, trip.base_currency)),
           ...(counting ? { subtitle: counting } : {}),
           actionLabel: 'Settle up',
           due: null,
@@ -1106,7 +1111,7 @@ export function computeInfo(snapshot: TripSnapshot, userId: string, now: Date = 
   const owed = settleOwed(ctx, userId)
   if (!isOwed(owed, snapshot.trip.base_currency)) return []
   const amount = formatMoney(owed, snapshot.trip.base_currency)
-  const text = gate.kind === 'onHold' ? settleUpOnHoldText(amount, holdWords(gate.hold, userId, userId, (id) => nameOf(ctx, id))) : settleUpInfoText(amount, countingFor(ctx, userId))
+  const text = gate.kind === 'onHold' ? settleUpOnHoldText(amount, holdWords(gate.hold, userId, userId, (id) => nameOf(ctx, id))) : settleUpInfoText(gate, amount, countingFor(ctx, userId))
   return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text }]
 }
 

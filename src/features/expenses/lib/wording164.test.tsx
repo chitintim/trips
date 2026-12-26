@@ -30,7 +30,7 @@ describe('M6: a person who really owes and has unconfirmed money coming in', () 
     expect(v.headline).toBe('You owe £140.00')
     expect(v.check).toBe(`C${COUNTING.slice(1)}`)
     for (const frozen of [true, false]) {
-      expect(payLine({ position: { kind: equation.headline.kind, view: v, hasExpenses: true }, frozen }).text).toBe(`You owe £140.00, ${COUNTING}`)
+      expect(payLine({ position: { kind: equation.headline.kind, view: v, hasExpenses: true, gate: equation.gate }, frozen }).text).toBe(`You owe £140.00, ${COUNTING}`)
     }
   })
   it('reads two senders', () => {

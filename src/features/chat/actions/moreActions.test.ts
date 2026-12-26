@@ -341,7 +341,7 @@ describe('record a payment', () => {
     const out = await confirmAction(envelope('record_payment', params), { rpc: rpc(), ctx })
     expect(out.kind).toBe('done')
     expect(writes(d)).toBe(1)
-    expect((d.recordPayment.mock.calls[0] as unknown[])[1]).toEqual({ tripId: 't1', toUserId: SAM, fromUserId: null, amountMajor: 10, note: null, method: 'Cash', paidOn: '2026-11-17', clientId: 'cid-1', askDuplicate: true })
+    expect((d.recordPayment.mock.calls[0] as unknown[])[1]).toEqual({ tripId: 't1', toUserId: SAM, fromUserId: null, amountMajor: 10, note: null, method: 'Cash', paidOn: '2026-11-17', clientId: 'cid-1', askDuplicate: true, gate: expect.anything() })
   })
 
   it('offers Undo while it can still be removed', () => {

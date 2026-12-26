@@ -237,8 +237,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
     const iPaid = form.direction === 'i_paid'
     record.mutate(
       {
-        toUserId: iPaid ? form.otherUserId : user.id,
-        fromUserId: iPaid ? null : form.otherUserId,
+        ...(iPaid ? { toUserId: form.otherUserId, fromUserId: null, gate } : { toUserId: user.id, fromUserId: form.otherUserId }),
         amountMajor: check.amountMajor,
         note: check.note,
         method: check.method,

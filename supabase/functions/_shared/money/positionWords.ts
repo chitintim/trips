@@ -68,11 +68,18 @@ export function holdWords(h: Hold, payer: string, viewer: string | null | undefi
   const many = `${countWord(h.count)} ${print(h.minor, h.currency)} payments`
   const to = h.to === viewer ? 'you' : name(h.to)
   const whose = h.from === viewer ? `Your ${many} to ${to} look the same` : `${name(h.from)}'s ${many} to ${to} look the same`
+  // once "it hasn't arrived" has been said, the answer is given: it is for the sender to take it back or ask again
+  const sorter = h.disputed ? h.from : h.to
+  const asked = h.to === viewer && !h.disputed
   // said to somebody else about this person's payment: nothing is asked of the reader
-  if (payer !== viewer) return `${whose}, so this one waits. ${h.to === viewer ? 'Say how many arrived first.' : `${name(h.to)} sorts that out.`}`
-  if (h.to === viewer) return `${whose}, so hold off paying until you've said how many arrived.`
+  if (payer !== viewer) {
+    const next = asked ? 'Say how many arrived first.' : sorter === viewer ? 'That is yours to sort out.' : `${name(sorter)} sorts that out${h.disputed ? ' now' : ''}.`
+    return `${whose}, so this one waits. ${next}`
+  }
+  if (asked) return `${whose}, so hold off paying until you've said how many arrived.`
+  if (h.to === viewer) return `You've said a payment from ${name(h.from)} hasn't arrived, so hold off paying. ${name(h.from)} takes it back or asks you to check again, and there's nothing for you to do until then.`
   if (h.disputed && h.from === viewer) return `${name(h.to)} says one of your ${many} hasn't arrived, so hold off paying. Take that one back in Settle up, or ask them to check again.`
-  return `${whose}, so hold off paying. ${name(h.to)} sorts that out, and there's nothing for you to do until then.`
+  return `${whose}, so hold off paying. ${name(sorter)} sorts that out, and there's nothing for you to do until then.`
 }
 
 /** The people in a list of payments, each once. */

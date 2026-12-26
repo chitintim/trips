@@ -2,7 +2,7 @@
  * One figure on every screen (review 115 section 1.8). For every person on every made-up trip, unfrozen and frozen both ways, every place
  * that says what somebody owes or is owed must give the same signed number. Words are read back as printed.
  */
-import { EVERYBODY_ASKED } from '../../test/payPermit'
+import { EVERYBODY_ASKED, PERMIT } from '../../test/payPermit'
 import { describe, expect, it, vi } from 'vitest'
 import { explainMoneyPosition, type MoneyEquation } from './moneyEquation'
 import { IDS, NAMES, VARIANTS, freeze, makeTrip, type Trip, type Variant } from './positionLedger.testkit'
@@ -202,7 +202,7 @@ async function check(currency: string, variant: Variant, assistant: Assistant, f
 
       // Today's line under "what this trip costs you".
       // (a held person's line names what was sent, not a figure to pay: moneySeams.test.tsx has it)
-      const line12 = payLine({ position: { kind: eq.headline.kind, view: { headline: eq2.headline, square: eq2.square }, hasExpenses: expenses.length > 0 }, frozen, organisers: ['Olivia'], viewerOrganises: false })
+      const line12 = payLine({ position: { kind: eq.headline.kind, view: { headline: eq2.headline, square: eq2.square }, hasExpenses: expenses.length > 0, gate: eq.gate }, frozen, organisers: ['Olivia'], viewerOrganises: false })
       if ((eq.headline.kind === 'owe' || eq.headline.kind === 'owed') && !eq2.square && !eq.held) {
         same('12 Today pay line', said(eq.headline.kind, values(line12.text.split('.').slice(0, currency === 'JPY' ? 1 : 2).join('.'), currency)[0]))
       }
@@ -219,7 +219,7 @@ async function check(currency: string, variant: Variant, assistant: Assistant, f
       if (want < 0 && -want >= 0.01 * 10 ** getCurrencyExponent(currency)) {
         const todo = computeTodos(snapshot(trip, stands, me) as never, me, new Date('2027-02-01T12:00:00Z')).find((t) => t.id === `pay:settle:${me}`)
         // The to-do words the amount its own way (no fils on a near-whole dinar): the line must be those words for this figure.
-        const words = settleUpTitle(formatMoney(-want / 10 ** getCurrencyExponent(currency), currency))
+        const words = settleUpTitle(PERMIT, formatMoney(-want / 10 ** getCurrencyExponent(currency), currency))
         if (todo?.title !== words) fail('9 to-do', me, todo?.title, words)
       }
 

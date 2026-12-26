@@ -1,4 +1,5 @@
 /** Freezing: the organiser's button (and why it can't be used right now), and what the screen says while balances are frozen. */
+import type { PayPermit } from '../../../../lib/money/payGate'
 import { Banner, Button, Card, Note } from '../../../../components/ui'
 import { DISPUTED_PAYMENT_PAUSE } from '../paymentDispute'
 import { unfreezeBlockedByLookAlikes } from '../settlementFreeze'
@@ -17,7 +18,7 @@ export function FreezeSection({
   organiserNames,
   onAskThem,
   bare = false,
-  readerPays = true,
+  readerPays,
   filled,
   onFreeze,
   freezing,
@@ -33,8 +34,8 @@ export function FreezeSection({
   onAskThem: () => void
   /** Inside the closing card: no box of its own. */
   bare?: boolean
-  /** Somebody who only owes nothing is not told they can pay before the freeze. */
-  readerPays?: boolean
+  /** The reader's "yes" from the gate: only then are they told they can pay before the freeze. */
+  readerPays: PayPermit | null
   filled: boolean
   onFreeze: () => void
   freezing: boolean

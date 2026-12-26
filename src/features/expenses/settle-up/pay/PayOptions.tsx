@@ -10,7 +10,7 @@ import { PayLine, PayText } from './PayText'
 import { amountText, paymentReference, payOptions, unusableProviders, type PayOption } from './providers'
 import type { Payee } from './usePayees'
 import { handleChangeLine, hiddenDetailsLine, TRUST_LINE } from './changeLine'
-import type { PayPermit } from '../../../../lib/money/payGate'
+import type { NothingOwed, PayPermit } from '../../../../lib/money/payGate'
 import { OUTLINED_LINK } from '../../../../components/ui/Button/linkStyles'
 
 export type PayOptionsProps = PayOptionsBase &
@@ -18,7 +18,7 @@ export type PayOptionsProps = PayOptionsBase &
   (
     | { canPay: true; permit: PayPermit; ownAmount?: undefined }
     /** "Record a payment", for an amount the person typed themselves where nothing is owed. Somebody held or on hold has neither of the two. */
-    | { canPay: true; ownAmount: { kind: 'nothing' }; permit?: undefined }
+    | { canPay: true; ownAmount: NothingOwed; permit?: undefined }
     /** False once it has been marked paid: the details stay, the pay buttons go. */
     | { canPay: false; permit?: undefined; ownAmount?: undefined }
   )
@@ -46,11 +46,10 @@ const LINK_CLASS = `${OUTLINED_LINK} w-full`
 
 const COPY_LABEL: Record<string, string> = { wise: 'Copy Wise email', fps: 'Copy FPS ID', uk_bank: 'Copy bank details' }
 
-export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency, tripName, canPay, onStart, onRemember, payerName, viewerOrganises }: PayOptionsProps) {
+export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency, tripName, canPay, permit, ownAmount, onStart, onRemember, payerName, viewerOrganises }: PayOptionsProps) {
   if (amountMinor <= 0) return null
   const reference = paymentReference(tripName, payerName)
-  const all = payOptions(payee.handles, amountMinor, currency, reference)
-  const options = canPay ? all : all.filter((o) => o.kind === 'copy')
+  const options = payOptions(permit ?? ownAmount ?? null, payee.handles, amountMinor, currency, reference)
   const cannot = canPay ? unusableProviders(payee.handles, currency) : []
   const { rails, notes } = payee.other
   const hasOther = rails.length > 0 || !!notes
@@ -79,7 +78,7 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
     )
   }
 
-  if (all.length === 0 && !hasOther) {
+  if (options.length === 0 && !hasOther) {
     if (!canPay) return change ? <p className="text-meta text-[var(--text-muted)]">{change.text}</p> : null
     return (
       <p className="text-meta text-[var(--text-muted)]">

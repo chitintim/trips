@@ -40,7 +40,7 @@ import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
 import { countWaiting, countedOfGroup, findDuplicatePayments, positions, receivedUnlisted } from '../money/position'
-import { payGate } from '../money/payGate'
+import { payGate, type PayGate } from '../money/payGate'
 import { notListedSentence, positionWords, type LookAlike, type PositionWordsInput, type Waiting } from '../money/positionWords'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
@@ -165,6 +165,8 @@ export interface MoneyEquation {
   position: number
   /** They owe only because of money not yet confirmed (`heldPayers`): nothing is asked of them anywhere. */
   held: boolean
+  /** What they may be asked to pay (`payGate`). */
+  gate: PayGate
   /** What the ledger says before pending payments are considered (amount for 'owe' / 'owed', else 0). */
   ledgerAmount: number
   /** Debts / credits carried in from other trips, described as such. */
@@ -420,6 +422,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     position: fromMinorUnits(standsMinor, baseCurrency),
     kind,
     held,
+    gate,
     ledgerAmount,
     carriedOver,
     excludedForeign,

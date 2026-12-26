@@ -8,6 +8,7 @@
  * place (proposal 3.3 / 3.4). Components and emails import from here instead
  * of re-typing copy. Pure.
  */
+import type { PayPermit } from '../money/payGateTypes.ts'
 import { formatDateShort, formatDay } from '../time/format.ts'
 import { tripZone } from '../time/tripToday.ts'
 import { isYmd } from '../time/ymd.ts'
@@ -140,13 +141,13 @@ export function taskSubtitle(who: 'Everyone' | 'You', due: string | null, overdu
 export const countWord = (n: number) => ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n - 2] ?? String(n)
 
 export const bringTitle = (item: string) => `🎒 Bring: ${item}`
-export const payTitle = (toName: string, amount: string) => `Pay ${toName} ${amount}`
-export const settleUpTitle = (amount: string) => `Settle up: you owe ${amount}`
+export const payTitle = (_permit: PayPermit, toName: string, amount: string) => `Pay ${toName} ${amount}`
+export const settleUpTitle = (_permit: PayPermit, amount: string) => `Settle up: you owe ${amount}`
 /** Informational line (NOT a to-do): the person owes money before balances are frozen. Paying now is their choice. */
 /** In place of "You can pay now" while the gate holds the ask (`payGate`); `words`: `holdWords`, the same on every screen. */
 export const settleUpOnHoldText = (amount: string, words: string) => `You owe ${amount}. ${words}`
 /** `counting`: `countingSentence`, for somebody whose figure counts money they have not confirmed. */
-export const settleUpInfoText = (amount: string, counting?: string) =>
+export const settleUpInfoText = (_permit: PayPermit, amount: string, counting?: string) =>
   counting ? `You owe ${amount}, c${counting.slice(1)}` : `You owe ${amount}. You can pay now, and if expenses change later, only the difference is left.`
 export const confirmPaymentGroupTitle = (fromName: string) => `Did ${fromName}'s payment arrive?`
 export const confirmPaymentGroupDetail = (n: number) => `${n} payments to confirm`

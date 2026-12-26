@@ -1,8 +1,9 @@
+import { PERMIT } from '../../../test/payPermit'
 import { describe, expect, it } from 'vitest'
 import { removalReason } from './removalReason'
 import type { RemovalGuardResult } from './removalGuard'
 
-const clear: RemovalGuardResult = { loading: false, netBalanceMinor: 0, hasBalance: false, hasOpenSettlement: false, hasUnconvertedExpenses: false, blocked: false, held: false, heldDisputed: false }
+const clear: RemovalGuardResult = { loading: false, netBalanceMinor: 0, hasBalance: false, hasOpenSettlement: false, hasUnconvertedExpenses: false, blocked: false, held: false, heldDisputed: false, gate: PERMIT }
 const why = (guard: Partial<Omit<RemovalGuardResult, 'loading'>> & { loading?: boolean }, over: { isSoleOrganizer?: boolean; firstName?: string; rows?: Array<{ name: string; minor: number }> } = {}) =>
   removalReason({ isSoleOrganizer: false, firstName: 'Elif', currency: 'GBP', rows: [], guard: { ...clear, ...guard } as RemovalGuardResult, ...over })
 

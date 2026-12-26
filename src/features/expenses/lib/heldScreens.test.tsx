@@ -3,6 +3,7 @@
  * A held person (owes only because of money not yet confirmed) is never asked to pay, on any money screen, and is told there is a payment to confirm.
  * Every case is run beside a person who really owes, who is still asked as before. Findings M1, M2, S2 to S5 of the money review of release 3.
  */
+import { PERMIT } from '../../../test/payPermit'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -93,7 +94,7 @@ it('the scenes are what they say', () => {
 })
 
 describe('M1: Today, "Your cost"', () => {
-  const line = (scene: Scene, frozen = scene.frozen) => payLine({ position: { kind: equation(scene).headline.kind, view: view(scene), hasExpenses: scene.expenses.length > 0 }, frozen })
+  const line = (scene: Scene, frozen = scene.frozen) => payLine({ position: { kind: equation(scene).headline.kind, view: view(scene), hasExpenses: scene.expenses.length > 0, gate: payGate({ expenses: scene.expenses, settlements: scene.settlements, participantIds: ['anna', 'ben', 'cat'], baseCurrency: 'GBP', frozen }, scene.me) }, frozen })
 
   it('tells a held person there is a payment to confirm, not that they owe, and leads to Money', () => {
     for (const frozen of [false, true]) expect(line(SCENES.advance, frozen)).toEqual({ text: `Ben says they sent you £40.00. ${CONFIRM}`, owes: false })
@@ -236,6 +237,8 @@ describe('S2: an old reminder link ?open=payment:<id>', () => {
 
 describe('S4: the Leave trip sheet', () => {
   const rows = [{ from: 'anna', to: 'ben', fromName: 'Anna', toName: 'Ben', minor: 5000 }]
+  /** The same where the gate would ask Anna. */
+  const asked = [{ ...rows[0]!, permit: PERMIT }]
   const blockers: LeaveBlocker[] = [
     { code: 'open_payment', direction: 'receive', status: 'marked_paid', other_name: 'Ben', amount: 150, currency: 'GBP' },
     { code: 'open_payment', direction: 'pay', status: 'suggested', other_name: 'Ben', amount: 50, currency: 'GBP' },
@@ -275,7 +278,7 @@ describe('S4: the Leave trip sheet', () => {
   })
 
   it('still asks to settle up where the payer really owes', () => {
-    expect(blockerSentences(waitsFor, ben, 'ben', rows, { ids: new Set(), disputed: false })[0]).toBe('Anna is due to pay you £50.00. Settle up first.')
+    expect(blockerSentences(waitsFor, ben, 'ben', asked, { ids: new Set(), disputed: false })[0]).toBe('Anna is due to pay you £50.00. Settle up first.')
   })
 
   it('says a debt once, not twice, to a person who really owes', () => {
@@ -284,13 +287,13 @@ describe('S4: the Leave trip sheet', () => {
       { code: 'balance', net_minor: -10000, currency: 'GBP' },
     ]
     const debt = [{ userId: 'ben', name: 'Ben', netBalanceMinor: -10000 }]
-    expect(blockerSentences(own, debt, 'ben', [{ from: 'ben', to: 'anna', fromName: 'Ben', toName: 'Anna', minor: 10000 }], { ids: new Set(), disputed: false })).toEqual(['You still owe Anna £100.00. Settle up first.'])
+    expect(blockerSentences(own, debt, 'ben', [{ from: 'ben', to: 'anna', fromName: 'Ben', toName: 'Anna', minor: 10000, permit: PERMIT }], { ids: new Set(), disputed: false })).toEqual(['You still owe Anna £100.00. Settle up first.'])
   })
 })
 
 describe('S5: sentences to organisers', () => {
   const guard = { blocked: true, loading: false, hasBalance: true, netBalanceMinor: -5000, hasUnconvertedExpenses: false, hasOpenSettlement: true, heldDisputed: false } as const
-  const reason = ({ held, firstName = 'Anna' }: { held: boolean; firstName?: string }) => removalReason({ isSoleOrganizer: false, guard: { ...guard, held }, firstName, currency: 'GBP', rows: [{ name: 'Ben', minor: 5000 }] })
+  const reason = ({ held, firstName = 'Anna' }: { held: boolean; firstName?: string }) => removalReason({ isSoleOrganizer: false, guard: { ...guard, held, gate: PERMIT }, firstName, currency: 'GBP', rows: [{ name: 'Ben', minor: 5000 }] })
 
   it('removal: a held person has a payment waiting, and nothing to pay', () => {
     expect(reason({ held: true })).toBe("A payment to Anna isn't confirmed yet. Once that's settled you can remove them.")

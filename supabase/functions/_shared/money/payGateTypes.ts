@@ -24,24 +24,31 @@ export interface PayRow {
   listedId: string | null
 }
 
-declare const permit: unique symbol
-
 /**
- * The gate's "yes". A button that pays, or says somebody has paid, takes one of these: it cannot be written by hand, only got from `payGate`.
+ * The gate's "yes". A button that pays, a pay to-do and a message that asks take one. It is a class nobody can construct or copy (a private member, and
+ * no value to call): only `payGate` hands them out.
  */
-export type PayPermit = {
-  kind: 'pay'
-  rows: PayRow[]
-  readonly [permit]: true
+export declare class PayPermit {
+  private constructor()
+  private readonly onlyTheGate: true
+  readonly kind: 'pay'
+  readonly rows: PayRow[]
+}
+
+/** The gate's "nothing to pay", as closed as the yes. */
+export declare class NothingOwed {
+  private constructor()
+  private readonly onlyTheGate: true
+  readonly kind: 'nothing'
 }
 
 export type PayGate =
   /** Not everything has been read: nothing is asked and no amount to pay is said. `failed`: a read failed, so say so with "Try again". */
   | { kind: 'unknown'; failed: boolean }
   /** Nothing to pay. */
-  | { kind: 'nothing' }
+  | NothingOwed
   /** They owe only because of money not yet confirmed: they are asked to confirm it. `senders`: whose payments, one for each. */
   | { kind: 'held'; senders: string[]; disputed: boolean }
   /** An unanswered "one or two?" could change what they pay. */
-  | { kind: 'onHold'; hold: Hold; /** It is their own payment. */ own: boolean; /** Who can answer it. */ answeredBy: string }
+  | { kind: 'onHold'; hold: Hold; /** It is their own payment. */ own: boolean; /** Who can act on it now. */ answeredBy: string }
   | PayPermit

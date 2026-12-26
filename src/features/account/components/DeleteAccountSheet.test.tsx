@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
+// that trip's money, as the account check reads it: I owe £12.50
+vi.mock('../../../lib/queries/readTripMoney', () => ({
+  readTripMoney: async () => ({ input: { expenses: [{ id: 'e', paid_by: 'sam', amount: 12.5, currency: 'GBP', splits: [{ user_id: 'me', amount: 12.5 }], claims: [], line_items: [], ai_parsed: false, status: null, fx_rate: null }], settlements: [], participantIds: ['me', 'sam'], baseCurrency: 'GBP', carryovers: [], frozen: false }, names: {} }),
+}))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 import { resetSupabaseMock, supabaseMock } from '../../../test/supabaseMock'
 import { renderWithProviders } from '../../../test/renderWithProviders'
@@ -10,7 +14,10 @@ import { DeleteAccountSheet } from './DeleteAccountSheet'
 import { blockerText } from '../lib/accountApi'
 
 afterEach(cleanup)
-beforeEach(resetSupabaseMock)
+beforeEach(() => {
+  resetSupabaseMock()
+  supabaseMock.auth.getSession.mockResolvedValue({ data: { session: { user: { id: 'me' } } }, error: null } as never)
+})
 
 const answers = (data: unknown) => supabaseMock.rpc.mockResolvedValue({ data, error: null, status: 200 })
 const type = (text: string) => fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: text } })
@@ -21,7 +28,7 @@ describe('DeleteAccountSheet', () => {
     answers({
       deleted: false,
       blockers: [
-        { kind: 'balance', trip_name: 'Japow 2027', amount_minor: -1250, currency: 'GBP' },
+        { kind: 'balance', trip_id: 't', trip_name: 'Japow 2027', amount_minor: -1250, currency: 'GBP' },
         { kind: 'last_organiser', trip_name: 'Sicily' },
       ],
     })
@@ -58,8 +65,8 @@ describe('DeleteAccountSheet', () => {
     renderWithProviders(<DeleteAccountSheet onClose={() => {}} />)
     expect(await screen.findByText(/Comments and notes you wrote on trips stay/)).toBeTruthy()
     expect(screen.getByText(/make someone else an organiser first, or archive or delete the trip/)).toBeTruthy()
-    expect(blockerText({ kind: 'balance', trip_name: 'Sicily', amount_minor: -100, currency: 'GBP', archived: true })).toMatch(/unarchive/)
-    expect(blockerText({ kind: 'open_payment', trip_name: 'Sicily' })).toMatch(/isn't confirmed yet/)
+    expect(blockerText({ kind: 'balance', trip_name: 'Sicily', amount_minor: -100, currency: 'GBP', archived: true }, 'they')).toMatch(/unarchive/)
+    expect(blockerText({ kind: 'open_payment', trip_name: 'Sicily' }, 'they')).toMatch(/isn't confirmed yet/)
   })
 
   it('shows the server answer when it is unfinished and lets the person press again', async () => {

@@ -8,12 +8,12 @@
 import { minimizeTransactions } from './fewestPayments.ts'
 import { fromMinorUnits, toMinorUnits } from './minorUnits.ts'
 import { heldPayers, holdingGroup, positions, type PositionInput } from './position.ts'
-import type { Hold, PayGate, PayPermit, PayRow } from './payGateTypes.ts'
+import type { Hold, NothingOwed, PayGate, PayPermit, PayRow } from './payGateTypes.ts'
 
-export type { Hold, PayGate, PayPermit, PayRow } from './payGateTypes.ts'
+export type { Hold, NothingOwed, PayGate, PayPermit, PayRow } from './payGateTypes.ts'
 
 /** May this person write down money they have already sent? Not while it cannot be told, nor while they are held or on hold. */
-export type MayRecord = PayPermit | { kind: 'nothing' }
+export type MayRecord = PayPermit | NothingOwed
 export const mayRecord = (gate: PayGate): gate is MayRecord => gate.kind === 'pay' || gate.kind === 'nothing'
 
 export const UNKNOWN_PAY_GATE: PayGate = { kind: 'unknown', failed: false }
@@ -65,7 +65,7 @@ export function payGate(input: PositionInput | null | undefined, userId: string 
     return { kind: 'held', senders: waiting.map((s) => s.from_user_id), disputed: waiting.length > 0 && waiting.every((s) => !!s.receipt_disputed_at) }
   }
   const rows = rowsOf(input, userId, answers)
-  if (rows.length === 0) return { kind: 'nothing' }
+  if (rows.length === 0) return { kind: 'nothing' } as NothingOwed
   const group = holdingGroup(input, userId)
   if (group) {
     const hold: Hold = {
@@ -76,7 +76,7 @@ export function payGate(input: PositionInput | null | undefined, userId: string 
       to: group.to,
       disputed: group.rows.some((r) => r.status === 'marked_paid' && !!r.receipt_disputed_at),
     }
-    return { kind: 'onHold', hold, own: group.from === userId, answeredBy: group.to }
+    return { kind: 'onHold', hold, own: group.from === userId, answeredBy: hold.disputed ? group.from : group.to }
   }
   return { kind: 'pay', rows } as PayPermit
 }

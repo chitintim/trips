@@ -3,14 +3,14 @@ import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Icon, Input, Modal, Row, SheetForm, Skeleton } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { loadView } from '../../../lib/queries/loadView'
-import { blockerText, checkAccountDeletion, CONFIRM_PHRASE, requestDeletion, type Blocker } from '../lib/accountApi'
+import { blockerText, checkAccountDeletion, CONFIRM_PHRASE, requestDeletion, type MyBlocker } from '../lib/accountApi'
 import { leaveAfterDeletion } from '../lib/leaveAfterDeletion'
 
 export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: { onClose: () => void; onDeleted?: () => Promise<void> }) {
   const check = useQuery({ queryKey: ['account-deletion-check'], queryFn: checkAccountDeletion, staleTime: 0, gcTime: 0, retry: false })
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<{ message: string; blockers: Blocker[] } | null>(null)
+  const [failure, setFailure] = useState<{ message: string; blockers: MyBlocker[] } | null>(null)
 
   const blockers = failure?.blockers.length ? failure.blockers : (check.data?.blockers ?? [])
   const view = loadView(check)

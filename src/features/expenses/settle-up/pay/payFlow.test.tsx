@@ -10,7 +10,10 @@ vi.mock('../../../../lib/queries/useSettlements', () => ({
   useUpdateSettlementStatus: () => ({ mutate: h.mutate, isPending: false }),
 }))
 // whether they may be asked to pay has its own tests (PayReturnPrompt.held.test.tsx): here they may
-vi.mock('../../../../lib/queries/useHeld', () => ({ usePayGate: () => ({ kind: 'nothing' }) }))
+vi.mock('../../../../lib/queries/useHeld', async () => {
+  const { PERMIT } = await import('../../../../test/payPermit')
+  return { usePayGate: () => PERMIT }
+})
 vi.mock('../../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
 
 import { supabaseMock, resetSupabaseMock } from '../../../../test/supabaseMock'

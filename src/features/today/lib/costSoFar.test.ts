@@ -1,3 +1,4 @@
+import { PERMIT } from '../../../test/payPermit'
 import { describe, expect, it } from 'vitest'
 import { buildYourCost, type YourCostInput } from '../../../lib/cost/yourCost'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
@@ -76,7 +77,7 @@ describe.each([
 })
 
 describe('when to pay', () => {
-  const at = (kind: string, headline: string, hasExpenses = true, square = false) => ({ kind, view: { headline, square }, hasExpenses })
+  const at = (kind: string, headline: string, hasExpenses = true, square = false) => ({ kind, view: { headline, square }, hasExpenses, gate: PERMIT })
   const base = { frozen: false }
 
   it('quotes Money’s figure and says it can be paid now, or that it is final', () => {

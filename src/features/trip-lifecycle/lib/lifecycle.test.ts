@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { PERMIT } from '../../../test/payPermit'
 import { blockerSentences, deleteRefusal, nameMatches, type DeleteCheck } from './lifecycle'
 import { lifecycleMenu } from '../components/TripLifecycle'
 import { computeTripPermissions } from '../../../hooks/useTripPermissions'
@@ -10,7 +11,7 @@ const me = { userId: 'me', name: 'Me', netBalanceMinor: -1200 }
 describe('what stands in the way of leaving', () => {
   it('names who is owed and how much', () => {
     // the rows are Settle up's own (the frozen list once frozen), so the sheet and that page say the same people
-    const rows = [{ from: 'me', to: 'sam', fromName: 'Me', toName: 'Sam', minor: 1200 }]
+    const rows = [{ from: 'me', to: 'sam', fromName: 'Me', toName: 'Sam', minor: 1200, permit: PERMIT }]
     expect(blockerSentences([{ code: 'balance', net_minor: -1200, currency: 'GBP' }], [sam, me], 'me', rows)).toEqual(['You still owe Sam £12.00. Settle up first.'])
     expect(blockerSentences([{ code: 'balance', net_minor: 1200, currency: 'GBP' }], [sam, me], 'sam', rows)).toEqual(['Me still owes you £12.00. Settle up first.'])
   })

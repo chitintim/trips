@@ -75,6 +75,8 @@ import { isMissingRatesError, isStaleLedgerError, missingRatesCountFromError, mi
 import type { Blocked } from '../../../components/ui/blocked'
 import { PaymentDetailsSheet } from './PaymentDetailsSheet'
 import { MarkPaidSheet } from './MarkPaidSheet'
+import { pendingStand } from './pendingDifference'
+import { payNowNote } from '../lib/askWords'
 import { RecordPaymentSheet } from './RecordPaymentSheet'
 import { SAVING_PAYMENT, useSavingPayment } from '../../../lib/queries/moneySaving'
 import { StatementSheet } from './statement/StatementSheet'
@@ -536,8 +538,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     const settlementCsv = buildSettlementSummaryCsv(
       settlements,
       (id) => nameById[id] ?? id,
+      gateOf,
       (s) => canManageTrip || s.from_user_id === user?.id || s.to_user_id === user?.id,
-      askable().map((p) => ({ from: nameById[p.from] ?? p.from, to: nameById[p.to] ?? p.to, amount: p.amount, currency: p.currency }))
+      askable().map((p) => ({ ...p, from: nameById[p.from] ?? p.from, to: nameById[p.to] ?? p.to }))
     )
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_expense_ledger.csv`, ledgerCsv)
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_settlement_summary.csv`, settlementCsv)
@@ -698,9 +701,13 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const settleLink = tripLink(trip.id, 'settle')
 
   /** The listed payments somebody may be asked for: what a message or a file says is still to pay. */
-  const askable = () => openPayments.filter((p) => gateOf(p.from).kind === 'pay')
+  const askable = () =>
+    openPayments.flatMap((p) => {
+      const permit = gateOf(p.from)
+      return permit.kind === 'pay' ? [{ ...p, permit }] : []
+    })
   // 141 P33 to P36: what the amount is made of is said where money I sent them is waiting inside it, or where they have paid part already.
-  const reminderFor = (fromId: string, amount: number, currency: string) => {
+  const reminderFor = (permit: PayPermit, fromId: string, amount: number, currency: string) => {
     const minor = toMinorUnits(amount, currency)
     const print = (m: number) => formatMoney(fromMinorUnits(m, currency), currency)
     const waitingFromMe = settlements.filter((s) => s.from_user_id === user?.id && s.to_user_id === fromId && s.status === 'marked_paid' && (s.currency ?? trip.base_currency) === currency)
@@ -715,7 +722,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     const paid = settlements
       .filter((s) => s.from_user_id === fromId && s.to_user_id === user?.id && s.status === 'confirmed' && (s.currency ?? trip.base_currency) === currency)
       .reduce((sum, s) => sum + toMinorUnits(s.amount, currency), 0)
-    return reminderMessage({ name: firstName(fromId), amount: formatMoney(amount, currency), trip: trip.name, link: settleLink, hasDetails: myDetails.length > 0, lent, seen: paid > 0 ? print(paid) : undefined })
+    return reminderMessage(permit, { name: firstName(fromId), amount: formatMoney(amount, currency), trip: trip.name, link: settleLink, hasDetails: myDetails.length > 0, lent, seen: paid > 0 ? print(paid) : undefined })
   }
   // While something between us is uncertain nobody is chased (141 P36, P37).
   const holdReminder = (fromId: string) => {
@@ -726,11 +733,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     const sum = fromMinorUnits(theirs.reduce((t, s) => t + toMinorUnits(s.amount, currency), 0), currency)
     return { line: `Check ${firstName(fromId)}'s ${formatMoney(sum, currency)} first.` }
   }
-  const remind = (fromId: string, amount: number, currency: string) =>
+  const remind = (permit: PayPermit, fromId: string, amount: number, currency: string) =>
     setMessage({
       key: `remind:${fromId}`,
       title: `Remind ${firstName(fromId)}`,
-      text: reminderFor(fromId, amount, currency),
+      text: reminderFor(permit, fromId, amount, currency),
       intro: myDetails.length === 0 ? 'Add your payment details first, so they can see how to pay you.' : undefined,
     })
   const askToFreeze = () => setMessage({ key: 'freeze', title: 'Ask them', text: freezeRequestMessage({ trip: trip.name, link: settleLink, organisers: organiserNames.filter(Boolean) }) })
@@ -744,7 +751,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       title: 'Who pays whom',
       text: whoPaysWhomMessage({
         trip: trip.name,
-        payments: payments.map((p) => ({ from: firstName(p.from), to: firstName(p.to), amount: formatMoney(p.amount, p.currency) })),
+        payments: payments.map((p) => ({ from: firstName(p.from), to: firstName(p.to), amount: formatMoney(p.amount, p.currency), permit: p.permit })),
         day: today,
         link: settleLink,
         combined: payments.some((p) => !!whyThisPerson({ suggested: listed, direct, viewerId: p.from, currency: trip.base_currency, firstName })),
@@ -826,6 +833,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     managerIds,
     disputeOn,
     mismatches: pendingMismatchByPair,
+    standOf: (from, to) => pendingStand({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen }, from, to),
     gateOf,
     alikeOf: (id) => {
       const g = duplicatePayments.find((d) => d.rows.some((r) => r.id === id))
@@ -856,7 +864,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     onBehalf: handleOnBehalf,
     onMarkPaid: setMarkPaidTargetId,
     remindBlocked,
-    onRemind: (s) => remind(s.from_user_id, Number(s.amount), s.currency ?? trip.base_currency),
+    onRemind: (s, permit) => remind(permit, s.from_user_id, Number(s.amount), s.currency ?? trip.base_currency),
     onConfirm: (s) => {
       const label = `${nameById[s.from_user_id] ?? 'Someone'} → ${nameById[s.to_user_id] ?? 'someone'}` // design-ok: the activity log's wording, not this screen's
       return updateStatus.mutate(
@@ -880,7 +888,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const freezeControls = (bare: boolean) => (
     <FreezeSection
       bare={bare}
-      readerPays={canPayNow}
+      readerPays={canPayNow && myGate.kind === 'pay' ? myGate : null}
       canManageTrip={canManageTrip}
       organiserNames={organiserNames}
       onAskThem={askToFreeze}
@@ -1022,7 +1030,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       {(listed > 0 || waiting.length > 0) && (
         <Section title={listed > 0 ? 'Who pays whom' : 'Not confirmed yet'} count={listed > 0 ? listed : waiting.length}>
           {/* only to somebody with something to pay now: not to who is owed or square, nor above a payment held back as recorded twice */}
-          {!isFrozen && !archived && !settleOff && canPayNow && <p className="pb-2 text-meta text-[var(--text-muted)]">You can pay now. If expenses change later, only the difference is left.</p>}
+          {!isFrozen && !archived && !settleOff && canPayNow && myGate.kind === 'pay' && <p className="pb-2 text-meta text-[var(--text-muted)]">{payNowNote(myGate)}</p>}
           {why && (
             <div className="pb-2">
               <p className="pb-2 text-body text-[var(--text-secondary)]">{why.sentence}</p>
@@ -1047,7 +1055,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                   saving={saving}
                   filled={primary === 'paid_this'}
                   remindBlocked={remindBlocked}
-                  onRemind={archived ? undefined : (t) => remind(t.from, t.amount, trip.base_currency)}
+                  onRemind={archived ? undefined : (t, permit) => remind(permit, t.from, t.amount, trip.base_currency)}
                 />
               )}
               {waiting.map((s) => (
@@ -1103,7 +1111,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       />
 
       <Card noPadding>
-        {openPayments.length > 0 && <Row title="Copy who pays whom" onClick={copyWhoPaysWhom} aria-haspopup="dialog" />}
+        {askable().length > 0 && <Row title="Copy who pays whom" onClick={copyWhoPaysWhom} aria-haspopup="dialog" />}
         {!moneyLocked && !settleOff && primary !== 'record' && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
         {user && <Row title="My statement" onClick={() => setStatementOpen(true)} aria-haspopup="dialog" />}
         <Row

@@ -4,6 +4,7 @@
  * Rules: a link is BUILT here from a validated handle (only Wise and PayMe links are saved whole, and only from their own hosts over https); an amount goes into a
  * link only where the provider documents the format (`amountInLink`); a method is offered only in a currency it takes; nothing is ever converted or rounded.
  */
+import type { MayRecord } from '../../../../lib/money/payGate'
 import { getCurrencyExponent } from '../../../../lib/money/currencyExponent'
 import { formatSortCode, parseHandles, type PaymentHandles } from './handles'
 
@@ -76,7 +77,7 @@ export interface PayOption {
   copyText?: string
 }
 
-export function payOptions(raw: PaymentHandles, amountMinor: number, currency: string, reference: string): PayOption[] {
+function savedOptions(raw: PaymentHandles, amountMinor: number, currency: string, reference: string): PayOption[] {
   const h = parseHandles(raw)
   const out: PayOption[] = []
   const takes = (id: ProviderId) => PROVIDERS[id].currencies.includes(currency)
@@ -101,6 +102,15 @@ export function payOptions(raw: PaymentHandles, amountMinor: number, currency: s
     copy('uk_bank', details, [...details, `Amount ${currency} ${amountText(amountMinor, currency)}`, `Reference ${reference}`].join('\n'))
   }
   return out
+}
+
+/**
+ * The ways to pay an amount. A link that opens a payment needs the gate's answer (`payGate`: yes, or nothing owed and the person typed the amount);
+ * with none, only what can be copied is given.
+ */
+export function payOptions(may: MayRecord | null, raw: PaymentHandles, amountMinor: number, currency: string, reference: string): PayOption[] {
+  const all = savedOptions(raw, amountMinor, currency, reference)
+  return may ? all : all.filter((o) => o.kind === 'copy')
 }
 
 /** Saved methods that this currency rules out, so the payer is told why there is no button. */

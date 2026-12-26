@@ -16,6 +16,7 @@ import { callRpc, isMissingRpc, rpcError, type RpcError } from './useExpenses'
 import { queryKeys } from './queryKeys'
 import { refreshMoney } from './refreshMoney'
 import { notifyPaymentEventAndRefresh } from './notifyPaymentEvent'
+import type { PayGate } from '../money/payGate'
 import type { Settlement } from './useSettlements'
 import { fetchSettlements } from './readSettlements'
 
@@ -64,12 +65,9 @@ export function duplicateOf(err: unknown): PossibleDuplicate | null {
   }
 }
 
-export interface RecordPaymentArgs {
-  tripId: string
+interface RecordPaymentFields {
   /** The person who received the money. */
   toUserId: string
-  /** The person who paid. Leave out when you are the payer; set it (to someone else) when you are the receiver and are recording "they paid me". */
-  fromUserId?: string | null
   /** The amount in the trip's own currency, in major units (the server checks the decimals). */
   amountMajor: number
   note?: string | null
@@ -83,6 +81,13 @@ export interface RecordPaymentArgs {
   /** Look first: if this payment seems to be on record already, write nothing and refuse (see `duplicateOf`). False for "Record anyway". */
   askDuplicate?: boolean
 }
+
+/**
+ * One payment to write down. Somebody writing down what THEY paid brings the gate's answer about themselves (`payGate`): the screen that offers it
+ * has to have asked. Money somebody else paid them needs none.
+ */
+export type RecordPaymentInput = RecordPaymentFields & ({ fromUserId?: null; gate: PayGate } | { /** Who paid, when it is somebody else paying me. */ fromUserId: string; gate?: undefined })
+export type RecordPaymentArgs = RecordPaymentInput & { tripId: string }
 
 /** A thrown Error with the database's plain message plus `hint` / `code` / `details`. */
 export type RecordPaymentError = Error & { hint?: string; code?: string; details?: string }
@@ -164,7 +169,7 @@ function patchPayments(queryClient: ReturnType<typeof useQueryClient>, tripId: s
 }
 
 /** The row the database is about to make, as far as the screens read it. */
-function rowBeingSaved(tripId: string, viewerId: string, a: Omit<RecordPaymentArgs, 'tripId'>): Settlement {
+function rowBeingSaved(tripId: string, viewerId: string, a: RecordPaymentInput): Settlement {
   const now = new Date().toISOString()
   return {
     id: `saving:${a.clientId}`,
@@ -191,7 +196,7 @@ export function useRecordPayment(tripId: string, opts: { notifyReceiver?: boolea
   const notifyReceiver = opts.notifyReceiver ?? true
   const { user } = useAuth()
   return useMutation({
-    mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver),
+    mutationFn: (args: RecordPaymentInput) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver),
     // The new figure is on screen from the tap, so that the old one is not there to be paid twice (review 170 S2).
     onMutate: async (args) => {
       if (!user) return

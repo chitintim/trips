@@ -136,6 +136,9 @@ for (const size of [150, 200]) {
     await p.addInitScript(() => Object.defineProperty(navigator, 'share', { configurable: true, value: () => Promise.resolve() }))
     mock.override({ match: (t) => t === 'rpc/group_updates_go_out', body: true })
     await p.goto(J)
+    // Today is drawn a part at a time: a click during it lands where the button was a moment ago (WebKit does not anchor the scroll).
+    await expect(p.getByTestId('trip-top')).toBeVisible({ timeout: 20_000 })
+    await p.waitForLoadState('networkidle')
     await p.getByRole('button', { name: 'Post a note' }).click()
     await p.getByRole('textbox', { name: 'Message' }).fill('Meet at nine')
     await expect.poll(() => room(p)).toBeGreaterThanOrEqual(0.25)

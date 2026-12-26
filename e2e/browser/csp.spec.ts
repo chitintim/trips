@@ -111,11 +111,15 @@ test('money: expense detail and the receipt PDF', async ({ page, mock, problems 
   await expect(frame).toBeAttached()
   await expect(frame).toHaveAttribute('src', /trips-mock\.supabase\.invalid|^blob:/)
   await expect.poll(() => mock.log.filter((l) => l.startsWith('GET storage/v1/object/sign/receipts/') && l.includes('.pdf')).length).toBeGreaterThan(0)
-  // "Download" fetches the file and saves it through a blob: address.
-  const download = page.waitForEvent('download')
+  // "Download" fetches the file and saves it through a blob: address. A browser that cannot show a PDF in a frame (headless Chromium) saves the
+  // frame's own file too, from its signed address and at any moment: that one is not the button's, so wait for the blob. (Were the button to hand
+  // out the signed address, no blob download would come.)
+  const download = page.waitForEvent('download', (d) => d.url().startsWith('blob:'))
   await page.getByRole('button', { name: 'Download' }).click()
-  expect((await download).url()).toMatch(/^blob:/)
-  await clean(page, mock, problems, 'receipt viewer')
+  expect((await download).suggestedFilename()).toBe('receipt_fixture.pdf')
+  // Not `clean`: with a framed PDF and a download about, a browser may never say the network is quiet again.
+  expect(problems, 'receipt viewer').toEqual({ csp: [], pageErrors: [], consoleErrors: [] })
+  expect(mock.unhandled, 'receipt viewer: requests the mock has no answer for').toEqual([])
 })
 
 test('ask sheet, with a streamed answer', async ({ page, mock, problems }) => {

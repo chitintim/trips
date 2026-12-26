@@ -2,7 +2,7 @@
  * Whether somebody is held (they owe only because of money not yet confirmed) is not known until the trip's money has been read, the balances carried from
  * other trips included. Until then nobody is asked to pay: not by the link in a reminder email, not by Today (review 171 M1).
  */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../support/test'
 import { sessionFor, type MockBackend } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
@@ -14,8 +14,11 @@ const READS = ['settlement_carryovers', 'settlements', 'expenses', 'trip_partici
 /** Asking words: a button that pays or writes a payment down, or a line naming what to pay. */
 const ASK = /Mark as paid|Mark paid|I['’]ve paid this|^Pay |Yes, mark as paid/
 
-/** Frozen. `held`: Olivia is listed to pay Priya £50.00 only because Priya's £150.00 to her is not confirmed. Else Olivia simply owes Priya £100.00. */
-async function start(page: Page, mock: MockBackend, held: boolean) {
+/**
+ * Frozen. `held`: Olivia is listed to pay Priya £50.00 only because Priya's £150.00 to her is not confirmed. Else Olivia simply owes Priya £100.00,
+ * and `onHold`: she has written a £10.00 payment to Priya down twice, so she is not to pay until Priya has sorted that out.
+ */
+async function start(page: Page, mock: MockBackend, held: boolean, onHold = false) {
   mock.db = makeDesignDb()
   mock.currentUserId = P.olivia
   mock.clock = NOW
@@ -51,6 +54,7 @@ async function start(page: Page, mock: MockBackend, held: boolean) {
   mock.db.settlements = held
     ? [{ ...base, id: '00000000-0000-4000-9000-00000000f204', from_user_id: P.priya, to_user_id: P.olivia, amount: 150, status: 'marked_paid', created_by: P.priya }, listed]
     : [listed]
+  if (onHold) for (const n of [2, 3]) mock.db.settlements.push({ ...base, id: `00000000-0000-4000-9000-00000000f20${n}`, from_user_id: P.olivia, to_user_id: P.priya, amount: 10, status: 'marked_paid', created_by: P.olivia })
 }
 
 /** A screen or a card says it could not load; without the people, the whole trip does, in its own words. */
@@ -62,6 +66,16 @@ const broken = (mock: MockBackend, read: string) => {
   return () => (mock.overrides = mock.overrides.filter((o) => o.status !== 500))
 }
 const confirmStep = (page: Page) => page.getByRole('dialog', { name: 'Settle up' }).getByRole('button', { name: 'Confirm received' })
+const markPaid = (page: Page) => page.getByRole('dialog', { name: 'Mark as paid' }).getByRole('button', { name: 'Mark as paid' })
+
+/** "Try again" once the read works. The screen may also recover by itself first and take the button away: either way it must end on `end`. */
+async function tryAgain(again: Locator, end: Locator) {
+  const failed = await again.click().then(
+    () => null,
+    (e: unknown) => e,
+  )
+  await expect(end, failed ? `"Try again" could not be pressed: ${String(failed)}` : undefined).toBeVisible({ timeout: 20_000 })
+}
 
 for (const read of READS) {
   test(`the email's link, ${read} slow: a held person is never offered a pay button, and ends on the confirm step`, async ({ page, mock }) => {
@@ -82,8 +96,7 @@ for (const read of READS) {
     await expect(page.getByText(SAID).last()).toBeVisible()
     expect(await asked(page)).toEqual([])
     mend()
-    await again.click()
-    await expect(confirmStep(page)).toBeVisible({ timeout: 20_000 })
+    await tryAgain(again, confirmStep(page))
     expect(await asked(page)).toEqual([])
   })
 
@@ -122,9 +135,30 @@ test('somebody who is not held, the read failing and then working: the link ends
   const again = page.getByRole('button', { name: 'Try again' }).last()
   await expect(again).toBeVisible({ timeout: 20_000 })
   mend()
-  await again.click()
-  await expect(page.getByRole('dialog', { name: 'Mark as paid' }).getByRole('button', { name: 'Mark as paid' })).toBeVisible({ timeout: 20_000 })
+  await tryAgain(again, markPaid(page))
 })
+
+// The screen also recovers with nobody pressing anything (here: the signal comes back). What opens then is what the person may do, and only that.
+for (const who of ['not held', 'held', 'on hold'] as const) {
+  test(`${who}, the read failing and the screen recovering by itself: the link ends on the right thing`, async ({ page, mock }) => {
+    await start(page, mock, who === 'held', who === 'on hold')
+    const mend = broken(mock, 'settlement_carryovers')
+    await page.goto(`${J}/money?open=payment:${ROW}`)
+    await expect(page.getByRole('button', { name: 'Try again' }).last()).toBeVisible({ timeout: 20_000 })
+    expect(await asked(page)).toEqual([])
+    mend()
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    if (who === 'not held') {
+      await expect(markPaid(page)).toBeVisible({ timeout: 20_000 })
+      return
+    }
+    if (who === 'held') await expect(confirmStep(page)).toBeVisible({ timeout: 20_000 })
+    else await expect(page.getByRole('dialog', { name: 'Settle up' })).toContainText('hold off paying', { timeout: 20_000 })
+    await expect(page.getByRole('dialog', { name: 'Mark as paid' })).toHaveCount(0)
+    expect(await asked(page)).toEqual([])
+    expect(mock.writes.filter((w) => w.target === 'rpc/set_payment_status')).toEqual([])
+  })
+}
 
 // Review 171 S1: a read that matters only to the figures does not take the expenses away with it.
 test('Money with the carried balances unread: the expenses that loaded, no figure, no pay button, and "Try again" brings them back', async ({ page, mock }) => {
@@ -141,7 +175,7 @@ test('Money with the carried balances unread: the expenses that loaded, no figur
   await expect(main.getByRole('button', { name: /Settle up|Record a payment/ })).toHaveCount(0)
   await expect(main).not.toContainText(/You owe|You're owed|All square|Couldn't load expenses/)
   mend()
-  await main.getByRole('button', { name: 'Try again' }).click()
-  await expect(main).toContainText('You owe', { timeout: 20_000 })
+  await tryAgain(main.getByRole('button', { name: 'Try again' }), main.getByRole('button', { name: 'Settle up', exact: true }))
+  await expect(main).toContainText('You owe')
   await expect(main.getByRole('button', { name: 'Settle up', exact: true })).toBeVisible()
 })

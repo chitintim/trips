@@ -114,7 +114,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     )
   }
   // No "I paid" card is filled in for somebody who may not be asked to pay (`payGate`, the rule Settle up offers by).
-  let mine: MayRecord | null = null
+  let askable: MayRecord | null = null
   if (v.direction === 'i_paid') {
     const gate = snapshotGate(data, from)
     if (gate.kind === 'unknown') return refuse('I could not read the trip\'s money just now. Try again in a moment.')
@@ -124,7 +124,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     if (gate.kind === 'onHold') {
       return refuse(`${holdWords(gate.hold, from, ctx.userId, firstNames(ctx.roster))} So I have not suggested a payment. If money has already gone, they can record it on Settle up. ${openSettle}`)
     }
-    mine = gate
+    askable = gate
   }
   const net = computeMoney(data).result.balances.find((b) => b.userId === from)?.netBalanceMinor ?? 0
   const pending = waiting.reduce((a, s) => a + (s.from_user_id === from ? toMinorExact(s.amount, base) : s.to_user_id === from ? -toMinorExact(s.amount, base) : 0), 0)
@@ -137,7 +137,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
 
   const method = v.method == null ? null : PAYMENT_METHODS.find((m) => m.toLowerCase() === v.method!.toLowerCase()) ?? v.method
   const params: RecordPaymentParams = {
-    direction: cardDirection(mine),
+    direction: cardDirection(askable),
     other_user_id: v.person_id,
     amount_minor: amount,
     currency: base,

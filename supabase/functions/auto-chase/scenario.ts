@@ -37,7 +37,18 @@ export function world(seed: Record<string, Row[]> = {}, opts: { mode?: 'off' | '
   const clock = { now: new Date('2026-12-22T08:30:00Z') }
   const options: Partial<RunOptions> = { paceMs: 0, appBaseUrl: 'https://trips.example', unsubscribeSecret: 'u'.repeat(32), functionsBaseUrl: 'https://proj.example/functions/v1' }
   const deps: HandlerDeps = { db, sender, now: () => clock.now, serviceRoleKey: 'service-key', options }
-  const run = (body: Record<string, unknown> = {}) => runAll(deps, body)
+  // The engine stamps a sent row with the real time (the hourly job wants the moment the email was handed over). Here time is the scenario's, so whatever
+  // a run stamped with the real time is moved to it: otherwise "emailed in the last 20 hours" depends on the day the tests are run.
+  const run = async (body: Record<string, unknown> = {}) => {
+    const from = Date.now()
+    const result = await runAll(deps, body)
+    const to = Date.now()
+    for (const n of db.rows('notifications')) {
+      const stamped = Date.parse(n.sent_at ?? '')
+      if (stamped >= from && stamped <= to) n.sent_at = clock.now.toISOString()
+    }
+    return result
+  }
   const at = (iso: string) => { clock.now = new Date(iso) }
   return { db, sender, deps, run, at, clock }
 }

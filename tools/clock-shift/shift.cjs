@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Moves the whole process's calendar: Date, Date.now and Intl's "format now" run CLOCK_SHIFT_MS milliseconds away from the machine's clock.
 // Test tooling only (tools/clock-shift/run.mjs). The machine's clock is never touched; timers and performance.now() are left alone.
 // Node: `--require` (NODE_OPTIONS, so child processes and workers follow). Deno: run.mjs prefixes `globalThis.__CLOCK_SHIFT_MS` and passes it to `--preload`.

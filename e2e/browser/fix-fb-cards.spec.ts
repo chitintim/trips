@@ -136,6 +136,10 @@ for (const size of [150, 200]) {
     await p.addInitScript(() => Object.defineProperty(navigator, 'share', { configurable: true, value: () => Promise.resolve() }))
     mock.override({ match: (t) => t === 'rpc/group_updates_go_out', body: true })
     await p.goto(J)
+    // The button is drawn with the first of the page and is carried some 1,800px down as the rest arrives above it: a tap in that moment lands on
+    // whatever has taken its place. So the page first.
+    await expect(p.getByTestId('trip-top')).toBeVisible({ timeout: 20_000 })
+    await p.waitForLoadState('networkidle')
     await p.getByRole('button', { name: 'Post a note' }).click()
     await p.getByRole('textbox', { name: 'Message' }).fill('Meet at nine')
     await expect.poll(() => room(p)).toBeGreaterThanOrEqual(0.25)

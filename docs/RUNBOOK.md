@@ -16,6 +16,8 @@ How to ship a change, undo it, switch things off, and check that the daily job r
 
 Order for a change that touches all three layers: **migration, then functions, then front end.** Skip the layers you did not change.
 
+**Auth and project settings are not part of a release.** Never run `supabase config push` without reading its diff first: `supabase/config.toml` describes a local set-up, and pushing it replaces live settings (mail server, rate limits, who may sign up) with whatever the file says or leaves at a default.
+
 ### 1.1 Before anything leaves your machine
 Run all of these in a clean checkout. All must pass.
 
@@ -749,7 +751,9 @@ Do not paste the connection string into a file or commit it. Strip `ALTER ... OW
 
 ## 9. Close open sign-up (accounts only through invitation codes)
 
-**What and why.** Today anyone with an email address can create an account straight from the browser, so "invitation only" is only a screen in the app (SEC-10). The fix: the sign-up page calls the public function `invite-signup`, which checks the code on the server and creates the account with the service role; then the owner turns off **Allow new users to sign up** in Supabase.
+**Done: "Allow new users to sign up" is OFF on the live project.** Keep it off. The rest of this section says why and how it was closed.
+
+**What and why.** Before this, anyone with an email address could create an account straight from the browser, so "invitation only" is only a screen in the app (SEC-10). The fix: the sign-up page calls the public function `invite-signup`, which checks the code on the server and creates the account with the service role; then the owner turns off **Allow new users to sign up** in Supabase.
 
 **How it works, so the settings below make sense.** `invite-signup` (no migration needed) rate limits by address, by code and by email, checks the code (exists, not cancelled, not used up, not expired, not locked out; single-use admin codes and multi-use organiser links both work), then creates the account **unconfirmed and with no password** and has Supabase email a 6-digit code. The person types the code, which proves the address is theirs and signs them in. In "Set a password" mode the password is saved only after that. The invitation is used up after the code is verified, by the one accept step the whole app uses (`src/features/auth/lib/acceptInvitation.ts`).
 
@@ -788,7 +792,7 @@ One edge to know: a person whose account exists but was **never confirmed** cann
 
 **Roll back.** Turn **Allow new users to sign up** back on (immediate, no deploy). Nothing else needs undoing: the new page keeps working in both positions. To retire the function, redeploy the previous front end first, then `functions delete invite-signup`. If the function misbehaves, switching sign-up back on only re-opens the door it was meant to close, so prefer fixing forward and keep the setting off.
 
-**Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits: with Supabase's built-in mail server the limit is very low, so use the custom SMTP that is already set up.
+**Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits and go through the custom SMTP at Resend (section 11.1). If the function cannot hand the email over, the sign-up page says the code could not be sent; the log line is `[invite-signup] resend failed:` or `sign-in code failed:` with Auth's error code.
 
 ---
 
@@ -809,6 +813,29 @@ An account is removed only if it was never confirmed, never signed in, was not i
 ## 11. Sign-in, sign-up and password reset emails (Supabase Auth templates)
 
 These three emails are sent by Supabase Auth, not by the app, so their wording lives in the dashboard: **Authentication, Emails, Templates**. For each row, open the template, paste the subject into **Subject** and the HTML into the message body (source view), and save. `supabase/templates/` holds the same text; a deploy does not change the hosted emails. Change no other setting. The sender name is the SMTP setting **Sender name**: `Tim's Trip Planner`.
+
+### 11.1 The mail server for these emails (custom SMTP at Resend)
+
+All Auth emails (sign-up code, sign-in code, password reset) go out through custom SMTP, set up on 2026-12-26 in the Supabase dashboard (**Authentication, Emails, SMTP Settings**). The app's own emails (reminders, payment and receipt notices) do not use it; they use the function secrets in section 6, so section 3.4 does not stop Auth emails.
+
+| Setting | Value |
+|---|---|
+| Host | `smtp.resend.com` |
+| Port | `465` |
+| Username | `resend` |
+| Password | A Resend API key with sending access only, named `supabase-auth-smtp`. It is held only in the Supabase dashboard; never write it anywhere else. To replace it, make a new key in Resend, paste it into the dashboard, then delete the old one. |
+| Sender email | `trips@mail.fontem.ai` |
+| Sender name | `Tim's Trip Planner` |
+
+Limits (**Authentication, Rate limits**): emails 100 per hour; sign-ups and emailed-code sign-ins 30 per 5 minutes; code checks 30 per 5 minutes.
+
+Supabase's built-in mail server allowed only 2 emails an hour. If custom SMTP is ever switched off, sign-in by code stops working for most people.
+
+**Allow new users to sign up** is OFF (section 9).
+
+**Check it works:** ask for a sign-in code for your own account ("Email me a code" on the sign-in page). The email arrives from `Tim's Trip Planner <trips@mail.fontem.ai>`, and the Resend dashboard (Emails) lists it.
+
+### 11.2 The wording
 
 The first two carry a 6-digit code and no link (a mail scanner that opens a link would use the code up). The password reset is a link, because the app's reset page takes a link and has no field for a code. It only works while `https://trips.fontem.ai/reset-password` is in **URL Configuration, Redirect URLs** (it is what the app asks for today).
 

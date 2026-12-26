@@ -233,6 +233,17 @@ jobs:
       - run: npm ci
       - name: E2E offline pass (${{ matrix.project }})
         run: npx playwright test -c e2e/offline/playwright.config.ts --project=${{ matrix.project }}
+      # No retries here (a retry could hide a real fault with no signal), so what the failed page showed and did is kept.
+      - name: Keep what a failed test saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-offline-${{ matrix.project }}
+          path: |
+            test-results/offline/**/capture.txt
+            test-results/offline/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Every screen at 390 and 320, measured: crowded targets, stranded dots, long small text and targets under 44px (playwright.gate.config.ts).
   # deploy.yml does not wait for it.

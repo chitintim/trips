@@ -47,8 +47,9 @@ function accountChanges(page: Page): string[] {
   return seen
 }
 
-/** The details step by keyboard: Enter sends it. */
-async function sendDetails(page: Page, email: string) {
+/** The details step by keyboard: Enter sends it. `sent` is what the server has been asked so far. */
+async function sendDetails(page: Page, email: string, sent: string[]) {
+  const before = sent.length
   await page.getByRole('textbox', { name: 'Email' }).fill(email)
   await page.getByRole('textbox', { name: 'First name' }).fill('Typed')
   await page.getByRole('textbox', { name: 'Last name' }).fill('Name')
@@ -56,6 +57,8 @@ async function sendDetails(page: Page, email: string) {
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.press('Enter')
   await page.getByLabel('Password', { exact: true }).fill('fixture-password')
   await page.getByRole('button', { name: 'Send my code' }).press('Enter')
+  // The request first, so that a failure says which half was lost: the key press, or the drawing of the answer (seen in CI, cause not known).
+  await expect.poll(() => sent.length).toBe(before + 1)
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
 }
 
@@ -83,7 +86,7 @@ test.describe('a new person is finished as new', () => {
     await page.goto('/signup?code=LINKCODE1')
     await expect(title(page, 'Create your account')).toBeFocused()
     await expect(title(page, 'Create your account')).toHaveAccessibleDescription('Tell us who you are')
-    await sendDetails(page, s.me.email)
+    await sendDetails(page, s.me.email, s.sent)
     await expect(title(page, 'Check your email')).toBeFocused()
     await expect(title(page, 'Check your email')).toHaveAccessibleDescription('Enter the 6-digit code from the email.')
     await typeCode(page)
@@ -104,10 +107,10 @@ test.describe('a new person is finished as new', () => {
     mock.override({ match: (t) => t === 'rpc/join_trip_via_link', body: { trip_id: ID.tripPlan } })
     const changes = accountChanges(page)
     await page.goto('/signup?code=LINKCODE1')
-    await sendDetails(page, s.me.email)
+    await sendDetails(page, s.me.email, s.sent)
     s.confirmNow()
     await page.reload()
-    await sendDetails(page, s.me.email)
+    await sendDetails(page, s.me.email, s.sent)
     await typeCode(page)
     await finishedAsNew(page, changes)
     expect(s.sent[1]).toBe(s.sent[0])
@@ -119,10 +122,10 @@ test.describe('a new person is finished as new', () => {
     mock.override({ match: (t) => t === 'rpc/join_trip_via_link', body: { trip_id: ID.tripPlan } })
     const changes = accountChanges(page)
     await page.goto('/signup?code=LINKCODE1')
-    await sendDetails(page, s.me.email)
+    await sendDetails(page, s.me.email, s.sent)
     const second = await context.newPage()
     await second.goto('/signup?code=LINKCODE1')
-    await sendDetails(second, s.me.email)
+    await sendDetails(second, s.me.email, s.sent)
     await second.close()
     s.confirmNow()
     await typeCode(page)
@@ -163,7 +166,7 @@ test.describe('somebody who already had an account', () => {
     mock.override({ match: (t) => t === 'rpc/join_trip_via_link', body: { trip_id: ID.tripPlan } })
     const changes = accountChanges(page)
     await page.goto('/signup?code=LINKCODE1')
-    await sendDetails(page, s.me.email)
+    await sendDetails(page, s.me.email, s.sent)
     await typeCode(page)
     await expect(title(page, 'You’re signed in')).toBeFocused()
     await expect(title(page, 'You’re signed in')).toHaveAccessibleDescription(HAD)
@@ -180,7 +183,7 @@ test.describe('somebody who already had an account', () => {
     mock.override({ match: (t) => t === 'rpc/join_trip_via_link', status: 500, body: { message: 'down' }, times: 1 })
     mock.override({ match: (t) => t === 'rpc/join_trip_via_link', body: { trip_id: ID.tripPlan } })
     await page.goto('/signup?code=LINKCODE1')
-    await sendDetails(page, s.me.email)
+    await sendDetails(page, s.me.email, s.sent)
     await typeCode(page)
     await expect(page.getByRole('alert')).toContainText('We couldn’t register your invitation. You’re signed in to your account. Tap Try again to join the trip.')
     await expect(page.getByText('Your account was created')).toHaveCount(0)
@@ -193,7 +196,7 @@ test.describe('somebody who already had an account', () => {
     mock.override({ match: (t) => t === 'auth/v1/verify', body: s.session })
     mock.override({ match: (t) => t === 'rpc/join_trip_via_link', status: 400, body: { code: 'P0001', message: 'revoked', hint: 'revoked' } })
     await page.goto('/signup?code=LINKCODE1')
-    await sendDetails(page, s.me.email)
+    await sendDetails(page, s.me.email, s.sent)
     await typeCode(page)
     await expect(title(page, 'You’re signed in')).toBeFocused()
     await expect(title(page, 'You’re signed in')).toHaveAccessibleDescription('This invite link has been switched off. Ask an organiser for a new one. Your account hasn’t changed.')
@@ -207,7 +210,7 @@ test.describe('somebody who already had an account', () => {
     mock.override({ match: (t) => t === 'auth/v1/verify', body: s.session })
     mock.override({ match: (t) => t === 'rpc/join_trip_via_link', status: 400, body: { code: 'P0001', message: 'used up', hint: 'used_up' } })
     await page.goto('/signup?code=LINKCODE1')
-    await sendDetails(page, s.me.email)
+    await sendDetails(page, s.me.email, s.sent)
     await typeCode(page)
     await expect(title(page, 'Your account is ready')).toBeFocused()
     await expect(title(page, 'Your account is ready')).toHaveAccessibleDescription('This invite link has been used by as many people as it allows. Ask an organiser for a new one. Your account was created and you’re signed in.')

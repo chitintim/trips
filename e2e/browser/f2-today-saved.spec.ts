@@ -5,6 +5,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, sessionPage } from './w-today-helpers'
 import { D, P } from '../support/fixtures/design/db'
+import { moveDate } from '../support/clock'
 import type { MockBackend } from '../support/mock'
 
 test.use({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'Europe/London' })
@@ -18,19 +19,30 @@ const wake = (page: Page) =>
     window.dispatchEvent(new Event('focus'))
   })
 
-/** Every read of the database fails from now on; then time passes, the queries go stale and are asked again, retries included. */
+/**
+ * Every read of the database fails from now on; then it is ten minutes later and the person comes back, so what is on screen is asked again, is
+ * refused, is retried once and given up. Only the date is moved: under Playwright's stand-in timers each of the app's timers costs a real turn
+ * of the page, some 6 to 9 s for each step of time in WebKit, and the test ran out of its 30 (see support/clock.ts).
+ */
 async function loseTheServer(page: Page, mock: MockBackend) {
   await page.waitForLoadState('networkidle')
   mock.override({ match: (t) => t.startsWith('rest/') || t.startsWith('rpc/'), status: 500, body: { message: 'boom' } })
   const before = mock.log.length
-  await page.clock.fastForward('10:00')
+  await moveDate(page, Date.parse(mock.clock!) + 10 * 60_000)
   await wake(page)
   await expect.poll(() => mock.log.length).toBeGreaterThan(before)
-  for (let i = 0; i < 4; i++) {
-    await page.waitForTimeout(150)
-    await page.clock.fastForward('00:05')
-  }
-  await page.waitForLoadState('networkidle')
+  // Nothing new asked for longer than the one retry waits (a second): every read has given up.
+  let asked = 0
+  await expect
+    .poll(
+      () => {
+        const same = mock.log.length === asked
+        asked = mock.log.length
+        return same
+      },
+      { intervals: [1_500], timeout: 20_000 }
+    )
+    .toBe(true)
 }
 
 const headings = (page: Page) => page.locator('main h2, main h3, [role=dialog] h2, [role=dialog] h3').allInnerTexts()
@@ -60,7 +72,7 @@ async function keeps(page: Page, mock: MockBackend) {
   expect(await headings(page)).toEqual(before)
 }
 
-const open = (page: Page, mock: MockBackend, who = P.priya, stage: 'before' | 'during' = 'before') => sessionPage(page, mock, who, stage, undefined, undefined, true)
+const open = (page: Page, mock: MockBackend, who = P.priya, stage: 'before' | 'during' = 'before') => sessionPage(page, mock, who, stage)
 
 test('Today keeps its cards, notes, cost and to-dos', async ({ page, mock }) => {
   const p = await open(page, mock)
@@ -123,11 +135,7 @@ test('the calendar link sheet keeps what it knows', async ({ page, mock }) => {
   await p.getByRole('button', { name: /more|menu/i }).first().click()
   await p.getByRole('button', { name: /calendar/i }).or(p.getByRole('menuitem', { name: /calendar/i })).first().click()
   const sheet = p.getByRole('dialog', { name: 'Add to your calendar' })
-  // WebKit under the installed clock hands the answer over only once time moves.
-  await expect(async () => {
-    await p.clock.fastForward('00:02')
-    await expect(sheet.getByRole('button', { name: /calendar link|Make a new link/ })).toBeVisible({ timeout: 500 })
-  }).toPass()
+  await expect(sheet.getByRole('button', { name: /calendar link|Make a new link/ })).toBeVisible()
   await loseTheServer(p, mock)
   await expect(sheet.getByRole('alert')).toHaveCount(0)
   await expect(sheet.getByRole('button', { name: /calendar link|Make a new link/ })).toBeVisible()

@@ -200,6 +200,15 @@ jobs:
           name: playwright-report-shard-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 7
+      # A test that passed on its retry leaves the job green, and with it no report: what the page showed at the failed try is kept by itself.
+      - name: Keep what a failed try saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-tries-shard-${{ matrix.shard }}
+          path: test-results/browser/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The app with no signal, behind its real service worker, in WebKit and Chromium (e2e/offline: it makes its own builds and serves a
   # local stand-in for Supabase, so no settings are needed). Like the other browser passes, deploy.yml does not wait for it.

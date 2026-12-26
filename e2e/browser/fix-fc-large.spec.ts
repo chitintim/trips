@@ -13,7 +13,9 @@ function cut() {
   const vis = (e: Element) => !e.closest('[inert],[hidden],.sr-only,.leaflet-container') && getComputedStyle(e).visibility !== 'hidden'
   const clip = (e: Element, r: DOMRect) => {
     let L = r.left, R = r.right, T = r.top, B = r.bottom, lost: string | null = null
-    for (let p: Element | null = e; p && p !== document.documentElement; p = p.parentElement) {
+    // Not the body: its overflow is the screen's (a sheet locks the scroll there), so its box clips nothing, and it can end above the bottom of the
+    // screen while a sheet, fixed to the screen, is drawn below it. Sideways overflow of the page is read below, in `side`.
+    for (let p: Element | null = e; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
       const s = getComputedStyle(p), q = p.getBoundingClientRect()
       const hx = /(hidden|clip)/.test(s.overflowX), sx = /(auto|scroll)/.test(s.overflowX), hy = /(hidden|clip)/.test(s.overflowY), sy = /(auto|scroll)/.test(s.overflowY)
       if (hx && (L < q.left - 2 || R > q.right + 2) && s.textOverflow !== 'ellipsis') lost = `x by ${Math.round(Math.max(q.left - L, R - q.right))} in ${p.tagName}.${String(p.className).slice(0, 50)}`
@@ -72,6 +74,8 @@ for (const screen of SCREENS.filter((s) => MINE.has(s.screen) || [88, 108].inclu
     const found: string[] = []
     for (const [width, height] of [[320, 568], [390, 844]]) {
       await page.setViewportSize({ width, height })
+      // Two frames: the page is laid out again for the new size before it is read.
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
       const r = await page.evaluate(cut)
       found.push(...[...r.cut, ...r.side].map((line) => `${width}: ${line}`))
     }

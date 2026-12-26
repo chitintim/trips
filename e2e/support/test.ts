@@ -7,6 +7,7 @@ import { test as base, expect, type Page } from '@playwright/test'
 import { MockBackend, sessionFor } from './mock'
 import { ID, NOW_DURING, makeDb } from './fixtures'
 import { pinDate } from './clock'
+import { cutOffByLeaving } from './cutOff'
 import { STORAGE_KEY, SUPABASE_URL } from './env'
 
 export { expect }
@@ -61,11 +62,10 @@ export const test = base.extend<{ mock: MockBackend; problems: Problems }>({
       })
     })
     const watch = (page: Page) => {
+      const cutOff = cutOffByLeaving(page)
       page.on('pageerror', (err) => {
         const text = `${err.name}: ${err.message}`
-        // WebKit's words for the error log's own request when a reload or a leaving cuts it off. Only that request: any other is a failure.
-        if (/Fetch API cannot load \S+\/rest\/v1\/rpc\/log_client_error due to access control checks\.$/.test(text)) return
-        problems.pageErrors.push(text)
+        if (!cutOff(text)) problems.pageErrors.push(text)
       })
       page.on('console', (msg) => {
         if (msg.type() !== 'error') return

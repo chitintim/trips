@@ -5,6 +5,7 @@
  * arithmetic is visible. Pure; no maths beyond arranging the engine's figures.
  */
 import { lookAlikeLead } from '../../../lib/money/lookAlikeLead'
+import { fromListNote } from '../lib/askWords'
 import { formatMoney } from '../../../lib/money/format'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { positionSums, saysTheySent, shareNoteWords, type SumRow } from '../../../lib/money/positionWords'
@@ -109,7 +110,7 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
   const sums = sumsOf(eq)
 
   // Suggested rows only mean something while balances are frozen (computeTodos). Never printed next to "square".
-  const suggested = eq.sentSuggested > 0 && !square && !eq.stale && eq.frozen ? `You still have ${money(eq.sentSuggested)} to pay from the list in Settle up.` : null
+  const suggested = eq.sentSuggested > 0 && !square && !eq.stale && eq.frozen && eq.gate.kind === 'pay' ? fromListNote(eq.gate, money(eq.sentSuggested)) : null
   const foreign = eq.excludedForeign.map((p) => `${formatMoney(p.amount, p.currency, { mode: 'exact' })} sent to ${eq.sentPayments.some((x) => x.id === p.id) ? p.counterpartyName : 'you'}`)
   const foreignNote =
     foreign.length === 0

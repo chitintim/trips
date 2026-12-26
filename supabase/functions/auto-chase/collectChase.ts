@@ -5,6 +5,7 @@
 // Each function returns the items for ONE trip and THROWS when a read it depends on fails, so the caller skips the trip for this run: a failed lookup
 // must never turn into "nobody has answered" and chase everybody (NOTIFY-12). Dates are read on the trip's clock (trip.today, trip.zone); the
 // shared to-dos engine (chaseEngine.ts) stays a pure FILTER on these candidates, so the set of emails can only shrink.
+import type { PayPermit } from '../_shared/money/payGateTypes.ts'
 import { diffDays } from '../_shared/time/ymd.ts'
 import { replyByDate } from '../_shared/time/replyBy.ts'
 import { fetchAllIn } from '../_shared/fetchAll.ts'
@@ -28,7 +29,8 @@ const HOUR = 3600_000
 export function makeItem(
   trip: TripCtx,
   userId: string,
-  kind: ChaseKind,
+  /** Asking somebody to pay is not made here: `makePayItem`. */
+  kind: Exclude<ChaseKind, 'unpaid_settlement'>,
   entityType: string,
   entityId: string,
   description: string,
@@ -36,6 +38,11 @@ export function makeItem(
   extra: Partial<ChaseItem> = {},
 ): ChaseItem {
   return { tripId: trip.id, tripName: trip.name, userId, kind, entityType, entityId, description, deepLink, maxReminders: trip.settings.max_reminders, settings: trip.settings, ...extra }
+}
+
+/** The one reminder that asks for money: it takes the gate's yes (`payGate`), so a new one cannot be written without it. */
+export function makePayItem(_permit: PayPermit, trip: TripCtx, userId: string, entityId: string, description: string, deepLink: string, extra: Partial<ChaseItem> = {}): ChaseItem {
+  return { tripId: trip.id, tripName: trip.name, userId, kind: 'unpaid_settlement', entityType: 'settlement', entityId, description, deepLink, maxReminders: trip.settings.max_reminders, settings: trip.settings, ...extra }
 }
 
 /** A claim row the person made themselves (the engine's own rule: a share of leftovers, or a row somebody else made for them, is not a claim). */

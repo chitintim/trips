@@ -40,6 +40,8 @@ async function tell(page: Page, mock: MockBackend) {
   mock.override({ match: (t) => t === 'rpc/group_updates_go_out', body: true })
   await signIn(page, mock)
   await page.goto(T)
+  // drawn a part at a time: a tap during it can land where the button was a moment ago
+  await page.waitForLoadState('networkidle')
   await page.getByRole('button', { name: 'Post a note' }).click()
   await dialog(page).getByLabel('Message').fill('Meet at 9')
   await dialog(page).getByRole('button', { name: 'Post', exact: true }).click()

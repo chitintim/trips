@@ -92,7 +92,7 @@ export function conversionLine(e: Pick<StatementExpenseLine, 'converted'>, baseC
 const CSV_SIGN: Record<string, 1 | -1> = { paid: 1, share: -1, sent: 1, received: -1, from: 1, moved: 1, sentWaiting: 1, receivedWaiting: -1 }
 const ALWAYS = new Set(['paid', 'share', 'sent', 'received'])
 
-export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string; /** Their first name, on somebody else's. */ other?: string | null; /** For a held person: why nothing is asked, or that a payment is not confirmed. */ heldLine?: string | null }): string {
+export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string; /** Their first name, on somebody else's. */ other?: string | null; /** For a held or on-hold person: why nothing is asked, or what is being checked. Printed beside where they stand. */ heldLine?: string | null }): string {
   const c = statement.currency
   const m = (n: number) => minorToDecimal(n, c)
   const stands = statementStands(statement, meta.other ?? null)

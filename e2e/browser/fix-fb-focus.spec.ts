@@ -104,6 +104,8 @@ test('a button that is saving keeps the focus, and a refusal leaves it there', a
 test('an Undo in a toast over a sheet can be reached with Tab', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(T)
+  // drawn a part at a time: a tap during it can land where the button was a moment ago
+  await page.waitForLoadState('networkidle')
   await page.getByRole('button', { name: 'Post a note' }).click()
   await page.getByRole('textbox', { name: 'Message' }).fill('Meet at nine')
   await page.getByRole('button', { name: 'Post', exact: true }).click()

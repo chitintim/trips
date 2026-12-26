@@ -1,3 +1,4 @@
+import type { PayPermit } from '../money/payGate'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { carriedOutAsLines } from '../money/carried'
@@ -99,9 +100,9 @@ export async function confirmReceivedPayment(queryClient: ReturnType<typeof useQ
   }
 }
 
-export interface UpdateSettlementStatusVars {
+/** Marking a payment as paid is the payer's own "I have paid": it takes the gate's yes. Any other change does not. */
+export type UpdateSettlementStatusVars = ({ status: 'marked_paid'; permit: PayPermit } | { status: 'confirmed'; permit?: undefined }) & {
   settlementId: string
-  status: string
   payment_method?: string | null
   notes?: string | null
   settled_at?: string

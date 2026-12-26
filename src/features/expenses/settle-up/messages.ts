@@ -5,12 +5,15 @@
 
 import { fromMinorUnits, toMinorUnits } from '../../../lib/money/minorUnits'
 import { formatMoney } from '../lib/formatMoney'
+import type { PayPermit } from '../../../lib/money/payGate'
 
 export interface PaymentToSay {
   from: string
   to: string
   /** Already formatted: "£1,205.45". */
   amount: string
+  /** The payer's gate said yes: nobody else is named as still to pay. */
+  permit: PayPermit
 }
 
 export interface Reminder {
@@ -27,7 +30,7 @@ export interface Reminder {
 }
 
 /** To somebody who owes me (141 P33 to P36). The link is the last line, alone. */
-export function reminderMessage(a: Reminder): string {
+export function reminderMessage(_permit: PayPermit, a: Reminder): string {
   const details = a.hasDetails ? 'My payment details are in the app.' : "Tell me how you'd like to pay and I'll send my details."
   const ask = `Hi ${a.name}, when you get a moment, could you send me ${a.seen ? 'the other ' : ''}${a.amount} for ${a.trip}?`
   const body =
@@ -56,7 +59,7 @@ export const whoPaysWhomMessage = (a: { trip: string; payments: ReadonlyArray<Pa
   ].join('\n')
 
 /** "Once everything is in, Olivia or Marcus freezes balances, so the amounts stay put. You can pay before that." */
-export function whoFreezesLine(organiserNames: ReadonlyArray<string>, readerPays = true): string {
+export function whoFreezesLine(organiserNames: ReadonlyArray<string>, readerPays: PayPermit | null): string {
   const names = organiserNames.map((n) => n.trim()).filter(Boolean)
   const who = names.length === 0 ? 'an organiser' : names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
   return `Once everything is in, ${who} freezes balances, so the amounts stay put.${readerPays ? ' You can pay before that.' : ''}`

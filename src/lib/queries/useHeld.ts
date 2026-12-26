@@ -57,7 +57,8 @@ export function usePayGate(tripId: string | undefined, userId: string | null | u
   const read = useMoneyRead(tripId)
   const input = read.known ? read.input : null
   const gate = useMemo(() => payGate(input, userId, !read.known && !read.pending), [input, userId, read])
-  if (!read.known) return { ...gate, pending: read.pending, carriedFailed: read.carriedFailed, retry: read.retry }
+  // (`Object.assign`, not a spread: a spread copy of the gate's answer is no longer one)
+  if (!read.known) return Object.assign({}, gate, { pending: read.pending, carriedFailed: read.carriedFailed, retry: read.retry })
   // nobody signed in: nothing is theirs to pay, but nothing is offered on that either
-  return { ...gate, pending: !userId, carriedFailed: false, retry: () => {} }
+  return Object.assign({}, gate, { pending: !userId, carriedFailed: false, retry: () => {} })
 }

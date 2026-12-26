@@ -9,6 +9,7 @@ import { toMinorExact } from '../../../_shared/money/minorUnits.ts'
 import { computeMoney, firstNames } from '../read/money.ts'
 import { loadData } from '../read/shared.ts'
 import { snapshotGate } from '../../../_shared/todos/snapshot.ts'
+import type { MayRecord } from '../../../_shared/money/payGate.ts'
 import { holdWords } from '../../../_shared/money/positionWords.ts'
 import { refuse, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
 import type { RecordPaymentBasis, RecordPaymentParams, RecordPaymentPreview } from './cards.ts'
@@ -61,6 +62,9 @@ export async function paymentClientId(parts: { userId: string; tripId: string; f
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
 
+/** "I paid" is put on a card only with the gate's answer about the person (`payGate`); without one it is money they were paid. */
+const cardDirection = (mine: MayRecord | null): RecordPaymentParams['direction'] => (mine ? 'i_paid' : 'they_paid')
+
 async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   const blocked = gate(ctx, 'money')
   if (blocked) return blocked
@@ -110,14 +114,17 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     )
   }
   // No "I paid" card is filled in for somebody who may not be asked to pay (`payGate`, the rule Settle up offers by).
+  let askable: MayRecord | null = null
   if (v.direction === 'i_paid') {
     const gate = snapshotGate(data, from)
+    if (gate.kind === 'unknown') return refuse('I could not read the trip\'s money just now. Try again in a moment.')
     if (gate.kind === 'held') {
       return refuse(`Nothing to pay back until the payment to you is settled, so I have not suggested one. If money has already gone, they can record it on Settle up. ${openSettle}`)
     }
     if (gate.kind === 'onHold') {
       return refuse(`${holdWords(gate.hold, from, ctx.userId, firstNames(ctx.roster))} So I have not suggested a payment. If money has already gone, they can record it on Settle up. ${openSettle}`)
     }
+    askable = gate
   }
   const net = computeMoney(data).result.balances.find((b) => b.userId === from)?.netBalanceMinor ?? 0
   const pending = waiting.reduce((a, s) => a + (s.from_user_id === from ? toMinorExact(s.amount, base) : s.to_user_id === from ? -toMinorExact(s.amount, base) : 0), 0)
@@ -130,7 +137,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
 
   const method = v.method == null ? null : PAYMENT_METHODS.find((m) => m.toLowerCase() === v.method!.toLowerCase()) ?? v.method
   const params: RecordPaymentParams = {
-    direction: v.direction === 'i_paid' ? 'i_paid' : 'they_paid',
+    direction: cardDirection(askable),
     other_user_id: v.person_id,
     amount_minor: amount,
     currency: base,

@@ -5,7 +5,7 @@
  * against `payGate`. The to-do engine is run as the app's and as the server's copy; the reminder email has its own twin of this test on the server
  * (supabase/functions/_shared/money/payGateSurfaces.test.ts).
  */
-import { cleanup, render, renderHook } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -25,6 +25,8 @@ vi.mock('../../../lib/queries/useSettlements', () => ({
   useReceiverDisputeReceipt: write, useRetractPayment: write, useAskReceiverAgain: write, useRemoveDuplicateSettlement: write, confirmReceivedPayment: async () => true,
 }))
 vi.mock('./pay/usePayees', () => ({ PAYEES_KEY: 'payees', EMPTY_PAYEE: { handles: {}, other: { rails: [] } }, usePayees: () => read({}) }))
+const exported = vi.hoisted(() => ({ csv: '' }))
+vi.mock('../lib/csvExport', async (original) => ({ ...(await original<typeof import('../lib/csvExport')>()), downloadCsv: (_name: string, csv: string) => void (exported.csv = csv) }))
 vi.mock('./useCarryoverCandidates', () => ({ useCarryoverCandidates: () => read([]) }))
 vi.mock('../../../lib/queries/useActivityFeed', () => ({ useActivityFeed: () => read([]), useLogActivity: write }))
 vi.mock('../../organizer/lib/activity', () => ({ useTripActivityLog: () => () => undefined }))
@@ -35,6 +37,7 @@ import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui/Toast'
 import { SettleUpTab } from './SettleUpTab'
 import { MarkPaidSheet } from './MarkPaidSheet'
+import { StatementSheet } from './statement/StatementSheet'
 import { RecordPaymentSheet } from './RecordPaymentSheet'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
 import { askAboutPayment, clearPayment } from './pay/pendingPayment'
@@ -204,6 +207,15 @@ async function disagreements(world: World, me: string, render_: boolean): Promis
   if (unfrozenGate.kind === 'held') want('assistant card held', card !== null, true)
 
   if (!render_) return out
+
+  // the statement's export says what the screen says
+  if (gate.kind === 'onHold' || gate.kind === 'held') {
+    renderWithProviders(<ToastProvider><StatementSheet isOpen onClose={() => {}} trip={trip} forUserId={me} forName={`${NAME[me]} Person`} /></ToastProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Download statement (CSV)' }))
+    const stands = exported.csv.split('\n').find((l) => l.startsWith('Where you stand'))!
+    want('statement export says it waits', gate.kind === 'onHold' ? /look the same|hasn't arrived/.test(stands) : /Nothing to pay back/.test(stands), true)
+    cleanup()
+  }
 
   // the screens themselves
   renderWithProviders(<ToastProvider><SettleUpTab trip={trip} /></ToastProvider>)

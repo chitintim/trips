@@ -5,13 +5,13 @@
 // shows them (the amounts may be out of date), so they are never chased unless the trip is frozen again (NOTIFY-03). A marked-paid payment is a fact
 // somebody reported, so the receiver is still asked to confirm it.
 import { isSentRow } from './send.ts'
-import { confirmPaymentDescription, lookAlikePaymentDescription, payDescription } from './chaseCopy.ts'
+import { confirmPaymentDescription, lookAlikePaymentDescription, payDescription, payRowTitle } from './chaseCopy.ts'
 import { findDuplicatePayments, receivedListed, receivedUnlisted } from '../_shared/money/position.ts'
 import { countingSentence, notListedSentence } from '../_shared/money/positionWords.ts'
 import { toMinorUnits } from '../_shared/money/minorUnits.ts'
 import { fetchSnapshotData, snapshotGate, type SnapshotData } from '../_shared/todos/snapshot.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
-import { makeItem, type CollectCtx } from './collectChase.ts'
+import { makeItem, makePayItem, type CollectCtx } from './collectChase.ts'
 import { firstNameOf, readInWithFallback, readWithFallback } from './loaders.ts'
 import { PAID_NOTICE_KIND, paidNoticeSentToday, type PaidNoticeRow, REASK_NOTICE_KIND } from './paymentNoticeToday.ts'
 import { chaseScopes } from './chaseScope.ts'
@@ -97,8 +97,8 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
       const inList = receivedListed(waitingRows, chase.userId, base)
       const later = receivedUnlisted(waitingRows, chase.userId, base)
       const footnote = [...(inList.length > 0 ? [countingSentence(inList.map(waiting), base)] : []), ...(later.length > 0 ? [notListedSentence(later.map(waiting), base, true)] : [])].join(' ')
-      const item = makeItem(trip, chase.userId, 'unpaid_settlement', 'settlement', s.id, payDescription(trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
-        title: `Pay ${nameById.get(s.to_user_id) ?? 'your share'} to settle up`,
+      const item = makePayItem(gate, trip, chase.userId, s.id, payDescription(gate, trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
+        title: payRowTitle(gate, nameById.get(s.to_user_id)),
       })
       if (footnote) item.footnote = footnote
       out.push(item)

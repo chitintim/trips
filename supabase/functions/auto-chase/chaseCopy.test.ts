@@ -3,6 +3,10 @@ import {
   answerDescription, checkinDescription, claimDescription, conditionalDateDescription, confirmPaymentDescription, dateText, momentText, noTransportDescription,
   payDescription, rsvpDescription, startsIn, travelDescription, waitlistOfferDescription,
 } from './chaseCopy.ts'
+import { payGate, type PayPermit } from '../_shared/money/payGate.ts'
+
+/** A real "yes" from the gate (one listed payment), as there is no other way to have one. */
+const PERMIT = payGate({ expenses: [], settlements: [{ id: 'l', from_user_id: 'a', to_user_id: 'b', amount: 1, currency: 'GBP', status: 'suggested' }] as never, participantIds: ['a', 'b'], baseCurrency: 'GBP', frozen: true }, 'a') as PayPermit
 
 const D = '2026-11-17T10:00:00Z'
 const NOW = new Date('2026-11-10T09:00:00Z')
@@ -14,8 +18,8 @@ Deno.test('wording uses the approved vocabulary (question / answer / to-do / Are
   assertStringIncludes(conditionalDateDescription('Japow 2027', '2026-11-16'), 'Are you coming to Japow 2027?')
   assertStringIncludes(waitlistOfferDescription('Japow 2027'), "There's a place for you on Japow 2027")
   assertEquals(claimDescription('Dinner at Kumo', 86, 'GBP'), 'What did you have on Dinner at Kumo? (£86.00)')
-  assertEquals(payDescription('Japow', 120, 'GBP'), '£120.00 to send for Japow')
-  assertEquals(payDescription('Japow', 120, 'GBP', 'Tim'), '£120.00 to send Tim for Japow')
+  assertEquals(payDescription(PERMIT, 'Japow', 120, 'GBP'), '£120.00 to send for Japow')
+  assertEquals(payDescription(PERMIT, 'Japow', 120, 'GBP', 'Tim'), '£120.00 to send Tim for Japow')
   assertEquals(confirmPaymentDescription('Japow', 42.5, 'GBP'), 'Did £42.50 arrive? (Japow)')
   assertEquals(confirmPaymentDescription('Japow', 42.5, 'GBP', 'Sam'), 'Did £42.50 from Sam arrive? (Japow)')
   assertStringIncludes(travelDescription('Japow', 9), 'Add your flights or travel times')
@@ -24,7 +28,7 @@ Deno.test('wording uses the approved vocabulary (question / answer / to-do / Are
 Deno.test('no retired words in any email line', () => {
   const all = [
     answerDescription('Q', false, D, 'Europe/London', NOW), answerDescription('Q', true, D, 'Europe/London', NOW), rsvpDescription('T', '2026-11-17'),
-    conditionalDateDescription('T', '2026-11-16'), waitlistOfferDescription('T'), claimDescription('X', 1, 'GBP'), payDescription('T', 1, 'GBP'),
+    conditionalDateDescription('T', '2026-11-16'), waitlistOfferDescription('T'), claimDescription('X', 1, 'GBP'), payDescription(PERMIT, 'T', 1, 'GBP'),
     confirmPaymentDescription('T', 1, 'GBP'), travelDescription('T', 5), noTransportDescription('T', 5), checkinDescription('Flight', 'ABC123'),
   ].join('\n')
   for (const word of [/\bvote\b/i, /\bpoll\b/i, /\baction\b/i, /\bblocker/i, /unvoted/i]) assertEquals(word.test(all), false, String(word))

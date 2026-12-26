@@ -134,6 +134,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
       {
         settlementId: settlement.id,
         status: 'marked_paid',
+        permit: may,
         ...buildMarkPaidDetails(resolvedMethod, note, date),
       },
       {

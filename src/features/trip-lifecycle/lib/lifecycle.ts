@@ -5,6 +5,8 @@
 import { formatMoneyMinor as formatExact, toMinorUnits } from '../../../lib/money'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
 import type { SettleRow } from '../../people/lib/settleRows'
+import { settleFirst } from '../../expenses/lib/askWords'
+import type { PayPermit } from '../../../lib/money/payGate'
 import { HELD_CONFIRM_ALONE, HELD_DISPUTED, HELD_DISPUTED_ALONE, paymentWaitingFor } from '../../expenses/lib/heldWords'
 
 export function isArchived(trip: object | null | undefined): boolean {
@@ -83,6 +85,8 @@ export function blockerSentences(
   }
   // The payments listed to be made that involve the reader, by person: held is told from the id (`heldPayers`), never from a name or a sum.
   const listed = rows.filter((t) => t.from === userId || t.to === userId)
+  /** What to do about a listed line: settle it where its payer may be asked, else why it waits. */
+  const next = (t: { permit?: PayPermit; onHold?: (viewerId: string) => string }) => (t.permit ? ` ${settleFirst(t.permit)}` : t.onHold ? ` ${t.onHold(userId)}` : '')
   // the people a listed line has been said about, so the balance does not say it again
   const explained = new Set<string>()
   let listSaid = false
@@ -91,8 +95,8 @@ export function blockerSentences(
       const money = formatMoneyMinor(t.minor, t.currency ?? tripCurrency)
       explained.add(t.from === userId ? t.to : t.from)
       // a listed payment of a held person is not asked for, and one on hold says why it waits
-      if (t.from === userId) return meHeld ? [] : [`You still owe ${t.toName} ${money}. ${t.onHold?.(userId) ?? 'Settle up first.'}`]
-      if (!held.ids.has(t.from)) return [`${t.fromName} is due to pay you ${money}. ${t.onHold?.(userId) ?? 'Settle up first.'}`]
+      if (t.from === userId) return meHeld ? [] : [`You still owe ${t.toName} ${money}.${next(t)}`]
+      if (!held.ids.has(t.from)) return [`${t.fromName} is due to pay you ${money}.${next(t)}`]
       return [heldLine(t.from, t.fromName, money, t.currency ?? tripCurrency)]
     })
   const sentences = blockers.flatMap((b) => {
@@ -143,8 +147,7 @@ export function blockerSentences(
           // somebody held is listed as paying, and pays nothing until they have answered
           if (net > 0 && held.ids.has(t.from)) return `${paymentWaitingFor(t.fromName, held.disputedIds?.has(t.from))}.`
           const money = formatMoneyMinor(t.minor, currency)
-          const next = t.onHold?.(userId) ?? 'Settle up first.'
-          return net < 0 ? `You still owe ${t.toName} ${money}. ${next}` : `${t.fromName} still owes you ${money}. ${next}`
+          return net < 0 ? `You still owe ${t.toName} ${money}.${next(t)}` : `${t.fromName} still owes you ${money}.${next(t)}`
         })
       }
       default:

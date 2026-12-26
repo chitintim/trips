@@ -47,7 +47,7 @@ export function PayReturnPrompt({ tripId, userId, onDone, primary = false, sugge
   const [changing, setChanging] = useState<PendingPayment | null>(null)
   return (
     <>
-      {pending && may && !settleUnavailable(pending.currency) && (
+      {pending && may && (!pending.settlementId || may.kind === 'pay') && !settleUnavailable(pending.currency) && (
         <Question
           key={`${pending.clientId}:${pending.startedAt}`}
           may={may}
@@ -128,13 +128,15 @@ function Question({ may, pending, onDone, primary, now, onChange }: { may: MayRe
     else setError(recordPaymentErrorMessage(err))
   }
 
+  // a payment on the frozen list is marked only on the gate's yes
+  const permit = may.kind === 'pay' ? may : null
   const yes = (confirmOver = false) => {
-    if (busy.current || waiting) return
+    if (busy.current || waiting || (settlementId && !permit)) return
     busy.current = true
     setError(null)
-    if (settlementId) {
+    if (settlementId && permit) {
       updateStatus.mutate(
-        { settlementId, status: 'marked_paid', ...buildPayReturnDetails(method) },
+        { settlementId, status: 'marked_paid', permit, ...buildPayReturnDetails(method) },
         {
           onSuccess: () => {
             logTypedActivity({ verb: 'settlement_marked_paid', entity: { type: 'settlement', id: settlementId, label: `You → ${toName}` } }) // design-ok: the activity log's wording
@@ -148,7 +150,7 @@ function Question({ may, pending, onDone, primary, now, onChange }: { may: MayRe
       )
     } else {
       record.mutate(
-        { toUserId: pending.toUserId, amountMajor: fromMinorUnits(amountMinor, currency), note: null, method, clientId: anywayId.current ?? pending.clientId, confirmOver, askDuplicate: !anywayId.current },
+        { toUserId: pending.toUserId, gate: may, amountMajor: fromMinorUnits(amountMinor, currency), note: null, method, clientId: anywayId.current ?? pending.clientId, confirmOver, askDuplicate: !anywayId.current },
         { onSuccess: done, onError: (err) => failed(err, confirmOver) }
       )
     }

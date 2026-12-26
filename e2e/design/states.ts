@@ -1421,9 +1421,12 @@ Object.assign(STEPS, {
   'profile-delete-held': {
     before: ({ mock }) => {
       reply(mock, 'rpc/account_deletion_check', { can_delete: false, blockers: [{ kind: 'balance', trip_id: D.japow, trip_name: 'Japow 2027', amount_minor: -5000, currency: 'GBP' }] })
-      reply(mock, 'rpc/my_pay_held', true)
+      // she owes only because Priya says they sent her money she has not confirmed: the app reads that from the trip itself
+      mock.db.expenses = mock.db.expenses.filter((e) => e.trip_id !== D.japow)
+      mock.db.settlement_carryovers = []
+      mock.db.settlements = [...mock.db.settlements.filter((s) => s.trip_id !== D.japow), payment('w-account', P.priya, P.olivia, 50, 'marked_paid')]
     },
-    act: async (c) => { await onPage(c, /Delete my account/); await sheet(c); await into(c, /isn.t confirmed yet/) },
+    act: async (c) => { await onPage(c, /Delete my account/); await sheet(c); await into(c, /Confirm the payment/) },
   },
   'answer-own-tick-first': { before: ownChoice, act: async (c) => { await sheet(c); await press(c, 'Save my answer'); await into(c, 'Tick what you want first.') } },
   'answer-own-saved': {

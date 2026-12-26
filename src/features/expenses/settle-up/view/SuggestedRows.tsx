@@ -11,6 +11,7 @@ import { DoubledPayment } from './DoubledPayment'
 import { StickyPayee } from './StickyPayee'
 import { PayButton } from '../pay/PayButton'
 import { holdWords } from '../../../../lib/money/positionWords'
+import type { PayPermit } from '../../../../lib/money/payGate'
 
 type Suggestion = ReturnType<typeof computeRemainingSuggestions>[number]
 
@@ -24,7 +25,7 @@ export interface SuggestedRowsProps {
   /** "I've paid this" on the first row that offers it is the screen's one filled button. */
   filled?: boolean
   /** "Send a reminder" under each one owed to me. */
-  onRemind?: (t: Suggestion) => void
+  onRemind?: (t: Suggestion, permit: PayPermit) => void
   /** Why a reminder cannot be written yet. */
   remindBlocked?: Blocked | null
 }
@@ -80,7 +81,7 @@ export function SuggestedRows({ suggested, context: c, onPaid, saving = false, f
             )}
             {/* somebody is reminded only where the gate would ask them to pay */}
             {toMe && gate.kind === 'pay' && onRemind && (
-              <Reminder wait={c.holdReminder(t.from)} blocked={remindBlocked} onRemind={() => onRemind(t)} />
+              <Reminder wait={c.holdReminder(t.from)} blocked={remindBlocked} onRemind={() => onRemind(t, gate)} />
             )}
           </div>
         )

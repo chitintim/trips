@@ -112,7 +112,7 @@ async function surfaces(me: string, expenses: unknown[], settlements: unknown[])
     money: money.all,
     card: card.all,
     row: row.all,
-    cost: payLine({ position: { kind: equation.headline.kind, view, hasExpenses: expenses.length > 0 }, frozen: false }).text,
+    cost: payLine({ position: { kind: equation.headline.kind, view, hasExpenses: expenses.length > 0, gate: equation.gate }, frozen: false }).text,
     statement: settleStatement({ equation, view, frozen: false, paymentsDone: false }),
     statementLast: `${last.label} ${last.amount}`,
     sheet: text(<StatementSheet isOpen onClose={() => {}} trip={trip as unknown as Trip} forUserId={me} forName={names[me as 'anna']} />).all,

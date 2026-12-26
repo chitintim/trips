@@ -167,7 +167,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
             variant="primary"
             size="md"
             fullWidth
-            onClick={() => downloadCsv(statementFilename(trip.name, forName), buildStatementCsv(statement, { tripName: trip.name, personName: forName, other, heldLine }))}
+            onClick={() => downloadCsv(statementFilename(trip.name, forName), buildStatementCsv(statement, { tripName: trip.name, personName: forName, other, heldLine: heldLine || holdLine }))}
           >
             Download statement (CSV)
           </Button>

@@ -1,6 +1,7 @@
 import type { RemovalGuardResult } from './removalGuard'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
 import { paymentWaitingFor } from '../../expenses/lib/heldWords'
+import { settleFirst } from '../../expenses/lib/askWords'
 
 const list = (parts: string[]) => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
 
@@ -32,7 +33,8 @@ export function removalReason({
       const waiting = `${paymentWaitingFor(firstName || 'you', guard.heldDisputed)}.`
       return !firstName || guard.heldDisputed ? waiting : `${waiting} Once that's settled you can remove them.`
     }
-    if (!firstName) return onHold ?? 'Settle up first.'
+    // to the person themselves: settle it where the gate would ask them, else why it waits
+    if (!firstName) return guard.gate.kind === 'pay' ? settleFirst(guard.gate) : (onHold ?? 'Settle up first.')
     const net = guard.netBalanceMinor ?? 0
     const owes = net < 0
     // one payment of the whole figure is said once, with who it is to

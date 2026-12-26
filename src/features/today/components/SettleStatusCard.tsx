@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { Button, Card, Row, Section, Skeleton } from '../../../components/ui'
 import { useMoneyRead } from '../../../lib/queries/useHeld'
 import { PayButton } from '../../expenses/settle-up/pay/PayButton'
+import { payNowNote } from '../../expenses/lib/askWords'
 import { MoneyUnread } from '../../expenses/components/MoneyUnread'
 import { formatMoney } from '../../../lib/money/format'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
@@ -73,7 +74,7 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
   const notes = [
     position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`,
     ...underTitle(trip, position),
-    permit && waiting && !position.view.check && 'You can pay now. If expenses change later, only the difference is left.',
+    permit && waiting && !position.view.check && payNowNote(permit),
   ].filter(Boolean) as string[]
   return (
     <Card data-testid="settle-status-card">

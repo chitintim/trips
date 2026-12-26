@@ -15,7 +15,7 @@
 import { ValidationError } from '../_shared/errors.ts'
 import { isPrivateTitle } from '../_shared/share/privateTitle.ts'
 import { fetchSnapshotData, snapshotGate } from '../_shared/todos/snapshot.ts'
-import type { PayGate } from '../_shared/money/payGate.ts'
+import type { PayGate, PayPermit } from '../_shared/money/payGate.ts'
 import type { BlockerType } from '../_shared/contracts/nudgeDraft.ts'
 
 export interface NudgeReader {
@@ -44,8 +44,11 @@ const HELD = "They have nothing to pay until a payment is confirmed, so there's 
 const ON_HOLD = "Payments that look the same are being checked, so there's nothing to remind them about yet."
 const CANNOT_TELL = "Couldn't check what they owe, so there's no reminder. Try again in a moment."
 
+/** The fact the model is given when somebody is to be asked to pay: it takes the gate's yes. */
+const unpaidDetail = (_permit: PayPermit, money: string) => `They have an unpaid payment of ${money}.`
+
 /** A reminder to pay is written only where the gate says `pay`. */
-function mustBeAskable(gate: PayGate): asserts gate is Extract<PayGate, { kind: 'pay' }> {
+function mustBeAskable(gate: PayGate): asserts gate is PayPermit {
   if (gate.kind === 'held') throw new ValidationError(HELD)
   if (gate.kind === 'onHold') throw new ValidationError(ON_HOLD)
   if (gate.kind === 'unknown') throw new ValidationError(CANNOT_TELL)
@@ -80,13 +83,13 @@ export async function verifyNudge(
       const s = await reader.settlement(entityId)
       if (!s || s.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
       // asked to pay (a listed payment of theirs): not while what they owe is only money waiting to be confirmed
+      const money = `${s.currency ?? ''} ${s.amount}`.trim()
       if (s.status === 'suggested' && s.from_user_id === targetUserId) {
         const gate = await reader.gate(tripId, targetUserId)
         mustBeAskable(gate)
         if (!gate.rows.some((r) => r.listedId === entityId)) throw new ValidationError(NOT_WAITING)
+        return { detail: unpaidDetail(gate, money) }
       }
-      const money = `${s.currency ?? ''} ${s.amount}`.trim()
-      if (s.status === 'suggested' && s.from_user_id === targetUserId) return { detail: `They have an unpaid payment of ${money}.` }
       if (s.status === 'marked_paid' && s.to_user_id === targetUserId && !s.receipt_disputed_at) return { detail: `Someone says they have paid them ${money}, and they have not yet confirmed it arrived.` }
       if (s.status === 'marked_paid' && s.from_user_id === targetUserId && s.receipt_disputed_at) return { detail: `They sent ${money}, and the person it went to says it has not arrived.` }
       throw new ValidationError(NOT_WAITING)

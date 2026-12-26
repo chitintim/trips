@@ -6,6 +6,7 @@
 // A calendar date (a reply-by day, a to-do's due date, a date someone gave) has no clock and is written as the date. Never "UTC" unless the person's zone is UTC.
 import { claimTitle, formatMoney, lookAlikePaymentTitle, rsvpTitle, TRAVEL_TITLE, waitlistOfferTitle } from '../_shared/todos/copy.ts'
 import { formatDay, formatDeadline } from '../_shared/time/format.ts'
+import type { PayPermit } from '../_shared/money/payGateTypes.ts'
 
 /** "Fri 12 Dec, 17:00 (HK time)": a moment on the recipient's clock, zone always named. */
 export function momentText(iso: string, zone: string, now: Date): string {
@@ -41,10 +42,13 @@ export function claimDescription(expenseDescription: string, amount: number, cur
 }
 
 /** "£120.00 to send Tim for Japow 2027". Without a known payee name: "£120.00 to send for ...". */
-export function payDescription(tripName: string, amount: number, currency: string | null, payeeName?: string | null): string {
+export function payDescription(_permit: PayPermit, tripName: string, amount: number, currency: string | null, payeeName?: string | null): string {
   const who = payeeName ? ` ${payeeName}` : ''
   return `${formatMoney(amount, currency || 'GBP')} to send${who} for ${tripName}`
 }
+
+/** The subject line of the row that asks somebody to pay. */
+export const payRowTitle = (_permit: PayPermit, payeeName?: string | null): string => `Pay ${payeeName ?? 'your share'} to settle up`
 
 /** "Did £42.50 from Sam arrive? (Japow 2027)". Without a known payer name: "Did £42.50 arrive? ...". */
 export function confirmPaymentDescription(tripName: string, amount: number, currency: string | null, payerName?: string | null): string {

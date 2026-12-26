@@ -12,13 +12,16 @@ interface Mock {
   rateError?: boolean
   locked?: boolean
   createError?: { code?: string; message?: string; status?: number } | null
-  resendError?: { code?: string } | null
+  resendError?: { code?: string; message?: string; status?: number } | null
+  /** What the mail call does when it does not simply answer. */
+  mail?: 'hangs' | 'throws'
   existingUserId?: string | null
   existingConfirmed?: boolean
   appMetadata?: Record<string, unknown>
 }
 
-function setup(m: Mock, background?: (work: Promise<unknown>) => void) {
+function setup(m: Mock, background?: (work: Promise<unknown>) => void, mailTiming: { floorMs?: number; timeoutMs?: number } = {}) {
+  const mail = <T>(answer: T): Promise<T> => m.mail === 'hangs' ? new Promise<T>(() => {}) : m.mail === 'throws' ? Promise.reject(new Error('x')) : Promise.resolve(answer)
   const calls = { updates: [] as Array<[string, Record<string, unknown>]>, rpc: [] as Array<[string, Record<string, unknown>]>, create: [] as Array<Record<string, unknown>>, resend: [] as Array<Record<string, unknown>>, otp: [] as Array<Record<string, unknown>>, rateKeys: [] as string[] }
   const admin = {
     rpc(fn: string, args: Record<string, unknown>) {
@@ -47,11 +50,11 @@ function setup(m: Mock, background?: (work: Promise<unknown>) => void) {
         updateUserById(id: string, a: Record<string, unknown>) { calls.updates.push([id, a]); return Promise.resolve({ error: null }) },
         getUserById() { return Promise.resolve({ data: { user: { email_confirmed_at: m.existingConfirmed ? '2026-01-01' : null, app_metadata: m.appMetadata } }, error: null }) },
       },
-      resend(a: Record<string, unknown>) { calls.resend.push(a); return Promise.resolve({ error: m.resendError ?? null }) },
-      signInWithOtp(a: Record<string, unknown>) { calls.otp.push(a); return Promise.resolve({ data: {}, error: m.resendError ?? null }) },
+      resend(a: Record<string, unknown>) { calls.resend.push(a); return mail({ error: m.resendError ?? null }) },
+      signInWithOtp(a: Record<string, unknown>) { calls.otp.push(a); return mail({ data: {}, error: m.resendError ?? null }) },
     },
   } as unknown as SupabaseClient
-  return { calls, run: (body: unknown, init: RequestInit = {}) => handle(new Request('https://x/functions/v1/invite-signup', { method: 'POST', headers: { Origin: ORIGIN, 'content-type': 'application/json', 'x-real-ip': '1.2.3.4' }, body: JSON.stringify(body), ...init }), { admin, origins: [ORIGIN], now: () => NOW, background }) }
+  return { calls, run: (body: unknown, init: RequestInit = {}) => handle(new Request('https://x/functions/v1/invite-signup', { method: 'POST', headers: { Origin: ORIGIN, 'content-type': 'application/json', 'x-real-ip': '1.2.3.4' }, body: JSON.stringify(body), ...init }), { admin, origins: [ORIGIN], now: () => NOW, background, mailFloorMs: mailTiming.floorMs ?? 0, mailTimeoutMs: mailTiming.timeoutMs }) }
 }
 
 const INV = { id: 'i1', trip_id: 't1', max_uses: null, current_uses: 0, used_by: null, expires_at: '2026-12-30T00:00:00Z', status: 'active' }
@@ -111,11 +114,6 @@ Deno.test('signup: creates an unconfirmed, passwordless user with metadata, then
   assertEquals(calls.resend, [{ type: 'signup', email: 'new@example.com' }])
 })
 
-Deno.test('signup: the answer does not depend on the mail server', async () => {
-  const { run } = setup({ invitation: INV, resendError: { code: 'over_email_send_rate_limit' } })
-  assertEquals((await (await run(SIGNUP)).json()).email_sent, true)
-})
-
 // 143 item 17: they were told to check their email and none came. The ordinary sign-in code goes out instead; the answer says nothing different.
 Deno.test('signup: existing CONFIRMED address answers like a new one and is sent the ordinary sign-in code', async () => {
   const { run, calls } = setup({ invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: true })
@@ -124,24 +122,76 @@ Deno.test('signup: existing CONFIRMED address answers like a new one and is sent
   assertEquals([calls.resend.length, calls.updates.length], [0, 0], 'their password is not touched')
 })
 
-Deno.test('signup: new, unconfirmed and confirmed addresses get one identical answer, without waiting for the mail, and one email each', async () => {
-  const kinds: Mock[] = [
-    { invitation: INV },
-    { invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: false },
-    { invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: true },
-  ]
+const KINDS: Array<[string, Mock]> = [
+  ['a new address', { invitation: INV }],
+  ['an account never confirmed', { invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: false }],
+  ['a confirmed account', { invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: true }],
+]
+
+/** What each of the three kinds of address is answered when the mail call goes as `mail` says. */
+async function answersFor(mail: Partial<Mock>, mailTiming: { floorMs?: number; timeoutMs?: number } = {}) {
   const answers: Array<[number, string, string[][]]> = []
-  for (const m of kinds) {
+  for (const [kind, m] of KINDS) {
     const later: Promise<unknown>[] = []
-    const { run, calls } = setup(m, (work) => later.push(work))
+    const { run, calls } = setup({ ...m, ...mail }, (work) => later.push(work), mailTiming)
     const res = await run(SIGNUP)
     answers.push([res.status, await res.text(), [...res.headers.entries()]])
-    assertEquals(later.length, 1, 'the mail is left to run after the answer, so no kind of address is slower')
-    await Promise.all(later)
-    assertEquals(calls.resend.length + calls.otp.length, 1)
+    assertEquals(calls.resend.length + calls.otp.length, 1, `${kind}: one email is asked for`)
+    assertEquals(later.length, 1, `${kind}: a send that outlasts the answer is kept running`)
   }
-  assertEquals(answers[1], answers[0])
-  assertEquals(answers[2], answers[0])
+  assertEquals(answers[1], answers[0], 'the answer does not say whether the address has an account')
+  assertEquals(answers[2], answers[0], 'the answer does not say whether the address has an account')
+  return { status: answers[0][0], body: JSON.parse(answers[0][1]) }
+}
+
+const SENT = { status: 'verify', email_sent: true, invitation_id: 'i1', trip_id: 't1' }
+const NOT_SENT = { status: 'error', code: 'email_failed' }
+
+Deno.test('mail taken: a code is said to be on its way, alike for every kind of address', async () => {
+  assertEquals(await answersFor({}), { status: 200, body: SENT })
+})
+
+Deno.test('mail refused: the answer says it was not sent, alike for every kind of address', async () => {
+  assertEquals(await answersFor({ resendError: { code: 'unexpected_failure', status: 500, message: 'Error sending magic link email' } }), { status: 503, body: NOT_SENT })
+  assertEquals(await answersFor({ mail: 'throws' }), { status: 503, body: NOT_SENT })
+})
+
+Deno.test('mail over the project’s hourly limit: not sent, alike for every kind of address', async () => {
+  assertEquals(await answersFor({ resendError: { code: 'over_email_send_rate_limit', status: 429, message: 'email rate limit exceeded' } }), { status: 503, body: NOT_SENT })
+})
+
+// Auth sends one address one email a minute. That refusal means a code went out moments ago, and only an address that was already written to can get it.
+Deno.test('mail refused because one has just gone to this address: the code is on its way', async () => {
+  assertEquals(await answersFor({ resendError: { code: 'over_email_send_rate_limit', status: 429, message: 'For security purposes, you can only request this after 42 seconds.' } }), { status: 200, body: SENT })
+})
+
+Deno.test('mail that never answers: not sent, after the time allowed, alike for every kind of address', async () => {
+  assertEquals(await answersFor({ mail: 'hangs' }, { timeoutMs: 20 }), { status: 503, body: NOT_SENT })
+})
+
+Deno.test('the answer is held to one length, so how long the mail took says nothing about the address', async () => {
+  for (const [kind, m] of KINDS) {
+    for (const mail of [{}, { resendError: { code: 'unexpected_failure' } }]) {
+      const { run } = setup({ ...m, ...mail }, undefined, { floorMs: 60 })
+      const start = performance.now()
+      await (await run(SIGNUP)).text()
+      assertEquals(performance.now() - start >= 59, true, kind)
+    }
+  }
+})
+
+Deno.test('a failed send is logged without the address or a code', async () => {
+  const lines: string[] = []
+  const real = console.error
+  console.error = (...parts: unknown[]) => void lines.push(parts.join(' '))
+  try {
+    for (const [, m] of KINDS) await setup({ ...m, resendError: { code: 'unexpected_failure', message: 'could not mail new@example.com' } }).run(SIGNUP)
+    await setup({ invitation: INV, mail: 'hangs' }, undefined, { timeoutMs: 5 }).run(SIGNUP)
+  } finally {
+    console.error = real
+  }
+  assertEquals(lines.length, 4)
+  assertEquals(lines.some((l) => /example\.com|abcd1234/i.test(l)), false)
 })
 
 Deno.test('signup: existing UNCONFIRMED address gets a fresh code, same answer', async () => {

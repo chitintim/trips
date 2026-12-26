@@ -5,7 +5,7 @@
 //   { action: 'check',  code }                                  -> is this code usable? (no account created, nothing written)
 //   { action: 'signup', code, email, first_name, last_name, avatar_data? }
 //        -> creates the auth user UNCONFIRMED and WITHOUT a password (service role, auth.admin.createUser; the Auth setting
-//           "Allow new users to sign up" does not apply to the admin API) and has Supabase email a 6-digit code after answering
+//           "Allow new users to sign up" does not apply to the admin API) and has Supabase email a 6-digit code before answering
 //           (auth.resend type 'signup', which also ignores that setting). The person proves the address by entering the
 //           code (verifyOtp type 'email'); only then are they signed in. Password mode sets the password AFTER that
 //           (updateUser), so nobody can pre-register someone else's address with a password they know.
@@ -22,6 +22,10 @@
 // ({ status: 'verify', email_sent: true }) and in the same time; an existing UNCONFIRMED account gets a fresh confirmation
 // code, and a random password in place of whatever was set on it; an existing CONFIRMED account is sent the ordinary sign-in
 // code (signInWithOtp, never creating a user), which the same screen accepts (verifyOtp type 'email'). Its password is not touched here.
+//
+// The answer says a code is on its way only when the mail server has taken it: refused, over the hourly limit or unanswered is
+// { status: 'error', code: 'email_failed' }, for every kind of address. So that waiting does not tell the kinds apart, every answer that follows a
+// send is held until MAIL_FLOOR_MS after the account step began.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { sha256Hex } from '../_shared/paymentToken.ts'
 import { clientIp, isAllowedOrigin } from '../_shared/paymentNoticeCore.ts'
@@ -40,8 +44,35 @@ export interface Deps {
   admin: SupabaseClient
   origins: string[]
   now: () => Date
-  /** Keeps work running after the answer has gone (EdgeRuntime.waitUntil). Without it the work is awaited. */
+  /** Keeps a send that outlasts the answer running (EdgeRuntime.waitUntil). */
   background?: (work: Promise<unknown>) => void
+  /** Shortest time from the account step to the answer. */
+  mailFloorMs?: number
+  /** How long a send is waited for before the answer says it was not sent. */
+  mailTimeoutMs?: number
+}
+
+const MAIL_FLOOR_MS = 3000
+const MAIL_TIMEOUT_MS = 10_000
+
+/**
+ * Auth sends one address at most one email a minute ("For security purposes, you can only request this after N seconds"). That refusal means one
+ * went out moments ago, so the person has a code. The project's own hourly limit has the same error code and other words: nothing was sent then.
+ */
+function sentMomentsAgo(error: { code?: string; message?: string }): boolean {
+  return error.code === 'over_email_send_rate_limit' && /only request this (after|once)/i.test(error.message ?? '')
+}
+
+/** The send's own answer, or false once `ms` has passed without one. */
+function within(work: Promise<boolean>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      console.error('[invite-signup] sending the code timed out')
+      resolve(false)
+    }, ms)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
 /** Counts one attempt against a limit; 'unavailable' when it cannot be counted (fail closed). */
@@ -54,22 +85,22 @@ async function rateHit(admin: SupabaseClient, key: string, cfg: { limit: number;
   return data === true ? 'ok' : 'too_many'
 }
 
-/**
- * The email for a sign-up whose account is new, or was there already. Runs after the answer, so the answer takes the same
- * time whether the address is new, unconfirmed or confirmed.
- */
-async function sendSignupCode(admin: SupabaseClient, email: string, existed: boolean, flow?: string): Promise<void> {
+/** The email for a sign-up whose account is new, or was there already. True when the address has a code on its way. */
+async function sendSignupCode(admin: SupabaseClient, email: string, existed: boolean, flow?: string): Promise<boolean> {
   try {
     if (existed) {
       const { data: row } = await admin.from('users').select('id').eq('email', email).maybeSingle()
-      if (!row?.id) return
-      const { data: got } = await admin.auth.admin.getUserById(row.id as string)
-      if (!got?.user) return
+      const { data: got } = row?.id ? await admin.auth.admin.getUserById(row.id as string) : { data: null }
+      if (!row?.id || !got?.user) {
+        console.error('[invite-signup] account lookup failed')
+        return false
+      }
       if (got.user.email_confirmed_at) {
         // They already have an account: the ordinary sign-in code, so the code they type signs them in and the invitation is accepted by the normal path.
         const { error: signInError } = await admin.auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
-        if (signInError) console.error('[invite-signup] sign-in code failed:', signInError.code ?? signInError.status ?? '')
-        return
+        if (!signInError || sentMomentsAgo(signInError)) return true
+        console.error('[invite-signup] sign-in code failed:', signInError.code ?? signInError.status ?? '')
+        return false
       }
       // Never confirmed: whoever made it may not own the address, so any password they chose is replaced before the owner confirms it.
       // This sign-up also began before anybody had confirmed the account: its mark joins the others. A confirmed account never gets one.
@@ -79,14 +110,16 @@ async function sendSignupCode(admin: SupabaseClient, email: string, existed: boo
       })
       if (passwordError) {
         console.error('[invite-signup] password reset failed:', passwordError.code ?? passwordError.status ?? '')
-        return
+        return false
       }
     }
     const { error } = await admin.auth.resend({ type: 'signup', email })
-    if (error) console.error('[invite-signup] resend failed:', error.code ?? error.status ?? '')
+    if (!error || sentMomentsAgo(error)) return true
+    console.error('[invite-signup] resend failed:', error.code ?? error.status ?? '')
   } catch {
     console.error('[invite-signup] sending the code failed')
   }
+  return false
 }
 
 function headersFor(origin: string): Record<string, string> {
@@ -103,7 +136,7 @@ function headersFor(origin: string): Record<string, string> {
 }
 
 const STATUS_FOR: Record<SignupErrorCode, number> = {
-  invalid_code: 200, revoked: 200, used: 200, expired: 200, bad_email: 200, bad_details: 200, too_many: 429, unavailable: 503,
+  invalid_code: 200, revoked: 200, used: 200, expired: 200, bad_email: 200, bad_details: 200, too_many: 429, unavailable: 503, email_failed: 503,
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
@@ -157,6 +190,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (emailHit !== 'ok') return fail(emailHit)
     const meta: Record<string, unknown> = { first_name: r.firstName, last_name: r.lastName, full_name: `${r.firstName} ${r.lastName}` }
     if (r.avatarData) meta.avatar_data = r.avatarData
+    const started = performance.now()
     const { error: createError } = await admin.auth.admin.createUser({
       email: r.email!,
       email_confirm: false,
@@ -171,10 +205,13 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         return fail('unavailable')
       }
     }
-    // The same answer for every address, sent without waiting for the mail server. The page offers "Send the code again".
+    // The same answer for every address, given once the mail server has answered and not before the floor.
     const work = sendSignupCode(admin, r.email!, !!createError, r.flow)
-    if (deps.background) deps.background(work)
-    else await work
+    deps.background?.(work)
+    const sent = await within(work, deps.mailTimeoutMs ?? MAIL_TIMEOUT_MS)
+    const wait = (deps.mailFloorMs ?? MAIL_FLOOR_MS) - (performance.now() - started)
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    if (!sent) return fail('email_failed')
     return send({ status: 'verify', email_sent: true, ...(r.flow ? { flow_recorded: true } : {}), ...base })
   } catch {
     console.error('[invite-signup] unexpected failure')

@@ -13,6 +13,7 @@ export type SignupErrorCode =
   | 'bad_details'
   | 'too_many'
   | 'unavailable'
+  | 'email_failed'
   | 'network'
 
 export interface InviteInfo {
@@ -35,7 +36,7 @@ export interface SignupDetails {
 
 type Fetcher = (url: string, init: RequestInit) => Promise<Pick<Response, 'json'>>
 
-const KNOWN_CODES: SignupErrorCode[] = ['invalid_code', 'revoked', 'used', 'expired', 'bad_email', 'bad_details', 'too_many', 'unavailable']
+const KNOWN_CODES: SignupErrorCode[] = ['invalid_code', 'revoked', 'used', 'expired', 'bad_email', 'bad_details', 'too_many', 'unavailable', 'email_failed']
 
 function functionUrl(): string {
   return `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/invite-signup`
@@ -110,6 +111,8 @@ export function signupErrorMessage(code: SignupErrorCode): string {
       return 'Please fill in your name and email address.'
     case 'too_many':
       return 'Too many tries. Please wait an hour and try again.'
+    case 'email_failed':
+      return 'We couldn’t send your code just now. Please try again in a few minutes.'
     case 'network':
       return 'We couldn’t reach the server. Check your connection and try again.'
     default:

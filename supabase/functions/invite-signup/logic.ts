@@ -21,7 +21,7 @@ export interface InvitationRow {
 }
 
 /** What the person is told. Codes only: the page turns them into plain words. */
-export type SignupErrorCode = InviteProblem | 'bad_email' | 'bad_details' | 'too_many' | 'unavailable'
+export type SignupErrorCode = InviteProblem | 'bad_email' | 'bad_details' | 'too_many' | 'unavailable' | 'email_failed'
 
 export function normaliseCode(raw: unknown): string | null {
   if (typeof raw !== 'string') return null

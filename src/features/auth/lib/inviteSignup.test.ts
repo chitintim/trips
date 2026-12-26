@@ -48,6 +48,11 @@ describe('requestInviteSignup', () => {
     expect(r).toMatchObject({ ok: true, emailSent: false })
   })
 
+  it('says plainly when the code could not be sent', async () => {
+    expect(await requestInviteSignup(details, reply({ status: 'error', code: 'email_failed' }))).toEqual({ ok: false, code: 'email_failed' })
+    expect(signupErrorMessage('email_failed')).toBe('We couldn’t send your code just now. Please try again in a few minutes.')
+  })
+
   it('maps errors and network failures', async () => {
     expect(await requestInviteSignup(details, reply({ status: 'error', code: 'bad_email' }))).toEqual({ ok: false, code: 'bad_email' })
     expect(await requestInviteSignup(details, vi.fn().mockRejectedValue(new Error('x')))).toEqual({ ok: false, code: 'network' })
@@ -55,7 +60,7 @@ describe('requestInviteSignup', () => {
 })
 
 describe('plain words', () => {
-  const all: SignupErrorCode[] = ['invalid_code', 'revoked', 'used', 'expired', 'bad_email', 'bad_details', 'too_many', 'unavailable', 'network']
+  const all: SignupErrorCode[] = ['invalid_code', 'revoked', 'used', 'expired', 'bad_email', 'bad_details', 'too_many', 'unavailable', 'email_failed', 'network']
   it('has a sentence for every code, with no jargon', () => {
     for (const c of all) {
       const m = signupErrorMessage(c)

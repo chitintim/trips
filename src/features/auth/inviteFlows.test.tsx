@@ -302,6 +302,30 @@ describe.each(KINDS)('brand new, types the emailed code (%s code)', (kind) => {
   })
 })
 
+describe('brand new, the code email could not be sent', () => {
+  const SENTENCE = 'We couldn’t send your code just now. Please try again in a few minutes.'
+
+  it('says so and stays on the details, then goes on once it is sent', async () => {
+    let sent = false
+    const usual = vi.mocked(globalThis.fetch).getMockImplementation()!
+    vi.mocked(globalThis.fetch).mockImplementation(async (url, init) =>
+      !sent && JSON.parse(String(init?.body)).action === 'signup' ? ({ json: async () => ({ status: 'error', code: 'email_failed' }) } as Response) : usual(url, init),
+    )
+    app(`/signup?code=${CODE}`)
+    await screen.findByLabelText(/^Email/, { selector: 'input' })
+    type(/^Email/, EMAIL)
+    type(/^First name/, 'Ada')
+    type(/^Last name/, 'Lee')
+    await click('Send my code')
+    expect((await screen.findByRole('alert')).textContent).toContain(SENTENCE)
+    expect(screen.queryByText('Check your email')).toBeNull()
+    expect(localStorage.getItem('trips:pending-signup')).toBeNull()
+    sent = true
+    await click('Send my code')
+    expect(await screen.findByText('Check your email')).toBeTruthy()
+  })
+})
+
 describe('brand new, code tied to no trip', () => {
   it('lands on the dashboard with the code used once', async () => {
     server.kind = 'personal'

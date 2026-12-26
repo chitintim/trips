@@ -2,10 +2,6 @@
  "src/features/account/lib/accountApi.ts#checkAccountDeletion rpc account_deletion_check": [
   "sent:object"
  ],
- "src/features/account/lib/accountApi.ts#markHeld rpc my_pay_held": [
-  "sent.p_trip_id:string",
-  "sent:object"
- ],
  "src/features/account/lib/myData.ts#readMyCalendarLinks rpc calendar_links_list": [
   "sent:object"
  ],

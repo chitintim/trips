@@ -140,6 +140,9 @@ test.describe('on a phone in London, for a trip in Japan', () => {
   test('the rule in one place, the time on both clocks, the title, the way back, offline and the original', async ({ page, mock, context }) => {
     mock.db.trips.find((t) => t.id === ID.tripPlan)!.time_zone = 'Asia/Tokyo'
     line(mock, 'Ramen').name_original = 'ラーメン'
+    // the words below name the day, so the page is given one before it: written out alone, the date would pass and the receipt close
+    mock.clock = '2027-01-04T10:00:00.000Z'
+    await page.clock.setFixedTime(new Date(mock.clock))
     sendToTable(mock, Date.UTC(2027, 0, 11, 10, 0))
     await signIn(page, mock, 'participant')
     await page.goto(`/claim/${CLAIM_CODE}`)

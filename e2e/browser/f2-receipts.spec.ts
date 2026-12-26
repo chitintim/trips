@@ -1,6 +1,6 @@
 /** Fix round 2, receipts and the expense form: the saved copy, a finished receipt, large text, freezing with leftovers, "like last time". */
 import type { Page } from '@playwright/test'
-import { test, expect, signIn, CLAIM_CODE, ID, NOW_DURING } from '../support/test'
+import { test, expect, signIn, CLAIM_CODE, ID } from '../support/test'
 import type { MockBackend } from '../support/mock'
 import { openScreen } from '../design/prepare'
 import { SCREENS } from '../design/screens'
@@ -10,7 +10,7 @@ const receipt = (mock: MockBackend) => mock.db.expenses.find((e) => e.id === ID.
 /** Every read of the tables from now on fails, and the queries are old enough to be asked again. */
 async function refreshFails(page: Page, mock: MockBackend) {
   mock.override({ match: (target, method) => method === 'GET' && target.startsWith('rest/'), status: 500, body: { message: 'internal error' } })
-  await page.clock.setFixedTime(new Date(new Date(NOW_DURING).getTime() + 5 * 60_000))
+  await page.clock.setFixedTime(new Date(Date.now() + 5 * 60_000))
   const before = mock.log.length
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
   // Each query is tried twice before it gives up.
@@ -88,7 +88,7 @@ test('freezing with leftovers: the tap goes to the first receipt without a choic
 
 test('"Split it like last time" is a quiet button under the split line, and changes nothing until tapped', async ({ page, mock }) => {
   mock.db.expense_splits = mock.db.expense_splits.filter((s) => s.expense_id !== 'f2-last')
-  mock.db.expenses.push({ ...mock.db.expenses.find((e) => e.trip_id === ID.tripPlan && e.id !== ID.expReceipt)!, id: 'f2-last', paid_by: ID.pat, created_at: '2027-01-03T10:00:00Z' })
+  mock.db.expenses.push({ ...mock.db.expenses.find((e) => e.trip_id === ID.tripPlan && e.id !== ID.expReceipt)!, id: 'f2-last', paid_by: ID.pat, created_at: new Date().toISOString() })
   mock.db.expense_splits.push({ id: 'f2-split', expense_id: 'f2-last', user_id: ID.pat, amount: 5, split_type: 'equal' })
   await signIn(page, mock, 'participant')
   await page.goto(`/${ID.tripPlan}/money`)

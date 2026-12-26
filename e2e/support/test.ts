@@ -6,7 +6,7 @@
 import { test as base, expect, type Page } from '@playwright/test'
 import { MockBackend, sessionFor } from './mock'
 import { ID, NOW_DURING, makeDb } from './fixtures'
-import { pinDate } from './clock'
+import { moveDate, pinDate } from './clock'
 import { cutOffByLeaving } from './cutOff'
 import { STORAGE_KEY, SUPABASE_URL } from './env'
 
@@ -37,6 +37,8 @@ export const test = base.extend<{ mock: MockBackend; problems: Problems }>({
       return own.install(options)
     }
     clock.setFixedTime = (at) => (installed ? own.setFixedTime(at) : pinDate(context, at))
+    // tools/clock-shift/run.mjs: this process's clock is moved, so the page's moves with it. A test that pins or installs a clock still has its own.
+    if (process.env.CLOCK_SHIFT_MS) await moveDate(context, Date.now())
     await use(context)
   },
   mock: [

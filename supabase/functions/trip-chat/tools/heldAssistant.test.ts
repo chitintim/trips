@@ -84,3 +84,24 @@ for (const c of held.cases as Any[]) {
     assertStringIncludes(refused, 'until a payment is confirmed')
   })
 }
+
+// review 172 M1 and S2: on hold over a payment sent twice, the assistant says whose payment is being checked, asks for nothing and fills in nothing
+Deno.test('on hold: get_my_money, get_balances and the digest line say so, and no "I paid" card is suggested', async () => {
+  const c = (held.cases as Any[]).find((x) => !x.held.includes(x.payer))!
+  const me = AS[c.payer as keyof typeof AS]
+  const d = db(c)
+  d.tables.trips[0].settlement_snapshot = null
+  d.tables.expenses = [{ id: 'e', trip_id: IDS.trip, description: 'Room', amount: 200, currency: 'GBP', fx_rate: null, paid_by: uid('olivia'), status: null, ai_parsed: false, payment_date: '2026-11-02' }]
+  d.tables.expense_splits = [{ id: 'e-s', expense_id: 'e', user_id: uid('sam'), amount: 200 }]
+  const sent = (id: string) => ({ id, trip_id: IDS.trip, from_user_id: uid('sam'), to_user_id: uid('olivia'), amount: 10, currency: 'GBP', status: 'marked_paid', created_at: '2026-11-10T00:00:00Z', receipt_disputed_at: null })
+  d.tables.settlements = [sent('a'), sent('b')]
+  const words = /Your two £10\.00 payments to .+ look the same, so hold off paying\./
+  const mine = (await getMyMoneyTool.run({}, makeCtx(d, me))).content as Any
+  assert(words.test(mine.hold_off ?? ''), JSON.stringify(mine))
+  assert(words.test((await computeMyMoneyLine(makeCtx(d, me)))!))
+  const all = (await getBalancesTool.run({}, makeCtx(d, me))).content as Any
+  assert(all.balances.some((b: Any) => b.on_hold), JSON.stringify(all.balances))
+  const input = { direction: 'i_paid', person_id: uid('olivia'), amount: '190.00', currency: null, date: null, method: null, note: null }
+  const r = await proposeRecordPayment.run(input, makeCtx(d, me, { actionsEnabled: true, admin: makeCtx(d, me).client }))
+  assert(r.is_error && words.test(JSON.stringify(r.content)), JSON.stringify(r.content))
+})

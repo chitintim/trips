@@ -5,7 +5,7 @@
  * TanStack Query results fit without conversion, and so the module can be
  * mirrored into the auto-chase edge function.
  */
-import type { PayGate } from '../money/payGate'
+import type { PayGate } from '../money/payGateTypes'
 import type { Json } from '../../types/database.types'
 import type { TripStatus } from '../tripStatus'
 import type { AnswerPass } from '../answers/answers'

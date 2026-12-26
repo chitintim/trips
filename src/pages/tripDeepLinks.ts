@@ -13,7 +13,6 @@
  */
 
 import { HELD_CONFIRM_ALONE, HELD_DISPUTED_ALONE } from '../features/expenses/lib/heldWords'
-import type { PayGate } from '../lib/money/payGate'
 
 export type SpaceId = 'today' | 'plan' | 'money' | 'people'
 
@@ -160,7 +159,8 @@ export interface DeepLinkContext {
   checklistIds: ReadonlySet<string>
   settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; receipt_disputed_at?: string | null }>
   /** What the viewer may be asked to pay (`payGate`): a payment link opens "Mark as paid" only on its "yes", and waits while it is unknown. */
-  gate: PayGate
+  // (spelled out, not imported: a server test runs this file, and cannot load what the gate's types lead to)
+  gate: { kind: 'unknown' | 'nothing' | 'held' | 'onHold' | 'pay'; rows?: ReadonlyArray<{ listedId: string | null }> }
   expenses: ReadonlyArray<{ id: string; claimCode: string | null; /** Who paid: the payer's claim link opens on "Who had what". */ paidBy?: string | null }>
   /** Timeline event ids and option ids (what `item:` can point at). */
   itemIds: ReadonlySet<string>
@@ -263,7 +263,7 @@ export function planPaymentLink(id: string, ctx: Pick<DeepLinkContext, 'userId' 
       return { space: 'money', open: { sheet: 'settle-up' }, toast: HELD_DISPUTED_ALONE }
     }
     // on hold, or the list has changed: Settle up says why, and there is no "Mark as paid"
-    if (ctx.gate.kind !== 'pay' || !ctx.gate.rows.some((r) => r.listedId === st.id)) return { space: 'money', open: { sheet: 'settle-up' } }
+    if (ctx.gate.kind !== 'pay' || !ctx.gate.rows?.some((r) => r.listedId === st.id)) return { space: 'money', open: { sheet: 'settle-up' } }
     return { space: 'money', open: { sheet: 'mark-paid', settlementId: st.id } }
   }
   // The receiver's "confirm" opens its confirm step directly.

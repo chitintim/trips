@@ -12,9 +12,12 @@ const ENT = 'eeeeeeee-0000-4000-8000-000000000001'
 type Settlement = NonNullable<Awaited<ReturnType<NudgeReader['settlement']>>>
 const st = (over: Partial<Settlement>): Settlement => ({ trip_id: TRIP, from_user_id: ANA, to_user_id: ME, amount: 12.5, currency: 'EUR', status: 'suggested', receipt_disputed_at: null, ...over })
 
+/** The gate's yes for the listed payment the cases name. */
+const ASKABLE = { kind: 'pay', rows: [{ to: ME, minor: 1250, currency: 'EUR', listedId: ENT }] } as unknown as Awaited<ReturnType<NudgeReader['gate']>>
+
 function reader(over: Partial<NudgeReader> = {}): NudgeReader {
   return {
-    held: () => Promise.resolve(false),
+    gate: () => Promise.resolve(ASKABLE),
     secrets: () => Promise.resolve([]),
     participant: (_t, u) => Promise.resolve(u === ANA ? { active: true, confirmation_status: 'pending' } : u === 'gone' ? { active: false, confirmation_status: null } : null),
     settlement: () => Promise.resolve(st({})),

@@ -1,5 +1,6 @@
 import { payOnHold } from './position.ts'
-import { settleUpInfoText } from '../todos/copy.ts'
+import { payGate } from './payGate.ts'
+import { holdWords } from './positionWords.ts'
 /**
  * Held payments, server side (review 143 item 2; 147 HP 1): the reminder email, the assistant's tools, the to-dos and the nudge give the answer
  * Settle up gives, on the shared cases in heldCases.json (the app's twin: src/features/expenses/settle-up/heldEverywhere.test.ts).
@@ -107,5 +108,7 @@ Deno.test('the to-do line does not invite paying while the payment looks recorde
   // after a freeze the listed payments stand: only the payer's own
   assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)], true), 'anna'), 0)
   assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)], true), 'cal'), 2)
-  assertEquals(settleUpInfoText('£70.00', undefined, 2), 'You owe £70.00. Two payments look the same, so hold off paying until that\'s sorted out.')
+  const gate = payGate(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)]), 'anna')
+  assert(gate.kind === 'onHold')
+  assertEquals(holdWords(gate.hold, 'anna', 'anna', (id) => id), "cal's two £40.00 payments to ben look the same, so hold off paying. ben sorts that out, and there's nothing for you to do until then.")
 })

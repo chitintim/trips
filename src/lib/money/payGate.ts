@@ -8,38 +8,9 @@
 import { minimizeTransactions } from './fewestPayments'
 import { fromMinorUnits, toMinorUnits } from './minorUnits'
 import { heldPayers, holdingGroup, positions, type PositionInput } from './position'
-import type { Hold } from './positionWords'
+import type { Hold, PayGate, PayPermit, PayRow } from './payGateTypes'
 
-export interface PayRow {
-  to: string
-  /** Minor units of `currency`. */
-  minor: number
-  currency: string
-  /** The frozen list's row; null where no list names it. */
-  listedId: string | null
-}
-
-declare const permit: unique symbol
-
-/**
- * The gate's "yes". A button that pays, or says somebody has paid, takes one of these: it cannot be written by hand, only got from `payGate`.
- */
-export type PayPermit = {
-  kind: 'pay'
-  rows: PayRow[]
-  readonly [permit]: true
-}
-
-export type PayGate =
-  /** Not everything has been read: nothing is asked and no amount to pay is said. `failed`: a read failed, so say so with "Try again". */
-  | { kind: 'unknown'; failed: boolean }
-  /** Nothing to pay. */
-  | { kind: 'nothing' }
-  /** They owe only because of money not yet confirmed: they are asked to confirm it. `senders`: whose payments, one for each. */
-  | { kind: 'held'; senders: string[]; disputed: boolean }
-  /** An unanswered "one or two?" could change what they pay. */
-  | { kind: 'onHold'; hold: Hold; /** It is their own payment. */ own: boolean; /** Who can answer it. */ answeredBy: string }
-  | PayPermit
+export type { Hold, PayGate, PayPermit, PayRow } from './payGateTypes'
 
 /** May this person write down money they have already sent? Not while it cannot be told, nor while they are held or on hold. */
 export type MayRecord = PayPermit | { kind: 'nothing' }

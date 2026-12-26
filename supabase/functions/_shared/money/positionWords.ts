@@ -4,6 +4,7 @@
  * figures it is given. Pure; amounts in minor units. A twin of this file lives in src/lib/money/.
  */
 import { countWord } from '../todos/copy.ts'
+import type { Hold } from './payGateTypes.ts'
 import { formatMoneyExact } from '../paymentMoney.ts'
 import { fromMinorUnits } from './minorUnits.ts'
 
@@ -57,19 +58,6 @@ const print = (minor: number, currency: string) => formatMoneyExact(fromMinorUni
 /** "A", "A and B", "A, B and C". */
 function andList(names: string[]): string {
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-}
-
-/** The open question that has somebody's pay-ask on hold (`payGate`, ./payGate): the payments that look the same. */
-export interface Hold {
-  /** How many look the same, each of `minor`. */
-  count: number
-  minor: number
-  currency: string
-  /** Who sent them, and who says how many arrived. */
-  from: string
-  to: string
-  /** One of them has been answered "it hasn't arrived": it is for the sender to take it back or ask again. */
-  disputed: boolean
 }
 
 /**

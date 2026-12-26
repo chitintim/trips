@@ -1,3 +1,4 @@
+// one-primary: two wrappers around one Button, neither filled by itself: whoever draws it chooses the variant
 import { Button } from '../../../../components/ui'
 import type { ComponentProps } from 'react'
 import type { MayRecord, PayPermit } from '../../../../lib/money/payGate'

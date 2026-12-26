@@ -3,12 +3,13 @@
  * Every way in to "Add expense" (Today, Money, the Add sheet), with the network off and again with a dead server, on the real kept app: the form
  * opens from the kept files, the expense is kept, nothing reaches the server, the three places say so, and with signal two taps add it once.
  */
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { ID, makeDb, NOW_DURING } from '../support/fixtures'
 import { pinDate } from '../support/clock'
 import { sessionFor } from '../support/mock'
 import { Servers } from './servers'
 import { signInOnDevice } from './signedIn'
+import { test as base } from './test'
 
 const test = base.extend<{ servers: Servers }>({
   servers: async ({}, use) => {

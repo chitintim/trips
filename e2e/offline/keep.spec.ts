@@ -3,12 +3,14 @@
  * The app's own files are kept, every time: the page asks until the worker says that this build is complete. Accepted with
  * `--repeat-each=50` on both browsers; each run logs its stages.
  */
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { ID, makeDb, NOW_DURING } from '../support/fixtures'
 import { pinDate } from '../support/clock'
 import { sessionFor } from '../support/mock'
 import { Servers } from './servers'
 import { signInOnDevice } from './signedIn'
+import { test as base } from './test'
+import { reloadApp } from './settled'
 
 const test = base.extend<{ servers: Servers }>({
   servers: async ({}, use) => {
@@ -114,7 +116,7 @@ test('a keep that stops half way carries on from where it was', async ({ context
 
   // A file the phone has dropped since is put back at the next visit.
   await page.evaluate(async (path) => void (await (await caches.open('trips-app-first')).delete(path)), missing)
-  await page.reload()
+  await reloadApp(page)
   await expect.poll(async () => (await kept(page)).files, { timeout: 30_000 }).toBe(list.files.length + 1)
 })
 

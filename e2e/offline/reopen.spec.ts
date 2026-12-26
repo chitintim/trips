@@ -6,12 +6,13 @@
  * The clock of the whole browser is MOVED (to 90 seconds after the save, and running from there); the wait for the refresh to give up is a real
  * one. A test that needs another package's screen carries that package's tag.
  */
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { ID, makeDb, NOW_DURING } from '../support/fixtures'
 import { moveDate, pinDate } from '../support/clock'
 import { sessionFor } from '../support/mock'
 import { Servers } from './servers'
 import { signInOnDevice } from './signedIn'
+import { test as base } from './test'
 import { STORAGE_KEY } from './env'
 
 const SAVED_AT = '2027-01-25T00:12:00.000Z' // 09:12 in Tokyo

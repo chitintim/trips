@@ -3,12 +3,14 @@
  * "No signal" three ways, each with the real worker: the browser's offline switch, both servers stopped (navigator.onLine stays true), and
  * servers that accept and never answer. A new page on the same storage is a cold start.
  */
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { ID, makeDb, NOW_DURING } from '../support/fixtures'
 import { pinDate } from '../support/clock'
 import { sessionFor } from '../support/mock'
 import { Servers } from './servers'
 import { signInOnDevice } from './signedIn'
+import { test as base } from './test'
+import { confirmSignOut, reloadApp } from './settled'
 import { APP_URL, STORAGE_KEY } from './env'
 
 const AT_0912 = '2027-01-25T00:12:00.000Z'
@@ -183,7 +185,7 @@ test('after a new deploy an online start is the new build', async ({ context, pa
 test('the off switch empties the kept app and stops answering', async ({ context, page, servers }) => {
   await openedOnce(context, page, servers)
   servers.override['/offline-files.json'] = '{"off": true}'
-  await page.reload()
+  await reloadApp(page)
   await expect.poll(async () => (await stored(page)).complete, { timeout: 15_000 }).toEqual([])
 })
 
@@ -220,12 +222,7 @@ async function signOut(page: Page) {
   await page.goto('/')
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
-  // Sign-out ends by loading the sign-in page afresh (lib/signOut). The address reads /login before that, so wait for the new document,
-  // not for the address: anything read earlier can be cut off by the load.
-  const leftThePage = page.waitForEvent('load', { timeout: 20_000 })
-  await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
-  await leftThePage
-  await expect(page).toHaveURL(/\/login/, { timeout: 20_000 })
+  await confirmSignOut(page)
 }
 
 test('after signing out with signal there is no database, and the app’s own files stay so that it still opens with no signal', async ({ context, page, servers }) => {

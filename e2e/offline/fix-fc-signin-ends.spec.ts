@@ -2,12 +2,14 @@
  * Every way a sign-in can end leaves nothing of the person on the phone (review 127, S1; fix round item 1).
  * Built app, real service worker, real IndexedDB and Cache Storage.
  */
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { ID, makeDb, NOW_DURING } from '../support/fixtures'
 import { pinDate } from '../support/clock'
 import { sessionFor } from '../support/mock'
 import { Servers } from './servers'
 import { signInOnDevice } from './signedIn'
+import { test as base } from './test'
+import { confirmSignOut, goToApp, reloadApp } from './settled'
 import { STORAGE_KEY } from './env'
 
 /* eslint-disable react-hooks/rules-of-hooks -- `use` is Playwright's fixture callback, not a React hook */
@@ -61,8 +63,7 @@ const personal = (keys: string[]) => keys.filter((k) => /^(draft:|trips[:.]|trip
 async function signOut(page: Page) {
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
-  await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
-  await expect(page).toHaveURL(/\/login/, { timeout: 30_000 })
+  await confirmSignOut(page)
 }
 
 async function opened(context: BrowserContext, page: Page, servers: Servers) {
@@ -101,7 +102,7 @@ async function secondPerson(page: Page, servers: Servers) {
   // Let what is being sent arrive: a page left mid-request makes the little server here fail the test ("aborted").
   await page.waitForLoadState('networkidle')
   servers.mock.currentUserId = ID.olive
-  await page.goto('/login')
+  await goToApp(page, '/login')
   await page.waitForLoadState('networkidle')
   await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify(sess(servers, LIVE)) })
   await page.goto('/')
@@ -126,7 +127,7 @@ test('refused while the page is open (reload)', async ({ context, page, servers 
   await opened(context, page, servers)
   refuse(servers)
   await expire(page, servers)
-  await page.reload()
+  await reloadApp(page)
   await cleanedButDrafts(page)
 })
 
@@ -134,10 +135,10 @@ test('the same person signs in again after a refusal and finds what they were wr
   await opened(context, page, servers)
   refuse(servers)
   await expire(page, servers)
-  await page.reload()
+  await reloadApp(page)
   await cleanedButDrafts(page)
   servers.mock.overrides.splice(0)
-  await page.goto('/login')
+  await goToApp(page, '/login')
   await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify(sess(servers, LIVE)) })
   await page.goto('/')
   await expect(page.getByText('Alpine Planning').first()).toBeVisible()
@@ -149,11 +150,11 @@ test('a phone with no signal keeps the copy, and cleans up at its first contact 
   refuse(servers)
   await expire(page, servers)
   await servers.set('stopped')
-  await page.reload()
+  await reloadApp(page)
   await expect(page.getByText('Onsen').first()).toBeVisible({ timeout: 30_000 })
   expect((await dump(page)).copies).toBe(2)
   await servers.set('up')
-  await page.reload()
+  await reloadApp(page)
   await cleanedButDrafts(page)
 })
 
@@ -163,10 +164,8 @@ test('another tab signs out', async ({ context, page, servers }) => {
   await other.goto('/')
   await signOut(other)
   await expect(page).toHaveURL(/\/login/, { timeout: 30_000 })
-  // The sign-in page is loaded afresh: a look taken while it loads is looked again.
-  await other.waitForLoadState('load')
-  await expect.poll(() => dump(other).catch(() => null), { timeout: 30_000 }).toMatchObject({ copies: 0, files: [] })
-  await expect.poll(() => dump(other).then((d) => personal(d.local), () => null)).toEqual([])
+  await expect.poll(() => dump(other), { timeout: 30_000 }).toMatchObject({ copies: 0, files: [] })
+  await expect.poll(async () => personal((await dump(other)).local)).toEqual([])
 })
 
 test('sign out with no server', async ({ context, page, servers }) => {
@@ -184,7 +183,7 @@ test('past 60 days, the copy and its files go', async ({ context, page, servers 
   await opened(context, page, servers)
   await servers.set('stopped')
   await pinDate(context, '2027-04-25T00:12:00.000Z')
-  await page.reload()
+  await reloadApp(page)
   await expect.poll(async () => dump(page), { timeout: 30_000 }).toMatchObject({ copies: 0, files: [] })
 })
 
@@ -197,7 +196,7 @@ test('the same person’s sign-in changing (as after a new password) removes not
   await opened(context, page, servers)
   const before = await dump(page)
   await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify({ ...sess(servers, LIVE), refresh_token: 'another' }) })
-  await page.reload()
+  await reloadApp(page)
   await expect(page.getByText('Onsen').first()).toBeVisible()
   const after = await dump(page)
   expect(after.files).toEqual(before.files)

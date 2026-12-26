@@ -23,6 +23,8 @@ export class Servers {
   build: 'first' | 'second' = 'first'
   /** Served in place of a file of the build (the off switch). */
   override: Record<string, string> = {}
+  /** Sent instead of the build's 404.html, when set. */
+  page404: string | null = null
   /** Answered with a 500, once each (a fetch the worker makes half way through keeping the app). */
   failOnce = new Set<string>()
   /** Every path asked of the app's server. */
@@ -63,6 +65,7 @@ export class Servers {
     if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
       file = join(root, '404.html')
       status = 404
+      if (this.page404 !== null) return void res.writeHead(404, { 'content-type': TYPES['.html'] }).end(this.page404)
     }
     res.writeHead(status, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'max-age=0' })
     // The policy is written for an https backend (its realtime is wss:). The local one is http, and WebKit refuses its ws: unless named.

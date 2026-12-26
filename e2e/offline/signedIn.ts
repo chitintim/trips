@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { STORAGE_KEY } from './env'
+import { goToApp } from './settled'
 
 /**
  * Puts the sign-in on the device from the sign-in page, once the worker is up.
@@ -9,7 +10,8 @@ import { STORAGE_KEY } from './env'
  * unregistering nor a new tab helps. No person leaves that fast; these tests did.
  */
 export async function signInOnDevice(page: Page, session: object) {
-  await page.goto('/login')
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
+  await goToApp(page, '/login')
+  // Not `evaluate`: this one starts again in the new document, should the page be loaded again while it waits.
+  await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => true), undefined, { timeout: 30_000 })
   await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify(session) })
 }

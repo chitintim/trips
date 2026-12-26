@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { offerable } from '../../../lib/deletedMember'
-import { Modal, Button, Select, Input, TextArea, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
+import { Modal, Button, Note, Select, Input, TextArea, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useAllParticipants, useParticipants, useTrip } from '../../../lib/queries/useTrip'
@@ -432,7 +432,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
           {form.otherUserId && <p className="text-meta text-[var(--text-muted)]">{recordHint(form.direction, name)}</p>}
 
           {/* why nothing is filled in, and there is no way to pay from here */}
-          {form.direction === 'i_paid' && gate.kind === 'onHold' && <p className="text-meta text-[var(--text-warn)]">{holdWords(gate.hold, user?.id ?? '', user?.id, (id) => firstNames(allParticipants, participants)[id] ?? 'Someone')}</p>}
+          {form.direction === 'i_paid' && gate.kind === 'onHold' && <Note tone="warn">{holdWords(gate.hold, user?.id ?? '', user?.id, (id) => firstNames(allParticipants, participants)[id] ?? 'Someone')}</Note>}
           {form.direction === 'i_paid' && mayRecord(gate) && user && payees?.[form.otherUserId] && check.ok && (
             <PayOptions
               {...(gate.kind === 'pay' ? { canPay: true as const, permit: gate } : { canPay: true as const, ownAmount: gate })}

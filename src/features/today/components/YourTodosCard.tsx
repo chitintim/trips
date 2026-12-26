@@ -241,7 +241,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
       {info.length > 0 && !shownAbove.includes('pay') && (
         <ul className="space-y-1">
           {info.map((line) => (
-            <li key={line.id} className="text-meta text-[var(--text-muted)]">
+            <li key={line.id} className={`${line.text.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-muted)]`}>
               {line.text}
             </li>
           ))}

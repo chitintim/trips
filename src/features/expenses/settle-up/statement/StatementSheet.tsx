@@ -85,7 +85,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
           <div className="space-y-1">
             <p className="text-meta text-[var(--text-muted)]">Where {other ? `${other} stands` : 'you stand'}</p>
             <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{stands!.headline}</p>
-            {under && <p className="text-meta text-[var(--text-muted)]">{under}</p>}
+            {under && <p className={`${under.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-muted)]`}>{under}</p>}
           </div>
 
           <section aria-labelledby="stmt-expenses">

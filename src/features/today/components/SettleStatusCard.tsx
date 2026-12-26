@@ -51,7 +51,7 @@ export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCard
   if (!position || (position.view.square && !position.hasExpenses)) return null
   // Each sentence is a line of its own: run together they make one long paragraph of small text.
   const lines = underTitle(trip, position)
-  const meta = lines.length === 0 ? undefined : lines.map((line, i) => <span key={line} className="block">{i > 0 ? ' ' : ''}{line}</span>)
+  const meta = lines.length === 0 ? undefined : lines.map((line, i) => <span key={line} className={`block ${line.length >= 120 ? 'text-body' : ''}`}>{i > 0 ? ' ' : ''}{line}</span>)
   return (
     <Section title="Money">
       <Card noPadding>
@@ -81,7 +81,7 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
         <div className="space-y-1">
           <p className="break-words text-heading tabular-nums text-[var(--text-primary)]">{title(position, payees)}</p>
           {notes.map((n) => (
-            <p key={n} className="text-meta text-[var(--text-muted)]">
+            <p key={n} className={`${n.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-muted)]`}>
               {n}
             </p>
           ))}

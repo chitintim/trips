@@ -372,14 +372,15 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // amount for money sent before the list. Money sent after the list is said not to be in it. Each once, under the first listed payment.
   const counting = countingFor(ctx, userId)
   const underList = [countingSentenceFor(ctx, receivedListed(settlements, userId, trip.base_currency)), unlistedFor(ctx, userId)].filter(Boolean).join(' ')
-  const suggestedFromMe = ctx.frozen && permit ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
-  for (const [i, st] of permit ? suggestedFromMe.entries() : []) {
+  const suggestedFromMe = ctx.frozen ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
+  // only with the gate's yes: without this the to-do does not compile
+  if (permit) for (const [i, st] of suggestedFromMe.entries()) {
     out.push(
       finish(ctx, userId, {
         kind: 'pay',
-        permit: permit!,
+        permit,
         entityId: st.id,
-        title: payTitle(permit!, nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
+        title: payTitle(permit, nameOf(ctx, st.to_user_id), formatMoney(st.amount, st.currency ?? trip.base_currency)),
         ...(underList && i === 0 ? { subtitle: underList } : {}),
         due: null,
         link: DEEP_LINKS.payment(st.id),

@@ -76,7 +76,14 @@ export class Servers {
   private async serveApi(req: IncomingMessage, res: ServerResponse) {
     if (this.mode === 'silent') return
     const chunks: Buffer[] = []
-    for await (const chunk of req) chunks.push(chunk as Buffer)
+    try {
+      for await (const chunk of req) chunks.push(chunk as Buffer)
+    } catch (error) {
+      // A page closed, or left, while it was still sending: nobody waits for an answer, and it is not a fault of the app. Thrown on, it would
+      // be nobody's to catch, and would fail whichever test is running.
+      if (!req.complete) return
+      throw error
+    }
     const raw = Buffer.concat(chunks).toString()
     const request = {
       url: () => `${SUPABASE_URL}${req.url}`,

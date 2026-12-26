@@ -14,7 +14,10 @@ let tripRow: Record<string, unknown>
 vi.mock('../lib/supabase', async () => (await import('./supabaseMock')).supabaseModule())
 vi.mock('../lib/reportError', () => ({ reportError: vi.fn() }))
 // the sheet's wait for the money has its own tests; here the person is known to owe
-vi.mock('../lib/queries/useHeld', () => ({ useHeld: () => ({ known: true, held: false }) }))
+vi.mock('../lib/queries/useHeld', async () => {
+  const { permitFor } = await import('./payPermit')
+  return { usePayGate: () => permitFor('me', 'sam', 's1') }
+})
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../lib/queries/useTrip', async (orig) => ({
   ...(await orig<typeof import('../lib/queries/useTrip')>()),

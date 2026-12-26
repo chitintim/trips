@@ -9,6 +9,8 @@ import type { PaymentContext } from './PaymentCard'
 import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
 import { StickyPayee } from './StickyPayee'
+import { PayButton } from '../pay/PayButton'
+import { holdWords } from '../../../../lib/money/positionWords'
 
 type Suggestion = ReturnType<typeof computeRemainingSuggestions>[number]
 
@@ -45,7 +47,7 @@ const mineFirst = (suggested: Suggestion[], viewerId: string | undefined) =>
 
 export function SuggestedRows({ suggested, context: c, onPaid, saving = false, filled, onRemind, remindBlocked }: SuggestedRowsProps) {
   const ordered = mineFirst(suggested, c.viewerId)
-  const firstToPay = ordered.find((t) => t.from === c.viewerId && !c.isDoubled(t.from))
+  const firstToPay = ordered.find((t) => t.from === c.viewerId && c.gateOf(t.from).kind === 'pay')
   return (
     <>
       {ordered.map((t) => {
@@ -53,8 +55,8 @@ export function SuggestedRows({ suggested, context: c, onPaid, saving = false, f
         const toMe = t.to === c.viewerId
         const person = fromMe ? { id: t.to, name: t.toName } : { id: t.from, name: t.fromName }
         const words = paymentSentence(t.fromName, t.toName, fromMe, toMe, false)
-        const twins = c.isDoubled(t.from)
-        const held = twins > 0
+        const gate = c.gateOf(t.from)
+        const held = gate.kind === 'onHold'
         return (
           <div key={`${t.from}:${t.to}`}>
             <StickyPayee stick={fromMe && !held}>
@@ -62,21 +64,22 @@ export function SuggestedRows({ suggested, context: c, onPaid, saving = false, f
             </StickyPayee>
             {held && (
               <div className="px-4 pb-3">
-                <DoubledPayment count={twins} />
+                <DoubledPayment words={holdWords(gate.hold, t.from, c.viewerId, c.firstName)} />
               </div>
             )}
-            {fromMe && !held && (
+            {fromMe && gate.kind === 'pay' && (
               <div className="space-y-2 px-4 pb-3 empty:hidden">
-                {c.payPanel(t.to, toMinorUnits(t.amount, c.baseCurrency), c.baseCurrency, null, true)}
+                {c.payPanel(t.to, toMinorUnits(t.amount, c.baseCurrency), c.baseCurrency, null, gate)}
                 {onPaid && (
-                  <Button write fullWidth variant={filled && t === firstToPay ? 'primary' : 'secondary'} isLoading={saving} onClick={() => onPaid(t)}>
+                  <PayButton permit={gate} write fullWidth variant={filled && t === firstToPay ? 'primary' : 'secondary'} isLoading={saving} onClick={() => onPaid(t)}>
                     I&apos;ve paid this
                     {saving && <span className="sr-only"> {SAVING_PAYMENT}</span>}
-                  </Button>
+                  </PayButton>
                 )}
               </div>
             )}
-            {toMe && !held && onRemind && (
+            {/* somebody is reminded only where the gate would ask them to pay */}
+            {toMe && gate.kind === 'pay' && onRemind && (
               <Reminder wait={c.holdReminder(t.from)} blocked={remindBlocked} onRemind={() => onRemind(t)} />
             )}
           </div>

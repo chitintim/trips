@@ -6,7 +6,6 @@ import { useOnline } from '../../../lib/useOnline'
 import { useSavedCopyAt } from '../../../lib/offline/savedCopy'
 import { LookAlikeCard } from './view/LookAlikeCard'
 import { lookAlikeCards, receiverWords } from './confirmPayments'
-import { heldPayers } from './heldPayments'
 import { firstNames } from './firstNames'
 import { frozenReader } from './frozenReader'
 import { fromMinorUnits } from '../../../lib/money/minorUnits'
@@ -49,7 +48,8 @@ import { whyThisPerson } from './whyThisPerson'
 import { formatMoney } from '../lib/formatMoney'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { computeBalances, findFreezeBlockingReceipts, partitionCarryovers } from '../lib/balances'
-import { countedOfGroup, payOnHold, positions } from '../../../lib/money/position'
+import { countedOfGroup, positions } from '../../../lib/money/position'
+import { payGate, UNKNOWN_PAY_GATE, type PayPermit } from '../../../lib/money/payGate'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
 import { settleUnavailable } from '../../../lib/money/settleSupport'
@@ -213,8 +213,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // Freeze is blocked (here and in the server function) while a payment recorded twice is unresolved.
   const doubled = useMemo(() => unresolvedDuplicateGroups(settlements, trip.base_currency), [settlements, trip.base_currency])
   const freezeBlockedByDuplicates = largestGroup(doubled)
-  // Nobody is asked to pay while the answer about payments that look the same could change what they pay. The same rule as Today, the to-dos and the emails.
-  const isDoubled = (from: string) => payOnHold({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen }, from)
+  // What anybody may be asked to pay is the gate's answer, the same one Today, the to-dos, the emails and the assistant take.
+  const gateOf = (id: string) => payGate({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen }, id)
   const secrets = useTripSecrets(trip.id)
 
   // Freeze and Unfreeze (which leads to a refreeze) are also paused while a payment is flagged "hasn't arrived": a flagged
@@ -280,7 +280,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   const settleAllList = useMemo(
     () => {
-      const notAsked = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen })
+      const notAsked = new Set(settlements.map((s) => s.from_user_id).filter((id) => gateOf(id).kind === 'held'))
       return buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, notAsked)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -537,7 +537,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       settlements,
       (id) => nameById[id] ?? id,
       (s) => canManageTrip || s.from_user_id === user?.id || s.to_user_id === user?.id,
-      openPayments.map((p) => ({ from: nameById[p.from] ?? p.from, to: nameById[p.to] ?? p.to, amount: p.amount, currency: p.currency }))
+      askable().map((p) => ({ from: nameById[p.from] ?? p.from, to: nameById[p.to] ?? p.to, amount: p.amount, currency: p.currency }))
     )
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_expense_ledger.csv`, ledgerCsv)
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_settlement_summary.csv`, settlementCsv)
@@ -627,7 +627,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   })
 
   /** The pay buttons for something I owe: a frozen payment row, or a suggestion not yet frozen. */
-  const payPanel = (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => {
+  const payPanel = (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, permit: PayPermit | null) => {
     if (!user || archived || settleOff) return null
     if (!payees) return payeesFailed && !noSignal ? <p className="text-meta text-[var(--text-muted)]">Their payment details couldn't be loaded.</p> : null
     return (
@@ -639,7 +639,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         currency={currency}
         tripName={trip.name}
         payerName={nameById[user.id]}
-        canPay={canPay}
+        {...(permit ? { canPay: true as const, permit } : { canPay: false as const })}
         viewerOrganises={canManageTrip}
         onStart={(method) => startPayment(paymentOf(user.id, toUserId, amountMinor, currency, settlementId, method))}
         onRemember={() => rememberPayment(paymentOf(user.id, toUserId, amountMinor, currency, settlementId, 'Bank transfer'))} // copy-ok: the name of a way to pay
@@ -648,7 +648,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   }
 
   // Nobody is asked to hand back money that is only waiting to be confirmed (143 item 2).
-  const held = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen })
+  const held = new Set(people.map((p) => p.userId).filter((id) => gateOf(id).kind === 'held'))
+  const myGate = user ? gateOf(user.id) : UNKNOWN_PAY_GATE
   const shortByIds = firstNames(allParticipants, participants)
 
   // The same sentence the Money header prints, from the same figures.
@@ -685,7 +686,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const toPay = currentSettlements.filter((s) => s.status === 'suggested' && !held.has(s.from_user_id)).sort((a, b) => Number(b.from_user_id === user?.id) - Number(a.from_user_id === user?.id))
   const history = currentSettlements.filter((s) => s.status !== 'suggested' && !toConfirm.includes(s) && !grouped.has(s.id))
   const offered = suggested.filter((t) => !held.has(t.from))
-  const myRowToPay = !archived && !settleOff ? toPay.find((s) => s.from_user_id === user?.id && !isDoubled(s.from_user_id)) : undefined
+  const myRowToPay = !archived && !settleOff && myGate.kind === 'pay' ? toPay.find((s) => s.from_user_id === user?.id) : undefined
 
   // What is still to be paid, whoever it is between: the listed payments when frozen, the suggested ones otherwise.
   const openPayments = isFrozen
@@ -696,6 +697,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const today = formatDateShort(todayLocal())
   const settleLink = tripLink(trip.id, 'settle')
 
+  /** The listed payments somebody may be asked for: what a message or a file says is still to pay. */
+  const askable = () => openPayments.filter((p) => gateOf(p.from).kind === 'pay')
   // 141 P33 to P36: what the amount is made of is said where money I sent them is waiting inside it, or where they have paid part already.
   const reminderFor = (fromId: string, amount: number, currency: string) => {
     const minor = toMinorUnits(amount, currency)
@@ -718,7 +721,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const holdReminder = (fromId: string) => {
     const theirs = settlements.filter((s) => s.from_user_id === fromId && s.to_user_id === user?.id && s.status === 'marked_paid')
     if (theirs.length === 0) return null
-    if (theirs.some((s) => s.receipt_disputed_at) || isDoubled(fromId)) return { line: null }
+    if (theirs.some((s) => s.receipt_disputed_at) || gateOf(fromId).kind === 'onHold') return { line: null }
     const currency = theirs[0]!.currency ?? trip.base_currency
     const sum = fromMinorUnits(theirs.reduce((t, s) => t + toMinorUnits(s.amount, currency), 0), currency)
     return { line: `Check ${firstName(fromId)}'s ${formatMoney(sum, currency)} first.` }
@@ -733,7 +736,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const askToFreeze = () => setMessage({ key: 'freeze', title: 'Ask them', text: freezeRequestMessage({ trip: trip.name, link: settleLink, organisers: organiserNames.filter(Boolean) }) })
   const copyWhoPaysWhom = () => {
     // a payment the screen holds back is not put in a message either
-    const payments = openPayments.filter((p) => !isDoubled(p.from))
+    const payments = askable()
     const listed = openPayments.map((p) => ({ from: p.from, to: p.to, amount: p.amount, fromName: '', toName: '' }))
     const direct = computeRemainingSuggestions(expenses, settlements, people, trip.base_currency, false, carryovers)
     setMessage({
@@ -771,7 +774,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const listed = openPayments.length
 
   // With no connection the button is there and says "Needs signal": nothing is queued.
-  const canSayPaid = !settleOff && !isFrozen && !archived && !!user && mySuggested.some((t) => t.from === user.id && !isDoubled(t.from))
+  const canSayPaid = !settleOff && !isFrozen && !archived && !!user && myGate.kind === 'pay' && mySuggested.some((t) => t.from === user.id)
   const sayPaid = (t: (typeof suggested)[number]) => {
     if (!user) return
     askAboutPayment(paymentOf(user.id, t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, 'Bank transfer')) // copy-ok: the name of a way to pay
@@ -787,9 +790,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const freezeBlocked = freezeBlockedByDuplicates > 0 || freezeBlockedByDisputes || freezeBlockedByMissingRates
   const showFreeze = !settleOff && !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
   const iPay = isFrozen ? toPay.filter((s) => s.from_user_id === user?.id).map((s) => s.to_user_id) : offered.filter((t) => t.from === user?.id).map((t) => t.to)
-  const myPaymentHeld = !!user && isDoubled(user.id) > 0
+  const myPaymentHeld = myGate.kind === 'onHold'
   // nobody is invited to pay while a row of their own is on hold (triage A3)
-  const canPayNow = iPay.length > 0 && !myPaymentHeld
+  const canPayNow = iPay.length > 0 && myGate.kind === 'pay'
   const primary = settleUpPrimary({
     toConfirm: toConfirm.length > 0,
     payQuestion: !archived && !!pendingPayment,
@@ -797,7 +800,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     canMarkPaid: !!myRowToPay,
     canSayPaid,
     // not while my own payment is held back: writing another one down is not the next thing to do
-    canRecord: !settleOff && !moneyLocked && !myPaymentHeld && !(user && held.has(user.id)),
+    canRecord: !settleOff && !moneyLocked && !myPaymentHeld && myGate.kind !== 'held',
     canFreezeAfterTrip: showFreeze && canManageTrip && suggested.length > 0 && !freezeBlocked && !!trip.end_date && trip.end_date < todayLocal(),
   })
 
@@ -823,7 +826,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     managerIds,
     disputeOn,
     mismatches: pendingMismatchByPair,
-    isDoubled,
+    gateOf,
     alikeOf: (id) => {
       const g = duplicatePayments.find((d) => d.rows.some((r) => r.id === id))
       if (!g) return null

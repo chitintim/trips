@@ -16,8 +16,9 @@ import { buildStatement } from './buildStatement'
 import { buildStatementCsv, conversionLine, statementStands, notCounted, statementFilename, statementRows } from './statementCsv'
 import { SumRows } from '../../components/SumRows'
 import { displayNames } from '../../claims/claimNames'
-import { useHeld } from '../../../../lib/queries/useHeld'
-import { heldIsDisputed, paymentWaitingFor } from '../../lib/heldWords'
+import { usePayGate } from '../../../../lib/queries/useHeld'
+import { holdWords } from '../../../../lib/money/positionWords'
+import { HELD_CONFIRM, HELD_DISPUTED, heldIsDisputed, paymentWaitingFor } from '../../lib/heldWords'
 
 export interface StatementSheetProps {
   isOpen: boolean
@@ -60,11 +61,13 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
   const { user } = useAuth()
   const other = user?.id === forUserId ? null : (names.get(forUserId)?.label ?? forName)
   // somebody who owes only because of money not yet confirmed: the figure stands, and nothing is to be paid yet
-  const held = useHeld(trip.id, forUserId)
-  const ask = held.known && held.held ? held.ask : null
+  const gate = usePayGate(trip.id, forUserId)
+  const ask = gate.kind === 'held' ? (gate.disputed ? HELD_DISPUTED : HELD_CONFIRM) : null
   const heldLine = ask && (other ? `${paymentWaitingFor(other, heldIsDisputed(settlements, forUserId))}.` : ask)
   const stands = statement && statementStands(statement, other)
-  const under = heldLine || stands?.line
+  // on hold: whose payments are being looked at, under the figure
+  const holdLine = gate.kind === 'onHold' ? holdWords(gate.hold, forUserId, user?.id, (id) => names.get(id)?.label ?? 'Someone') : null
+  const under = heldLine || holdLine || stands?.line
   /** "You paid Olivia" / "Priya paid Olivia"; received the other way round. */
   const paidLine = (direction: 'sent' | 'received', name: string) =>
     direction === 'sent' ? `${other ?? 'You'} paid ${name}` : `${name} paid ${other ?? 'you'}`
@@ -82,7 +85,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
           <div className="space-y-1">
             <p className="text-meta text-[var(--text-muted)]">Where {other ? `${other} stands` : 'you stand'}</p>
             <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{stands!.headline}</p>
-            {under && <p className="text-meta text-[var(--text-muted)]">{under}</p>}
+            {under && <p className={`${under.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-muted)]`}>{under}</p>}
           </div>
 
           <section aria-labelledby="stmt-expenses">

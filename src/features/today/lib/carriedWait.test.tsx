@@ -20,28 +20,28 @@ vi.mock('../../expenses/money-space/useMoneyInputsSettled', () => ({ useMoneyInp
 
 import { useMoneyPosition } from './useMoneyPosition'
 import { usePayees } from './usePayees'
-import { useHeld, useMoneyRead } from '../../../lib/queries/useHeld'
+import { usePayGate, useMoneyRead } from '../../../lib/queries/useHeld'
 import type { Trip } from '../../../types'
 
-const read = () => renderHook(() => ({ position: useMoneyPosition(trip as Trip), payees: usePayees(trip as Trip, 20), held: useHeld('t', 'me'), money: useMoneyRead('t') })).result.current
+const read = () => renderHook(() => ({ position: useMoneyPosition(trip as Trip), payees: usePayees(trip as Trip, 20), gate: usePayGate('t', 'me'), money: useMoneyRead('t') })).result.current
 
 describe('Today and the money it has not read', () => {
   const READS = ['trip', 'people', 'expenses', 'payments', 'carried']
   it.each(READS.flatMap((name) => [[name, true], [name, false]] as const))('says nothing while "%s" is missing (still loading: %s)', (name, loading) => {
     state.missing = { read: name, loading }
-    const { position, payees, held, money } = read()
+    const { position, payees, gate, money } = read()
     if (name !== 'trip') expect(position).toBeNull()
     expect(payees).toEqual([])
-    expect(held).toMatchObject({ known: false, pending: loading, carriedFailed: name === 'carried' && !loading })
-    expect(held).not.toHaveProperty('held')
+    expect(gate).toMatchObject({ kind: 'unknown', pending: loading, carriedFailed: name === 'carried' && !loading })
+    expect(gate).not.toHaveProperty('rows')
     expect(money.known).toBe(false)
   })
 
   it('says it all once everything is read', () => {
     state.missing = null
-    const { position, payees, held } = read()
+    const { position, payees, gate } = read()
     expect(position?.amount).toBe(20)
     expect(payees).toEqual(['Olivia'])
-    expect(held).toEqual({ known: true, held: false })
+    expect(gate.kind).not.toBe('unknown')
   })
 })

@@ -1,17 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { offerable } from '../../../lib/deletedMember'
-import { Modal, Button, Select, Input, TextArea, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
+import { Modal, Button, Note, Select, Input, TextArea, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useAllParticipants, useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlements } from '../../../lib/queries/useSettlements'
-import { useHeld } from '../../../lib/queries/useHeld'
+import { usePayGate } from '../../../lib/queries/useHeld'
+import { mayRecord, payGate } from '../../../lib/money/payGate'
+import { holdWords } from '../../../lib/money/positionWords'
 import { MoneyUnread } from '../components/MoneyUnread'
 import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { computeRemainingSuggestions } from './settleUpLogic'
-import { heldPayers } from './heldPayments'
 import { firstNames } from './firstNames'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { buildMoneyPositionView } from '../money-space/moneyPositionView'
@@ -133,16 +134,16 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const { data: allParticipants = [] } = useAllParticipants(openTripId)
   const expenses = useMemo(() => expensesData?.expenses ?? [], [expensesData])
   // Whether the person writing this down may be asked to pay: yes, no, or not known yet.
-  const answer = useHeld(openTripId, user?.id)
-  const known = answer.known
-  const isHeld = answer.known && answer.held
+  const gate = usePayGate(openTripId, user?.id)
+  const known = gate.kind !== 'unknown'
+  const isHeld = gate.kind === 'held'
   const mySuggestions = useMemo(() => {
     if (!user || !expensesData || !settlements || !carried.known || !known) return []
     const people = buildSettleUpPeople({ expenses, settlements, carryovers, baseCurrency, active: participants, all: allParticipants })
     const both = [true, false].flatMap((simplify) => computeRemainingSuggestions(expenses, settlements, people, baseCurrency, simplify, carryovers).map((t) => ({ ...t, simplify })))
-    // nothing is filled in for somebody who owes only because of money not yet confirmed
-    const held = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers })
-    return both.filter((t) => (t.from === user.id || t.to === user.id) && !held.has(t.from))
+    // nothing is filled in about a payment the gate would not ask for (held, or on hold over payments that look the same)
+    const input = { expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers }
+    return both.filter((t) => (t.from === user.id || t.to === user.id) && payGate(input, t.from).kind === 'pay')
   }, [user, expensesData, expenses, settlements, carried.known, carryovers, baseCurrency, participants, allParticipants, known])
   // For somebody who owes only because of money not yet confirmed: what there is to confirm, and that there is nothing to pay back yet.
   const held = useMemo(() => {
@@ -225,8 +226,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const name = form.otherUserId ? otherName(form.otherUserId) : 'them'
 
   // "I paid" waits until it is known that there is something to pay; money somebody else sent waits only for the figures being read.
-  const notKnownYet = !answer.known && answer.pending && form.direction === 'i_paid'
-  const unreadable = !answer.known && !answer.pending && form.direction === 'i_paid' ? answer : null
+  const notKnownYet = gate.kind === 'unknown' && gate.pending && form.direction === 'i_paid'
+  const unreadable = gate.kind === 'unknown' && !gate.pending && form.direction === 'i_paid' ? gate : null
   const reading = carried.pending || notKnownYet
   const save = (confirmOver: boolean, anywayId?: string) => {
     // nothing is kept to send later
@@ -430,15 +431,17 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
 
           {form.otherUserId && <p className="text-meta text-[var(--text-muted)]">{recordHint(form.direction, name)}</p>}
 
-          {form.direction === 'i_paid' && answer.known && !answer.held && user && payees?.[form.otherUserId] && check.ok && (
+          {/* why nothing is filled in, and there is no way to pay from here */}
+          {form.direction === 'i_paid' && gate.kind === 'onHold' && <Note tone="warn">{holdWords(gate.hold, user?.id ?? '', user?.id, (id) => firstNames(allParticipants, participants)[id] ?? 'Someone')}</Note>}
+          {form.direction === 'i_paid' && mayRecord(gate) && user && payees?.[form.otherUserId] && check.ok && (
             <PayOptions
+              {...(gate.kind === 'pay' ? { canPay: true as const, permit: gate } : { canPay: true as const, ownAmount: gate })}
               payee={payees[form.otherUserId] ?? EMPTY_PAYEE}
               payeeName={name}
               amountMinor={toMinorUnits(check.amountMajor, baseCurrency)}
               currency={baseCurrency}
               tripName={tripName}
               payerName={participants.find((p) => p.user_id === user.id)?.user?.full_name ?? ''}
-              canPay
               viewerOrganises={organises}
               onStart={(method) => startPayment(started(method))}
               onRemember={() => rememberPayment(started('Bank transfer'))} // copy-ok: the name of a way to pay

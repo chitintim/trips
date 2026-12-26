@@ -1,6 +1,7 @@
 /** Card for "I paid Sam £40" / "Sam paid me": the Record a payment sheet's rules, wording and write. */
 import { computeBalances, withMoneyParticipants } from '../../expenses/lib/balances'
-import { heldPayers } from '../../expenses/settle-up/heldPayments'
+import { payGate } from '../../../lib/money/payGate'
+import { holdWords } from '../../../lib/money/positionWords'
 import { heldAsk } from '../../expenses/lib/heldWords'
 import { DELETED_REFUSAL, overDebtWarning, PAYMENT_CHECK_FAILED, recordHint, recordPaymentErrorMessage } from '../../expenses/settle-up/recordPaymentLogic'
 import { duplicateOf, isOnRecord, overDebtFigures } from '../../../lib/queries/useRecordPayment'
@@ -130,7 +131,7 @@ export const recordPaymentModule: ActionModule = {
     }
   },
 
-  // saying "I paid" waits until it is known that there is something to pay (`heldPayers` needs all of the money)
+  // saying "I paid" waits until it is known that there is something to pay (the gate needs all of the money)
   waits: (action, live) => p(action).direction === 'i_paid' && !live.money,
 
   recheck(action, live) {
@@ -165,9 +166,11 @@ export const recordPaymentModule: ActionModule = {
       (s) => s.status === 'marked_paid' && s.from_user_id === from && s.to_user_id === to && (params.direction === 'they_paid' || toMinorUnits(s.amount, params.currency) === params.amount_minor)
     )
     if (waiting) return 'That payment is already recorded and not confirmed yet.'
-    // somebody who owes only because of money not yet confirmed has nothing to pay back, however the card came to be made
-    if (params.direction === 'i_paid' && heldPayers({ expenses: live.money.expenses, settlements: live.money.settlements, carryovers: live.money.carryovers, participantIds: live.roster.map((r) => r.user_id), baseCurrency: live.baseCurrency }).has(from)) {
-      return heldAsk(live.money.settlements, from)
+    // somebody held or on hold has nothing to pay back now, however the card came to be made
+    if (params.direction === 'i_paid') {
+      const gate = payGate({ expenses: live.money.expenses, settlements: live.money.settlements, carryovers: live.money.carryovers, participantIds: live.roster.map((r) => r.user_id), baseCurrency: live.baseCurrency }, from)
+      if (gate.kind === 'held') return heldAsk(live.money.settlements, from)
+      if (gate.kind === 'onHold') return holdWords(gate.hold, from, live.userId, (id) => personName(live, id))
     }
     const owes = owesMinor(live, from) ?? 0
     if (params.amount_minor > owes + Math.ceil(owes / 10)) return `That is now more than is owed (${money(owes, params.currency)}). Record it on Settle up if it is right.`

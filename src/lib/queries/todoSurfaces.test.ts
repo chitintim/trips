@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { EVERYBODY_ASKED } from '../../test/payPermit'
 import { computeWaitingOn } from '../todos/computeTodos'
 import { todoCountLabel } from '../todos/copy'
 import type { SnapshotExpense, SnapshotParticipant, SnapshotSection, SnapshotTrip, TripSnapshot } from '../todos/types'
@@ -80,7 +81,7 @@ const crew = [
 ]
 
 function snap(over: Partial<TripSnapshot>): TripSnapshot {
-  return { trip: baseTrip, participants: crew, sections: [], votes: [], actions: [], checklists: [], expenses: [], settlements: [], travelEvents: [], ...over }
+  return { trip: baseTrip, participants: crew, sections: [], votes: [], actions: [], checklists: [], expenses: [], settlements: [], travelEvents: [], asks: EVERYBODY_ASKED, ...over }
 }
 
 const RECEIPT_SENT: SnapshotExpense = {

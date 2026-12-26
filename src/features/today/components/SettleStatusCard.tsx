@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
-import { useAuth } from '../../../hooks/useAuth'
 import { Button, Card, Row, Section, Skeleton } from '../../../components/ui'
-import { useHeld, useMoneyRead } from '../../../lib/queries/useHeld'
+import { useMoneyRead } from '../../../lib/queries/useHeld'
+import { PayButton } from '../../expenses/settle-up/pay/PayButton'
 import { MoneyUnread } from '../../expenses/components/MoneyUnread'
 import { formatMoney } from '../../../lib/money/format'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
@@ -31,7 +31,7 @@ function title({ view, kind, amount, currency }: MoneyPosition, payees: string[]
 
 /** Under the title: the why line, what there is to check, and that the figures are final. */
 const underTitle = (trip: Trip, position: MoneyPosition): string[] =>
-  [position.why, position.view.check, position.view.unlisted, position.view.held?.ask, position.toConfirm && !position.view.check && 'Check it in Money.', frozen(trip) && 'Balances are frozen.'].filter(Boolean) as string[]
+  [position.why, position.view.check, position.view.unlisted, position.view.held?.ask, position.hold, position.toConfirm && !position.view.check && 'Check it in Money.', frozen(trip) && 'Balances are frozen.'].filter(Boolean) as string[]
 
 const usePaidTo = (trip: Trip, position: MoneyPosition | null) => usePayees(trip, position?.kind === 'owe' && !position.view.square ? position.amount : null)
 
@@ -51,7 +51,7 @@ export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCard
   if (!position || (position.view.square && !position.hasExpenses)) return null
   // Each sentence is a line of its own: run together they make one long paragraph of small text.
   const lines = underTitle(trip, position)
-  const meta = lines.length === 0 ? undefined : lines.map((line, i) => <span key={line} className="block">{i > 0 ? ' ' : ''}{line}</span>)
+  const meta = lines.length === 0 ? undefined : lines.map((line, i) => <span key={line} className={`block ${line.length >= 120 ? 'text-body' : ''}`}>{i > 0 ? ' ' : ''}{line}</span>)
   return (
     <Section title="Money">
       <Card noPadding>
@@ -64,18 +64,16 @@ export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCard
 /** A finished trip: what you owe or are owed, said once, at the top. Money you owe is in normal ink. */
 export function SettleStatusCard({ trip, position, onNavigate, filled, waiting = false, nothingLeft = false, willEmail = false }: SettleStatusCardProps & { filled: boolean; waiting?: boolean; nothingLeft?: boolean; willEmail?: boolean }) {
   const navigate = useNavigate()
-  const { user } = useAuth()
   const payees = usePaidTo(trip, position)
-  const held = useHeld(trip.id, user?.id)
   const read = useMoneyRead(trip.id)
   if (!read.known) return read.pending ? waitingCard : <Card><MoneyUnread carriedFailed={read.carriedFailed} onRetry={read.retry} /></Card>
   if (!position) return null
-  // Money that is only waiting to be confirmed is nothing to pay yet: no way to Settle up is offered for it.
-  const owe = position.kind === 'owe' && !position.view.square && held.known && !held.held
+  // The way to pay is offered only on the gate's "yes": not while they are held or on hold.
+  const permit = position.kind === 'owe' && !position.view.square && position.gate.kind === 'pay' ? position.gate : null
   const notes = [
     position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`,
     ...underTitle(trip, position),
-    owe && waiting && !position.view.check && !position.onHold && 'You can pay now. If expenses change later, only the difference is left.',
+    permit && waiting && !position.view.check && 'You can pay now. If expenses change later, only the difference is left.',
   ].filter(Boolean) as string[]
   return (
     <Card data-testid="settle-status-card">
@@ -83,15 +81,15 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
         <div className="space-y-1">
           <p className="break-words text-heading tabular-nums text-[var(--text-primary)]">{title(position, payees)}</p>
           {notes.map((n) => (
-            <p key={n} className="text-meta text-[var(--text-muted)]">
+            <p key={n} className={`${n.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-muted)]`}>
               {n}
             </p>
           ))}
         </div>
-        {owe ? (
-          <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => navigate({ search: DEEP_LINKS.settle() }, { replace: true })}>
+        {permit ? (
+          <PayButton permit={permit} write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => navigate({ search: DEEP_LINKS.settle() }, { replace: true })}>
             Settle up
-          </Button>
+          </PayButton>
         ) : (
           !position.view.square && (
             <Button fullWidth variant="secondary" onClick={() => onNavigate('money')}>

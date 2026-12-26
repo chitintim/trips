@@ -14,7 +14,8 @@
 
 import { ValidationError } from '../_shared/errors.ts'
 import { isPrivateTitle } from '../_shared/share/privateTitle.ts'
-import { fetchSnapshotData, snapshotHeld } from '../_shared/todos/snapshot.ts'
+import { fetchSnapshotData, snapshotGate } from '../_shared/todos/snapshot.ts'
+import type { PayGate } from '../_shared/money/payGate.ts'
 import type { BlockerType } from '../_shared/contracts/nudgeDraft.ts'
 
 export interface NudgeReader {
@@ -27,8 +28,8 @@ export interface NudgeReader {
   booking(id: string): Promise<{ trip_id: string } | null>
   /** The trip's booking references, only to compare with: a title holding one is not sent to the model. null when they cannot be read. */
   secrets(tripId: string): Promise<Array<string | null> | null>
-  /** True when the person owes only because of money not yet confirmed (`heldPayers`), or when that cannot be read: they are not chased to pay. */
-  held(tripId: string, userId: string): Promise<boolean>
+  /** What this person may be asked to pay (`payGate`); `unknown` when the money cannot be read. */
+  gate(tripId: string, userId: string): Promise<PayGate>
 }
 
 export interface VerifiedNudge {
@@ -40,6 +41,16 @@ export interface VerifiedNudge {
 const PRIVATE = 'They have something left on their list.'
 const NOT_WAITING = "That isn't waiting on them any more, so there's nothing to remind them about."
 const HELD = "They have nothing to pay until a payment is confirmed, so there's nothing to remind them about."
+const ON_HOLD = "Payments that look the same are being checked, so there's nothing to remind them about yet."
+const CANNOT_TELL = "Couldn't check what they owe, so there's no reminder. Try again in a moment."
+
+/** A reminder to pay is written only where the gate says `pay`. */
+function mustBeAskable(gate: PayGate): asserts gate is Extract<PayGate, { kind: 'pay' }> {
+  if (gate.kind === 'held') throw new ValidationError(HELD)
+  if (gate.kind === 'onHold') throw new ValidationError(ON_HOLD)
+  if (gate.kind === 'unknown') throw new ValidationError(CANNOT_TELL)
+  if (gate.kind === 'nothing') throw new ValidationError(NOT_WAITING)
+}
 
 export async function verifyNudge(
   reader: NudgeReader,
@@ -63,13 +74,17 @@ export async function verifyNudge(
     }
     case 'unpaid_settlement': {
       if (!entityId) {
-        if (await reader.held(tripId, targetUserId)) throw new ValidationError(HELD)
+        mustBeAskable(await reader.gate(tripId, targetUserId))
         return { detail: '' }
       }
       const s = await reader.settlement(entityId)
       if (!s || s.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
       // asked to pay (a listed payment of theirs): not while what they owe is only money waiting to be confirmed
-      if (s.status === 'suggested' && s.from_user_id === targetUserId && (await reader.held(tripId, targetUserId))) throw new ValidationError(HELD)
+      if (s.status === 'suggested' && s.from_user_id === targetUserId) {
+        const gate = await reader.gate(tripId, targetUserId)
+        mustBeAskable(gate)
+        if (!gate.rows.some((r) => r.listedId === entityId)) throw new ValidationError(NOT_WAITING)
+      }
       const money = `${s.currency ?? ''} ${s.amount}`.trim()
       if (s.status === 'suggested' && s.from_user_id === targetUserId) return { detail: `They have an unpaid payment of ${money}.` }
       if (s.status === 'marked_paid' && s.to_user_id === targetUserId && !s.receipt_disputed_at) return { detail: `Someone says they have paid them ${money}, and they have not yet confirmed it arrived.` }
@@ -143,9 +158,9 @@ export function supabaseNudgeReader(db: any): NudgeReader {
       const passes = await db.from('question_passes').select('section_id', { count: 'exact', head: true }).eq('user_id', userId).eq('section_id', sectionId)
       return n + (passes.count ?? 0)
     },
-    async held(tripId, userId) {
+    async gate(tripId, userId) {
       const data = await fetchSnapshotData(db, tripId)
-      return !data || snapshotHeld(data).has(userId)
+      return data ? snapshotGate(data, userId) : { kind: 'unknown', failed: true }
     },
     // Booking references only: the codes kept under "Good to have" are never read by the server (auto-chase/privateThings.test.ts).
     async secrets(tripId) {

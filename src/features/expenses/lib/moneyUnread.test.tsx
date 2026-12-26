@@ -42,7 +42,7 @@ import { useSettleRows } from '../../people/lib/useSettleRows'
 import { useChatLive } from '../../chat/lib/live'
 import { recordPaymentModule } from '../../chat/actions/recordPayment'
 import { useTripSnapshot } from '../../../lib/queries/useTodos'
-import { useHeld } from '../../../lib/queries/useHeld'
+import { usePayGate } from '../../../lib/queries/useHeld'
 import { planPaymentLink } from '../../../pages/tripDeepLinks'
 import type { ChatActionEnvelope } from '../../chat/lib/payload'
 import type { Trip } from '../../../types'
@@ -114,9 +114,9 @@ describe('booked for you, and Settle up’s rows on other screens', () => {
 describe('the held question, the payment link and the to-dos', () => {
   it.each(['pending', 'failed'] as const)('are not answered while the carried balances are %s', (carried) => {
     state.carried = carried
-    const held = renderHook(() => useHeld('t', 'ben')).result.current
-    expect(held).toMatchObject({ known: false, pending: carried === 'pending', carriedFailed: carried === 'failed' })
-    const link = planPaymentLink('l', { userId: 'ben', held: held as { known: false }, settlements: [{ id: 'l', from_user_id: 'ben', to_user_id: 'anna', status: 'suggested' }] })
+    const gate = renderHook(() => usePayGate('t', 'ben')).result.current
+    expect(gate).toMatchObject({ kind: 'unknown', pending: carried === 'pending', carriedFailed: carried === 'failed' })
+    const link = planPaymentLink('l', { userId: 'ben', gate, settlements: [{ id: 'l', from_user_id: 'ben', to_user_id: 'anna', status: 'suggested' }] })
     expect(link).toEqual({ space: 'money', open: { sheet: 'payment-wait' } })
   })
 })
@@ -156,11 +156,15 @@ describe('“Mark as paid” and “Did you pay?”', () => {
     expect(screen.queryByRole('button', { name: /mark as paid/i })).toBeNull()
   })
   it('both do once they are read', () => {
+    // frozen, with the payment on the list
+    Object.assign(trip, { settlement_snapshot: {} })
+    state.settlements = [{ id: 'l', from_user_id: 'ben', to_user_id: 'anna', amount: 100, currency: 'GBP', status: 'suggested', created_at: '2027-03-03T00:00:00Z' }]
     sheet()
     expect(screen.getByRole('button', { name: 'Mark as paid' })).toBeTruthy()
     cleanup()
     question()
     expect(screen.getByRole('button', { name: 'Yes, mark as paid' })).toBeTruthy()
+    Object.assign(trip, { settlement_snapshot: null })
   })
   it('a held person is asked neither', () => {
     state.settlements = [{ id: 'w', from_user_id: 'anna', to_user_id: 'ben', amount: 150, currency: 'GBP', status: 'marked_paid', created_at: '2027-03-03T00:00:00Z' }]

@@ -41,6 +41,7 @@ import { removalReason } from '../../people/lib/removalReason'
 import { evaluateRemovalGuard } from '../../people/lib/removalGuard'
 import { unblocksLabel } from '../../../lib/todos/copy'
 import { heldPayers, positions } from '../../../lib/money/position'
+import { payGate } from '../../../lib/money/payGate'
 import { StatementSheet } from '../settle-up/statement/StatementSheet'
 import { MarkPaidSheet } from '../settle-up/MarkPaidSheet'
 import { recordPaymentModule } from '../../chat/actions/recordPayment'
@@ -133,7 +134,7 @@ describe('a payment of your own that looks recorded twice (triage A3)', () => {
   it('nor does "Your cost", frozen or not', () => {
     for (const frozen of [false, true]) {
       const said = drawn(frozen, (_t, p) => payLine({ position: p, frozen }).text)
-      expect(said).toBe('You owe £70.00. Two payments look the same, so hold off paying until that\'s sorted out.')
+      expect(said).toBe("You owe £70.00. Your two £30.00 payments to Anna look the same, so hold off paying. Anna sorts that out, and there's nothing for you to do until then.")
       cleanup()
     }
   })
@@ -217,7 +218,7 @@ describe('the confirm card when two people’s payments are waiting', () => {
 })
 
 describe('S2: an old reminder link ?open=payment:<id>', () => {
-  const ctx = (scene: Scene) => ({ userId: scene.me, settlements: scene.settlements, held: { known: true, held: held(scene).has(scene.me) } }) as unknown as DeepLinkContext
+  const ctx = (scene: Scene) => ({ userId: scene.me, settlements: scene.settlements, gate: payGate({ expenses: scene.expenses, settlements: scene.settlements, participantIds: ['anna', 'ben', 'cat'], baseCurrency: 'GBP', frozen: scene.frozen }, scene.me) }) as unknown as DeepLinkContext
 
   it('opens the confirm step for a held person, never "Mark as paid"', () => {
     expect(planDeepLink({ kind: 'payment', id: 'row' }, ctx(SCENES.tooMuch))).toEqual({ space: 'money', open: { sheet: 'confirm-payment', settlementId: 'w' }, toast: "Nothing to pay back until you've confirmed the money sent to you." })

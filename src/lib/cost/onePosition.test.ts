@@ -2,6 +2,7 @@
  * One figure on every screen (review 115 section 1.8). For every person on every made-up trip, unfrozen and frozen both ways, every place
  * that says what somebody owes or is owed must give the same signed number. Words are read back as printed.
  */
+import { EVERYBODY_ASKED } from '../../test/payPermit'
 import { describe, expect, it, vi } from 'vitest'
 import { explainMoneyPosition, type MoneyEquation } from './moneyEquation'
 import { IDS, NAMES, VARIANTS, freeze, makeTrip, type Trip, type Variant } from './positionLedger.testkit'
@@ -130,6 +131,7 @@ function snapshot(trip: Trip, stands: Map<string, number>, me: string) {
     trip: { id: 't', name: 'Trip', base_currency: trip.currency, status: 'trip_completed', start_date: '2026-01-01', end_date: '2026-01-05', settlement_snapshot: {}, created_at: '2025-12-01T00:00:00Z' },
     participants: [...trip.active, ...trip.all.filter((p) => p.user_id === me && !trip.active.includes(p))].map((p) => ({ ...p, active: true, role: 'participant', confirmation_status: 'confirmed' })),
     sections: [], votes: [], actions: [], checklists: [], expenses: [], settlements: [], travelEvents: [], bookings: [],
+    asks: EVERYBODY_ASKED,
     balances: Object.fromEntries([...stands].map(([id, m]) => [id, m / 10 ** getCurrencyExponent(trip.currency)])),
   }
 }

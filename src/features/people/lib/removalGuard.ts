@@ -1,6 +1,7 @@
 import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
 import { balanceEpsilonMajor } from '../../expenses/settle-up/settleUpLogic'
-import { heldPayers, positions } from '../../../lib/money/position'
+import { positions } from '../../../lib/money/position'
+import { payGate } from '../../../lib/money/payGate'
 import { heldIsDisputed } from '../../expenses/lib/heldWords'
 import { fromMinorUnits } from '../../../lib/money'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -36,7 +37,7 @@ export type RemovalGuardResult = RemovalGuardAnswer &
       }
     | {
         loading: false
-        /** They owe only because of money not yet confirmed (`heldPayers`): still not settled, and nothing for them to pay. */
+        /** They owe only because of money not yet confirmed (the gate's `held`): still not settled, and nothing for them to pay. */
         held: boolean
         /** Held, and they have answered that none of it arrived. */
         heldDisputed: boolean
@@ -82,7 +83,7 @@ export function evaluateRemovalGuard(input: RemovalGuardInput): RemovalGuardResu
     netBalanceMinor: net,
     hasBalance,
     hasOpenSettlement,
-    held: heldPayers({ expenses, settlements, participantIds: activeUserIds, baseCurrency, carryovers, frozen }).has(userId),
+    held: payGate({ expenses, settlements, participantIds: activeUserIds, baseCurrency, carryovers, frozen }, userId).kind === 'held',
     heldDisputed: heldIsDisputed(settlements, userId),
     hasUnconvertedExpenses,
     blocked: ledgerOpen || hasBalance || hasOpenSettlement || hasUnconvertedExpenses,

@@ -15,11 +15,10 @@ vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: { id: '
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: { expenses: state.expenses } }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlements: () => ({ data: state.settlements }), useSettlementCarryovers: () => ({ data: [] }) }))
 
-import { heldPayers } from './heldPayments'
-import { carryableDebts } from '../../../lib/money/position'
+import { carryableDebts, heldPayers } from '../../../lib/money/position'
 import { carryOffers } from './carryOffers'
 import { usePayees } from '../../today/lib/usePayees'
-import { useHeld } from '../../../lib/queries/useHeld'
+import { usePayGate } from '../../../lib/queries/useHeld'
 import { moneyForTodos } from '../../../lib/queries/useTodos'
 import { computeInfo, computeTodos } from '../../../lib/todos/computeTodos'
 import { positions } from '../../../lib/money/position'
@@ -70,7 +69,7 @@ describe.each(held.cases)('$name', (c) => {
       state.frozen = frozen
       expect(renderHook(() => usePayees(trip(frozen), owed)).result.current).toEqual(isHeld ? [] : [c.receiver])
       state.frozen = frozen
-      expect(renderHook(() => useHeld('t', c.payer)).result.current).toMatchObject({ known: true, held: isHeld })
+      expect(renderHook(() => usePayGate('t', c.payer)).result.current.kind === 'held').toBe(isHeld)
     }
   })
 

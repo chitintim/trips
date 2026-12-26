@@ -3,10 +3,11 @@
  * 1.4 and 1.6). Words and grouping only: the position comes from lib/money/position, the sentences from lib/money/positionWords.
  */
 import { toMinorUnits } from '../../../lib/money/minorUnits'
-import { findDuplicatePayments, heldPayers, positions, type DuplicatePaymentGroup, type PositionInput } from '../../../lib/money/position'
+import { findDuplicatePayments, positions, type DuplicatePaymentGroup, type PositionInput } from '../../../lib/money/position'
 import { confirmWords } from '../../../lib/money/positionWords'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import { HELD_CONFIRM } from '../lib/heldWords'
+import { payGate } from '../../../lib/money/payGate'
 
 export interface ReceiverWords {
   first: string | null
@@ -27,7 +28,7 @@ export function receiverWords(input: PositionInput & { me: string; payment: Sett
   const words = confirmWords({ sender, currency: trip.baseCurrency, paymentMinor, beforeMinor: now + paymentMinor, nowMinor: now, expectedNothing, canDispute })
   if (!words.first && !words.outcome) return null
   // With another unconfirmed payment waiting, "You already owed" would name money that nobody is asked for.
-  if (!heldPayers(trip).has(me)) return words
+  if (payGate(trip, me).kind !== 'held') return words
   const outcome = words.outcome && !words.outcome.includes(HELD_CONFIRM) ? `${words.outcome} ${HELD_CONFIRM}` : words.outcome
   return { ...words, first: words.first?.includes('You already owed') ? null : words.first, outcome }
 }

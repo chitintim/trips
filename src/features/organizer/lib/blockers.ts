@@ -115,6 +115,8 @@ export interface ComputeBlockersInput {
   checklists?: ReadonlyArray<SnapshotChecklistItem>
   travelEvents?: ReadonlyArray<SnapshotTravelEvent>
   balances?: Readonly<Record<string, number>>
+  /** What each person may be asked to pay (`payGate`): without it no payment is listed as theirs to make. */
+  asks?: TripSnapshot['asks']
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -293,6 +295,7 @@ export function computeBlockers(input: ComputeBlockersInput): BlockersBoardData 
     expenses: input.expenses,
     settlements: input.settlements,
     balances: input.balances,
+    asks: input.asks,
     travelEvents: input.travelEvents ?? [],
     bookings: input.bookings,
   }

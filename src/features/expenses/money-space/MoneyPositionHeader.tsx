@@ -5,7 +5,8 @@ import { Banner, Button, Card, Disclosure, Icon, Modal, Note, Row, UserAvatar } 
 import { MetaText } from '../../../components/ui/MetaText'
 import { SumRows } from '../components/SumRows'
 import { SAVING_PAYMENT } from '../../../lib/queries/moneySaving'
-import { heldPayers } from '../settle-up/heldPayments'
+import { payGate } from '../../../lib/money/payGate'
+import { holdWords } from '../../../lib/money/positionWords'
 import { pairAmount } from '../../../lib/money/positionWords'
 import { firstNames } from '../settle-up/firstNames'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
@@ -180,9 +181,11 @@ function PositionCard({
   const shortNames = firstNames(allParticipants, participants)
   const nameOf = (id: string) => shortNames[id] ?? 'Former member'
   // Who is paid and who pays: the rows Settle up offers. Money sent beyond a debt is not asked for until it is confirmed (143 item 2).
-  const held = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen })
+  const gateOf = (id: string | undefined) => payGate({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen }, id)
+  const gate = gateOf(currentUserId)
+  const hold = gate.kind === 'onHold' && currentUserId ? holdWords(gate.hold, currentUserId, currentUserId, nameOf) : null
   const payments = currentUserId
-    ? myPayments({ expenses, settlements, carryovers, active: participants, all: allParticipants, me: currentUserId, baseCurrency, frozen }).filter((p) => !held.has(p.from))
+    ? myPayments({ expenses, settlements, carryovers, active: participants, all: allParticipants, me: currentUserId, baseCurrency, frozen }).filter((p) => gateOf(p.from).kind === 'pay')
     : []
   // An amount owed is followed at once by to whom (142 6.1 row 11): only where the rows I pay come to the figure.
   const owedTo = (() => {
@@ -232,8 +235,8 @@ function PositionCard({
     </>
   ) : square ? (
     expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'
-  ) : tripOver && !view?.held && equation?.headline.kind !== 'sent_waiting' && equation?.headline.kind !== 'overpaid' ? (
-    // not said to somebody who has sent everything and is waiting, nor to a held person: there is nothing for them to pay
+  ) : tripOver && !view?.held && !hold && equation?.headline.kind !== 'sent_waiting' && equation?.headline.kind !== 'overpaid' ? (
+    // not said to somebody who has sent everything and is waiting, nor to one held or on hold: there is nothing for them to pay now
     'The trip is over. Settle up while everyone remembers.'
   ) : null
   // "Record a payment" sits beside "Settle up", so the list starts higher; where there is no button it is a row.
@@ -276,6 +279,7 @@ function PositionCard({
           {view?.unlisted && <Note>{view.unlisted}</Note>}
           {view?.stale && <Note tone="warn">{view.stale}</Note>}
           {view?.held?.note && <Note>{view.held.note}</Note>}
+          {hold && <Note tone="warn">{hold}</Note>}
         </div>
       </div>
       {confirm}
@@ -288,7 +292,7 @@ function PositionCard({
 
         {!square && (
           <div className="flex flex-wrap gap-2">
-            <Button variant={settleIsSecondary || view?.held ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
+            <Button variant={settleIsSecondary || view?.held || hold ? 'secondary' : 'primary'} className="max-w-full flex-auto" onClick={onSettleUp}>
               Settle up
             </Button>
             {canRecord && (

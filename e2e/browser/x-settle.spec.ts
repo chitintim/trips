@@ -145,7 +145,7 @@ test('two payments that look the same: rows with either person offer nothing to 
   const sentence = "Two payments of £5.00 to Olive look the same, so only one is counted until that's sorted out."
   await expect(sheet.getByText(sentence)).toHaveCount(0)
   await expect(sheet).toContainText("Two payments of £5.00 look the same, so only one is counted until that's sorted out.")
-  await expect(sheet.getByText("Two payments look the same, so hold off on this one until that's sorted out.")).toBeVisible()
+  await expect(sheet.getByText("Your two £5.00 payments to Olive look the same, so hold off paying. Olive sorts that out, and there's nothing for you to do until then.")).toBeVisible()
   await expect(sheet.getByRole('button', { name: "I've paid this" })).toHaveCount(0)
   await expect(sheet.getByRole('link', { name: /with Monzo/ })).toHaveCount(0)
   await sheet.getByRole('button', { name: 'See the payments', exact: true }).click()
@@ -156,7 +156,7 @@ test('two payments that look the same: rows with either person offer nothing to 
 test('two payments that look the same: the person owed can remind only somebody whose payment no answer changes', async ({ page, mock }) => {
   mock.db.settlements.push(payment('00000000-0000-4000-9000-00000000f201', 5), payment('00000000-0000-4000-9000-00000000f202', 5))
   await open(page, mock, 'organiser')
-  await expect(page.getByRole('dialog').getByText("Two payments look the same, so hold off on this one until that's sorted out.").first()).toBeVisible()
+  await expect(page.getByRole('dialog').getByText("Pat's two £5.00 payments to you look the same, so this one waits. Say how many arrived first.").first()).toBeVisible()
   // The rule: on hold only where the answer could change what somebody is asked to pay. Pat pays £10 if one arrived and £5 if both did, so Pat is not
   // chased. Gina pays Olive £30 whatever the answer, so hers is the one reminder offered.
   const sheet = page.getByRole('dialog')

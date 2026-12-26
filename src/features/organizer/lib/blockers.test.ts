@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { EVERYBODY_ASKED } from '../../../test/payPermit'
 import { computeBlockers, escalatedUserIds, lastRemindedByUser, todoToBlocker, type ComputeBlockersInput } from './blockers'
 import { computeTodos } from '../../../lib/todos/computeTodos'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -186,6 +187,7 @@ describe('computeBlockers (adapter over computeWaitingOn)', () => {
     const result = computeBlockers(baseInput({
         participants: [participant({ user_id: 'a' }), participant({ user_id: 'b' })],
         settlements,
+        asks: EVERYBODY_ASKED,
         // Per-payment rows only exist once balances are frozen.
         trip: { ...baseTrip, settlement_snapshot: { frozen: true } as never },
       }))

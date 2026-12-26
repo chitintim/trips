@@ -320,7 +320,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         <span
           id={noteId}
           data-blocked-line={reason && main ? block.text : undefined}
-          className={`block text-center text-meta text-pretty ${missing === undefined && !reason ? 'hidden' : 'min-h-5'} ${!block && showMissing && missing ? 'text-[var(--text-danger)]' : 'text-[var(--text-secondary)]'} ${tapped ? 'font-semibold' : ''}`}
+          className={`block text-center ${reason && block.text.length >= 120 ? 'text-body' : 'text-meta'} text-pretty ${missing === undefined && !reason ? 'hidden' : 'min-h-5'} ${!block && showMissing && missing ? 'text-[var(--text-danger)]' : 'text-[var(--text-secondary)]'} ${tapped ? 'font-semibold' : ''}`}
         >
           {/* A new element on the tap, so that it is read out. Red only for what is missing, and only after a tap. */}
           {block ? (

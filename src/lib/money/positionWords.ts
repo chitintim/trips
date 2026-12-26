@@ -4,6 +4,7 @@
  * figures it is given. Pure; amounts in minor units. A twin of this file lives in supabase/functions/_shared/money/.
  */
 import { countWord } from '../todos/copy'
+import type { Hold } from './payGateTypes'
 import { formatMoneyExact } from './format'
 import { fromMinorUnits } from './minorUnits'
 
@@ -57,6 +58,21 @@ const print = (minor: number, currency: string) => formatMoneyExact(fromMinorUni
 /** "A", "A and B", "A, B and C". */
 function andList(names: string[]): string {
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/**
+ * What a person on hold reads, the same words on every screen and message: whose payments are being looked at, who sorts that out, and what there is
+ * to do meanwhile. `payer`: whose payment to make is waiting. `viewer`: who is reading. `name`: how the reader calls somebody else.
+ */
+export function holdWords(h: Hold, payer: string, viewer: string | null | undefined, name: (id: string) => string): string {
+  const many = `${countWord(h.count)} ${print(h.minor, h.currency)} payments`
+  const to = h.to === viewer ? 'you' : name(h.to)
+  const whose = h.from === viewer ? `Your ${many} to ${to} look the same` : `${name(h.from)}'s ${many} to ${to} look the same`
+  // said to somebody else about this person's payment: nothing is asked of the reader
+  if (payer !== viewer) return `${whose}, so this one waits. ${h.to === viewer ? 'Say how many arrived first.' : `${name(h.to)} sorts that out.`}`
+  if (h.to === viewer) return `${whose}, so hold off paying until you've said how many arrived.`
+  if (h.disputed && h.from === viewer) return `${name(h.to)} says one of your ${many} hasn't arrived, so hold off paying. Take that one back in Settle up, or ask them to check again.`
+  return `${whose}, so hold off paying. ${name(h.to)} sorts that out, and there's nothing for you to do until then.`
 }
 
 /** The people in a list of payments, each once. */

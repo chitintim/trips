@@ -10,6 +10,7 @@
  * TanStack Query results fit without conversion, and so the module can be
  * mirrored into the auto-chase edge function.
  */
+import type { PayGate } from '../money/payGateTypes.ts'
 import type { Json } from './deps/json.ts'
 import type { TripStatus } from './deps/tripStatus.ts'
 import type { AnswerPass } from '../answers/answers.ts'
@@ -206,15 +207,10 @@ export interface TripSnapshot {
    */
   balances?: Readonly<Record<string, number>>
   /**
-   * The people who owe only because of money not yet confirmed (`heldPayers`, lib/money/position.ts): they are asked to pay nothing. Read while
-   * balances are frozen or the trip is finished.
+   * What each person may be asked to pay (`payGate`, lib/money/payGate.ts). Read while balances are frozen or the trip is finished. Somebody with no
+   * entry is asked for nothing: where it cannot be told, nobody is asked.
    */
-  held?: ReadonlyArray<string>
-  /**
-   * The people whose pay-ask is on hold while payments that look the same are unanswered, with how many look the same (`payOnHold`,
-   * lib/money/position.ts). Read with `held`.
-   */
-  onHold?: Readonly<Record<string, number>>
+  asks?: Readonly<Record<string, PayGate>>
   /** Timeline events (travel-details events are recognised by metadata). */
   travelEvents: ReadonlyArray<SnapshotTravelEvent>
   /** Live and cancelled bookings (used to decide whether a decided winner still needs booking). */

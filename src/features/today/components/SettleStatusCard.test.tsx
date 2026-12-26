@@ -7,12 +7,13 @@ import { MoneyNowSection, SettleStatusCard } from './SettleStatusCard'
 import type { MoneyPosition } from '../lib/useMoneyPosition'
 
 const payees = vi.hoisted(() => ({ names: [] as string[] }))
+import { PERMIT } from '../../../test/payPermit'
 vi.mock('../lib/usePayees', () => ({ usePayees: () => payees.names }))
 const holding = vi.hoisted(() => ({ held: false, unread: null as null | { pending: boolean; carriedFailed: boolean }, retry: vi.fn() }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
 vi.mock('../../../lib/queries/useHeld', () => {
   const unread = () => holding.unread && { known: false, retry: holding.retry, ...holding.unread }
-  return { useMoneyRead: () => unread() ?? { known: true }, useHeld: () => unread() ?? { known: true, held: holding.held } }
+  return { useMoneyRead: () => unread() ?? { known: true } }
 })
 afterEach(() => {
   cleanup()
@@ -23,7 +24,7 @@ afterEach(() => {
 
 const trip = { id: 't', settlement_snapshot: {}, settlement_snapshot_at: '2027-02-01T10:00:00Z' } as never
 const position = (over: Partial<MoneyPosition>) =>
-  ({ view: { square: false, headline: '', note: 'a note', settleHint: null }, kind: 'owed', amount: 5769.79, currency: 'GBP', hasExpenses: true, why: null, toConfirm: false, ...over }) as unknown as MoneyPosition
+  ({ gate: holding.held ? { kind: 'held', senders: ['priya'], disputed: false } : PERMIT, hold: null, view: { square: false, headline: '', note: 'a note', settleHint: null }, kind: 'owed', amount: 5769.79, currency: 'GBP', hasExpenses: true, why: null, toConfirm: false, ...over }) as unknown as MoneyPosition
 const why = "That's the £5,919.79 you were owed, less £150.00 Priya says they sent you."
 
 describe.each([
@@ -52,8 +53,8 @@ describe.each([
 })
 
 describe('held payments (147 HP 1)', () => {
-  const owe = position({ kind: 'owe', amount: 50, why: "That's money you'd be paying back.", toConfirm: true })
-  const card = () => render(<MemoryRouter><SettleStatusCard trip={trip} position={owe} onNavigate={() => {}} filled waiting /></MemoryRouter>).container.textContent!
+  const owe = () => position({ kind: 'owe', amount: 50, why: "That's money you'd be paying back.", toConfirm: true })
+  const card = () => render(<MemoryRouter><SettleStatusCard trip={trip} position={owe()} onNavigate={() => {}} filled waiting /></MemoryRouter>).container.textContent!
 
   it('offers nothing to pay to somebody who owes only because of money not yet confirmed', () => {
     holding.held = true

@@ -24,6 +24,9 @@ import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
 import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
 import { StickyPayee } from './StickyPayee'
+import { PayButton } from '../pay/PayButton'
+import { holdWords } from '../../../../lib/money/positionWords'
+import type { PayGate, PayPermit } from '../../../../lib/money/payGate'
 
 /** Audit finding #8: the status badge used to render the raw database value. */
 const STATUS_LABELS: Record<string, string> = { suggested: 'To pay', marked_paid: 'Not confirmed yet', confirmed: 'Received' }
@@ -50,9 +53,8 @@ export interface PaymentContext {
   /** Said where "Send a reminder" would be, or null to offer the button: while something between us is uncertain nobody is chased (141, P36, P37). */
   holdReminder: (fromId: string) => { line: string | null } | null
   firstName: (userId: string) => string
-  /** A suggested payment between these two is held back: one of them has a payment that looks recorded twice. */
-  /** How many look-alike payments touch either person; 0 when none. */
-  isDoubled: (from: string) => number
+  /** What this person may be asked to pay right now (`payGate`). */
+  gateOf: (userId: string) => PayGate
   /** A sent payment that is one of several looking the same; `speaks` on the one row that says what that leaves. Null for any other. */
   alikeOf?: (settlementId: string) => { count: number; counted: number; received: boolean; speaks: boolean } | null
   behalfBusy: boolean
@@ -62,7 +64,8 @@ export interface PaymentContext {
   onRemind: (s: Settlement) => void
   /** Why a reminder cannot be written yet. */
   remindBlocked?: Blocked | null
-  payPanel: (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => ReactNode
+  /** `permit`: the pay buttons; null for the saved details alone. */
+  payPanel: (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, permit: PayPermit | null) => ReactNode
 }
 
 export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Settlement; context: PaymentContext; variant?: 'row' | 'confirm'; filled: boolean }) {
@@ -87,13 +90,15 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   )
   const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
 
-  const twins = s.status === 'suggested' && !c.archived ? c.isDoubled(s.from_user_id) : 0
-  const held = twins > 0
+  const gate = c.gateOf(s.from_user_id)
+  const held = s.status === 'suggested' && !c.archived && gate.kind === 'onHold'
+  /** The gate's "yes" for this listed payment: without it nothing here asks for it. */
+  const permit = s.status === 'suggested' && !c.archived && !c.settleOff && gate.kind === 'pay' ? gate : null
 
   // Bug #14: a bare status told nobody whose turn it was. One caption per status and viewer.
   let caption: string | null = null
   if (s.status === 'suggested') {
-    caption = c.archived || held ? null : fromMe ? "Tap Mark paid once you've sent it." : toMe ? `Waiting for ${fromName} to pay.` : null
+    caption = !permit ? null : fromMe ? "Tap Mark paid once you've sent it." : toMe ? `Waiting for ${fromName} to pay.` : null
   } else if (s.status === 'marked_paid') {
     const via = s.payment_method ? ` via ${s.payment_method}` : ''
     caption = fromMe
@@ -151,19 +156,19 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       ))}
       {difference && <Banner tone={difference.partOnly ? 'neutral' : 'warn'}>{difference.text}</Banner>}
-      {held && <DoubledPayment count={twins} />}
-      {!held && !c.settleOff && !c.archived && fromMe && s.status === 'suggested' && (
-        <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
+      {held && gate.kind === 'onHold' && <DoubledPayment words={holdWords(gate.hold, s.from_user_id, c.viewerId, c.firstName)} />}
+      {permit && fromMe && (
+        <PayButton permit={permit} write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
           Mark paid
-        </Button>
+        </PayButton>
       )}
-      {!held && !c.archived && toMe && s.status === 'suggested' && !reminder && (
+      {permit && toMe && !reminder && (
         <Button variant="quiet" blocked={c.remindBlocked} onClick={() => c.onRemind(s)}>
           Send a reminder
         </Button>
       )}
-      {!held && !c.archived && reminder?.line && <p className="text-meta text-[var(--text-secondary)]">{reminder.line}</p>}
-      {!held && !saving && fromMe && s.status !== 'confirmed' && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, s.status === 'suggested')}
+      {permit && reminder?.line && <p className="text-meta text-[var(--text-secondary)]">{reminder.line}</p>}
+      {!saving && fromMe && (permit || s.status === 'marked_paid') && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, permit)}
     </>
   )
 

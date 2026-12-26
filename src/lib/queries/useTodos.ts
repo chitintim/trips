@@ -11,7 +11,8 @@ import { useSettlements } from './useSettlements'
 import { useCarriedBalances } from './useCarriedBalances'
 import { useTimeline } from './useTimeline'
 import { useBookings } from './useBookings'
-import { heldPayers, payOnHold, positions, type PositionInput } from '../money/position'
+import { positions, type PositionInput } from '../money/position'
+import { payGates, type PayGate } from '../money/payGate'
 import { fromMinorUnits } from '../money'
 import { isTripFinished } from '../answers/answers'
 import { computeWaitingOn } from '../todos/computeTodos'
@@ -39,8 +40,8 @@ export interface TripSnapshotResult {
 type Loaded<T> = { [K in keyof T]: T[K] | undefined | null }
 
 /**
- * The money the to-do engine takes as given: who is held (nothing is asked of them; read while balances are frozen or the trip is finished) and,
- * on a finished trip, each person's position in base-currency major units (negative = owes; waiting payments counted).
+ * The money the to-do engine takes as given, read while balances are frozen or the trip is finished: what each person may be asked to pay (`payGate`)
+ * and, on a finished trip, each person's position in base-currency major units (negative = owes; waiting payments counted).
  */
 export function moneyForTodos(
   trip: Parameters<typeof isTripFinished>[0] & { base_currency: string; settlement_snapshot?: unknown },
@@ -49,16 +50,15 @@ export function moneyForTodos(
   settlements: PositionInput['settlements'],
   carryovers: PositionInput['carryovers'],
   now: Date = new Date()
-): { balances?: Record<string, number>; held?: string[]; onHold?: Record<string, number> } {
+): { balances?: Record<string, number>; asks?: Record<string, PayGate> } {
   const finished = isTripFinished(trip, now)
   const frozen = trip.settlement_snapshot != null
   if (!finished && !frozen) return {}
   const base = trip.base_currency
   const input = { expenses, settlements, participantIds, baseCurrency: base, carryovers, frozen }
-  const held = [...heldPayers(input)]
-  const onHold = Object.fromEntries([...positions(input).keys()].map((id) => [id, payOnHold(input, id)]).filter(([, count]) => count !== 0))
-  if (!finished) return { held, onHold }
-  return { held, onHold, balances: Object.fromEntries([...positions(input)].map(([id, minor]) => [id, fromMinorUnits(minor, base)])) }
+  const asks = payGates(input)
+  if (!finished) return { asks }
+  return { asks, balances: Object.fromEntries([...positions(input)].map(([id, minor]) => [id, fromMinorUnits(minor, base)])) }
 }
 
 /** Whether the engine reads who is held, and so money: while balances are frozen or the trip is finished (`moneyForTodos`). */
@@ -70,7 +70,7 @@ export const todosReadMoney = (trip: Parameters<typeof isTripFinished>[0] & { se
  * (a snapshot built from partial data would show a wrong count). `money` is what `moneyForTodos` answered: empty where the engine reads none,
  * and missing while it cannot be told, which is never "nobody is held" (review 171 M1).
  */
-export function assembleSnapshot(inputs: Loaded<Required<Omit<TripSnapshot, 'passes' | 'passesAvailable' | 'balances' | 'held' | 'onHold'>>> & { money: ReturnType<typeof moneyForTodos> | undefined; passes?: TripSnapshot['passes']; passesAvailable?: boolean }): TripSnapshot | null {
+export function assembleSnapshot(inputs: Loaded<Required<Omit<TripSnapshot, 'passes' | 'passesAvailable' | 'balances' | 'asks'>>> & { money: ReturnType<typeof moneyForTodos> | undefined; passes?: TripSnapshot['passes']; passesAvailable?: boolean }): TripSnapshot | null {
   const { trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, travelEvents, bookings, money, passes, passesAvailable } = inputs
   if (!trip || !participants || !allParticipants || !sections || !votes || !actions || !checklists || !expenses || !settlements || !travelEvents || !bookings || !money) return null
   return { trip, participants, allParticipants, sections, votes, passes, passesAvailable, actions, checklists, expenses, settlements, ...money, travelEvents, bookings }

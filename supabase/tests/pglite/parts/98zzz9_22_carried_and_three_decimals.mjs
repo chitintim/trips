@@ -41,7 +41,7 @@
   if (exists) eq(`money: ${MIG} applies again`, await apply(read('migrations/' + MIG)), null)
 
   // ------------------------------------------------------------------------------------------------- M2
-  const create = (cur, id) => as(ORG, `select create_trip_v2($1::jsonb, null, $2) j`, [JSON.stringify({ name: 't', location: 'x', start_date: '2027-05-01', end_date: '2027-05-04', ...(cur ? { base_currency: cur } : {}) }), id])
+  const create = (cur, id) => as(ORG, `select create_trip_v2($1::jsonb, null, $2) j`, [JSON.stringify({ name: 't', location: 'x', start_date: `${NEXT_YEAR}-05-01`, end_date: `${NEXT_YEAR}-05-04`, ...(cur ? { base_currency: cur } : {}) }), id])
   for (const cur of ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']) {
     eq(`M2: ${cur} is refused on a direct insert`, said(await as(ORG, `insert into trips(name,location,created_by,base_currency,start_date,end_date) values ('t','x',$1,$2,current_date+1,current_date+2)`, [ORG, cur])), 'three_decimal_base')
     const t = await mk('GBP')

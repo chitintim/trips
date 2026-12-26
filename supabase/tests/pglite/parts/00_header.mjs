@@ -12,6 +12,8 @@ const MIG4 = M + '20261128100000_own_claims_rpc.sql'
 const MIG5 = M + '20261129090000_chat_actions.sql'
 const MIG6 = M + '20261129100000_chat_private_threads.sql'
 const MIG7 = M + '20261129110000_admin_ai_usage.sql'
+// A date written out goes stale: trips here are still to come whenever the suite runs (and May keeps London on summer time).
+const NEXT_YEAR = new Date().getUTCFullYear() + 1
 const db = await openDb()
 let pass = 0, fail = 0
 const ok = (label, cond, extra) => { if (cond) { pass++ } else { fail++; console.log('FAIL', label, extra !== undefined ? JSON.stringify(extra) : '') } }

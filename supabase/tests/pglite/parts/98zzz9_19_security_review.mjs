@@ -27,7 +27,7 @@
   const uuid = () => crypto.randomUUID()
   const P = n => U(200 + n)
   for (let n = 13; n <= 45; n++) await own(`insert into auth.users(id, email) values ($1,$2) on conflict do nothing`, [P(n), `review-${n}@invalid.example`])
-  const tripBody = name => JSON.stringify({ name, location: 'x', start_date: '2027-05-01', end_date: '2027-05-04' })
+  const tripBody = name => JSON.stringify({ name, location: 'x', start_date: `${NEXT_YEAR}-05-01`, end_date: `${NEXT_YEAR}-05-04` })
   // a trip made the way the app makes one: by its organiser, others arriving through its link
   const makeTrip = async (organiser, name, joiners = [], replies = true) => {
     const id = uuid()

@@ -224,9 +224,9 @@
     ;[j] = await see()
     eq('p16: no limit', [j.places_left, j.is_full], [null, false])
     for (const [label, zone, stored, want] of [
-      ['a legacy date', null, '2027-05-10T00:00:00Z', '2027-05-10'], ['a legacy date far west', 'America/Los_Angeles', '2027-05-10T00:00:00Z', '2027-05-10'],
-      ['end of day in Tokyo', 'Asia/Tokyo', '2027-05-10T14:59:59.999Z', '2027-05-10'], ['end of day in Los Angeles', 'America/Los_Angeles', '2027-05-11T06:59:59.999Z', '2027-05-10'],
-      ['end of day, no zone (London, summer)', null, '2027-05-10T22:59:59.999Z', '2027-05-10'],
+      ['a legacy date', null, `${NEXT_YEAR}-05-10T00:00:00Z`, `${NEXT_YEAR}-05-10`], ['a legacy date far west', 'America/Los_Angeles', `${NEXT_YEAR}-05-10T00:00:00Z`, `${NEXT_YEAR}-05-10`],
+      ['end of day in Tokyo', 'Asia/Tokyo', `${NEXT_YEAR}-05-10T14:59:59.999Z`, `${NEXT_YEAR}-05-10`], ['end of day in Los Angeles', 'America/Los_Angeles', `${NEXT_YEAR}-05-11T06:59:59.999Z`, `${NEXT_YEAR}-05-10`],
+      ['end of day, no zone (London, summer)', null, `${NEXT_YEAR}-05-10T22:59:59.999Z`, `${NEXT_YEAR}-05-10`],
     ]) {
       await set(`time_zone = $1, confirmation_deadline = $2`, [zone, stored])
       eq(`p16: reply by, ${label}`, (await see())[0].reply_by, want)

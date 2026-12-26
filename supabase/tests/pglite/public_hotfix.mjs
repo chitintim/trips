@@ -10,6 +10,8 @@ import path from 'node:path'
 import { ROOT, U } from '../lib/base.mjs'
 import { buildLiveDb, rehearse, migrations, LIVE_NEWEST } from '../lib/liveDb.mjs'
 import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
+// A date written out goes stale: trips here are still to come whenever the suite runs (and May keeps London on summer time).
+const NEXT_YEAR = new Date().getUTCFullYear() + 1
 
 let pass = 0, fail = 0
 const ok = (label, cond, extra) => { if (cond) pass++; else { fail++; console.log('FAIL', label, extra === undefined ? '' : JSON.stringify(extra).slice(0, 700)) } }
@@ -43,7 +45,7 @@ const preflight = async () => (await own(read(`rehearsal/${HOTFIX}_preflight.sql
 const P = n => U(200 + n) // seeded people, on no trip together at the start
 const O = P(2), M = P(3), S = P(4), L = P(5), R = P(6), J = P(7), K = P(8)
 const make = async (who, over = {}) => {
-  const r = await as(who, `select create_trip_v2($1::jsonb, null, $2) id`, [JSON.stringify({ name: 'Public trip', location: 'Nice', start_date: '2027-05-01', end_date: '2027-05-05', ...over }), crypto.randomUUID()])
+  const r = await as(who, `select create_trip_v2($1::jsonb, null, $2) id`, [JSON.stringify({ name: 'Public trip', location: 'Nice', start_date: `${NEXT_YEAR}-05-01`, end_date: `${NEXT_YEAR}-05-05`, ...over }), crypto.randomUUID()])
   if (r.e) throw r.e
   return r.rows[0].id
 }
@@ -73,7 +75,7 @@ const seeds = {
   trip_action_completions: [`insert into trip_action_completions(action_id,user_id,trip_id) values ($1,$2,$3)`, [act, M, T]],
   trip_action_reminders: [`insert into trip_action_reminders(action_id,trip_id,user_id,stage) values ($1,$2,$3,'d1')`, [act, T, M]],
   trip_checklists: [`insert into trip_checklists(trip_id,title,created_by) values ($1,'c',$2)`, [T, O]],
-  trip_timeline_events: [`insert into trip_timeline_events(trip_id,event_date,title,created_by) values ($1,'2027-05-02','FAKE plan',$2)`, [T, O]],
+  trip_timeline_events: [`insert into trip_timeline_events(trip_id,event_date,title,created_by) values ($1,'${NEXT_YEAR}-05-02','FAKE plan',$2)`, [T, O]],
   expenses: [`insert into expenses(id,trip_id,paid_by,amount,currency,description) values ($1,$2,$3,10,'GBP','dinner')`, [exp, T, O]],
   expense_splits: [`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,5)`, [exp, M]],
   expense_line_items: [`insert into expense_line_items(id,expense_id,name_original,quantity,unit_price,subtotal,total_amount,line_number) values ($1,$2,'x',1,10,10,10,1)`, [line, exp]],
@@ -237,7 +239,7 @@ eq('the card appears once for a member and for the site admin', [(await dash(M))
 eq('signed out has no dashboard', code(await as('anon', `select my_dashboard()`)), '42501')
 await own(`update trips set start_date=current_date-1, end_date=current_date+3 where id=$1`, [T])
 eq('a public trip that has started is not listed (the app never listed it)', await card(S), null)
-await own(`update trips set start_date='2027-05-01', end_date='2027-05-05', is_public=false where id=$1`, [T])
+await own(`update trips set start_date='${NEXT_YEAR}-05-01', end_date='${NEXT_YEAR}-05-05', is_public=false where id=$1`, [T])
 eq('a private trip is not listed', await card(S), null)
 await own(`update trips set is_public=true where id=$1`, [T])
 

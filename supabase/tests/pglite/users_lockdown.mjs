@@ -5,6 +5,8 @@ import path from 'node:path'
 import { ROOT, U } from '../lib/base.mjs'
 import { buildLiveDb, migrations, rehearse, LIVE_NEWEST, ADMIN } from '../lib/liveDb.mjs'
 import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
+// A date written out goes stale: trips here are still to come whenever the suite runs (and May keeps London on summer time).
+const NEXT_YEAR = new Date().getUTCFullYear() + 1
 
 let pass = 0, fail = 0
 const ok = (label, cond, extra) => { if (cond) pass++; else { fail++; console.log('FAIL', label, extra === undefined ? '' : JSON.stringify(extra).slice(0, 900)) } }
@@ -50,12 +52,12 @@ for (const moneyFirst of [false, true]) {
 
   // a trip with an organiser, somebody going, somebody removed, somebody who left, somebody only added
   const t = uuid(), ORG = P(13), GO = P(14), GONE = P(15), LEFT = P(16), ADDED = P(17), OUT = P(18)
-  eq(`${tag}: a trip`, said(await as(ORG, `select create_trip_v2($1::jsonb,null,$2) j`, [JSON.stringify({ name: 't', location: 'x', start_date: '2027-05-01', end_date: '2027-05-04' }), t])), 'ok')
+  eq(`${tag}: a trip`, said(await as(ORG, `select create_trip_v2($1::jsonb,null,$2) j`, [JSON.stringify({ name: 't', location: 'x', start_date: `${NEXT_YEAR}-05-01`, end_date: `${NEXT_YEAR}-05-04` }), t])), 'ok')
   const code = (await as(ORG, `select code from create_trip_invitation($1)`, [t])).r.code
   for (const u of [GO, GONE, LEFT]) eq(`${tag}: joins`, said(await as(u, `select join_trip_via_link($1) j`, [code])), 'ok')
   // ADDED was on an earlier trip of the organiser's by their own action, and has only been added to this one
   const earlier = uuid()
-  await as(ORG, `select create_trip_v2($1::jsonb,null,$2) j`, [JSON.stringify({ name: 'e', location: 'x', start_date: '2027-03-01', end_date: '2027-03-04' }), earlier])
+  await as(ORG, `select create_trip_v2($1::jsonb,null,$2) j`, [JSON.stringify({ name: 'e', location: 'x', start_date: `${NEXT_YEAR}-03-01`, end_date: `${NEXT_YEAR}-03-04` }), earlier])
   eq(`${tag}: joins the earlier trip`, said(await as(ADDED, `select join_trip_via_link($1) j`, [(await as(ORG, `select code from create_trip_invitation($1)`, [earlier])).r.code])), 'ok')
   eq(`${tag}: and is added to this one`, said(await as(ORG, `select add_trip_participant($1,$2)`, [t, ADDED])), 'ok')
   await as(ORG, `update trip_participants set active=false where trip_id=$1 and user_id=$2`, [t, GONE])

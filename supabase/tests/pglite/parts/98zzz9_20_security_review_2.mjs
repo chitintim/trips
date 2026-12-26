@@ -30,7 +30,7 @@
     own(`update users set full_name = 'Person', payment_details = '{"note":"SORT 00-00-00"}'::jsonb`))
   const mk = async (u, { replies = true, start = 30, end = 33 } = {}) => {
     const id = uuid()
-    const body = JSON.stringify({ name: 't', location: 'x', start_date: '2027-05-01', end_date: '2027-05-04' })
+    const body = JSON.stringify({ name: 't', location: 'x', start_date: `${NEXT_YEAR}-05-01`, end_date: `${NEXT_YEAR}-05-04` })
     eq('r2: a trip is made', said(await as(u, `select create_trip_v2($1::jsonb, null, $2) j`, [body, id])), 'ok')
     await own(`update trips set confirmation_enabled = $2, start_date = current_date + $3::int, end_date = current_date + $4::int where id = $1`, [id, replies, start, end])
     const code = (await as(u, `select code from create_trip_invitation($1)`, [id])).r.code

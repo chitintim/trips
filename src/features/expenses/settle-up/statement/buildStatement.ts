@@ -11,7 +11,8 @@ import {
   withMoneyParticipants,
 } from '../../lib/balances'
 import { toMinorExact } from '../../../../lib/money/ledger'
-import { countWaiting, heldPayers, positions } from '../../../../lib/money/position'
+import { countWaiting, positions } from '../../../../lib/money/position'
+import { payGate } from '../../../../lib/money/payGate'
 import type { ExpenseWithDetails } from '../../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../../lib/queries/useSettlements'
 
@@ -85,7 +86,7 @@ export interface Statement {
   /** The figure to show as the headline: where the person stands (lib/money/position), the same as Money and Settle up. */
   headlineNetMinor: number
   matchesBalance: boolean
-  /** They owe only because of money not yet confirmed (`heldPayers`): worded as that, never as a sum they owe. */
+  /** They owe only because of money not yet confirmed (the gate's `held`): worded as that, never as a sum they owe. */
   held: boolean
 }
 
@@ -193,7 +194,7 @@ export function buildStatement(input: BuildStatementInput): Statement {
     receivedWaitingMinor: waitingSum('received'),
     headlineNetMinor: stands ?? netMinor,
     matchesBalance,
-    held: heldPayers({ expenses, settlements, participantIds: ids, baseCurrency, carryovers, frozen: input.frozen }).has(userId),
+    held: payGate({ expenses, settlements, participantIds: ids, baseCurrency, carryovers, frozen: input.frozen }, userId).kind === 'held',
   }
 }
 

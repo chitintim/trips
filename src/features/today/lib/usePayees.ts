@@ -7,7 +7,7 @@ import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { displayNames } from '../../expenses/claims/claimNames'
 import { computeRemainingSuggestions } from '../../expenses/settle-up/settleUpLogic'
 import { buildSettleUpPeople } from '../../expenses/settle-up/settleUpPeople'
-import { useHeld } from '../../../lib/queries/useHeld'
+import { usePayGate } from '../../../lib/queries/useHeld'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import type { Trip } from '../../../types'
 
@@ -25,9 +25,8 @@ export function usePayees(trip: Trip, owed: number | null): string[] {
   const carried = useCarriedBalances(trip.id)
   const { carryovers } = carried
   const frozen = trip.settlement_snapshot != null
-  const held = useHeld(trip.id, user?.id)
-  // nobody is named to be paid unless it is known that they may be asked
-  const mayPay = held.known && !held.held
+  // nobody is named to be paid unless the gate says they may be asked
+  const mayPay = usePayGate(trip.id, user?.id).kind === 'pay'
 
   return useMemo(() => {
     if (!user || owed === null || !carried.known) return []
@@ -37,7 +36,7 @@ export function usePayees(trip: Trip, owed: number | null): string[] {
       ? settlements.filter((s) => s.status === 'suggested').map((s) => ({ from: s.from_user_id, to: s.to_user_id, amount: Number(s.amount), currency: s.currency || trip.base_currency }))
       : computeRemainingSuggestions(expenses, settlements, people, trip.base_currency, true, carryovers).map((t) => ({ from: t.from, to: t.to, amount: t.amount, currency: trip.base_currency }))
     if (rows.some((r) => r.to === user.id)) return []
-    // somebody who owes only because of money not yet confirmed pays nobody yet, as on Settle up
+    // somebody held or on hold pays nobody yet, as on Settle up
     if (!mayPay) return []
     const mine = rows.filter((r) => r.from === user.id)
     const minor = (amount: number) => toMinorUnits(amount, trip.base_currency)

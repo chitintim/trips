@@ -4,8 +4,8 @@ import { useExpenses } from './useExpenses'
 import { useSettlements } from './useSettlements'
 import { useCarriedBalances } from './useCarriedBalances'
 import { loadView } from './loadView'
-import { heldPayers, type PositionInput } from '../money/position'
-import { heldAsk } from '../../features/expenses/lib/heldWords'
+import type { PositionInput } from '../money/position'
+import { payGate, type PayGate } from '../money/payGate'
 
 /**
  * The money of a trip as a screen needs it before it may say who owes what: the trip, the people on it, the expenses, the payments and the balances
@@ -17,10 +17,10 @@ export type MoneyUnread = { known: false; pending: boolean; /** The balances car
 export type MoneyRead = MoneyUnread | { known: true; input: Required<PositionInput> }
 
 /**
- * Is this person held (they owe only because of money not yet confirmed: `heldPayers`)? Three answers: yes, no, and not known yet. Only a known "no"
- * may be asked to pay, offered a way to say they have paid, or told an amount to pay.
+ * The gate (`payGate`) for one person, on the money as it has been read so far. `unknown` until all of it has; `pending`: on its way, otherwise a read
+ * failed (or no signal and nothing saved): say so, with `retry`.
  */
-export type HeldAnswer = MoneyUnread | { known: true; held: false } | { known: true; held: true; /** What to do instead. */ ask: string }
+export type PayAnswer = PayGate & { pending: boolean; carriedFailed: boolean; retry: () => void }
 
 export function useMoneyRead(tripId: string | undefined): MoneyRead {
   const trip = useTrip(tripId)
@@ -53,12 +53,11 @@ export function useMoneyRead(tripId: string | undefined): MoneyRead {
   return input ? { known: true, input } : { known: false, pending: view === 'loading', carriedFailed, retry }
 }
 
-export function useHeld(tripId: string | undefined, userId: string | null | undefined): HeldAnswer {
+export function usePayGate(tripId: string | undefined, userId: string | null | undefined): PayAnswer {
   const read = useMoneyRead(tripId)
   const input = read.known ? read.input : null
-  const held = useMemo(() => (input ? heldPayers(input) : null), [input])
-  if (!read.known) return read
+  const gate = useMemo(() => payGate(input, userId, !read.known && !read.pending), [input, userId, read])
+  if (!read.known) return { ...gate, pending: read.pending, carriedFailed: read.carriedFailed, retry: read.retry }
   // nobody signed in: nothing is theirs to pay, but nothing is offered on that either
-  if (!userId || !held) return { known: false, pending: true, carriedFailed: false, retry: () => {} }
-  return held.has(userId) ? { known: true, held: true, ask: heldAsk(read.input.settlements, userId) } : { known: true, held: false }
+  return { ...gate, pending: !userId, carriedFailed: false, retry: () => {} }
 }

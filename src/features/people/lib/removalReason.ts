@@ -14,12 +14,15 @@ export function removalReason({
   firstName,
   currency,
   rows,
+  onHold,
 }: {
   isSoleOrganizer: boolean
   guard: RemovalGuardResult
   firstName: string
   currency: string
   rows: ReadonlyArray<{ name: string; minor: number }>
+  /** Their payment is on hold over payments that look the same: what the reader is told about it (`holdWords`). */
+  onHold?: string | null
 }): string | null {
   if (isSoleOrganizer) return 'Make someone else an organiser first.'
   if (guard.loading) return 'Checking the balance…'
@@ -29,14 +32,15 @@ export function removalReason({
       const waiting = `${paymentWaitingFor(firstName || 'you', guard.heldDisputed)}.`
       return !firstName || guard.heldDisputed ? waiting : `${waiting} Once that's settled you can remove them.`
     }
-    if (!firstName) return 'Settle up first.'
+    if (!firstName) return onHold ?? 'Settle up first.'
     const net = guard.netBalanceMinor ?? 0
     const owes = net < 0
     // one payment of the whole figure is said once, with who it is to
     const only = rows.length === 1 && rows[0].minor === Math.abs(net) ? rows[0] : null
     const to = only ? '' : list(rows.map((r) => `${money(r.minor)} ${owes ? 'to' : 'from'} ${r.name}`))
     const open = owes ? `${firstName} still has ${money(-net)} to pay${only ? ` ${only.name}` : ''}` : `${firstName} is still due ${money(net)}${only ? ` from ${only.name}` : ''}`
-    return `${open}${to ? `: ${to}` : ''}. Once that's settled you can remove them.`
+    // on hold: nothing is asked of them yet, so why is said in place of "once that's settled"
+    return `${open}${to ? `: ${to}` : ''}. ${onHold ?? "Once that's settled you can remove them."}`
   }
   if (guard.hasUnconvertedExpenses) return 'Add the missing exchange rates first.'
   if (guard.hasOpenSettlement) {

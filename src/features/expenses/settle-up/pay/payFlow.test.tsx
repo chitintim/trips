@@ -10,13 +10,14 @@ vi.mock('../../../../lib/queries/useSettlements', () => ({
   useUpdateSettlementStatus: () => ({ mutate: h.mutate, isPending: false }),
 }))
 // whether they may be asked to pay has its own tests (PayReturnPrompt.held.test.tsx): here they may
-vi.mock('../../../../lib/queries/useHeld', () => ({ useHeld: () => ({ known: true, held: false }) }))
+vi.mock('../../../../lib/queries/useHeld', () => ({ usePayGate: () => ({ kind: 'nothing' }) }))
 vi.mock('../../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
 
 import { supabaseMock, resetSupabaseMock } from '../../../../test/supabaseMock'
 import { renderWithProviders } from '../../../../test/renderWithProviders'
 import { ToastProvider } from '../../../../components/ui'
 import { PayOptions } from './PayOptions'
+import { PERMIT } from '../../../../test/payPermit'
 import { PayReturnPrompt } from './PayReturnPrompt'
 import { askAboutPayment, clearPayment, rememberPayment, startPayment } from './pendingPayment'
 import { EMPTY_PAYEE, type Payee } from './usePayees'
@@ -39,7 +40,7 @@ function ui(p: Payee = payee, settlementId: string | null = null, canPay = true)
         amountMinor={5200}
         currency="GBP"
         tripName="Japow 2027"
-        canPay={canPay}
+        {...(canPay ? { canPay: true as const, permit: PERMIT } : { canPay: false as const })}
         onStart={(method) => startPayment({ userId: 'me', tripId: 't1', settlementId, toUserId: 'sam', toName: 'Sam', amountMinor: 5200, currency: 'GBP', method, clientId: 'c1' })}
       />
     </ToastProvider>

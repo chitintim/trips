@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { DEEP_LINKS } from '../lib/todos/copy'
+import { permitFor } from '../test/payPermit'
 import { chatIsOn } from '../features/chat/lib/chatSettings'
 import {
   deepLinkMustWait,
@@ -24,7 +25,7 @@ function ctx(over: Partial<DeepLinkContext> = {}): DeepLinkContext {
   return {
     userId: ME,
     isOrganizer: false,
-    held: { known: true, held: false },
+    gate: permitFor(ME, OTHER, 'st-pay'),
     isParticipant: true,
     tripFinished: false,
     participantCount: 4,

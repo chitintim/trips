@@ -23,7 +23,8 @@ import { answerTodoList } from '../lib/todos/computeTodos'
 import { isTripFinished, isOwnChoice } from '../lib/answers/answers'
 import { useExpenses } from '../lib/queries/useExpenses'
 import { useSettlements } from '../lib/queries/useSettlements'
-import { useHeld } from '../lib/queries/useHeld'
+import type { PayGate } from '../lib/money/payGate'
+import { usePayGate } from '../lib/queries/useHeld'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queries/queryKeys'
 import { effectiveTripStage } from '../lib/tripStage'
@@ -156,11 +157,11 @@ function TripDetailScreen() {
   const { data: expensesData } = useExpenses(tripId)
   // Same cache the to-dos snapshot reads, so a just-created settlement is found.
   const { data: settlementsData } = useSettlements(tripId)
-  // Three answers: a payment's link asks for nothing while it is not known.
-  const answer = useHeld(tripId, user?.id)
-  const heldKnown = answer.known
-  const isHeld = answer.known && answer.held
-  const held = useMemo(() => (heldKnown ? { known: true as const, held: isHeld } : { known: false as const }), [heldKnown, isHeld])
+  // A payment's link asks for nothing while the gate cannot tell. (Kept until its answer changes, not rebuilt on every render.)
+  const answer = usePayGate(tripId, user?.id)
+  const answerKey = JSON.stringify([answer.kind, answer.kind === 'pay' ? answer.rows : null])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const gate = useMemo<PayGate>(() => answer, [answerKey])
   const loading = tripLoading || participantsLoading
 
   // One realtime subscription per trip — mounted exactly once, here.
@@ -398,14 +399,14 @@ function TripDetailScreen() {
       actionIds: new Set(snapshot.actions.map((a) => a.id)),
       checklistIds: new Set(snapshot.checklists.map((c) => c.id)),
       settlements: snapshot.settlements,
-      held,
+      gate,
       expenses: (expensesData?.expenses ?? []).map((e) => ({ id: e.id, claimCode: e.allocation_link?.code ?? null, paidBy: e.paid_by })),
       itemIds,
       options,
       ownChoiceSectionIds,
       chatEnabled: chatOn,
     }
-  }, [trip, snapshot, held, timelineData, user, isOrganizer, myParticipant, participants, allTodos, expensesData, chatOn])
+  }, [trip, snapshot, gate, timelineData, user, isOrganizer, myParticipant, participants, allTodos, expensesData, chatOn])
 
   const applyDeepLinkPlan = (plan: DeepLinkPlan) => {
     // A link to a form that writes must not open it on an archived trip: say why instead.
@@ -492,7 +493,7 @@ function TripDetailScreen() {
     let plan: DeepLinkPlan
     if (pendingOpen.kind === 'payment') {
       // A payment's link waits only for what says whether money may be asked for.
-      plan = planPaymentLink(pendingOpen.id, { userId: user?.id ?? null, settlements: settlementsData, held })
+      plan = planPaymentLink(pendingOpen.id, { userId: user?.id ?? null, settlements: settlementsData, gate })
       if (plan.open?.sheet === 'payment-wait') {
         // Money says that it is waiting, or that it could not load and offers to try again. Somebody who goes elsewhere has dropped the link.
         if (waitingOnMoney.current === 'no') {
@@ -524,7 +525,7 @@ function TripDetailScreen() {
     applyDeepLinkPlan(plan)
     // applyDeepLinkPlan only calls state setters, navigate and showToast.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingOpen, trip, settlementsData, held, activeSpace, deepLinkContext, todosLoading, chatLoading, savedAt, online])
+  }, [pendingOpen, trip, settlementsData, gate, activeSpace, deepLinkContext, todosLoading, chatLoading, savedAt, online])
 
   // The link must never fail silently: if the data errors or never finishes
   // loading (the router above waits for ALL of it), land on Today with a toast.

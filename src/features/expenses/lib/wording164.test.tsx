@@ -1,4 +1,5 @@
 /** Wording review 164, the money findings: M1, M4, M5, M6, M17. */
+import { EVERYBODY_ASKED } from '../../../test/payPermit'
 import { describe, expect, it } from 'vitest'
 import { recordHint } from '../settle-up/recordPaymentLogic'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
@@ -42,7 +43,7 @@ describe('M6: a person who really owes and has unconfirmed money coming in', () 
   it('is said by the to-do and the line under the to-dos', () => {
     const trip = { id: 't', base_currency: 'GBP', start_date: '2027-03-01', end_date: '2027-03-07', status: 'booking_details', confirmation_enabled: false }
     const participants = people.map((id) => ({ user_id: id, role: 'participant', active: true, confirmation_status: 'confirmed', user: { full_name: names[id as 'ben'] } }))
-    const snap = (frozen: boolean) => ({ trip: { ...trip, settlement_snapshot: frozen ? {} : null }, participants, allParticipants: participants, sections: [], votes: [], passes: [], actions: [], checklists: [], expenses: [room(100)], settlements: one, travelEvents: [], bookings: [], held: [], balances: { priya: -140, olivia: 140, ben: 0 } }) as unknown as TripSnapshot
+    const snap = (frozen: boolean) => ({ trip: { ...trip, settlement_snapshot: frozen ? {} : null }, participants, allParticipants: participants, sections: [], votes: [], passes: [], actions: [], checklists: [], expenses: [room(100)], settlements: one, travelEvents: [], bookings: [], asks: EVERYBODY_ASKED, balances: { priya: -140, olivia: 140, ben: 0 } }) as unknown as TripSnapshot
     const now = new Date('2027-03-20T09:00:00Z')
     expect(computeInfo(snap(false), 'priya', now).map((i) => i.text)).toEqual([`You owe £140.00, ${COUNTING}`])
     expect(computeTodos(snap(true), 'priya', now).filter((t) => t.kind === 'pay').map((t) => t.subtitle)).toEqual([`C${COUNTING.slice(1)}`])

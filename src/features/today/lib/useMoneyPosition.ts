@@ -9,7 +9,8 @@ import { useMoneyRead } from '../../../lib/queries/useHeld'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { useMoneyInputsSettled } from '../../expenses/money-space/useMoneyInputsSettled'
 import { buildMoneyPositionView } from '../../expenses/money-space/moneyPositionView'
-import { payOnHold } from '../../../lib/money/position'
+import { payGate } from '../../../lib/money/payGate'
+import { holdWords } from '../../../lib/money/positionWords'
 import { frozenReader } from '../../expenses/settle-up/frozenReader'
 import { displayNames } from '../../expenses/claims/claimNames'
 import { personName } from '../../people/lib/personName'
@@ -60,9 +61,12 @@ export function useMoneyPosition(trip: Trip) {
         nameOf: (id) => names[id],
       }),
     })
+    const gate = payGate({ expenses: expensesData?.expenses ?? NONE, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: trip.settlement_snapshot != null }, user.id)
     return {
-      /** Payments that look the same, unanswered, could change what they are asked to pay (`payOnHold`). */
-      onHold: payOnHold({ expenses: expensesData?.expenses ?? NONE, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: trip.settlement_snapshot != null }, user.id),
+      /** What they may be asked to pay right now (`payGate`). */
+      gate,
+      /** On hold: whose payments are being looked at, who sorts that out and what there is to do (`holdWords`). */
+      hold: gate.kind === 'onHold' ? holdWords(gate.hold, user.id, user.id, (id) => names[id] ?? 'Someone') : null,
       view: buildMoneyPositionView(equation),
       kind: equation.headline.kind,
       amount: equation.headline.amount,

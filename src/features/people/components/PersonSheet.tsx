@@ -345,6 +345,7 @@ function PersonActions({
     firstName: isSelf ? '' : firstNameOf(participant.user) || 'this person',
     currency: baseCurrency,
     rows: theirs,
+    onHold: (rows ?? []).find((r) => r.from === participant.user_id && r.onHold)?.onHold?.(currentUserId) ?? null,
   })
   const money = !isSoleOrganizer && !guard.loading && (guard.hasBalance || (!guard.hasUnconvertedExpenses && guard.hasOpenSettlement))
   const settleUp = money

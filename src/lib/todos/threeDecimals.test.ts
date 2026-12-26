@@ -1,11 +1,12 @@
 /** Review 132 S3: the smallest debt a currency can hold is one of its own minor units, and it is printed with its own decimals. */
+import { EVERYBODY_ASKED } from '../../test/payPermit'
 import { describe, expect, it } from 'vitest'
 import { computeInfo } from './computeTodos'
 import { formatMoney } from './copy'
 
 const owes = (amount: number, base: string) => {
   const trip = { id: 't', name: 'T', status: 'trip_completed', start_date: '2026-01-01', end_date: '2026-01-02', base_currency: base, settlement_snapshot: null, created_by: 'a' }
-  const snapshot = { trip, participants: [{ user_id: 'b', active: true }], sections: [], votes: [], actions: [], checklists: [], expenses: [], settlements: [], balances: { b: -amount }, travelEvents: [], bookings: [] }
+  const snapshot = { trip, participants: [{ user_id: 'b', active: true }], sections: [], votes: [], actions: [], checklists: [], expenses: [], settlements: [], balances: { b: -amount }, asks: EVERYBODY_ASKED, travelEvents: [], bookings: [] }
   return computeInfo(snapshot as never, 'b', new Date('2026-02-01')).map((i) => i.text)
 }
 

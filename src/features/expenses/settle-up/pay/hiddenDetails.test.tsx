@@ -19,14 +19,15 @@ vi.mock('../../../../lib/queries/useSettlements', async (real) => ({ ...(await r
 import { renderWithProviders } from '../../../../test/renderWithProviders'
 import { ToastProvider } from '../../../../components/ui'
 import { PayOptions } from './PayOptions'
+import { PERMIT } from '../../../../test/payPermit'
 import { RecordPaymentSheet } from '../RecordPaymentSheet'
 import type { Payee } from './usePayees'
 
 const hidden: Payee = { handles: {}, other: { rails: [] }, addedAt: null, changedAt: null, visible: false }
-const panel = (over: Partial<Parameters<typeof PayOptions>[0]> = {}) =>
+const panel = (over: { canPay?: false; viewerOrganises?: boolean; payee?: typeof hidden } = {}) =>
   render(
     <ToastProvider>
-      <PayOptions payee={hidden} payeeName="Olivia Harrington" amountMinor={10000} currency="GBP" tripName="Japow 2027" canPay onStart={() => {}} {...over} />
+      <PayOptions payee={hidden} payeeName="Olivia Harrington" amountMinor={10000} currency="GBP" tripName="Japow 2027" onStart={() => {}} {...over} {...(over.canPay === false ? { canPay: false as const } : { canPay: true as const, permit: PERMIT })} />
     </ToastProvider>
   )
 

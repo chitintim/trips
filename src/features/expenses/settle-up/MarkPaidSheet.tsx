@@ -5,9 +5,13 @@ import { useUpdateSettlementStatus, type Settlement } from '../../../lib/queries
 import { todayLocal } from '../../../lib/localDate'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { buildMarkPaidDetails } from './paymentPayloads'
-import { useHeld } from '../../../lib/queries/useHeld'
+import { usePayGate } from '../../../lib/queries/useHeld'
+import type { PayPermit } from '../../../lib/money/payGate'
+import { holdWords } from '../../../lib/money/positionWords'
+import { useAllParticipants } from '../../../lib/queries/useTrip'
+import { firstNames } from './firstNames'
 import { MoneyUnread } from '../components/MoneyUnread'
-import { HELD_CONFIRM, HELD_CONFIRM_ALONE, HELD_DISPUTED, HELD_DISPUTED_ALONE } from '../lib/heldWords'
+import { HELD_CONFIRM_ALONE, HELD_DISPUTED_ALONE } from '../lib/heldWords'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface MarkPaidSheetProps {
@@ -44,10 +48,9 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   const { showToast } = useToast()
   const updateStatus = useUpdateSettlementStatus(tripId)
   const logTypedActivity = useTripActivityLog(tripId)
-  const held = useHeld(tripId, settlement?.from_user_id)
-  // This sheet says nothing else about the money, so "it" would point at nothing.
-  const ask = held.known && held.held ? held.ask : null
-  const notAsked = ask === HELD_CONFIRM ? HELD_CONFIRM_ALONE : ask === HELD_DISPUTED ? HELD_DISPUTED_ALONE : ask
+  const gate = usePayGate(tripId, settlement?.from_user_id)
+  const { data: allParticipants } = useAllParticipants(tripId)
+  const shortNames = firstNames(allParticipants ?? [], [])
 
   const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }) // copy-ok: the name of a way to pay
   const [method, setMethod] = useState(initial.current.method)
@@ -86,41 +89,46 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
 
   if (!settlement) return null
 
-  // Not known yet whether they may be asked to pay: nothing here can be pressed that says they have.
-  if (!held.known) {
-    return (
-      <Modal isOpen={isOpen} onClose={onClose} title="Settle up" size="sm">
-        {held.pending ? <Skeleton variant="list" lines={3} /> : <MoneyUnread carriedFailed={held.carriedFailed} onRetry={held.retry} />}
-      </Modal>
-    )
-  }
-
-  // They owe only because of money not yet confirmed: there is nothing to mark as paid, whatever opened this.
-  if (notAsked) {
-    return (
-      <Modal isOpen={isOpen} onClose={onClose} title="Nothing to pay yet" size="sm">
-        <div className="space-y-4">
-          <p className="text-body text-[var(--text-primary)]">{notAsked}</p>
-          <Button variant="secondary" fullWidth onClick={onClose}>
-            Close
-          </Button>
-        </div>
-      </Modal>
-    )
-  }
-
-  const resolvedMethod = method === 'Other' ? customMethod.trim() : method
-
   // The row this sheet targets is the thing that transitions (never a new
   // insert); if it is no longer 'suggested' (already marked paid, e.g. from
   // another tab) there is nothing left to submit.
   const alreadyMarked = settlement.status !== 'suggested'
 
+  /** The sheet that says why there is nothing to press. */
+  const notNow = (title: string, words: string) => (
+    <Modal isOpen={isOpen} onClose={onClose} title={title} size="sm">
+      <div className="space-y-4">
+        <p className="text-body text-[var(--text-primary)]">{words}</p>
+        <Button variant="secondary" fullWidth onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </Modal>
+  )
+
+  // Not known yet whether they may be asked to pay: nothing here can be pressed that says they have.
+  if (!alreadyMarked && gate.kind === 'unknown') {
+    return (
+      <Modal isOpen={isOpen} onClose={onClose} title="Settle up" size="sm">
+        {gate.pending ? <Skeleton variant="list" lines={3} /> : <MoneyUnread carriedFailed={gate.carriedFailed} onRetry={gate.retry} />}
+      </Modal>
+    )
+  }
+  // They owe only because of money not yet confirmed: there is nothing to mark as paid, whatever opened this.
+  // (This sheet says nothing else about the money, so "it" would point at nothing.)
+  if (!alreadyMarked && gate.kind === 'held') return notNow('Nothing to pay yet', gate.disputed ? HELD_DISPUTED_ALONE : HELD_CONFIRM_ALONE)
+  if (!alreadyMarked && gate.kind === 'onHold') return notNow('Hold off for now', holdWords(gate.hold, settlement.from_user_id, settlement.from_user_id, (id) => shortNames[id] ?? 'Someone'))
+  const permit = gate.kind === 'pay' && gate.rows.some((r) => r.listedId === settlement.id) ? gate : null
+  // the list has changed under the sheet: there is no such amount to pay any more
+  if (!alreadyMarked && !permit) return notNow('Nothing to pay yet', 'This payment is no longer on the list.')
+
+  const resolvedMethod = method === 'Other' ? customMethod.trim() : method
+
   // The picker greys out later days, but a typed one gets through: you cannot have paid on a day that has not happened.
   const inFuture = date > todayIso()
 
-  const handleSave = () => {
-    if (submitting.current || alreadyMarked || inFuture) return
+  const handleSave = (may: PayPermit | null) => {
+    if (submitting.current || alreadyMarked || !may || inFuture) return
     submitting.current = true
     updateStatus.mutate(
       {
@@ -148,7 +156,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Mark as paid" size="sm">
       <SheetForm
-        onSubmit={handleSave}
+        onSubmit={() => handleSave(permit)}
         submitLabel="Mark as paid"
         pending={updateStatus.isPending}
         blocked={alreadyMarked ? { text: 'This payment is already recorded.' } : null}

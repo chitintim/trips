@@ -90,9 +90,9 @@ export function blockerSentences(
     listed.flatMap((t) => {
       const money = formatMoneyMinor(t.minor, t.currency ?? tripCurrency)
       explained.add(t.from === userId ? t.to : t.from)
-      // a listed payment of a held person is not asked for
-      if (t.from === userId) return meHeld ? [] : [`You still owe ${t.toName} ${money}. Settle up first.`]
-      if (!held.ids.has(t.from)) return [`${t.fromName} is due to pay you ${money}. Settle up first.`]
+      // a listed payment of a held person is not asked for, and one on hold says why it waits
+      if (t.from === userId) return meHeld ? [] : [`You still owe ${t.toName} ${money}. ${t.onHold?.(userId) ?? 'Settle up first.'}`]
+      if (!held.ids.has(t.from)) return [`${t.fromName} is due to pay you ${money}. ${t.onHold?.(userId) ?? 'Settle up first.'}`]
       return [heldLine(t.from, t.fromName, money, t.currency ?? tripCurrency)]
     })
   const sentences = blockers.flatMap((b) => {
@@ -143,7 +143,8 @@ export function blockerSentences(
           // somebody held is listed as paying, and pays nothing until they have answered
           if (net > 0 && held.ids.has(t.from)) return `${paymentWaitingFor(t.fromName, held.disputedIds?.has(t.from))}.`
           const money = formatMoneyMinor(t.minor, currency)
-          return net < 0 ? `You still owe ${t.toName} ${money}. Settle up first.` : `${t.fromName} still owes you ${money}. Settle up first.`
+          const next = t.onHold?.(userId) ?? 'Settle up first.'
+          return net < 0 ? `You still owe ${t.toName} ${money}. ${next}` : `${t.fromName} still owes you ${money}. ${next}`
         })
       }
       default:
@@ -156,9 +157,11 @@ export function blockerSentences(
 }
 
 /** What the archive sheet lists as not settled: each payment to make, then once for each held person (nothing for them to pay). */
-export function archiveLines(rows: ReadonlyArray<SettleRow>): string[] {
+export function archiveLines(rows: ReadonlyArray<SettleRow>, viewerId?: string): string[] {
   return [
     ...rows.filter((r) => !r.held).map((r) => `${r.fromName} pays ${r.toName} ${formatExact(r.minor, r.currency, { mode: 'exact' })}`),
+    // why one of those waits, said once
+    ...new Set(rows.flatMap((r) => (r.onHold ? [r.onHold(viewerId)] : []))),
     ...[...new Map(rows.filter((r) => r.held).map((r) => [r.fromName, !!r.heldDisputed]))].map(([name, disputed]) => paymentWaitingFor(name, disputed)),
   ]
 }

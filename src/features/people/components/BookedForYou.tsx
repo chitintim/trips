@@ -36,6 +36,8 @@ export function BookedForYou({ tripId, userId, activeUserIds, baseCurrency, froz
     frozen,
   })
   const to = (rows ?? []).filter((r) => r.from === userId)
+  // on hold: what is owed is said with why it is not to be paid yet
+  const onHold = to.find((r) => r.onHold)?.onHold?.(userId)
   const owes = guard.hasBalance && !guard.hasUnconvertedExpenses && (guard.netBalanceMinor ?? 0) < 0 ? -(guard.netBalanceMinor ?? 0) : 0
 
   return (
@@ -45,7 +47,7 @@ export function BookedForYou({ tripId, userId, activeUserIds, baseCurrency, froz
       {owes > 0 && !guard.loading && !guard.held && (
         <p>
           At the moment you owe {formatMoneyMinor(owes, baseCurrency)}
-          {to.length === 1 ? ` to ${to[0].toName}` : to.length > 1 ? ` to ${to.length} people` : ''}.
+          {to.length === 1 ? ` to ${to[0].toName}` : to.length > 1 ? ` to ${to.length} people` : ''}.{onHold ? ` ${onHold}` : ''}
         </p>
       )}
       <p>{BOOKED_COSTS_STAND}</p>

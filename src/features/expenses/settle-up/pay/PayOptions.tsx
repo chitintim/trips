@@ -10,9 +10,20 @@ import { PayLine, PayText } from './PayText'
 import { amountText, paymentReference, payOptions, unusableProviders, type PayOption } from './providers'
 import type { Payee } from './usePayees'
 import { handleChangeLine, hiddenDetailsLine, TRUST_LINE } from './changeLine'
+import type { PayPermit } from '../../../../lib/money/payGate'
 import { OUTLINED_LINK } from '../../../../components/ui/Button/linkStyles'
 
-export interface PayOptionsProps {
+export type PayOptionsProps = PayOptionsBase &
+  // pay buttons need the gate's "yes" (`payGate`); without them the saved details are only read and copied
+  (
+    | { canPay: true; permit: PayPermit; ownAmount?: undefined }
+    /** "Record a payment", for an amount the person typed themselves where nothing is owed. Somebody held or on hold has neither of the two. */
+    | { canPay: true; ownAmount: { kind: 'nothing' }; permit?: undefined }
+    /** False once it has been marked paid: the details stay, the pay buttons go. */
+    | { canPay: false; permit?: undefined; ownAmount?: undefined }
+  )
+
+interface PayOptionsBase {
   payee: Payee
   payeeName: string
   /** What the buttons call them ("Pay Priya with Monzo"); the first name when not given. */
@@ -20,8 +31,6 @@ export interface PayOptionsProps {
   amountMinor: number
   currency: string
   tripName: string
-  /** False once it has been marked paid: the details stay, the pay buttons go. */
-  canPay: boolean
   /** The person set out to pay this way (tapped a link or copied details). */
   onStart: (method: string) => void
   /** They copied the amount, the reference or the details: remember the payment. */

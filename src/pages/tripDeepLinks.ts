@@ -13,6 +13,7 @@
  */
 
 import { HELD_CONFIRM_ALONE, HELD_DISPUTED_ALONE } from '../features/expenses/lib/heldWords'
+import type { PayGate } from '../lib/money/payGate'
 
 export type SpaceId = 'today' | 'plan' | 'money' | 'people'
 
@@ -158,11 +159,8 @@ export interface DeepLinkContext {
   actionIds: ReadonlySet<string>
   checklistIds: ReadonlySet<string>
   settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; receipt_disputed_at?: string | null }>
-  /**
-   * Whether the viewer owes only because of money not yet confirmed (`lib/queries/useHeld`): a payment link never opens "Mark as paid" for them,
-   * nor while that is not known yet.
-   */
-  held: { known: false } | { known: true; held: boolean }
+  /** What the viewer may be asked to pay (`payGate`): a payment link opens "Mark as paid" only on its "yes", and waits while it is unknown. */
+  gate: PayGate
   expenses: ReadonlyArray<{ id: string; claimCode: string | null; /** Who paid: the payer's claim link opens on "Who had what". */ paidBy?: string | null }>
   /** Timeline event ids and option ids (what `item:` can point at). */
   itemIds: ReadonlySet<string>
@@ -250,20 +248,22 @@ export function fallbackDeepLinkPlan(target: OpenTarget): DeepLinkPlan {
   return soft(DEEP_LINK_GONE_TOAST)
 }
 
-/** A payment's link needs only the payments and whether the viewer is held, so it waits for nothing else on the trip. */
-export function planPaymentLink(id: string, ctx: Pick<DeepLinkContext, 'userId' | 'held'> & { settlements: DeepLinkContext['settlements'] | undefined }): DeepLinkPlan {
+/** A payment's link needs only the payments and the viewer's gate, so it waits for nothing else on the trip. */
+export function planPaymentLink(id: string, ctx: Pick<DeepLinkContext, 'userId' | 'gate'> & { settlements: DeepLinkContext['settlements'] | undefined }): DeepLinkPlan {
   // not read yet, or not to be had: unknown is not "no", so nothing is opened that asks for money
-  if (!ctx.settlements || !ctx.held.known) return { space: 'money', open: { sheet: 'payment-wait' } }
+  if (!ctx.settlements || ctx.gate.kind === 'unknown') return { space: 'money', open: { sheet: 'payment-wait' } }
   const st = ctx.settlements.find((s) => s.id === id)
   if (!st) return { space: 'money', open: { sheet: 'settle-up' }, toast: DEEP_LINK_TOASTS.payment }
   // The payer marks a suggested payment as paid in the MarkPaid sheet.
   if (st.from_user_id === ctx.userId && st.status === 'suggested') {
-    if (ctx.held.held) {
+    if (ctx.gate.kind === 'held') {
       // nothing to pay yet: the thing to do is answer the payment that is waiting for them
       const waiting = ctx.settlements.find((s) => s.to_user_id === ctx.userId && s.status === 'marked_paid' && !s.receipt_disputed_at)
       if (waiting) return { space: 'money', open: { sheet: 'confirm-payment', settlementId: waiting.id }, toast: HELD_CONFIRM_ALONE }
       return { space: 'money', open: { sheet: 'settle-up' }, toast: HELD_DISPUTED_ALONE }
     }
+    // on hold, or the list has changed: Settle up says why, and there is no "Mark as paid"
+    if (ctx.gate.kind !== 'pay' || !ctx.gate.rows.some((r) => r.listedId === st.id)) return { space: 'money', open: { sheet: 'settle-up' } }
     return { space: 'money', open: { sheet: 'mark-paid', settlementId: st.id } }
   }
   // The receiver's "confirm" opens its confirm step directly.

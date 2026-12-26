@@ -4,6 +4,7 @@ import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { useSettleRows } from '../../people/lib/useSettleRows'
 import { archiveLines } from '../lib/lifecycle'
+import { useAuth } from '../../../hooks/useAuth'
 import { useSetTripArchived } from '../lib/useTripLifecycle'
 
 interface Props {
@@ -24,6 +25,7 @@ export function ArchiveTripSheet(props: Props) {
   const [archived] = useState(props.archived)
   const alreadyDone = props.archived !== archived
   const open = useSettleRows(tripId) ?? []
+  const { user } = useAuth()
   const { showToast } = useToast()
   const set = useSetTripArchived(tripId)
 
@@ -76,7 +78,7 @@ export function ArchiveTripSheet(props: Props) {
           {open.length > 0 && (
             <Banner tone="warn" role="alert" title="Some money isn't settled yet">
               {/* a held person is still not settled, and has nothing to pay: said once for each */}
-              {archiveLines(open).map((line) => (
+              {archiveLines(open, user?.id).map((line) => (
                 <p key={line}>{line}</p>
               ))}
               <p>Who owes what stays visible, but nobody can record a payment until the trip is unarchived.</p>

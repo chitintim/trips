@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { EVERYBODY_ASKED } from '../../test/payPermit'
 import { computeTodos, computeInfo, computeWaitingOn, compareTodos, canAnswerAll, isActionDoneFor } from './computeTodos'
 import { answerAllLabel, closesLabel, formatMoney, todoCountLabel, DEEP_LINKS, TODO_ACTION_LABEL } from './copy'
 import type { SnapshotParticipant, SnapshotSection, TripSnapshot } from './types'
@@ -48,6 +49,7 @@ function snap(over: Partial<TripSnapshot> = {}): TripSnapshot {
     checklists: [],
     expenses: [],
     settlements: [],
+    asks: EVERYBODY_ASKED,
     travelEvents: [],
     ...over,
   }

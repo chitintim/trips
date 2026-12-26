@@ -35,7 +35,8 @@ import type {
 import type { AnswerPass } from '../answers/answers.ts'
 import { isTripFinished } from '../answers/answers.ts'
 import type { ExpenseWithDetails, Settlement, SettlementCarryover } from '../money/balanceTypes.ts'
-import { heldPayers, payOnHold, positions, type PositionInput } from '../money/position.ts'
+import { positions, type PositionInput } from '../money/position.ts'
+import { payGate, payGates, type PayGate } from '../money/payGate.ts'
 import { fromMinorUnits } from '../money/minorUnits.ts'
 import { readAll, readAllIn, withRange } from './pagedReads.ts'
 
@@ -280,14 +281,8 @@ const moneyInput = (data: SnapshotData): PositionInput => ({
   expenses: data.expenses, settlements: data.settlements, participantIds: data.participants.map((p) => p.user_id), baseCurrency: data.trip.base_currency, carryovers: data.carryovers, frozen: data.trip.settlement_snapshot != null,
 })
 
-/** Who is asked to pay nothing, because they owe only through money not yet confirmed (`heldPayers`): the to-dos, the emails and the assistant all ask here. */
-export const snapshotHeld = (data: SnapshotData): Set<string> => heldPayers(moneyInput(data))
-
-/** Is this person's pay-ask on hold over payments that look the same (`payOnHold`)? How many look the same; 0 = not. */
-export const snapshotOnHold = (data: SnapshotData, userId: string): number => payOnHold(moneyInput(data), userId)
-
-/** Everybody on hold, as the to-do engine takes it. */
-const snapshotHolds = (data: SnapshotData): Record<string, number> => Object.fromEntries([...positions(moneyInput(data)).keys()].map((id) => [id, snapshotOnHold(data, id)]).filter(([, count]) => count !== 0))
+/** What may this person be asked to pay (`payGate`)? The to-dos, the emails, the reminders and the assistant all ask here. */
+export const snapshotGate = (data: SnapshotData, userId: string): PayGate => payGate(moneyInput(data), userId)
 
 /** Each person's position in base-currency major units (negative = owes), only on Finished trips, like the client. */
 export function snapshotBalances(data: SnapshotData, now: Date): Record<string, number> | undefined {
@@ -313,8 +308,7 @@ export function assembleTripSnapshot(data: SnapshotData, now: Date = new Date())
     expenses: expenses as unknown as TripSnapshot['expenses'],
     settlements: data.settlements as unknown as SnapshotSettlement[],
     balances: snapshotBalances(data, now),
-    held: data.trip.settlement_snapshot != null || isTripFinished(data.trip, now) ? [...snapshotHeld(data)] : undefined,
-    onHold: data.trip.settlement_snapshot != null || isTripFinished(data.trip, now) ? snapshotHolds(data) : undefined,
+    asks: data.trip.settlement_snapshot != null || isTripFinished(data.trip, now) ? payGates(moneyInput(data)) : undefined,
     travelEvents: data.timeline,
     bookings: data.bookings,
   }

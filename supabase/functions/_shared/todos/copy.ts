@@ -143,16 +143,11 @@ export const bringTitle = (item: string) => `🎒 Bring: ${item}`
 export const payTitle = (toName: string, amount: string) => `Pay ${toName} ${amount}`
 export const settleUpTitle = (amount: string) => `Settle up: you owe ${amount}`
 /** Informational line (NOT a to-do): the person owes money before balances are frozen. Paying now is their choice. */
-/** In place of "You can pay now" while payments that look the same are unanswered (`payOnHold`). */
-export const settleUpOnHoldText = (amount: string, onHold: number) => {
-  const word = countWord(onHold)
-  return `You owe ${amount}. ${word[0]!.toUpperCase()}${word.slice(1)} payments look the same, so hold off paying until that's sorted out.`
-}
+/** In place of "You can pay now" while the gate holds the ask (`payGate`); `words`: `holdWords`, the same on every screen. */
+export const settleUpOnHoldText = (amount: string, words: string) => `You owe ${amount}. ${words}`
 /** `counting`: `countingSentence`, for somebody whose figure counts money they have not confirmed. */
-export const settleUpInfoText = (amount: string, counting?: string, onHold = 0) => {
-  if (counting) return `You owe ${amount}, c${counting.slice(1)}`
-  return onHold ? settleUpOnHoldText(amount, onHold) : `You owe ${amount}. You can pay now, and if expenses change later, only the difference is left.`
-}
+export const settleUpInfoText = (amount: string, counting?: string) =>
+  counting ? `You owe ${amount}, c${counting.slice(1)}` : `You owe ${amount}. You can pay now, and if expenses change later, only the difference is left.`
 export const confirmPaymentGroupTitle = (fromName: string) => `Did ${fromName}'s payment arrive?`
 export const confirmPaymentGroupDetail = (n: number) => `${n} payments to confirm`
 /** Detail line of the organiser's freeze item: how many still owe (not who can act). */

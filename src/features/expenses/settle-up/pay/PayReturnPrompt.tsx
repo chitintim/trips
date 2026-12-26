@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, useToast } from '../../../../components/ui'
 import { useSettlements, useUpdateSettlementStatus } from '../../../../lib/queries/useSettlements'
-import { useHeld } from '../../../../lib/queries/useHeld'
+import { usePayGate } from '../../../../lib/queries/useHeld'
+import { mayRecord, type MayRecord } from '../../../../lib/money/payGate'
+import { RecordSentButton } from './PayButton'
 import { SAVING_PAYMENT, useSavingPayment } from '../../../../lib/queries/moneySaving'
 import { duplicateOf, isOnRecord, overDebtFigures, readPaymentsNow, useRecordPayment, type AskedDuplicate } from '../../../../lib/queries/useRecordPayment'
 import { newExpenseClientId } from '../../editor/clientId'
@@ -38,16 +40,17 @@ export interface PayReturnPromptProps {
 
 export function PayReturnPrompt({ tripId, userId, onDone, primary = false, suggestedNowMinor, changeable = true }: PayReturnPromptProps) {
   const pending = usePendingPayment(tripId, userId)
-  // "Yes, mark as paid" waits until it is known that they are not held. The question is kept, and the screen around it says why it waits.
-  const held = useHeld(tripId, userId)
-  const mayAsk = held.known && !held.held
+  // "Yes, mark as paid" waits while the gate cannot tell, or has them held or on hold. The question is kept, and the screen around it says why it waits.
+  const gate = usePayGate(tripId, userId)
+  const may = mayRecord(gate) ? gate : null
   // held here, not in the question: copying something inside the sheet starts the question afresh and must not close it
   const [changing, setChanging] = useState<PendingPayment | null>(null)
   return (
     <>
-      {pending && mayAsk && !settleUnavailable(pending.currency) && (
+      {pending && may && !settleUnavailable(pending.currency) && (
         <Question
           key={`${pending.clientId}:${pending.startedAt}`}
+          may={may}
           pending={pending}
           onDone={onDone}
           primary={primary}
@@ -71,7 +74,7 @@ export function PayReturnPrompt({ tripId, userId, onDone, primary = false, sugge
   )
 }
 
-function Question({ pending, onDone, primary, now, onChange }: { pending: PendingPayment; onDone?: () => void; primary: boolean; now: number | null; onChange?: () => void }) {
+function Question({ may, pending, onDone, primary, now, onChange }: { may: MayRecord; pending: PendingPayment; onDone?: () => void; primary: boolean; now: number | null; onChange?: () => void }) {
   const { tripId, settlementId, toName, amountMinor, currency, method } = pending
   const { showToast } = useToast()
   const { data: settlements } = useSettlements(tripId)
@@ -206,10 +209,10 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
         )}
         {duplicate && <DuplicatePaymentQuestion existing={duplicate.existing} viewerId={pending.userId} receiverName={toName} busy={working} primary={primary} onSame={() => void sameOne()} onAnyway={duplicate.existing.gone ? recordIt : anyway} onNotNow={leave} />}
         <div className={duplicate ? 'hidden' : 'flex flex-wrap gap-2 pt-2'}>
-          <Button write type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working || waiting} disabled={working} onClick={() => yes(!!warning)}>
+          <RecordSentButton may={may} write type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working || waiting} disabled={working} onClick={() => yes(!!warning)}>
             {warning ? 'Record it anyway' : 'Yes, mark as paid'}
             {waiting && <span className="sr-only"> {SAVING_PAYMENT}</span>}
-          </Button>
+          </RecordSentButton>
           <Button type="button" variant="quiet" disabled={working} onClick={leave}>
             Not yet
           </Button>

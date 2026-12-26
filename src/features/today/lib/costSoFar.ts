@@ -105,7 +105,7 @@ export const loggedFigure = (logged: number, currency: string): string => `${for
 
 export interface PayLineInput {
   /** From useMoneyPosition: the same words and figure as Money. */
-  position: { kind: string; view: { headline: string; square: boolean; held?: { said: string; ask: string } | null; check?: string | null }; hasExpenses: boolean; onHold?: number }
+  position: { kind: string; view: { headline: string; square: boolean; held?: { said: string; ask: string } | null; check?: string | null }; hasExpenses: boolean; hold?: string | null }
   frozen: boolean
   /** No longer said on the line; lib/cost/onePosition.test.ts still passes them. */
   organisers?: string[]
@@ -126,9 +126,10 @@ export function payLine({ position, frozen }: PayLineInput): PayLine {
   if (!hasExpenses && (view.square || kind === 'settled')) return { text: 'Nothing to pay yet', owes: false }
   if (view.square) return { text: 'All square. Nothing to pay.', owes: false }
   if (kind === 'owe') {
+    // on hold comes first: nothing is to be paid, whatever else there is to check
+    if (position.hold) return { text: settleUpOnHoldText(view.headline.replace(/^You owe /, ''), position.hold), owes: true }
     // part of the figure is money they have not confirmed: that is checked first, and the row leads to Money
     if (view.check) return { text: withCounting(view.headline, view.check), owes: false }
-    if (position.onHold) return { text: settleUpOnHoldText(view.headline.replace(/^You owe /, ''), position.onHold), owes: true }
     if (frozen) return { text: `${view.headline}. The amounts are final, so pay when you’re ready.`, owes: true }
     return { text: `${view.headline}. You can pay now, and if expenses change later, only the difference is left.`, owes: true }
   }

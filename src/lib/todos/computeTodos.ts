@@ -19,7 +19,7 @@
  */
 import { toMinorUnits } from '../money/minorUnits'
 import { findDuplicatePayments, receivedListed, receivedUnlisted, receivedWaiting } from '../money/position'
-import { countingSentence, notListedSentence } from '../money/positionWords'
+import { countingSentence, holdWords, notListedSentence } from '../money/positionWords'
 import { tripToday, tripZone } from '../time/tripToday'
 import { addDays, diffDays, isOverdue } from '../time/ymd'
 import { endOfDayInZone, toInstant } from '../time/zones'
@@ -87,6 +87,7 @@ import {
   rsvpLateTitle,
   settleUpTitle,
   settleUpInfoText,
+  settleUpOnHoldText,
   confirmPaymentGroupTitle,
   confirmPaymentGroupDetail,
   unblocksLabel,
@@ -176,7 +177,6 @@ interface Ctx {
   /** Active AND departed people, for naming only. */
   namesById: Map<string, SnapshotParticipant>
   frozen: boolean
-  held: Set<string>
   organiserIds: Set<string>
   /** The people in the "of N" of a question, and of a to-do for everyone (./counted). */
   asked: SnapshotParticipant[]
@@ -214,7 +214,6 @@ function buildCtx(snapshot: TripSnapshot, now: Date): Ctx {
     byUser: new Map(s.participants.map((p) => [p.user_id, p])),
     namesById: new Map([...(s.allParticipants ?? []), ...s.participants].map((p) => [p.user_id, p])),
     frozen: s.trip.settlement_snapshot != null,
-    held: new Set(s.held ?? []),
     organiserIds,
     asked: countedPeople('question', s.trip, s.participants, now),
     roster: countedPeople('everyone', s.trip, s.participants, now),
@@ -363,13 +362,14 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
 
   // pay: suggested settlements I owe. Suggested rows only mean something while
   // balances are frozen (freezing creates them; unfreezing leaves them stale),
-  // so an unfrozen trip never produces per-payment "Pay" rows. Somebody who owes only because of money not yet confirmed is asked for nothing.
-  const held = ctx.held.has(userId)
+  // so an unfrozen trip never produces per-payment "Pay" rows. Whether this person may be asked at all is the gate's answer (`payGate`): somebody
+  // held or on hold, or whose money could not be read, gets no pay to-do.
+  const mayAsk = ctx.s.asks?.[userId]?.kind === 'pay'
   // Money they have not confirmed is said to be counted only where the amount was computed with it: a figure that is their position, or a listed
   // amount for money sent before the list. Money sent after the list is said not to be in it. Each once, under the first listed payment.
   const counting = countingFor(ctx, userId)
   const underList = [countingSentenceFor(ctx, receivedListed(settlements, userId, trip.base_currency)), unlistedFor(ctx, userId)].filter(Boolean).join(' ')
-  const suggestedFromMe = ctx.frozen && !held ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
+  const suggestedFromMe = ctx.frozen && mayAsk ? settlements.filter((st) => st.from_user_id === userId && st.status === 'suggested') : []
   for (const [i, st] of suggestedFromMe.entries()) {
     out.push(
       finish(ctx, userId, {
@@ -386,7 +386,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
   // Finished and balances frozen, no per-payment row: "Settle up: you owe £X"
   // is a real payment to make. NOT frozen: nobody can pay until an organiser
   // freezes balances, so it is not this person's to-do (see `computeInfo`).
-  if (ctx.finished && ctx.frozen && !held && suggestedFromMe.length === 0) {
+  if (ctx.finished && ctx.frozen && mayAsk && suggestedFromMe.length === 0) {
     const owed = settleOwed(ctx, userId)
     if (isOwed(owed, trip.base_currency)) {
       out.push(
@@ -544,7 +544,7 @@ function unlistedFor(ctx: Ctx, userId: string): string | undefined {
   return notListedSentence(
     later.map((s) => ({ personId: s.from_user_id, name: nameOf(ctx, s.from_user_id), minor: toMinorUnits(s.amount, base) })),
     base,
-    !ctx.s.onHold?.[userId]
+    ctx.s.asks?.[userId]?.kind === 'pay'
   )
 }
 
@@ -820,8 +820,8 @@ function freezeTodos(ctx: Ctx, userId: string): Todo[] {
   const owing = ctx.s.participants.filter((p) => p.active !== false && isOwed(settleOwed(ctx, p.user_id), ctx.s.trip.base_currency))
   const unblocks = owing.length
   if (unblocks === 0) return []
-  // of those, the ones with nothing to pay yet (`heldPayers`)
-  const unblocksHeld = owing.filter((p) => ctx.held.has(p.user_id)).length
+  // of those, the ones with nothing to pay yet: they have a payment to confirm
+  const unblocksHeld = owing.filter((p) => ctx.s.asks?.[p.user_id]?.kind === 'held').length
   return [
     finish(ctx, userId, {
       group: 'organiser',
@@ -1101,11 +1101,13 @@ function allTodosFor(ctx: Ctx, userId: string): Todo[] {
  */
 export function computeInfo(snapshot: TripSnapshot, userId: string, now: Date = new Date()): TodoInfo[] {
   const ctx = buildCtx(snapshot, now)
-  if (!ctx.byUser.has(userId) || !ctx.finished || ctx.frozen || ctx.held.has(userId)) return []
+  const gate = ctx.s.asks?.[userId]
+  if (!ctx.byUser.has(userId) || !ctx.finished || ctx.frozen || (gate?.kind !== 'pay' && gate?.kind !== 'onHold')) return []
   const owed = settleOwed(ctx, userId)
   if (!isOwed(owed, snapshot.trip.base_currency)) return []
-  const onHold = ctx.s.onHold?.[userId] ?? 0
-  return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text: settleUpInfoText(formatMoney(owed, snapshot.trip.base_currency), countingFor(ctx, userId), onHold) }]
+  const amount = formatMoney(owed, snapshot.trip.base_currency)
+  const text = gate.kind === 'onHold' ? settleUpOnHoldText(amount, holdWords(gate.hold, userId, userId, (id) => nameOf(ctx, id))) : settleUpInfoText(amount, countingFor(ctx, userId))
+  return [{ id: `info:settle_waiting:${userId}`, kind: 'settle_waiting', userId, text }]
 }
 
 /**

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { EVERYBODY_ASKED } from '../../../test/payPermit'
 import { computeBalances, frozenDriftToleranceMinor, settleFrozenDrift } from '../lib/balances'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { computePairwiseBreakdown } from '../money-space/moneyPosition'
@@ -80,7 +81,7 @@ describe('frozen, fully settled, 1-3p of old rounding: nothing says owes or owed
     const snap = (balances: Record<string, number>): TripSnapshot =>
       ({
         trip: { id: 't', name: 'Sicily', status: 'trip_completed', start_date: '2026-08-30', end_date: '2026-09-02', confirmation_enabled: true, confirmation_deadline: null, base_currency: 'GBP', created_by: 'a', settlement_snapshot: { frozen: true } },
-        participants: IDS.map(person), allParticipants: IDS.map(person), sections: [], votes: [], passes: [], passesAvailable: true, actions: [], checklists: [], expenses: [], settlements: [], balances, travelEvents: [], bookings: [],
+        participants: IDS.map(person), allParticipants: IDS.map(person), sections: [], votes: [], passes: [], passesAvailable: true, actions: [], checklists: [], expenses: [], settlements: [], balances, asks: EVERYBODY_ASKED, travelEvents: [], bookings: [],
       }) as unknown as TripSnapshot
     const NOW = new Date(2026, 10, 16, 12, 0, 0)
     for (const id of IDS) {

@@ -95,7 +95,7 @@ describe('a payment of your own on hold (triage A3, A5)', () => {
     canManage = false
     state.expenses = [room]
     show(twice, false)
-    expect(document.body.textContent).toContain('hold off on this one')
+    expect(document.body.textContent).toContain('Your two £40.00 payments to Anna look the same, so hold off paying.')
     expect(document.body.textContent).not.toMatch(/You can pay/)
     expect(document.body.textContent).toContain('freezes balances, so the amounts stay put.')
   })

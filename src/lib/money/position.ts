@@ -115,7 +115,7 @@ function payRows(stands: Map<string, number>): Map<string, string> {
 }
 
 /**
- * For everybody whose pay-ask is on hold, how many payments look the same in the largest open question that holds it.
+ * For everybody whose pay-ask is on hold, the open question that holds it: the one with the most payments, then the one they answer, then their own.
  *
  * On hold means: the answer to an unanswered look-alike question could change what THAT person is asked to pay, the amount or to whom. So each open
  * group is tried every way it can be answered (more of it arrived than is counted now, up to all of it), one group at a time with the others as they
@@ -124,14 +124,18 @@ function payRows(stands: Map<string, number>): Map<string, string> {
  *
  * After a freeze the listed payments stand as listed, so only a payer's own look-alikes hold theirs.
  */
-function holds(input: PositionInput): Map<string, number> {
+function holds(input: PositionInput): Map<string, DuplicatePaymentGroup> {
   const { settlements, baseCurrency } = input
-  const held = new Map<string, number>()
-  const hold = (id: string, count: number) => held.set(id, Math.max(count, held.get(id) ?? 0))
+  const held = new Map<string, DuplicatePaymentGroup>()
+  const rank = (id: string, g: DuplicatePaymentGroup) => g.rows.length * 4 + (g.to === id ? 2 : g.from === id ? 1 : 0)
+  const hold = (id: string, g: DuplicatePaymentGroup) => {
+    const was = held.get(id)
+    if (!was || rank(id, g) > rank(id, was)) held.set(id, g)
+  }
   const open = findDuplicatePayments(settlements, baseCurrency).filter((g) => g.rows.some((r) => r.status === 'marked_paid'))
   if (open.length === 0) return held
   if (input.frozen) {
-    for (const g of open) hold(g.from, g.rows.length)
+    for (const g of open) hold(g.from, g)
     return held
   }
   const now = payRows(positions(input))
@@ -143,25 +147,28 @@ function holds(input: PositionInput): Map<string, number> {
       // "this many arrived": those are received, and the rest of the group were never payments
       const answered = settlements.flatMap((s) => (!waiting.includes(s.id) ? [s] : arrived.has(s.id) ? [{ ...s, status: 'confirmed' }] : []))
       const then = payRows(positions({ ...input, settlements: answered }))
-      for (const id of new Set([...now.keys(), ...then.keys()])) if (now.get(id) !== then.get(id)) hold(id, g.rows.length)
+      for (const id of new Set([...now.keys(), ...then.keys()])) if (now.get(id) !== then.get(id)) hold(id, g)
     }
   }
   return held
 }
 
 /** The last answer for each list of expenses: every screen asks about several people from the same figures. */
-const lastHolds = new WeakMap<object, { key: unknown[]; held: Map<string, number> }>()
+const lastHolds = new WeakMap<object, { key: unknown[]; held: Map<string, DuplicatePaymentGroup> }>()
 
 /**
- * Is this person's pay-ask on hold (`holds`)? The one rule for Settle up, Today, the to-do line and the email. How many payments look the same, in the
- * largest open question that holds it; 0 = not on hold.
+ * The open question that has this person's pay-ask on hold (`holds`), or null. Screens and messages do not ask this: they ask `payGate` (./payGate),
+ * which is the one place that decides what anybody may be asked.
  */
-export function payOnHold(input: PositionInput, userId: string): number {
+export function holdingGroup(input: PositionInput, userId: string): DuplicatePaymentGroup | null {
   const key = [input.settlements, input.carryovers?.length ? input.carryovers : null, input.participantIds.join(' '), input.baseCurrency, !!input.frozen]
   let last = lastHolds.get(input.expenses)
   if (!last || last.key.some((part, i) => part !== key[i])) lastHolds.set(input.expenses, (last = { key, held: holds(input) }))
-  return last.held.get(userId) ?? 0
+  return last.held.get(userId) ?? null
 }
+
+/** How many payments look the same in the question that holds this person's pay-ask; 0 = not on hold. */
+export const payOnHold = (input: PositionInput, userId: string): number => holdingGroup(input, userId)?.rows.length ?? 0
 
 /**
  * For each person who owes anything, the most of it that may be carried to another trip, in minor units: the smaller of what they owe by the position and

@@ -7,7 +7,8 @@ import { MoneyUnread } from '../../expenses/components/MoneyUnread'
 import { useAllParticipants, type ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { loadView } from '../../../lib/queries/loadView'
 import { useSettleRows } from '../../people/lib/useSettleRows'
-import { heldPayers, positions } from '../../../lib/money/position'
+import { positions } from '../../../lib/money/position'
+import { payGates } from '../../../lib/money/payGate'
 import { heldIsDisputed } from '../../expenses/lib/heldWords'
 import { SETTLE_UP_LINK } from '../../expenses/money-space/moneyPositionView'
 import { personName } from '../../people/lib/personName'
@@ -27,7 +28,7 @@ interface Props {
 /** Where the person goes to clear what is in the way. Money comes first when several things are. */
 function nextStep(tripId: string, blockers: LeaveBlocker[], held: boolean): { label: string; to: string } | null {
   const has = (...codes: LeaveBlocker['code'][]) => blockers.some((b) => codes.includes(b.code))
-  // a held person's thing to do is the payment waiting for them, which is at the top of Money
+  // a held person's thing to do is the payment waiting for them, which is at the top of Money, and so is one on hold's
   if (held && has('balance', 'open_payment')) return { label: 'Open Money', to: `/${tripId}/money` }
   if (has('balance', 'open_payment')) return { label: 'Settle up', to: `/${tripId}${SETTLE_UP_LINK}` }
   if (has('missing_rates')) return { label: 'Open Money', to: `/${tripId}/money` }
@@ -49,9 +50,9 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   const { data: everyone, isLoading: peopleLoading } = useAllParticipants(tripId)
   const rows = useSettleRows(tripId)
 
-  // Who is asked for nothing until a payment has been answered (`heldPayers`): their sentences say that instead of what they owe.
+  // Who is asked for nothing until a payment has been answered (the gate's `held`): their sentences say that instead of what they owe.
   const settlements = money?.settlements ?? []
-  const heldIds = read.known ? heldPayers(read.input) : new Set<string>()
+  const heldIds = new Set(Object.entries(read.known ? payGates(read.input) : {}).flatMap(([id, gate]) => (gate.kind === 'held' ? [id] : [])))
   const held = { ids: heldIds, disputed: heldIsDisputed(settlements, userId), disputedIds: new Set([...heldIds].filter((id) => heldIsDisputed(settlements, id))), sentByMe: sentBy(settlements, userId, baseCurrency) }
 
   // Everyone's balance, only to name who to pay; whether the person may leave is the database's answer.
@@ -81,7 +82,8 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   // without the money, only what is in the way for another reason is said, and nothing about paying
   const inTheWay = (check.data?.blockers ?? []).filter((b) => !unread || (b.code !== 'balance' && b.code !== 'open_payment'))
   const blockers = !reading && check.data && !check.data.can_leave ? blockerSentences(inTheWay, balances, userId, rows ?? [], held) : []
-  const next = blockers.length > 0 ? nextStep(tripId, inTheWay, heldIds.has(userId)) : null
+  // held or on hold: what there is to look at is in Money, and there is no "Settle up" to press
+  const next = blockers.length > 0 ? nextStep(tripId, inTheWay, heldIds.has(userId) || (rows ?? []).some((r) => r.from === userId && !!r.onHold)) : null
   const go = (to: string) => {
     onClose()
     navigate(to)

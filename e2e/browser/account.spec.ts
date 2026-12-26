@@ -46,7 +46,7 @@ test('downloads a file of my own data, with no other person’s email', async ({
 test('says why the account cannot be deleted, then deletes once nothing is in the way', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   // one object, so the answer can change once the block has been dealt with (both Profile and the sheet ask)
-  const check = { match: (t: string) => t === 'rpc/account_deletion_check', body: { deleted: false, blockers: [{ kind: 'balance', trip_name: 'Alpine Planning', amount_minor: -1500, currency: 'GBP' }] as object[] } }
+  const check = { match: (t: string) => t === 'rpc/account_deletion_check', body: { deleted: false, blockers: [{ kind: 'balance', trip_id: ID.tripPlan, trip_name: 'Alpine Planning', amount_minor: -1500, currency: 'GBP' }] as object[] } }
   mock.override(check)
   await openProfile(page)
   await page.getByRole('button', { name: 'Delete my account' }).click()

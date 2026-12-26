@@ -340,7 +340,7 @@ function repairs(): Wanted[] {
     w('money-held-spending', 'organiser', `${J}/money`, 'the same: what you paid and owe', [/would go back/i], src),
     w('freeze-step-held', 'organiser', `${J}/money`, 'the freeze step while a payment of theirs waits to be confirmed', [/to confirm the payment/], src),
     w('settle-held-frozen', 'participant', `${J}/money`, 'frozen; the listed payment to Priya waits for Olivia to confirm hers', [/Waits for Olivia to confirm/], src),
-    w('profile-delete-held', 'organiser', '/?profile=1', 'deleting the account while a payment to them is not confirmed', [/isn't confirmed yet/], src),
+    w('profile-delete-held', 'organiser', '/?profile=1', 'deleting the account while a payment to them is not confirmed', [/Confirm the payment \S+ says they sent you on Japow 2027 first/], src),
     w('answer-own-tick-first', 'participant', `${J}?open=question:00000000-0000-4000-8000-000000000305`, 'an own-choice question, saved with nothing ticked', ['Tick what you want first.'], src),
     w('answer-own-saved', 'participant', `${J}?open=question:00000000-0000-4000-8000-000000000305`, 'an own-choice question, answered and unchanged', ['Saved. Change something to save again.'], src),
     w('sign-up-refused-existing', 'anonymous', '/signup?code=LINKCODE1', 'the link was switched off, the account was there already', ['Your account hasn’t changed.'], src),

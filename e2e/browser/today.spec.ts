@@ -229,8 +229,9 @@ test('latest note: how many there are, a composer with no types, and a long addr
   await page.goto(T)
   const note = today(page).getByRole('region', { name: 'Latest note' })
   await expect(note.getByRole('button', { name: 'All notes (4)' })).toBeVisible()
-  const links = await note.getByRole('link').evaluateAll((as) => as.map((a) => getComputedStyle(a).wordBreak))
-  expect(links).toEqual(['normal', 'normal'])
+  // Polled: each redraw of the note puts new elements in place of its links (components/ui/Markdown), and one found just before is by then
+  // off the page, where every computed style reads "".
+  await expect.poll(() => note.getByRole('link').evaluateAll((as) => as.map((a) => getComputedStyle(a).wordBreak))).toEqual(['normal', 'normal'])
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
   await note.getByRole('button', { name: 'Post a note' }).click()
   await expect(page.getByRole('dialog').getByRole('checkbox', { name: 'Keep at the top' })).not.toBeChecked()

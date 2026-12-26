@@ -57,3 +57,23 @@ export async function moveDate(target: Page | BrowserContext, at: Date | string 
   await target.addInitScript(move, moment)
   for (const page of 'pages' in target ? target.pages() : [target]) await page.evaluate(move, moment).catch(() => {})
 }
+
+/** Runs in the page. Must be self-contained: the real clock, `offset` milliseconds out, the same in every document (unlike `move`, which starts again). */
+function shift(offset: number) {
+  const w = window as unknown as { Date: DateConstructor; __realDate?: DateConstructor }
+  const Real = (w.__realDate ??= w.Date)
+  class Shifted extends Real {
+    constructor(...args: unknown[]) {
+      super(...((args.length ? args : [Real.now() + offset]) as ConstructorParameters<DateConstructor>))
+    }
+    static now() {
+      return Real.now() + offset
+    }
+  }
+  w.Date = Shifted as DateConstructor
+}
+
+/** For tools/clock-shift: every new document's calendar is `ms` away from the real one. A test that pins or installs a clock still has its own. */
+export async function shiftDate(context: BrowserContext, ms: number): Promise<void> {
+  await context.addInitScript(shift, ms)
+}

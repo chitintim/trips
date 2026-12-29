@@ -13,10 +13,6 @@ vi.mock('../../../lib/queries/useTrip', () => ({
   useTrip: () => ({ data: { id: 't1', time_zone: 'Asia/Hong_Kong' } }),
   useAllParticipants: () => ({ data: [{ user_id: 'u1', user: { full_name: 'Sam Lee', email: 's@x.com', avatar_url: null, avatar_data: null } }], isLoading: false }),
 }))
-vi.mock('../../../lib/queries/useTripContacts', () => ({
-  useTripEmails: () => ({ available: false, emailOf: () => null, hasJoined: () => true }),
-  useUnplacedPeople: () => ({ available: false, ids: new Set<string>(), give: vi.fn() }),
-}))
 vi.mock('../lib/useEmailLog', () => ({ EMAIL_LOG_PAGE: 200, useEmailLog: () => emailRows() }))
 
 import { RemindersOffCard } from './RemindersOffCard'
@@ -40,7 +36,7 @@ beforeEach(() => {
 describe('RemindersOffCard', () => {
   it('asks to turn reminders on and merges over the existing settings', async () => {
     renderWithProviders(<RemindersOffCard trip={trip({ chase_settings: { delay_hours: 24 } })} />)
-    expect(screen.getByText('Reminders are off')).toBeTruthy()
+    expect(screen.getByText('Reminders are off for this trip. Turn on?')).toBeTruthy()
     fireEvent.click(screen.getByText('Turn on'))
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ chase_settings: { delay_hours: 24, enabled: true, paused: false, auto_decide: false } }))
   })
@@ -49,7 +45,7 @@ describe('RemindersOffCard', () => {
     expect(on.queryByTestId('reminders-off-card')).toBeNull()
     on.unmount()
     renderWithProviders(<RemindersOffCard trip={trip({})} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    fireEvent.click(screen.getByText('Not now'))
     expect(screen.queryByTestId('reminders-off-card')).toBeNull()
     expect(localStorage.getItem('reminders-card-dismissed:t1')).toBe('1')
   })

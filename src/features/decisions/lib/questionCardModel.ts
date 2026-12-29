@@ -5,7 +5,7 @@
  * to-dos or the header count.
  *
  *   Open, needs your answer   chip "Needs your answer"   control expanded
- *   Open, answered            chip "Answered"          control collapsed
+ *   Open, answered            chip "Answered ✓"          control collapsed
  *   Decided                   chip "Decided"             strip Open ● Decided ● Booked ○
  *   Booked                    chip "Booked"              strip ● ● ●
  *   (Finished trip, never decided) muted "Closed — no decision recorded", no chip, no strip
@@ -16,7 +16,6 @@
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import {
   answerCounts,
-  isAnswerer,
   indexAnswers,
   isAnswerTodoCandidate,
   isOwnChoice,
@@ -25,7 +24,6 @@ import {
   type AnswerSection,
   type QuestionAnswerState,
 } from '../../../lib/answers/answers'
-import { countedPeople } from '../../../lib/todos/counted'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import type { TripStatus } from '../../../lib/tripStatus'
 import { formatDeadline, tripZone } from '../../../lib/time'
@@ -38,7 +36,7 @@ import { answerMode, isDateQuestion, isViewerOut, liveOptions, type ModelPass, t
 
 export const CARD_CHIP = {
   needsAnswer: 'Needs your answer',
-  answered: 'Answered',
+  answered: 'Answered ✓',
   decided: 'Decided',
   booked: 'Booked',
 } as const
@@ -70,7 +68,7 @@ export interface CardInput {
   /** `undefined` when the passes query is unavailable: answers are then read from votes + selections only. */
   passes: ReadonlyArray<ModelPass> | undefined
   participants: ReadonlyArray<InScopeCandidate>
-  trip: { status: TripStatus; start_date: string; end_date: string; time_zone?: string | null; chase_settings?: Json | null; confirmation_enabled?: boolean | null; confirmation_deadline?: string | null; capacity_limit?: number | null }
+  trip: { status: TripStatus; start_date: string; end_date: string; time_zone?: string | null; chase_settings?: Json | null }
   /** Option ids with a live (non-cancelled) `bookings` row. Legacy `option.status === 'booked'` is read from the options. */
   bookedOptionIds?: ReadonlySet<string>
   now?: Date
@@ -103,7 +101,7 @@ export interface QuestionCardModel {
   decided: { optionId: string; title: string } | null
   /** Own choices: "Answers closed" once decided. */
   ownClosedLabel: string | null
-  /** Show the answer control open by default (only when this person still needs to answer, and always for the Ideas question). */
+  /** Show the answer control open by default (only when this person still needs to answer). */
   defaultExpanded: boolean
   /** The answer control is read-only here (Decided / Booked / closed): pass `closed` to AnswerControl. */
   answersClosed: boolean
@@ -125,9 +123,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
 
   const index = indexAnswers([section as AnswerSection], { votes, passes })
   const viewerState = questionAnswerState(section as AnswerSection, userId ?? '', { index, tripFinished: finished, viewerOut })
-  const counts = answerCounts(section.id, index, countedPeople('question', trip, participants, now))
-  // The daily job's own number (the database counts everybody still in the trip), so the note says what it will really wait for.
-  const inTrip = participants.filter(isAnswerer).length
+  const counts = answerCounts(section.id, index, participants)
 
   // ---- winner / booked (group choices) ----------------------------------
   const live = liveOptions(section)
@@ -184,7 +180,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
   })()
   const autoDecideNote =
     stage === 'open' && !own && !isIdeasBucket(section) && !isDateQuestion(section) && section.vote_deadline && !deadlinePassed && autoOn
-      ? `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${answersNeeded(section.quorum, inTrip)} ${answersNeeded(section.quorum, inTrip) === 1 ? 'person has' : 'people have'} answered.`
+      ? `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${answersNeeded(section.quorum, counts.total)} ${answersNeeded(section.quorum, counts.total) === 1 ? 'person has' : 'people have'} answered.`
       : null
 
   const subtitleParts: string[] = [SHAPE_LABEL[shape]]
@@ -223,8 +219,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
     strip,
     decided,
     ownClosedLabel: own && stage !== 'open' && stage !== 'closed' ? 'Answers closed' : null,
-    // The Ideas question owes nobody an answer, but its list IS the card: shown from the start, or the ideas just added cannot be seen.
-    defaultExpanded: stage === 'open' && ((viewerState === 'needs_answer' && owed) || isIdeasBucket(section)),
+    defaultExpanded: stage === 'open' && viewerState === 'needs_answer' && owed,
     answersClosed: stage !== 'open',
   }
 }

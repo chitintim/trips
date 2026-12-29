@@ -20,16 +20,16 @@ const PHRASES: Record<string, (label: string | null) => string> = {
   question_deleted: (e) => `deleted the question ${e ? `"${e}"` : ''}`.trim(),
   option_added: (e) => `added the option ${e ? `"${e}"` : ''}`.trim(),
   option_suggested: (e) => `suggested ${e ? `"${e}"` : 'an option'}`,
-  expense_added: (e) => (e ? `added the expense "${e}"` : 'added an expense'),
+  expense_added: (e) => `added the expense ${e ? `"${e}"` : ''}`.trim(),
   settlement_confirmed: () => 'confirmed a payment',
-  settlement_marked_paid: () => 'recorded a payment as sent',
+  settlement_marked_paid: () => 'marked a payment as paid',
   settlement_duplicate_removed: () => 'removed a duplicate payment',
   settlement_recorded_on_behalf: () => "recorded a payment as settled on someone's behalf",
   settlement_confirmed_by_email: () => 'confirmed receipt of a payment by email',
   settlement_receipt_disputed: () => "says they haven't received a payment",
   settlement_receipt_requested: () => 'emailed a request to confirm a payment',
   settlement_re_asked: () => 'asked for a payment to be checked again',
-  settlement_retracted: () => 'took back a sent payment',
+  settlement_retracted: () => 'took back "marked as paid"',
   booking_added: (e) => `marked ${e ? `"${e}"` : 'an item'} as booked`,
   booking_updated: (e) => `updated the booking details${e ? ` for "${e}"` : ''}`,
   event_added: (e) => `added ${e ? `"${e}"` : 'something'} to the plan`,
@@ -45,8 +45,6 @@ const PHRASES: Record<string, (label: string | null) => string> = {
   milestone_materialized: (e) => `put ${e ? `"${e}"` : 'a date-based milestone'} on the plan`,
   receipt_table_share_changed: () => 'had a share of a receipt item change',
 }
-
-const REPLY_WORDS: Record<string, string> = { confirmed: 'going', interested: 'not sure', declined: 'not going', waitlist: 'waitlist' }
 
 const Schema = z.object({ since: z.enum(['last_visit', '7d', '30d']) })
 const MAX_ROWS = 60
@@ -103,12 +101,7 @@ export const getChangesTool: ToolModule = readTool({
         did = `${label ? `"${label}"` : 'A question'} was decided automatically when answers closed${winner ? `: ${winner}` : ''}`
         return { when: dateWords(r.created_at.slice(0, 10)), line: did }
       }
-      // An organiser wrote down somebody else's reply: only the person is read from metadata, and the status is one of four fixed words.
-      if (r.verb === 'rsvp_changed' && typeof meta?.for === 'string') {
-        const word = REPLY_WORDS[typeof r.entity?.label === 'string' ? r.entity.label : ''] ?? null
-        const name = personName(ctx, meta.for)
-        did = word === 'waitlist' ? `put ${name} down for the waitlist` : word ? `put ${name} down as ${word}` : `put down a reply for ${name}`
-      } else if (r.verb === 'participant_joined' && r.entity?.id && r.actor && r.entity.id !== r.actor) {
+      if (r.verb === 'participant_joined' && r.entity?.id && r.actor && r.entity.id !== r.actor) {
         did = `added ${personName(ctx, r.entity.id)} to the trip`
       } else {
         const phrase = PHRASES[r.verb]

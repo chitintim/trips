@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Button, Input, SegmentedControl, Skeleton, Banner, Card, Row } from '../../../components/ui'
+import { Modal, Button, Input, SegmentedControl, Spinner } from '../../../components/ui'
 import { useCreatePlace, useUpdatePlace } from '../../../lib/queries'
 import { parseGoogleMapsLink } from '../../../lib/places/parseGoogleMapsLink'
 import { searchPlace, type GeocodeResult } from '../../../lib/places/geocode'
 import type { Tables } from '../../../types/database.types'
-import { placeFromLink, placeFromName, placeFromSearch } from '../lib/placeRows'
 
 export interface PlacePickerProps {
   isOpen: boolean
@@ -113,127 +112,165 @@ export function PlacePicker({ isOpen, onClose, tripId, onPicked, title = 'Add a 
 
   async function handleUseLink() {
     if (!linkResult || linkResult.needsResolution) return
-    await createAndPick(placeFromLink(linkResult, linkValue))
+    await createAndPick({
+      name: linkResult.name || linkValue.trim(),
+      lat: linkResult.lat,
+      lng: linkResult.lng,
+      google_maps_link: linkValue.trim(),
+      google_place_url: linkValue.trim(),
+      address: null,
+      source: 'link_parse',
+    })
   }
 
   async function handlePickSearchResult(result: GeocodeResult) {
-    await createAndPick(placeFromSearch(result))
+    await createAndPick({
+      name: result.name,
+      lat: result.lat,
+      lng: result.lng,
+      address: result.address,
+      google_maps_link: null,
+      google_place_url: null,
+      source: 'manual',
+    })
   }
 
   async function handleManualSubmit() {
     const name = manualName.trim()
     if (!name) return
-    await createAndPick(placeFromName(name))
+    await createAndPick({
+      name,
+      lat: null,
+      lng: null,
+      address: null,
+      google_maps_link: null,
+      google_place_url: null,
+      source: 'manual',
+    })
   }
 
-  const linkMissing = !linkResult
-    ? { text: 'Paste a Google Maps link.', field: 'place-link' }
-    : linkResult.needsResolution
-      ? { text: 'Paste the full link from your browser.', field: 'place-link' }
-      : null
-
   return (
-    // one-primary: the three ways in are never on screen together
     <Modal isOpen={isOpen} onClose={onClose} title={title} size="md">
       <div className="space-y-4">
-        <SegmentedControl
-          fullWidth
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: 'link', label: 'Paste a link' },
-            { value: 'search', label: 'Search' },
-            { value: 'manual', label: 'Name only' },
-          ]}
-        />
+        <div className="border-b border-[var(--border-subtle)] pb-3">
+          <SegmentedControl
+            fullWidth
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'link', label: 'Paste a link' },
+              { value: 'search', label: 'Search by name' },
+              { value: 'manual', label: 'Name only' },
+            ]}
+          />
+        </div>
 
         {mode === 'link' && (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <Input
-              id="place-link"
               label="Google Maps link"
-              placeholder="https://maps.app.goo.gl/..."
+              placeholder="https://maps.google.com/... or https://maps.app.goo.gl/..."
               value={linkValue}
               onChange={(e) => setLinkValue(e.target.value)}
               autoFocus
             />
             {linkResult && linkValue.trim() && (
-              <Banner tone={linkResult.needsResolution ? 'warn' : linkResult.lat != null ? 'success' : 'neutral'} role="status">
+              <div
+                className={`rounded-[var(--radius-md)] border p-3 text-sm ${
+                  linkResult.needsResolution
+                    ? 'border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] text-[var(--text-warn-on-soft)]'
+                    : linkResult.lat != null
+                      ? 'border-[var(--border-success-soft)] bg-[var(--surface-success-soft)] text-[var(--text-success-on-soft)]'
+                      : 'border-[var(--border-default)] bg-[var(--surface-sunken)] text-[var(--text-secondary)]'
+                }`}
+              >
                 {linkResult.needsResolution ? (
                   <p>{linkResult.reason}</p>
                 ) : linkResult.lat != null ? (
                   <p>
-                    Found <strong>{linkResult.name || 'this place'}</strong> at {linkResult.lat.toFixed(5)}, {linkResult.lng!.toFixed(5)}
+                    Found <strong>{linkResult.name || 'this place'}</strong> at {linkResult.lat.toFixed(5)},{' '}
+                    {linkResult.lng!.toFixed(5)}
                   </p>
                 ) : linkResult.name ? (
                   <p>
-                    Found the name <strong>{linkResult.name}</strong> but no coordinates. We'll save it and you can pin it later, or search for it
-                    instead.
+                    Found the name <strong>{linkResult.name}</strong> but no coordinates — we'll save it and you can
+                    pin it later, or try "Search by name" instead.
                   </p>
                 ) : (
                   <p>{linkResult.reason}</p>
                 )}
-              </Banner>
+              </div>
             )}
-            <Button variant="primary" fullWidth missing={linkMissing} isLoading={submitting} onClick={handleUseLink}>
+            <Button
+              variant="primary"
+              fullWidth
+              disabled={!linkResult || linkResult.needsResolution || submitting}
+              isLoading={submitting}
+              onClick={handleUseLink}
+            >
               Use this place
             </Button>
           </div>
         )}
 
         {mode === 'search' && (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <Input
-              label="Place or business name"
+              label="Place or vendor name"
               placeholder="e.g. Tsukiji Outer Market"
               value={searchValue}
               onChange={(e) => setSearchValue(e.target.value)}
               autoFocus
             />
-            {searching && <Skeleton variant="list" lines={3} />}
+            {searching && (
+              <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+                <Spinner size="sm" /> Searching…
+              </div>
+            )}
             {!searching && searched && searchResults.length === 0 && (
-              <p className="text-body text-[var(--text-muted)]">No matches. Try another spelling, or use "Name only".</p>
+              <p className="text-sm text-[var(--text-muted)]">
+                No matches found. Try a different spelling, or use "Name only" below.
+              </p>
             )}
             {!searching && searchResults.length > 0 && (
-              <Card noPadding>
+              <ul className="space-y-1.5 max-h-64 overflow-y-auto">
                 {searchResults.map((result, i) => (
-                  <Row
-                    key={`${result.lat}-${result.lng}-${i}`}
-                    title={result.name}
-                    meta={result.address}
-                    disabled={submitting}
-                    onClick={() => handlePickSearchResult(result)}
-                  />
+                  <li key={`${result.lat}-${result.lng}-${i}`}>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handlePickSearchResult(result)}
+                      className="w-full text-left rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-sm hover:border-accent-400 hover:bg-accent-50 dark:hover:bg-accent-950 transition-colors disabled:opacity-50"
+                    >
+                      <div className="font-medium text-[var(--text-primary)]">{result.name}</div>
+                      {result.address && (
+                        <div className="text-xs text-[var(--text-muted)] truncate">{result.address}</div>
+                      )}
+                    </button>
+                  </li>
                 ))}
-              </Card>
+              </ul>
             )}
           </div>
         )}
 
         {mode === 'manual' && (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <Input
-              id="place-name"
               label="Place name"
               placeholder="e.g. Grandma's chalet"
               value={manualName}
               onChange={(e) => setManualName(e.target.value)}
-              helperText='No pin on the map. For a pin, use "Search".'
+              helperText='No map coordinates — it still attaches to this item, just without a pin. For a pin, try "Search by name" instead.'
               autoFocus
             />
-            <Button
-              variant="primary"
-              fullWidth
-              missing={manualName.trim() ? null : { text: 'Give the place a name.', field: 'place-name' }}
-              isLoading={submitting}
-              onClick={handleManualSubmit}
-            >
+            <Button variant="primary" fullWidth disabled={!manualName.trim() || submitting} isLoading={submitting} onClick={handleManualSubmit}>
               Save name-only place
             </Button>
           </div>
         )}
 
-        {error && <Banner tone="danger" role="alert">{error}</Banner>}
+        {error && <p className="text-sm text-[var(--text-danger)]">{error}</p>}
       </div>
     </Modal>
   )

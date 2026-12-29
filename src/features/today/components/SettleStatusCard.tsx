@@ -1,104 +1,78 @@
-import { useNavigate } from 'react-router-dom'
-import { Button, Card, Row, Section, Skeleton } from '../../../components/ui'
-import { useMoneyRead } from '../../../lib/queries/useHeld'
-import { PayButton } from '../../expenses/settle-up/pay/PayButton'
-import { payNowNote } from '../../expenses/lib/askWords'
-import { MoneyUnread } from '../../expenses/components/MoneyUnread'
-import { formatMoney } from '../../../lib/money/format'
-import { DEEP_LINKS } from '../../../lib/todos/copy'
-import type { MoneyPosition } from '../lib/useMoneyPosition'
-import { usePayees } from '../lib/usePayees'
+import { useMemo } from 'react'
+import { useAuth } from '../../../hooks/useAuth'
+import { useParticipants } from '../../../lib/queries/useTrip'
+import { useExpenses } from '../../../lib/queries/useExpenses'
+import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
+import { useMoneyInputsSettled } from '../../expenses/money-space/useMoneyInputsSettled'
+import { buildMoneyPositionView } from '../../expenses/money-space/moneyPositionView'
+import { deviceZone, formatInstantDay } from '../../../lib/time'
+import { personName } from '../../people/lib/personName'
 import type { Trip } from '../../../types'
-import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 
 export interface SettleStatusCardProps {
   trip: Trip
-  /** From useMoneyPosition. */
-  position: MoneyPosition | null
   onNavigate: (spaceId: string) => void
 }
 
-const frozen = (trip: Trip) => trip.settlement_snapshot != null
+/**
+ * Running-balance chip: the user's net position using the SAME balance math as
+ * the Money tabs. Used while the trip is on and, so a finished trip still shows
+ * where you stand (UX-12), in the Finished stage as well. Says since when the
+ * balances have been frozen.
+ */
+export function SettleStatusCard({ trip, onNavigate }: SettleStatusCardProps) {
+  const { user } = useAuth()
+  const { data: participants = [] } = useParticipants(trip.id)
+  const { data: expensesData } = useExpenses(trip.id)
+  const { data: settlements = [] } = useSettlements(trip.id)
+  // Folded cross-trip carryovers move real money on this trip -- computing
+  // without them would show a phantom (even sign-flipped) balance here once
+  // a carryover-inclusive settlement is paid, disagreeing with Money/Settle
+  // Up. Same balance math, same inputs, everywhere.
+  const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
+  const inputsSettled = useMoneyInputsSettled(trip.id)
 
-/** The amount is always in the title, and what is owed names who it goes to: "You owe £1,205.45 to Olivia". Any other position keeps Money's words. */
-function title({ view, kind, amount, currency }: MoneyPosition, payees: string[]): string {
-  if (view.square) return 'All square'
-  if (view.held) return view.headline
-  const figure = formatMoney(amount, currency, { mode: 'exact' })
-  if (kind === 'owe') return `You owe ${figure}${payees.length === 1 ? ` to ${payees[0]}` : payees.length > 1 ? ` to ${payees.length} people` : ''}`
-  if (kind === 'owed') return `You're owed ${figure}`
-  return view.headline
-}
+  // The SAME headline the Money header prints (explainMoneyPosition + buildMoneyPositionView), so money
+  // already marked paid is never called "You owe", and a frozen trip with stale suggested rows is
+  // never called square.
+  const view = useMemo(() => {
+    if (!user || participants.length === 0) return null
+    const names: Record<string, string> = {}
+    for (const p of participants) names[p.user_id] = personName(p.user, { fallback: 'someone' })
+    return buildMoneyPositionView(
+      explainMoneyPosition({
+        expenses: expensesData?.expenses ?? [],
+        settlements,
+        participantUserIds: participants.map((p) => p.user_id),
+        currentUserId: user.id,
+        baseCurrency: trip.base_currency,
+        carryovers,
+        frozen: trip.settlement_snapshot != null,
+        inputsSettled,
+        names,
+      })
+    )
+  }, [user, participants, expensesData, settlements, trip.base_currency, trip.settlement_snapshot, carryovers, inputsSettled])
 
-/** Under the title: the why line, what there is to check, and that the figures are final. */
-const underTitle = (trip: Trip, position: MoneyPosition): string[] =>
-  [position.why, position.view.check, position.view.unlisted, position.view.held?.ask, position.hold, position.toConfirm && !position.view.check && 'Check it in Money.', frozen(trip) && 'Balances are frozen.'].filter(Boolean) as string[]
+  if (!view) return null
+  if (view.square && (expensesData?.expenses ?? []).length === 0) return null
 
-const usePaidTo = (trip: Trip, position: MoneyPosition | null) => usePayees(trip, position?.kind === 'owe' && !position.view.square ? position.amount : null)
+  const statusLine = view.square ? "You're all square 🎉" : view.headline
 
-const waitingCard = (
-  <Card>
-    <Skeleton variant="text" lines={2} />
-  </Card>
-)
-
-/** During the trip: one row under "Money". */
-export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCardProps) {
-  const payees = usePaidTo(trip, position)
-  const read = useMoneyRead(trip.id)
-  if (!read.known) {
-    return <Section title="Money">{read.pending ? waitingCard : <Card><MoneyUnread carriedFailed={read.carriedFailed} onRetry={read.retry} /></Card>}</Section>
-  }
-  if (!position || (position.view.square && !position.hasExpenses)) return null
-  // Each sentence is a line of its own: run together they make one long paragraph of small text.
-  const lines = underTitle(trip, position)
-  const meta = lines.length === 0 ? undefined : lines.map((line, i) => <span key={line} className={`block ${line.length >= 120 ? 'text-body' : ''}`}>{i > 0 ? ' ' : ''}{line}</span>)
   return (
-    <Section title="Money">
-      <Card noPadding>
-        <Row title={title(position, payees)} meta={meta} onClick={() => onNavigate('money')} />
-      </Card>
-    </Section>
-  )
-}
-
-/** A finished trip: what you owe or are owed, said once, at the top. Money you owe is in normal ink. */
-export function SettleStatusCard({ trip, position, onNavigate, filled, waiting = false, nothingLeft = false, willEmail = false }: SettleStatusCardProps & { filled: boolean; waiting?: boolean; nothingLeft?: boolean; willEmail?: boolean }) {
-  const navigate = useNavigate()
-  const payees = usePaidTo(trip, position)
-  const read = useMoneyRead(trip.id)
-  if (!read.known) return read.pending ? waitingCard : <Card><MoneyUnread carriedFailed={read.carriedFailed} onRetry={read.retry} /></Card>
-  if (!position) return null
-  // The way to pay is offered only on the gate's "yes": not while they are held or on hold.
-  const permit = position.kind === 'owe' && !position.view.square && position.gate.kind === 'pay' ? position.gate : null
-  const notes = [
-    position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`,
-    ...underTitle(trip, position),
-    permit && waiting && !position.view.check && payNowNote(permit),
-  ].filter(Boolean) as string[]
-  return (
-    <Card data-testid="settle-status-card">
-      <div className="space-y-3">
-        <div className="space-y-1">
-          <p className="break-words text-heading tabular-nums text-[var(--text-primary)]">{title(position, payees)}</p>
-          {notes.map((n) => (
-            <p key={n} className={`${n.length >= 120 ? 'text-body' : 'text-meta'} text-[var(--text-muted)]`}>
-              {n}
-            </p>
-          ))}
-        </div>
-        {permit ? (
-          <PayButton permit={permit} write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => navigate({ search: DEEP_LINKS.settle() }, { replace: true })}>
-            Settle up
-          </PayButton>
-        ) : (
-          !position.view.square && (
-            <Button fullWidth variant="secondary" onClick={() => onNavigate('money')}>
-              Open Money
-            </Button>
-          )
+    <button
+      onClick={() => onNavigate('money')}
+      className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-4 py-2.5 flex items-center justify-between gap-3 hover:border-[var(--border-default)] transition-colors"
+    >
+      <span className="text-sm text-[var(--text-primary)]">
+        💸 <span className="font-medium">{statusLine}</span>
+        {view.settleHint && <span className="block text-xs text-[var(--text-muted)]">{view.settleHint}</span>}
+        {trip.settlement_snapshot != null && trip.settlement_snapshot_at && (
+          <span className="block text-xs text-[var(--text-muted)]">Balances frozen since {formatInstantDay(trip.settlement_snapshot_at, deviceZone())}</span>
         )}
-      </div>
-    </Card>
+      </span>
+      <span className="text-sm text-[var(--text-muted)]">Money →</span>
+    </button>
   )
 }

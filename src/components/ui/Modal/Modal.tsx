@@ -1,11 +1,8 @@
-import { HTMLAttributes, ReactNode, forwardRef, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react'
+import { HTMLAttributes, ReactNode, forwardRef, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isTopModal, registerModal } from './modalStack'
 import { ClearSheetKey } from './SheetKeyScope'
-import { SheetFooterContext } from './sheetFooterContext'
-import { Icon } from '../Icon'
 import { useSheetKey } from './sheetKeyContext'
-import { useElementHeight, useWindowHeight } from '../../../lib/useElementHeight'
 import { OfflineBanner } from '../../layout/OfflineBanner'
 
 // ============================================================================
@@ -66,9 +63,6 @@ export interface ModalProps extends HTMLAttributes<HTMLDivElement> {
    * Action row pinned under the scrolling content (always visible, above the phone's keyboard and home bar).
    */
   footer?: ReactNode
-
-  /** Only for the stand-in drawn while a sheet's code is fetched (see modalStack.ts). */
-  placeholder?: boolean
 }
 
 // ============================================================================
@@ -76,22 +70,6 @@ export interface ModalProps extends HTMLAttributes<HTMLDivElement> {
 // ============================================================================
 
 // Desktop (md:) max-width per size. Mobile is always full-width (bottom sheet).
-/**
- * The room a message needs under the top sheet's title (index.css places the toasts at --sheet-head-bottom). Read from layout, not from the
- * picture, so the sheet's slide in does not count.
- */
-function placeToasts() {
-  const root = Array.from(document.querySelectorAll<HTMLElement>('[data-modal-root]')).pop()
-  const panel = root?.querySelector<HTMLElement>('[data-sheet-panel]')
-  const banner = panel?.querySelector<HTMLElement>('[data-sheet-banner]')
-  if (!root || !panel || !banner) {
-    document.documentElement.style.removeProperty('--sheet-head-bottom')
-    return
-  }
-  // Not less the overlay's own scroll: while a sheet slides in the overlay can scroll for a moment, and the toast would be put off the screen.
-  document.documentElement.style.setProperty('--sheet-head-bottom', `${panel.offsetTop + banner.offsetTop + banner.offsetHeight}px`)
-}
-
 const sizeMaxWidthClass = {
   sm: 'md:max-w-md',
   md: 'md:max-w-lg',
@@ -111,8 +89,7 @@ function ancestorChain(el: HTMLElement | null): HTMLElement[] {
 }
 
 function restoreFocus(chain: HTMLElement[]) {
-  // A message that has gone, or is about to, is no place to return to.
-  const target = chain.find((el) => el.isConnected && !el.hasAttribute('inert') && !el.closest('[inert], .toast-stack'))
+  const target = chain.find((el) => el.isConnected && !el.hasAttribute('inert') && !el.closest('[inert]'))
   if (target && target !== document.documentElement) {
     // A container that is not normally focusable still takes focus programmatically.
     if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
@@ -170,7 +147,6 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       closeOnEscape = true,
       historyKey,
       footer,
-      placeholder,
       children,
       className = '',
       ...props
@@ -199,11 +175,10 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       return registerModal({
         id: uid,
         historyKey: key,
-        placeholder,
         requestClose: () => onCloseRef.current(),
         getRoot: () => rootRef.current,
       })
-    }, [isOpen, uid, key, placeholder])
+    }, [isOpen, uid, key])
 
     // Escape and Tab belong to the top sheet only.
     useEffect(() => {
@@ -217,29 +192,25 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
           return
         }
         if (e.key !== 'Tab' || !modalRef.current) return
-        const inSheet = Array.from(modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-          // What cannot be seen cannot take the focus: counted, it would let Tab walk out of the sheet.
-          (el) => el.tabIndex >= 0 && !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true' && (el.checkVisibility?.() ?? true)
+        const focusable = Array.from(modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+          (el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true'
         )
-        // A message's "Undo" sits outside the sheet and is still part of the round: otherwise a keyboard could never reach it.
-        const actions = Array.from(document.querySelectorAll<HTMLElement>('.toast-stack [data-toast-action]')).filter((el) => !el.closest('[inert]'))
-        const round = [...inSheet, ...actions]
-        if (round.length === 0) {
+        if (focusable.length === 0) {
           e.preventDefault()
           modalRef.current.focus()
           return
         }
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
         const active = document.activeElement
-        const at = round.indexOf(active as HTMLElement)
-        const step = e.shiftKey ? -1 : 1
-        // Inside the sheet the browser does the walking; only its ends, and the messages, are ours. An end is where nothing in the sheet lies beyond.
-        const beyond = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING
-        const inside = !!active && modalRef.current.contains(active)
-        if (inside && active !== modalRef.current && inSheet.some((el) => el !== active && active!.compareDocumentPosition(el) & beyond)) return
-        if (inside && active === modalRef.current && !e.shiftKey) return
-        e.preventDefault()
-        const next = at < 0 ? (e.shiftKey ? round.length - 1 : 0) : (at + step + round.length) % round.length
-        round[next].focus()
+        const outside = !modalRef.current.contains(active)
+        if (e.shiftKey && (active === first || active === modalRef.current || outside)) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && (active === last || outside)) {
+          e.preventDefault()
+          first.focus()
+        }
       }
       document.addEventListener('keydown', onKeyDown)
       return () => document.removeEventListener('keydown', onKeyDown)
@@ -258,81 +229,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       return () => restoreFocus(chain)
     }, [isOpen])
 
-    // Another step with another title: where the control that led there went with the old step, the focus is on the new title, which says it.
-    const shownTitle = useRef(title)
-    useEffect(() => {
-      if (shownTitle.current === title) return
-      shownTitle.current = title
-      const panel = modalRef.current
-      if (!isOpen || !panel || !isTopModal(uid)) return
-      const active = document.activeElement
-      if (active && active !== panel && panel.contains(active) && !active.matches('[data-sheet-body]')) return
-      titleRef.current?.focus({ preventScroll: true })
-    }, [title, isOpen, uid])
-
     const keyboardInset = useKeyboardInset(isOpen)
-
-    // A SheetForm inside draws its button in the footer; the footer's line and padding appear while something is in it.
-    const [footerNode, setFooterNode] = useState<HTMLDivElement | null>(null)
-    const [claims, setClaims] = useState(0)
-    const claim = useCallback(() => {
-      setClaims((n) => n + 1)
-      return () => setClaims((n) => n - 1)
-    }, [])
-    const sheetFooter = useMemo(() => ({ node: footerNode, claim }), [footerNode, claim])
-    const hasFooter = !!footer || claims > 0
-
-    // Large text (review 142, 4.1): the title, the banner and the foot are pinned only while, added up, they take at most half the window. With
-    // the text enlarged, what scrolls between them must keep half the window too, and the panel is at most 92% of it: they may take 42% (the
-    // handle's 16px counted). Past that the whole sheet scrolls, title first, buttons last.
-    const [headRef, headHeight] = useElementHeight()
-    const [bannerRef, bannerHeight] = useElementHeight()
-    const [footRef, footHeight] = useElementHeight()
-    const [panelRef, panelHeight] = useElementHeight()
-    const windowHeight = useWindowHeight()
-    // Read after the drawing, never during it: asking for a style in the middle of a change of content makes WebKit lay the half-changed sheet
-    // out and lose its scroll place. A change of text size changes the heights above, so they are what it is read again for.
-    const [enlarged, setEnlarged] = useState(false)
-    useEffect(() => {
-      if (isOpen) setEnlarged(parseFloat(getComputedStyle(document.documentElement).fontSize) >= 20)
-    }, [isOpen, headHeight, footHeight, windowHeight])
-    const unpinned = headHeight + bannerHeight + footHeight + (enlarged ? 16 : 0) > windowHeight * (enlarged ? 0.42 : 0.5)
-
-    // One function for the life of the sheet: a new one on every drawing would report the panel gone and back each time.
-    const setPanel = useCallback(
-      (node: HTMLDivElement | null) => {
-        modalRef.current = node
-        panelRef(node)
-        if (typeof forwardedRef === 'function') forwardedRef(node)
-        else if (forwardedRef) (forwardedRef as React.MutableRefObject<HTMLDivElement | null>).current = node
-      },
-      [forwardedRef, panelRef]
-    )
-
-    useLayoutEffect(() => {
-      if (!isOpen) return
-      placeToasts()
-      return () => queueMicrotask(placeToasts)
-    }, [isOpen, headHeight, bannerHeight, panelHeight, windowHeight, unpinned])
-
-    // Every sheet opens at its top, also when it changes to another step; and once scrolled, a line marks the edge under the title.
-    const [body, setBody] = useState<HTMLDivElement | null>(null)
-    const [scrolled, setScrolled] = useState(false)
-    useLayoutEffect(() => {
-      if (!body) return
-      const top = () => {
-        body.scrollTop = 0
-        setScrolled(false)
-      }
-      top()
-      if (typeof MutationObserver === 'undefined') return
-      // Another step: what the sheet holds is taken out and something else put in its place.
-      const observer = new MutationObserver((changes) => {
-        if (changes.some((c) => c.addedNodes.length > 0) && changes.some((c) => c.removedNodes.length > 0)) top()
-      })
-      observer.observe(body, { childList: true })
-      return () => observer.disconnect()
-    }, [body, title])
 
     // Swipe down on the handle to close (80 px or more). The Close button stays for anyone who cannot drag.
     const dragStart = useRef<number | null>(null)
@@ -365,8 +262,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       <div
         ref={rootRef}
         data-modal-root=""
-        data-unpinned={unpinned ? '' : undefined}
-        className="fixed inset-x-0 top-0 z-modal overflow-y-auto bg-[var(--surface-overlay)] animate-[fable-fade-in_0.15s_ease-out]"
+        className="fixed inset-x-0 top-0 z-modal overflow-y-auto bg-[var(--surface-overlay)] backdrop-blur-[2px] animate-[fable-fade-in_0.15s_ease-out]"
         style={{ bottom: keyboardInset }}
         onClick={handleBackdropClick}
         role="dialog"
@@ -377,25 +273,27 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
         {/* Desktop (md:): centered dialog */}
         <div className="flex min-h-full items-end justify-center md:items-center md:p-4">
           <div
-            ref={setPanel}
+            ref={(node) => {
+              modalRef.current = node
+              if (typeof forwardedRef === 'function') {
+                forwardedRef(node)
+              } else if (forwardedRef) {
+                (forwardedRef as React.MutableRefObject<HTMLDivElement | null>).current = node
+              }
+            }}
             className={`
-              relative w-full bg-[var(--surface-sheet)] text-[var(--text-primary)] [--surface-raised:var(--surface-sheet)]
-              rounded-t-sheet md:rounded-sheet
-              shadow-float
+              relative w-full bg-[var(--surface-raised)] text-[var(--text-primary)]
+              rounded-t-[var(--radius-xl)] md:rounded-[var(--radius-lg)]
+              shadow-xl
               max-h-[92dvh] md:max-h-[90dvh]
               flex flex-col
-              ${unpinned ? 'overflow-y-auto scroll-pt-4' : ''}
+              ${footer ? '' : 'pb-safe'}
               ${sizeMaxWidthClass[size]}
-              animate-[fable-sheet-up_var(--duration-base)_var(--ease-spring)] md:animate-[fable-scale-in_var(--duration-base)_var(--ease-spring)]
+              animate-[fable-sheet-up_var(--duration-base)_var(--ease-spring)] md:animate-[fable-scale-in_var(--duration-fast)_var(--ease-spring)]
               ${className}
             `.trim().replace(/\s+/g, ' ')}
             tabIndex={-1}
-            data-sheet-panel=""
-            style={{
-              ...(dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : {}),
-              // Large text: the room for a message is taken off the sheet's height, above it.
-              ...(unpinned ? { maxHeight: 'calc(92dvh - var(--toast-room, 0px))' } : {}),
-            }}
+            style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
             {...props}
           >
             <div
@@ -409,13 +307,18 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               }}
               aria-hidden="true"
             >
-              <div className="mx-auto h-1 w-[40px] rounded-full bg-[var(--border-default)]" />
+              <div className="mx-auto h-1.5 w-10 rounded-full bg-[var(--border-default)]" />
             </div>
 
             {(title || showCloseButton) && (
-              <div ref={headRef} data-sheet-header="" className="flex shrink-0 items-center gap-2 pt-2 pb-2 pl-[20px] pr-2">
+              <div className="flex items-center justify-between px-5 sm:px-6 py-2 border-b border-[var(--border-subtle)] shrink-0">
                 {title && (
-                  <h2 id={titleId} ref={titleRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-heading text-[var(--text-primary)] outline-none">
+                  <h2
+                    id={titleId}
+                    ref={titleRef}
+                    tabIndex={-1}
+                    className="text-lg font-semibold text-[var(--text-primary)] outline-none"
+                  >
                     {title}
                   </h2>
                 )}
@@ -425,47 +328,43 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
                     type="button"
                     onClick={onClose}
                     disabled={closeDisabled}
-                    className="ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)]"
+                    className="disabled:opacity-40 disabled:cursor-not-allowed ml-auto -mr-2 inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors"
                     aria-label="Close"
                   >
-                    <Icon name="close" />
+                    <svg
+                      className="w-5 h-5"
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={2}
+                      stroke="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M6 18L18 6M6 6l12 12"
+                      />
+                    </svg>
                   </button>
                 )}
               </div>
             )}
 
             {/* The page's banner is behind the sheet and inert, so the sheet says it too: offline, sign-in ended ("Sign in again"), still trying. */}
-            <div
-              ref={bannerRef}
-              data-sheet-banner=""
-              className={`relative shrink-0 ${scrolled && !unpinned ? 'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-px after:bg-[var(--border-subtle)]' : ''}`}
-              data-scrolled={scrolled && !unpinned ? '' : undefined}
-            >
-              <OfflineBanner keepRegion inSheet />
-            </div>
-            {/* Where a message lies while the sheet is open: nothing to tap is ever under it. */}
-            {!unpinned && <div data-toast-room="" aria-hidden="true" className="h-[var(--toast-room,0px)] shrink-0" />}
-
-            <div
-              ref={setBody}
-              data-sheet-body=""
-              onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
-              className={`${unpinned ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto'} scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>
-              <SheetFooterContext.Provider value={sheetFooter}>
-                <ClearSheetKey>{children}</ClearSheetKey>
-              </SheetFooterContext.Provider>
+            <div className="shrink-0">
+              <OfflineBanner />
             </div>
 
-            {/* Pinned under the scrolling body: what was passed as `footer`, then a SheetForm's button. */}
-            <div
-              ref={footRef}
-              data-sheet-footer=""
-              hidden={!hasFooter}
-              className={hasFooter ? 'shrink-0 space-y-3 border-t border-[var(--border-subtle)] px-[20px] pt-3 pb-[max(env(safe-area-inset-bottom),16px)]' : undefined}
-            >
-              {footer}
-              <div ref={setFooterNode} className="empty:hidden" />
+            <div className="px-5 sm:px-6 py-5 sm:py-6 overflow-y-auto flex-1 min-h-0 scroll-pt-4">
+              <ClearSheetKey>{children}</ClearSheetKey>
             </div>
+
+            {footer && (
+              <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] px-5 sm:px-6 py-3 pb-safe">
+                {footer}
+              </div>
+            )}
           </div>
         </div>
       </div>

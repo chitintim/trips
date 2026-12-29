@@ -1,32 +1,28 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Banner, Button, Card, Row, Skeleton, TickCircle } from '../../components/ui'
+import { Button, Card, Skeleton } from '../../components/ui'
 import { formatMoney } from '../../lib/money/format'
 import { applyNoReferrer, safeSessionStorage } from '../payments/paymentTokenStore'
 import { COPY, screenOf, shareLabel, type PageState, type ReceiptView } from './receiptClaimState'
 import { captureToken, cleanReceiptPath, forgetHint } from './receiptTokenStore'
-import { formatDeadlineDay, replyByLine } from './receiptFormat'
-import { SharingRule } from './SharingRule'
-import { OfflineBanner } from '../../components/layout/OfflineBanner'
-import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { formatDeadlineDay, LEFTOVER_RULE, replyByLine } from './receiptFormat'
 import { useReceiptClaim } from './useReceiptClaim'
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="min-h-screen bg-[var(--surface-page)]">
-      <div className="mx-auto max-w-md space-y-4 px-4 py-6">{children}</div>
+    <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
+      <Card className="max-w-md w-full">
+        <Card.Content className="py-8 space-y-4">{children}</Card.Content>
+      </Card>
     </main>
   )
 }
 
-const LINK_CLASS = 'inline-flex min-h-11 items-center text-body font-semibold text-[var(--text-action)] underline'
+const LINK_CLASS = 'inline-block text-sm font-medium text-accent-700 dark:text-accent-400 underline'
 
 function OpenApp({ receipt }: { receipt: ReceiptView | null }) {
   return receipt ? (
-    <Link
-      to={`/${receipt.tripId}?open=claim:${receipt.expenseId}`} // copy-ok: a route, not words
-      className={LINK_CLASS}
-    >
+    <Link to={`/${receipt.tripId}?open=claim:${receipt.expenseId}`} className={LINK_CLASS}>
       {COPY.openApp}
     </Link>
   ) : (
@@ -58,16 +54,9 @@ export function ReceiptClaimPage() {
   }, [fromUrl])
   useEffect(() => applyNoReferrer(document), [])
   const { state, ...actions } = useReceiptClaim(token, hint, () => forgetHint(safeSessionStorage()))
-  useDocumentTitle(state.kind === 'ready' ? `${state.receipt.title} – ${state.receipt.tripName}` : null)
-  return (
-    <>
-      <OfflineBanner />
-      <ReceiptClaimView state={state} api={actions} />
-    </>
-  )
+  return <ReceiptClaimView state={state} api={actions} />
 }
 
-// one-primary: "That's everything" and "I wasn't there" (pre-selected) are two different states of the page
 /** The page for a given state (pure of I/O, so it can be rendered in tests). */
 export function ReceiptClaimView({ state, api }: { state: PageState; api: ReceiptActions }) {
   if (state.kind === 'loading') {
@@ -76,7 +65,8 @@ export function ReceiptClaimView({ state, api }: { state: PageState; api: Receip
         <p className="sr-only" role="status">
           {COPY.loading}
         </p>
-        <Skeleton variant="list" lines={4} />
+        <Skeleton variant="text" lines={3} />
+        <Skeleton variant="card" height={44} />
       </Shell>
     )
   }
@@ -85,7 +75,7 @@ export function ReceiptClaimView({ state, api }: { state: PageState; api: Receip
     const text = state.kind === 'unavailable' ? COPY.unavailable : state.reason === 'no_token' ? COPY.noToken : COPY[state.reason]
     return (
       <Shell>
-        <h1 className="text-heading text-[var(--text-primary)]" role="status">
+        <h1 className="text-lg font-semibold text-[var(--text-primary)]" role="status">
           {text}
         </h1>
         <OpenApp receipt={null} />
@@ -96,7 +86,7 @@ export function ReceiptClaimView({ state, api }: { state: PageState; api: Receip
   if (state.kind === 'rate_limited' || state.kind === 'error') {
     return (
       <Shell>
-        <h1 className="text-heading text-[var(--text-primary)]" role="alert">
+        <h1 className="text-lg font-semibold text-[var(--text-primary)]" role="alert">
           {state.kind === 'rate_limited' ? COPY.rateLimited : COPY.error}
         </h1>
         {state.kind === 'error' && (
@@ -122,101 +112,128 @@ export function ReceiptClaimView({ state, api }: { state: PageState; api: Receip
   return (
     <Shell>
       <div className="space-y-1">
-        <p className="text-meta font-semibold text-[var(--text-secondary)]">{COPY.forLine(r.meFirstName)}</p>
-        <p className="break-words text-meta text-[var(--text-muted)]">{r.tripName}</p>
-        <h1 className="break-words text-heading text-[var(--text-primary)]">{COPY.headline(r.payerFirstName, r.title)}</h1>
+        <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">{COPY.forLine(r.meFirstName)}</p>
+        <p className="text-xs text-[var(--text-muted)]">{r.tripName}</p>
+        <h1 className="text-lg font-semibold text-[var(--text-primary)]">{COPY.headline(r.payerFirstName, r.title)}</h1>
       </div>
 
-      {notice && <Banner role="alert">{notice}</Banner>}
+      {notice && (
+        <p className="text-sm text-[var(--text-primary)] rounded-[var(--radius-sm)] bg-[var(--surface-sunken)] px-3 py-2" role="alert">
+          {notice}
+        </p>
+      )}
 
-      {screen === 'archived' && <Banner tone="warn" role="status">{COPY.archivedLine(share)}</Banner>}
-      {screen === 'frozen' && <Banner role="status">{COPY.frozenLine(share)}</Banner>}
+      {screen === 'frozen' && (
+        <p className="text-sm text-[var(--text-primary)]" role="status">
+          {COPY.frozenLine(share)}
+        </p>
+      )}
       {screen === 'closed' && (
-        <Banner role="status" title={COPY.closedLine(share)}>
-          {r.closedAt && <p>{COPY.closedOn(formatDeadlineDay(r.closedAt))}</p>}
-          {r.myLeftoverTotal > 0 && <p>{COPY.leftoverNote(money(r.myLeftoverTotal))}</p>}
-        </Banner>
+        <div className="space-y-1" role="status">
+          <p className="text-sm font-medium text-[var(--text-primary)]">{COPY.closedLine(share)}</p>
+          {r.closedAt && <p className="text-sm text-[var(--text-secondary)]">{COPY.closedOn(formatDeadlineDay(r.closedAt))}</p>}
+          {r.myLeftoverTotal > 0 && <p className="text-sm text-[var(--text-secondary)]">{COPY.leftoverNote(money(r.myLeftoverTotal))}</p>}
+        </div>
       )}
       {screen === 'read_only' && (
-        <Banner role="status">
+        <p className="text-sm text-[var(--text-primary)]" role="status">
           {COPY.readOnly} {COPY.total}: {share}
-        </Banner>
+        </p>
       )}
-      {screen === 'not_there' && <Banner role="status">{COPY.notThereThanks(r.payerFirstName)}</Banner>}
+      {screen === 'not_there' && (
+        <p className="text-sm font-medium text-[var(--text-primary)]" role="status">
+          {COPY.notThereThanks(r.payerFirstName)}
+        </p>
+      )}
       {screen === 'done' && (
-        <Banner tone="success" role="status">
+        <p className="text-base font-medium text-[var(--text-primary)]" role="status">
           {COPY.doneThanks(share)}
-        </Banner>
+        </p>
       )}
 
       {editable && r.deadline && (
-        screen === 'open' && canSayDone ? (
-          <SharingRule deadline={r.deadline} tripZone={r.tripZone} />
-        ) : (
-          <p className="text-body font-semibold text-[var(--text-primary)]">{replyByLine(r.deadline, undefined, r.tripZone)}</p>
-        )
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-[var(--text-primary)]">{replyByLine(r.deadline)}</p>
+          {screen === 'open' && <p className="text-xs text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
+        </div>
       )}
 
       {showItems && (
-        <section className="space-y-4" aria-label="Your items">
+        <section className="space-y-2" aria-label="Your items">
           {r.myItems.length > 0 ? (
-            <div className="space-y-2">
-              <p className="text-body text-[var(--text-secondary)]">{editable && !r.meIsPayer ? COPY.putDown(r.payerFirstName) : COPY.ownItems}</p>
-              <Card noPadding>
+            <>
+              <p className="text-sm text-[var(--text-secondary)]">{editable && !r.meIsPayer ? COPY.putDown(r.payerFirstName) : COPY.ownItems}</p>
+              <ul className="space-y-1">
                 {r.myItems.map((it) => (
-                  <Row
-                    key={it.lineItemId}
-                    title={it.name}
-                    meta={shareLabel(it) || undefined}
-                    trailing={money(it.myAmount)}
-                    action={
-                      editable && it.canToggle ? (
-                        <Button variant="quiet" size="sm" disabled={busy} onClick={() => api.toggle(it.lineItemId, false)} aria-label={`${COPY.notYours}: ${it.name}`}>
+                  <li key={it.lineItemId} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="min-w-0 break-words text-[var(--text-primary)]">
+                      {it.name}
+                      {shareLabel(it) && <span className="ml-1 text-xs font-medium text-accent-700 dark:text-accent-400">{shareLabel(it)}</span>}
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span className="tabular-nums text-[var(--text-primary)]">{money(it.myAmount)}</span>
+                      {editable && it.canToggle && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => api.toggle(it.lineItemId, false)}
+                          className="min-h-11 px-2 text-sm font-medium text-accent-700 dark:text-accent-400 disabled:opacity-50"
+                          aria-label={`${COPY.notYours}: ${it.name}`}
+                        >
                           {COPY.notYours}
-                        </Button>
-                      ) : undefined
-                    }
-                  />
+                        </button>
+                      )}
+                    </span>
+                  </li>
                 ))}
-                <p className="flex items-baseline justify-between gap-3 border-t border-[var(--border-subtle)] px-4 py-3 text-body font-semibold text-[var(--text-primary)]">
-                  <span>{COPY.total}</span>
-                  <span className="tabular-nums">{share}</span>
-                </p>
-              </Card>
-            </div>
+              </ul>
+              <p className="flex items-baseline justify-between text-sm font-semibold text-[var(--text-primary)] border-t border-[var(--border-subtle)] pt-2">
+                <span>{COPY.total}</span>
+                <span className="tabular-nums">{share}</span>
+              </p>
+            </>
           ) : (
-            screen === 'open' && <p className="text-body text-[var(--text-secondary)]">{COPY.nothingYet}</p>
+            screen === 'open' && <p className="text-sm text-[var(--text-secondary)]">{COPY.nothingYet}</p>
           )}
 
           {editable && r.availableItems.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-body text-[var(--text-secondary)]">{COPY.tickPrompt}</p>
-              <Card noPadding>
+            <div className="space-y-1 pt-2">
+              <p className="text-sm text-[var(--text-secondary)]">{COPY.tickPrompt}</p>
+              <ul className="space-y-1">
                 {r.availableItems.map((it) => (
-                  <Row
-                    key={it.lineItemId}
-                    control={<TickCircle checked={false} disabled={busy} label={it.name} onChange={() => api.toggle(it.lineItemId, true)} />}
-                    title={it.name}
-                    meta={it.others.length > 0 ? `with ${it.others.join(', ')}` : undefined}
-                    trailing={money(it.total)}
-                  />
+                  <li key={it.lineItemId}>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={false}
+                      disabled={busy}
+                      onClick={() => api.toggle(it.lineItemId, true)}
+                      className="w-full min-h-11 flex items-center justify-between gap-2 text-left text-sm rounded-[var(--radius-sm)] border border-[var(--border-default)] px-3 py-1.5 disabled:opacity-50"
+                    >
+                      <span className="min-w-0 break-words text-[var(--text-primary)]">
+                        {it.name}
+                        {it.others.length > 0 && <span className="block text-xs text-[var(--text-muted)]">with {it.others.join(', ')}</span>}
+                      </span>
+                      <span className="tabular-nums shrink-0 text-[var(--text-primary)]">{money(it.total)}</span>
+                    </button>
+                  </li>
                 ))}
-              </Card>
+              </ul>
             </div>
           )}
         </section>
       )}
 
       {screen === 'open' && (
-        <div className="space-y-2">
+        <div className="space-y-2 pt-2">
           {state.hint === 'not_there' && canSayNotThere ? (
             <>
               <Button fullWidth size="lg" onClick={api.notThere} disabled={busy} isLoading={posting === 'not_there'}>
                 {COPY.notThere}
               </Button>
-              <Button variant="quiet" fullWidth onClick={api.changeHint} disabled={busy}>
+              <button type="button" onClick={api.changeHint} disabled={busy} className="text-sm text-[var(--text-muted)] underline disabled:opacity-50">
                 {COPY.notNow}
-              </Button>
+              </button>
             </>
           ) : (
             <>
@@ -236,9 +253,11 @@ export function ReceiptClaimView({ state, api }: { state: PageState; api: Receip
       )}
 
       {(screen === 'done' || screen === 'not_there') && !r.meIsPayer && (
-        <Button variant="secondary" onClick={api.undo} disabled={busy} isLoading={posting === 'undo_done'}>
-          {COPY.undo}
-        </Button>
+        <div className="pt-1">
+          <Button variant="secondary" onClick={api.undo} disabled={busy} isLoading={posting === 'undo_done'}>
+            {COPY.undo}
+          </Button>
+        </div>
       )}
 
       <OpenApp receipt={r} />

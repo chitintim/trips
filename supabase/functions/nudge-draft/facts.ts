@@ -13,9 +13,6 @@
 // Without an id nothing specific is claimed: the message stays general, as before.
 
 import { ValidationError } from '../_shared/errors.ts'
-import { isPrivateTitle } from '../_shared/share/privateTitle.ts'
-import { fetchSnapshotData, snapshotGate } from '../_shared/todos/snapshot.ts'
-import type { PayGate, PayPermit } from '../_shared/money/payGate.ts'
 import type { BlockerType } from '../_shared/contracts/nudgeDraft.ts'
 
 export interface NudgeReader {
@@ -26,10 +23,6 @@ export interface NudgeReader {
   /** Votes, passes and picks the person already made on this section (0 = none). */
   answersBy(sectionId: string, userId: string): Promise<number>
   booking(id: string): Promise<{ trip_id: string } | null>
-  /** The trip's booking references, only to compare with: a title holding one is not sent to the model. null when they cannot be read. */
-  secrets(tripId: string): Promise<Array<string | null> | null>
-  /** What this person may be asked to pay (`payGate`); `unknown` when the money cannot be read. */
-  gate(tripId: string, userId: string): Promise<PayGate>
 }
 
 export interface VerifiedNudge {
@@ -37,23 +30,7 @@ export interface VerifiedNudge {
   detail: string
 }
 
-/** For a question or receipt whose title is about a personal detail (141 section 5.2): the title is not sent to the model. */
-const PRIVATE = 'They have something left on their list.'
 const NOT_WAITING = "That isn't waiting on them any more, so there's nothing to remind them about."
-const HELD = "They have nothing to pay until a payment is confirmed, so there's nothing to remind them about."
-const ON_HOLD = "Payments that look the same are being checked, so there's nothing to remind them about yet."
-const CANNOT_TELL = "Couldn't check what they owe, so there's no reminder. Try again in a moment."
-
-/** The fact the model is given when somebody is to be asked to pay: it takes the gate's yes. */
-const unpaidDetail = (_permit: PayPermit, money: string) => `They have an unpaid payment of ${money}.`
-
-/** A reminder to pay is written only where the gate says `pay`. */
-function mustBeAskable(gate: PayGate): asserts gate is PayPermit {
-  if (gate.kind === 'held') throw new ValidationError(HELD)
-  if (gate.kind === 'onHold') throw new ValidationError(ON_HOLD)
-  if (gate.kind === 'unknown') throw new ValidationError(CANNOT_TELL)
-  if (gate.kind === 'nothing') throw new ValidationError(NOT_WAITING)
-}
 
 export async function verifyNudge(
   reader: NudgeReader,
@@ -63,12 +40,6 @@ export async function verifyNudge(
   const person = await reader.participant(tripId, targetUserId)
   if (!person || !person.active) throw new ValidationError("That person isn't on this trip.")
 
-  /** True for a title that is about a personal detail or holds a booking reference; also when they cannot be read. */
-  const isPrivate = async (title: string) => {
-    const saved = await reader.secrets(tripId)
-    return saved === null || isPrivateTitle(title, saved)
-  }
-
   switch (blockerType) {
     case 'pending_rsvp': {
       const s = (person.confirmation_status ?? '').toLowerCase()
@@ -76,22 +47,13 @@ export async function verifyNudge(
       return { detail: 'They have not confirmed whether they are joining the trip yet.' }
     }
     case 'unpaid_settlement': {
-      if (!entityId) {
-        mustBeAskable(await reader.gate(tripId, targetUserId))
-        return { detail: '' }
-      }
+      if (!entityId) return { detail: '' }
       const s = await reader.settlement(entityId)
       if (!s || s.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
-      // asked to pay (a listed payment of theirs): not while what they owe is only money waiting to be confirmed
       const money = `${s.currency ?? ''} ${s.amount}`.trim()
-      if (s.status === 'suggested' && s.from_user_id === targetUserId) {
-        const gate = await reader.gate(tripId, targetUserId)
-        mustBeAskable(gate)
-        if (!gate.rows.some((r) => r.listedId === entityId)) throw new ValidationError(NOT_WAITING)
-        return { detail: unpaidDetail(gate, money) }
-      }
+      if (s.status === 'suggested' && s.from_user_id === targetUserId) return { detail: `They have an unpaid payment of ${money}.` }
       if (s.status === 'marked_paid' && s.to_user_id === targetUserId && !s.receipt_disputed_at) return { detail: `Someone says they have paid them ${money}, and they have not yet confirmed it arrived.` }
-      if (s.status === 'marked_paid' && s.from_user_id === targetUserId && s.receipt_disputed_at) return { detail: `They sent ${money}, and the person it went to says it has not arrived.` }
+      if (s.status === 'marked_paid' && s.from_user_id === targetUserId && s.receipt_disputed_at) return { detail: `They marked a payment of ${money} as paid, and the person it went to says it has not arrived.` }
       throw new ValidationError(NOT_WAITING)
     }
     case 'unclaimed_items': {
@@ -99,7 +61,6 @@ export async function verifyNudge(
       const e = await reader.expense(entityId)
       const eligible = e && (e.participant_ids == null || e.participant_ids.includes(targetUserId))
       if (!e || e.trip_id !== tripId || !eligible || !['unallocated', 'pending_allocation'].includes(e.status ?? '')) throw new ValidationError(NOT_WAITING)
-      if (await isPrivate(e.description)) return { detail: PRIVATE }
       return { detail: `Receipt "${e.description}" (${e.currency} ${e.amount}) has items awaiting their claim.` }
     }
     case 'unvoted_poll': {
@@ -107,7 +68,6 @@ export async function verifyNudge(
       const s = await reader.section(entityId)
       if (!s || s.trip_id !== tripId || s.status === 'completed') throw new ValidationError(NOT_WAITING)
       if ((await reader.answersBy(entityId, targetUserId)) > 0) throw new ValidationError(NOT_WAITING)
-      if (await isPrivate(s.title)) return { detail: PRIVATE }
       return { detail: `Question "${s.title}" needs their answer${s.vote_deadline ? ` before ${s.vote_deadline}` : ''}.` }
     }
     case 'unbooked_won_poll': {
@@ -160,15 +120,6 @@ export function supabaseNudgeReader(db: any): NudgeReader {
       }
       const passes = await db.from('question_passes').select('section_id', { count: 'exact', head: true }).eq('user_id', userId).eq('section_id', sectionId)
       return n + (passes.count ?? 0)
-    },
-    async gate(tripId, userId) {
-      const data = await fetchSnapshotData(db, tripId)
-      return data ? snapshotGate(data, userId) : { kind: 'unknown', failed: true }
-    },
-    // Booking references only: the codes kept under "Good to have" are never read by the server (auto-chase/privateThings.test.ts).
-    async secrets(tripId) {
-      const { data, error } = await db.from('bookings').select('confirmation_ref').eq('trip_id', tripId)
-      return error ? null : ((data ?? []) as Array<{ confirmation_ref: string | null }>).map((b) => b.confirmation_ref)
     },
     async booking(id) {
       const { data } = await db.from('bookings').select('trip_id').eq('id', id).maybeSingle()

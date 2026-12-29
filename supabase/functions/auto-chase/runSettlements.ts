@@ -5,13 +5,9 @@
 // shows them (the amounts may be out of date), so they are never chased unless the trip is frozen again (NOTIFY-03). A marked-paid payment is a fact
 // somebody reported, so the receiver is still asked to confirm it.
 import { isSentRow } from './send.ts'
-import { confirmPaymentDescription, lookAlikePaymentDescription, payDescription, payRowTitle } from './chaseCopy.ts'
-import { findDuplicatePayments, receivedListed, receivedUnlisted } from '../_shared/money/position.ts'
-import { countingSentence, notListedSentence } from '../_shared/money/positionWords.ts'
-import { toMinorUnits } from '../_shared/money/minorUnits.ts'
-import { fetchSnapshotData, snapshotGate, type SnapshotData } from '../_shared/todos/snapshot.ts'
+import { confirmPaymentDescription, payDescription } from './chaseCopy.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
-import { makeItem, makePayItem, type CollectCtx } from './collectChase.ts'
+import { makeItem, type CollectCtx } from './collectChase.ts'
 import { firstNameOf, readInWithFallback, readWithFallback } from './loaders.ts'
 import { PAID_NOTICE_KIND, paidNoticeSentToday, type PaidNoticeRow, REASK_NOTICE_KIND } from './paymentNoticeToday.ts'
 import { chaseScopes } from './chaseScope.ts'
@@ -59,53 +55,18 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
   }
   const noticeSince = new Date(now.getTime() - PAYMENT_NOTICE_QUIET_HOURS * 3600_000).toISOString()
 
-  // Payments that look like the same one are one question, as in the app: one line for the oldest still to answer.
-  const recorded = markedPaidIds.length > 0
-    ? await readWithFallback<SettlementRow>(db, 'settlements', `${base}, receipt_disputed_at`, base, (q) => q.eq('trip_id', trip.id).in('status', ['marked_paid', 'confirmed']).order('id'))
-    : []
-  const lookAlikes = new Map<string, { waiting: string[]; count: number }>() // the oldest waiting row -> its group: the waiting rows and how many look the same
-  const covered = new Set<string>()
-  for (const g of findDuplicatePayments(recorded as unknown as Parameters<typeof findDuplicatePayments>[0], trip.base_currency ?? 'GBP')) {
-    const waiting = g.rows.filter((r) => r.status === 'marked_paid' && !r.receipt_disputed_at).map((r) => r.id)
-    if (waiting.length < 2) continue
-    lookAlikes.set(waiting[0]!, { waiting, count: g.rows.length })
-    for (const id of waiting.slice(1)) covered.add(id)
-  }
-
-  // Whether somebody is chased to pay is the gate's answer (`payGate`): not while they are held or on hold, and nobody where the money cannot be read.
-  // And where money was sent to them that is not yet confirmed, their reminder says whether the listed amounts count it or it came after the list.
-  let waitingRows: SettlementRow[] = []
-  let money: SnapshotData | null = null
-  if (settlements.some((s) => s.status === 'suggested')) {
-    money = await fetchSnapshotData(db, trip.id)
-    waitingRows = (money?.settlements ?? []) as unknown as SettlementRow[]
-  }
-
   const out: ChaseItem[] = []
   for (const s of settlements) {
-    if (covered.has(s.id)) continue
     const chase = settlementChase(s)
     if (!chase) continue // confirmed, or the receiver already said "it hasn't arrived": nobody is chased
     const currency = s.currency ?? trip.base_currency ?? 'GBP'
     if (chase.kind === 'unpaid_settlement') {
-      const gate = money ? snapshotGate(money, chase.userId) : null
-      if (gate?.kind !== 'pay' || !gate.rows.some((r) => r.listedId === s.id)) continue
-      // Money sent to them before the list was made is in the listed amounts and said to be counted; money sent after it is said not to be listed.
-      // Either is said once in their email.
-      const base = trip.base_currency ?? 'GBP'
-      const waiting = (r: SettlementRow) => ({ personId: r.from_user_id, name: nameById.get(r.from_user_id) ?? 'someone', minor: toMinorUnits(Number(r.amount), base) })
-      const inList = receivedListed(waitingRows, chase.userId, base)
-      const later = receivedUnlisted(waitingRows, chase.userId, base)
-      const footnote = [...(inList.length > 0 ? [countingSentence(inList.map(waiting), base)] : []), ...(later.length > 0 ? [notListedSentence(later.map(waiting), base, true)] : [])].join(' ')
-      const item = makePayItem(gate, trip, chase.userId, s.id, payDescription(gate, trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
-        title: payRowTitle(gate, nameById.get(s.to_user_id)),
-      })
-      if (footnote) item.footnote = footnote
-      out.push(item)
+      out.push(makeItem(trip, chase.userId, 'unpaid_settlement', 'settlement', s.id, payDescription(trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
+        title: `Pay ${nameById.get(s.to_user_id) ?? 'your share'} to settle up`,
+      }))
     } else {
-      const group = lookAlikes.get(s.id)
-      if ((group?.waiting ?? [s.id]).some((id) => paidNoticeSentToday(notices, id, s.to_user_id, noticeSince))) continue
-      out.push(makeItem(trip, chase.userId, 'unconfirmed_settlement', 'settlement', s.id, group ? lookAlikePaymentDescription(trip.name, s.amount, currency, nameById.get(s.from_user_id), group.count) : confirmPaymentDescription(trip.name, s.amount, currency, nameById.get(s.from_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
+      if (paidNoticeSentToday(notices, s.id, s.to_user_id, noticeSince)) continue
+      out.push(makeItem(trip, chase.userId, 'unconfirmed_settlement', 'settlement', s.id, confirmPaymentDescription(trip.name, s.amount, currency, nameById.get(s.from_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Confirm ${nameById.get(s.from_user_id) ?? 'the'} payment`,
       }))
     }

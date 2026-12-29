@@ -28,7 +28,6 @@
  * person's leftover `selections` as approvals (read-time) and the plan removes
  * them when the person changes their answer, so one tap really changes it.
  */
-import { readableTitle } from '../../../lib/readableTitle'
 import { areVotesVisible } from './voting'
 import { resolveWinner } from './resolveDecision'
 import { inScopeUserIds, inScopeVotes } from './autoDecide'
@@ -460,7 +459,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
       )
       if (w.optionId) {
         leaderOptionIds = w.tied ? w.tiedOptionIds : [w.optionId]
-        const titleOf = (id: string) => readableTitle(live.find((o) => o.id === id)?.title ?? '').text
+        const titleOf = (id: string) => live.find((o) => o.id === id)?.title ?? ''
         leaderLabel = w.tied ? `Tied: ${leaderOptionIds.map(titleOf).join(', ')}` : `Leading: ${titleOf(w.optionId)}`
       }
     } else {
@@ -469,7 +468,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
       if (top > 0) {
         const tops = counts.filter((c) => c.n === top)
         leaderOptionIds = tops.map((c) => c.o.id)
-        leaderLabel = tops.length > 1 ? `Tied: ${tops.map((c) => readableTitle(c.o.title).text).join(', ')} (${top} each)` : `Leading: ${readableTitle(tops[0].o.title).text} (${top})`
+        leaderLabel = tops.length > 1 ? `Tied: ${tops.map((c) => c.o.title).join(', ')} (${top} each)` : `Leading: ${tops[0].o.title} (${top})`
       }
     }
   }
@@ -515,7 +514,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
     const d = optionDisabled(o)
     return {
       optionId: o.id,
-      title: readableTitle(o.title).text,
+      title: o.title,
       description: o.description ?? null,
       dateLabel: dr ? formatDateSpan(dr.start, dr.end) : null,
       selected,
@@ -545,7 +544,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
       return recomputeOwnRow(
         {
           optionId: o.id,
-          title: readableTitle(o.title).text,
+          title: o.title,
           description: o.description ?? null,
           checked: !!sel,
           variant: item.variant ?? '',
@@ -586,11 +585,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
       mySummary = `Your ranking: ${ordered.map((r) => `${ordinal(r.rank ?? 1)} ${r.title}`).join(', ')}`
     } else {
       const picked = rows.filter((r) => r.selected).map((r) => r.dateLabel ?? r.title)
-      const winnerId = section.status === 'completed' ? resolveWinner(toWinnerInput(section, live), scopedVotes).optionId : null
-      const winner = rows.find((r) => r.optionId === winnerId)
-      // Once it is decided, what the group chose comes before what this person had picked (141 T35).
-      if (winner) mySummary = winner.selected ? PICKED_TOO : `The group chose ${winner.dateLabel ?? winner.title}. You'd picked ${picked.join(', ')}.`
-      else mySummary = `${picked.length > 1 ? 'Your answers' : 'Your answer'}: ${picked.join(', ')}`
+      mySummary = `${picked.length > 1 ? 'Your answers' : 'Your answer'}: ${picked.join(', ')}`
     }
   }
 
@@ -683,15 +678,6 @@ export function ownRowsToItems(rows: ReadonlyArray<OwnRow>): OwnItemInput[] {
     endDate: r.endDate || null,
   }))
 }
-
-export const PICKED_TOO = 'You picked this too.'
-
-const toWinnerInput = (section: ModelSection, live: ReturnType<typeof liveOptions>) => ({
-  status: section.status,
-  metadata: section.metadata ?? null,
-  voting_method: section.voting_method ?? null,
-  options: live.map((o) => ({ id: o.id, status: o.status ?? 'available', order_index: o.order_index, created_at: o.created_at, metadata: o.metadata })),
-})
 
 /** "Your answer: Skis + boots × 2, Helmet · £86" */
 export function ownSummary(rows: ReadonlyArray<Pick<OwnRow, 'checked' | 'title' | 'quantity' | 'variant'>>, totalLabel: string | null): string {

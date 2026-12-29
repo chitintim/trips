@@ -1,17 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Banner, Modal, Button, Icon, Input, SheetForm, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, Input, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
-import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
-import { isConfirmationEnabled } from '../../../lib/tripStatus'
-import { sameDayLine } from '../lib/arrivals'
-import { travelPeople } from '../lib/travelPeople'
+import { useTrip } from '../../../lib/queries/useTrip'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import { dateNote } from '../../../lib/tripWindow'
-import { justAfterMidnight } from '../lib/travelDraft'
 import { legsFromEvents, ownTravelRowIds, setMyTravel, travelLegErrors, travelSaveErrorMessage } from '../lib/myTravel'
 import { decideTravelSeed, travelFingerprint } from '../lib/travelDraft'
 import type { TravelLegField, TravelLegInput } from '../lib/myTravel'
@@ -173,7 +169,6 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
   const queryClient = useQueryClient()
   const { data: trip } = useTrip(tripId)
   const { data: events = [], isSuccess: timelineReady } = useTimeline(tripId)
-  const { data: participants } = useParticipants(isOpen ? tripId : undefined)
 
   const [saving, setSaving] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -238,6 +233,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
   const shown = (slot: Slot): FieldErrors => (submitted ? fieldErrors.map[slot] ?? {} : {})
 
   const nothingToSave = built.length === 0 && !hadSaved
+  const canSave = !!seedInfo && !nothingToSave
 
   const update = (patch: Partial<TravelFormValues>) => setValues({ ...safeValues, ...patch })
   const updateMain = (direction: TravelDirection, patch: Partial<MainDraft>) =>
@@ -254,7 +250,6 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
     update({ [list]: safeValues[list].filter((_, i) => i !== index) } as Partial<TravelFormValues>)
 
   const handleSave = async () => {
-    if (nothingToSave) return
     setSubmitted(true)
     if (errors.length > 0) return
     if (!seedInfo) return
@@ -286,14 +281,11 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
     const note = noteFor(date)
     if (!note) return null
     return (
-      <p className={`text-meta ${note.tone === 'check' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>
+      <p className={`text-sm ${note.tone === 'check' ? 'text-warning-700 dark:text-warning-400' : 'text-[var(--text-muted)]'}`}>
         {note.text}
       </p>
     )
   }
-
-  const others = travelPeople(participants ?? [], isConfirmationEnabled(trip), true)
-  const sameDay = (date: string, airport: string) => (user?.id ? sameDayLine(events, others, user.id, date, airport) : null)
 
   const renderMain = (direction: TravelDirection) => {
     const m = safeValues[direction]
@@ -305,12 +297,11 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
     const idBase = `travel-${direction}`
     return (
       <section className="space-y-3" aria-labelledby={`${idBase}-heading`}>
-        <h3 id={`${idBase}-heading`} className="text-heading text-[var(--text-primary)]">
+        <h3 id={`${idBase}-heading`} className="text-sm font-semibold text-[var(--text-primary)]">
           {arrival ? 'Getting there' : 'Going home'}
         </h3>
-        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <Input
-            id={`${idBase}-date`}
             label={arrival ? 'Arrive on' : 'Leave on'}
             type="date"
             value={m.date}
@@ -326,29 +317,27 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
           />
         </div>
         {renderNote(m.date)}
-        {arrival && user?.id && sameDay(m.date, m.airportCode) && <p className="text-meta text-[var(--text-secondary)]">{sameDay(m.date, m.airportCode)}</p>}
-        {justAfterMidnight(m.date, m.time) && <p className="text-meta text-[var(--text-secondary)]">{justAfterMidnight(m.date, m.time)}</p>}
-        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <Input
             label="Flight or train (optional)"
             value={m.flightRef}
             error={errs.flightRef}
             onChange={(e) => updateMain(direction, { flightRef: e.target.value })}
-            placeholder={arrival ? 'e.g. BA 2704' : 'e.g. BA 2705'}
+            placeholder={arrival ? 'BA 2704' : 'BA 2705'}
           />
           <Input
             label="Airport code (optional)"
             value={m.airportCode}
             error={errs.airportCode}
             onChange={(e) => updateMain(direction, { airportCode: e.target.value.toUpperCase().slice(0, 3) })}
-            placeholder={arrival ? 'e.g. LHR' : 'e.g. JFK'}
+            placeholder={arrival ? 'LHR' : 'JFK'}
             maxLength={3}
           />
         </div>
 
         {otherOpen ? (
           <div className="space-y-3">
-            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <Input
                 label={arrival ? 'Set off on' : 'Get home on'}
                 type="date"
@@ -383,17 +372,17 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
               key={x.key}
               role="group"
               aria-label={`Journey ${where} this, number ${i + 1}`}
-              className="space-y-3 rounded-card border border-[var(--border-default)] p-3"
+              className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3"
             >
               <Input
                 label="What"
                 value={x.title}
                 error={xe.title}
                 maxLength={60}
-                placeholder="e.g. Flight to Tokyo"
+                placeholder="Flight to Tokyo"
                 onChange={(e) => updateExtra(list, i, { title: e.target.value })}
               />
-              <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <Input
                   label="Date"
                   type="date"
@@ -416,7 +405,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
                 error={xe.flightRef}
                 onChange={(e) => updateExtra(list, i, { flightRef: e.target.value })}
               />
-              <Button variant="danger-quiet" size="sm" onClick={() => removeExtra(list, i)}>
+              <Button variant="ghost" size="sm" onClick={() => removeExtra(list, i)}>
                 Remove
               </Button>
             </div>
@@ -425,12 +414,12 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
 
         <div className="flex flex-wrap gap-2">
           {extras.length < MAX_EXTRA && (
-            <Button variant="secondary" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={() => addExtra(list)}>
-              {arrival ? 'Add a journey before this' : 'Add a journey after this'}
+            <Button variant="outline" size="sm" onClick={() => addExtra(list)}>
+              {arrival ? '＋ Add a journey before this' : '＋ Add a journey after this'}
             </Button>
           )}
           {m.id && (
-            <Button variant="danger-quiet" size="sm" onClick={() => updateMain(direction, { ...emptyMain })}>
+            <Button variant="ghost" size="sm" onClick={() => updateMain(direction, { ...emptyMain })}>
               {arrival ? 'Remove arrival' : 'Remove departure'}
             </Button>
           )}
@@ -441,32 +430,32 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Your travel">
-      <SheetForm
-        onSubmit={handleSave}
-        submitLabel="Save travel"
-        pending={saving}
-        // Saved travel still loading: not possible yet. Nothing filled in: say what to add.
-        submitDisabled={!seedInfo}
-        missing={seedInfo && nothingToSave ? { text: 'Add an arrival or departure date.', field: 'travel-arrival-date' } : null}
-      >
-        <div className="space-y-6">
-          <p className="text-body text-[var(--text-secondary)]">
-            When do you get there and when do you leave? Add any other travel too, like a few days in Tokyo on the way.
-          </p>
+      <div className="space-y-6">
+        <p className="text-sm text-[var(--text-secondary)]">
+          When do you get there and when do you leave? Add any other travel too, like a few days in Tokyo on the way.
+        </p>
 
-          {renderMain('arrival')}
-          {renderMain('departure')}
+        {renderMain('arrival')}
+        {renderMain('departure')}
 
-          {submitted && errors.length > 0 && (
-            <Banner tone="danger" role="alert">
-              <p>Check the highlighted fields, then save again.</p>
-              {fieldErrors.general.map((g) => (
-                <p key={g}>{g}</p>
-              ))}
-            </Banner>
-          )}
+        {submitted && errors.length > 0 && (
+          <div role="alert" className="text-sm text-[var(--text-danger)] space-y-1">
+            <p>Check the highlighted fields, then save again.</p>
+            {fieldErrors.general.map((g) => (
+              <p key={g}>{g}</p>
+            ))}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border-subtle)]">
+          <Button variant="ghost" onClick={handleClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} isLoading={saving} disabled={!canSave}>
+            Save travel
+          </Button>
         </div>
-      </SheetForm>
+      </div>
 
       <ConfirmDiscardSheet
         isOpen={guardProps.showConfirm}

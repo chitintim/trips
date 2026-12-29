@@ -73,11 +73,6 @@ describe('which screen', () => {
     expect(screenOf(view({ response: 'not_there' }))).toBe('not_there')
     expect(screenOf(view({ on_receipt: false }))).toBe('not_there')
   })
-  it('an archived trip has its own screen and words, also when the trip is frozen too', () => {
-    expect(screenOf(view({ response: 'done', editable: false, closed_reason: 'archived' }))).toBe('archived')
-    expect(screenOf(view({ frozen: true, editable: false, closed_reason: 'archived' }))).toBe('archived')
-    expect(refusedNotice('archived')).toContain('archived')
-  })
   it('closed and frozen win over the answer', () => {
     expect(screenOf(view({ response: 'done', closed_at: '2026-11-21T00:00:00Z', editable: false, closed_reason: 'closed' }))).toBe('closed')
     expect(screenOf(view({ frozen: true, editable: false, closed_reason: 'frozen' }))).toBe('frozen')
@@ -87,9 +82,6 @@ describe('which screen', () => {
     const r = view()
     expect(shareLabel(r.myItems[0])).toBe('÷3')
     expect(shareLabel(r.myItems[1])).toBeNull()
-    // One of five portions each is not an equal split of the line.
-    expect(shareLabel({ total: 9000, myAmount: 1800, others: ['Alexander'], sharedByAll: false })).toBe('Alexander had some too')
-    expect(shareLabel({ total: 9000, myAmount: 4500, others: ['Alexander'], sharedByAll: false })).toBe('÷2')
   })
 })
 

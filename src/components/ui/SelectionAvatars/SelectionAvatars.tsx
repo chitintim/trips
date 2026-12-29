@@ -1,10 +1,7 @@
-import { useElementHeight, useWindowHeight } from '../../../lib/useElementHeight'
-import { maySitStuck } from '../../../lib/stickiness'
 import { deviceZone, formatDate, todayInZone } from '../../../lib/time'
 import { HTMLAttributes, useState, useRef, useEffect, useLayoutEffect, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { UserAvatar, type AvatarProps } from '../Avatar'
-import { IconButton } from '../IconButton'
 
 // ============================================================================
 // TYPES
@@ -53,9 +50,6 @@ export interface SelectionAvatarsProps extends HTMLAttributes<HTMLDivElement> {
    * @default 'selected this'
    */
   entityLabel?: string
-
-  /** The spoken name of the button that opens the list. Give it where several stand on one screen. @default 'View all selections' */
-  label?: string
 }
 
 // ============================================================================
@@ -95,13 +89,10 @@ export function SelectionAvatars({
   size = 'md',
   showLabels = false,
   entityLabel = 'selected this',
-  label = 'View all selections',
   className = '',
   ...props
 }: SelectionAvatarsProps) {
   const [showPopover, setShowPopover] = useState(false)
-    const [headRef, headHeight] = useElementHeight()
-    const windowHeight = useWindowHeight()
   const [popoverStyle, setPopoverStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' })
   const popoverRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -115,9 +106,18 @@ export function SelectionAvatars({
   // own classes directly, so no cascade conflict, no need to route through
   // a component default.
   const sizeClasses = {
-    sm: { overflow: 'w-6 h-6', label: 'text-meta' },
-    md: { overflow: 'w-8 h-8', label: 'text-meta' },
-    lg: { overflow: 'w-10 h-10', label: 'text-body' },
+    sm: {
+      overflow: 'w-6 h-6 text-xs',
+      label: 'text-xs',
+    },
+    md: {
+      overflow: 'w-8 h-8 text-xs',
+      label: 'text-sm',
+    },
+    lg: {
+      overflow: 'w-10 h-10 text-sm',
+      label: 'text-base',
+    },
   }
 
   const classes = sizeClasses[size]
@@ -225,14 +225,14 @@ export function SelectionAvatars({
       <button
         ref={buttonRef}
         type="button"
-        className="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-[var(--text-secondary)] -space-x-2 cursor-pointer hover:opacity-80 transition-opacity"
+        className="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center -space-x-2 cursor-pointer hover:opacity-80 transition-opacity"
         onClick={() => setShowPopover((open) => !open)}
-        aria-label={label}
+        aria-label="View all selections"
         aria-expanded={showPopover}
       >
         {visibleSelections.map((selection) => {
           const user = selection.user
-          const displayName = user?.full_name || 'Unknown'
+          const displayName = user?.full_name || user?.email || 'Unknown'
 
           return (
             <UserAvatar
@@ -240,7 +240,7 @@ export function SelectionAvatars({
               avatarData={user}
               alt={displayName}
               size={avatarSize}
-              className="ring-2 ring-[var(--surface-raised)]"
+              className="ring-2 ring-white"
               title={displayName}
             />
           )
@@ -249,7 +249,7 @@ export function SelectionAvatars({
         {/* Overflow Badge */}
         {overflowCount > 0 && (
           <div
-            className={`${classes.overflow} rounded-full flex items-center justify-center bg-[var(--surface-sunken)] text-label font-semibold text-[var(--text-secondary)] ring-2 ring-[var(--surface-raised)]`}
+            className={`${classes.overflow} rounded-full flex items-center justify-center bg-[var(--surface-sunken)] text-[var(--text-secondary)] font-medium ring-2 ring-white`}
             title={`+${overflowCount} more ${overflowCount === 1 ? 'person' : 'people'}`}
           >
             +{overflowCount}
@@ -261,7 +261,7 @@ export function SelectionAvatars({
       {showLabels && (
         <div className={`${classes.label} text-[var(--text-secondary)]`}>
           {visibleSelections.length === 1 && selections.length === 1 ? (
-            <span>{visibleSelections[0].user?.full_name || 'Someone'}</span>
+            <span>{visibleSelections[0].user?.full_name || visibleSelections[0].user?.email}</span>
           ) : (
             <span>
               {selections.length} {selections.length === 1 ? 'person' : 'people'}
@@ -275,36 +275,46 @@ export function SelectionAvatars({
         <div
           ref={popoverRef}
           data-selection-popover
-          className="z-popover overflow-y-auto rounded-card bg-[var(--surface-sheet)] shadow-float"
+          className="z-popover bg-[var(--surface-raised)] rounded-lg shadow-xl border border-[var(--border-subtle)] overflow-y-auto"
           style={popoverStyle}
         >
           {/* Header */}
-          <div ref={headRef} className={`${maySitStuck(headHeight, 0, windowHeight) ? 'sticky' : 'relative'} top-0 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-sheet)] py-2 pl-4 pr-2`}>
-            <h3 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">
+          <div className="sticky top-0 bg-[var(--surface-raised)] border-b border-[var(--border-subtle)] px-4 py-3 flex items-center justify-between rounded-t-lg">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
               Who {entityLabel} ({selections.length})
             </h3>
-            <IconButton ref={closeRef} icon="close" label="Close" onClick={closeAndReturn} />
+            <button
+              ref={closeRef}
+              type="button"
+              onClick={closeAndReturn}
+              className="text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors p-1"
+              aria-label="Close"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
 
           {/* List */}
           <div className="py-2">
             {sortedSelections.map((selection) => {
               const user = selection.user
-              const displayName = user?.full_name || 'Unknown'
+              const displayName = user?.full_name || user?.email || 'Unknown'
 
               return (
                 <div
                   key={selection.id}
-                  className="px-4 py-3"
+                  className="px-4 py-3 hover:bg-[var(--surface-sunken)] transition-colors"
                 >
                   <div className="flex items-center gap-3">
-                    <UserAvatar avatarData={user} alt="" size="md" className="flex-shrink-0" />
+                    <UserAvatar avatarData={user} alt={displayName} size="md" className="flex-shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <div className="break-words text-body font-medium text-[var(--text-primary)]">
+                      <div className="text-sm font-medium text-[var(--text-primary)] truncate">
                         {displayName}
                       </div>
                       {selection.selected_at && (
-                        <div className="text-meta text-[var(--text-muted)]">
+                        <div className="text-xs text-[var(--text-muted)]">
                           {formatTimestamp(selection.selected_at)}
                         </div>
                       )}

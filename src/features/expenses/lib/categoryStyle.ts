@@ -1,16 +1,18 @@
 /**
- * Category icon and chart colour, defined once.
+ * Category icon/color mapping, defined once (v1 duplicated this inline in
+ * ExpensesTab.tsx, CategoryBreakdown.tsx and SpendingExpenseRow.tsx --
+ * consolidated here per coordinator note). Emoji choices match v1 exactly
+ * so existing users see the same icons they're used to.
  */
 import type { ExpenseCategory } from '../types'
-import type { IconName } from '../../../components/ui'
 
-export const CATEGORY_ICONS: Record<ExpenseCategory, IconName> = {
-  accommodation: 'bed',
-  transport: 'car',
-  food: 'food',
-  activities: 'ticket',
-  equipment: 'luggage',
-  other: 'package',
+export const CATEGORY_ICONS: Record<ExpenseCategory, string> = {
+  accommodation: '🏠',
+  transport: '🚗',
+  food: '🍽️',
+  activities: '🎟️',
+  equipment: '🎿',
+  other: '📦',
 }
 
 export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
@@ -22,22 +24,18 @@ export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   other: 'Other',
 }
 
-/** Each category keeps its own one of the six category colours (--cat-1 to --cat-6 in src/styles/trip-tiles.css, lighter in the dark): the ring, its legend and any category mark read this. */
-export const CATEGORY_COLOR: Record<ExpenseCategory, string> = {
-  accommodation: 'var(--cat-1)',
-  transport: 'var(--cat-2)',
-  food: 'var(--cat-3)',
-  activities: 'var(--cat-4)',
-  equipment: 'var(--cat-5)',
-  other: 'var(--cat-6)',
+/** Hex equivalents of CATEGORY_COLORS for hand-rolled SVG charts (donut/bars), which can't use Tailwind classes. */
+export const CATEGORY_HEX: Record<ExpenseCategory, string> = {
+  accommodation: '#3b82f6',
+  transport: '#f59e0b',
+  food: '#f97316',
+  activities: '#10b981',
+  equipment: '#a855f7',
+  other: '#6b7280',
 }
 
-export function categoryColour(category: string | null | undefined): string {
-  return CATEGORY_COLOR[(category as ExpenseCategory) ?? 'other'] ?? CATEGORY_COLOR.other
-}
-
-export function categoryIcon(category: string | null | undefined): IconName {
-  return CATEGORY_ICONS[(category as ExpenseCategory) ?? 'other'] ?? 'package'
+export function categoryIcon(category: string | null | undefined): string {
+  return CATEGORY_ICONS[(category as ExpenseCategory) ?? 'other'] ?? '📦'
 }
 
 export function categoryLabel(category: string | null | undefined): string {

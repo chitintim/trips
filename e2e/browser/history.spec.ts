@@ -1,20 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- loosely typed test data */
 /** The trip screen's history rules: tabs push entries, Back closes the top sheet first, old links land and tidy up. */
 import { test, expect, signIn, ID } from '../support/test'
-import { address, expectPageFree, sheetSettled, tab, openTripMenuItem } from '../support/app'
+import { address, expectPageFree, openAddExpense, sheetSettled, tab } from '../support/app'
 
 const T = `/${ID.tripPlan}`
-
-/** The bar's (or sidebar's) Add slot, then one row of its sheet. */
-async function openAdd(page: import('@playwright/test').Page, what: string) {
-  await page.locator('nav, aside').getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).click()
-  await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: new RegExp(`^${what}`) }).click()
-}
 
 async function fromDashboard(page: import('@playwright/test').Page) {
   await page.goto('/')
   // The organiser is an admin, whose dashboard is the console: use the participant view of the trips.
-  await page.getByRole('link', { name: /Alpine Planning/ }).first().click()
+  await page.getByRole('link', { name: /Alpine Planning/ }).or(page.getByRole('button', { name: /Alpine Planning/ })).first().click()
   await expect(page.getByRole('heading', { name: 'Alpine Planning' })).toBeVisible()
 }
 
@@ -45,13 +39,6 @@ test('the header Back arrow returns to the dashboard from any tab', async ({ pag
   await expect.poll(() => address(page)).toBe(`${T}/people`)
   await page.getByRole('button', { name: 'Back to your trips' }).filter({ visible: true }).click()
   await expect.poll(() => address(page)).toBe('/')
-})
-
-test('an emailed answer-all link opens the questions for somebody who has not replied', async ({ page, mock }) => {
-  await signIn(page, mock, 'nora')
-  await page.goto(`${T}?open=answer-all`)
-  await expect(page.getByRole('dialog')).toContainText('Where are we staying?')
-  await expect.poll(() => address(page)).toBe(`${T}/plan?sheet=answer`)
 })
 
 test.describe('as the organiser', () => {
@@ -100,7 +87,7 @@ test('tapping the current tab adds no history entry', async ({ page }) => {
 
   test('stacked sheets close one at a time with Escape and with Back', async ({ page }) => {
     await page.goto(`${T}/money`)
-    await openAdd(page, 'Expense')
+    await openAddExpense(page)
     await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
     const editor = page.getByRole('dialog', { name: 'Add expense' })
     const confirm = page.getByRole('dialog', { name: 'Discard changes?' })
@@ -194,7 +181,8 @@ test('tapping the current tab adds no history entry', async ({ page }) => {
 
   test('the organiser console: Escape closes it and frees the page', async ({ page }) => {
     await page.goto(T)
-    await openTripMenuItem(page, 'Organise')
+    await page.getByRole('button', { name: 'Trip menu' }).click()
+    await page.getByRole('menuitem', { name: 'Organise' }).click()
     await expect(page.getByRole('dialog', { name: 'Organiser tools' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expectPageFree(page)

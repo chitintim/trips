@@ -1,12 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { reportError } from '../../../lib/reportError'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
-import { ARCHIVED_REFUSAL } from '../../trip-lifecycle/lib/tripWritable'
 import { moduleFor } from '../actions'
-import { ALREADY_RECORDED, CONFIRMED_EXISTING, SECOND_SAVED } from '../actions/recordPayment'
-import { rsvpDoneText } from '../actions/rsvp'
-import type { DuplicateChoice, ExecCtx, LiveData } from '../actions/types'
-import { duplicateOf, type AskedDuplicate } from '../../../lib/queries/useRecordPayment'
+import type { ExecCtx, LiveData } from '../actions/types'
 import { ACTIONS_OFF_MESSAGE, ChatRpcError, type ChatRpc } from './chatApi'
 import type { ChatActionEnvelope } from './payload'
 
@@ -21,8 +17,6 @@ export type ConfirmOutcome =
   | { kind: 'not_proposed'; action: ChatActionEnvelope | null }
   | { kind: 'expired'; action: ChatActionEnvelope | null }
   | { kind: 'stale'; reason: string }
-  /** It seems to be on record already: nothing was written and the action stays open until the person answers (`resolveDuplicate`). `message`: their answer did not go through. */
-  | { kind: 'duplicate'; existing: AskedDuplicate; message?: string }
   | { kind: 'invalid' }
   | { kind: 'failed'; message: string; action: ChatActionEnvelope | null }
   /** The bookkeeping call failed before anything ran (cap reached, signed out, not deployed): nothing was changed. */
@@ -32,7 +26,6 @@ export type ConfirmOutcome =
 
 export const INVALID_MESSAGE = "I can't show this suggestion properly, so it can't be run from here."
 export const GENERIC_FAILURE = "That didn't go through. Please check the screen and try again."
-export const MONEY_UNREAD = "Couldn't check what's owed. Check your connection and try again."
 
 /** Taps in flight on this device, by action id: a double tap never starts the work twice, even before the server answers. */
 const inFlight = new Set<string>()
@@ -44,7 +37,8 @@ export function __resetInFlightForTests(): void {
 export function failureMessage(err: unknown): string {
   const text = describeWriteError(err)
   if (!text) return GENERIC_FAILURE
-  // describeWriteError has already replaced anything that was not written for a person.
+  // Raw database wording is never shown: a thrown supabase error without a hint keeps only our own plain sentences.
+  if (/^(new row violates|permission denied|duplicate key|null value|violates|JWT|FetchError|TypeError)/i.test(text)) return GENERIC_FAILURE
   const code = (err as { code?: unknown } | null)?.code
   if (code === '42501' && !/permission|allowed|organi[sz]er/i.test(text)) return "You don't have permission to do that."
   return text
@@ -70,10 +64,8 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
 
     // Look at the true state first: a suggestion is only valid for the data it was made against.
     await ctx.refresh().catch(() => undefined)
-    const now = ctx.live()
-    const stale = now.archived ? ARCHIVED_REFUSAL : mod.recheck(action, now)
+    const stale = mod.recheck(action, ctx.live())
     if (stale) return { kind: 'stale', reason: stale }
-    if (mod.waits?.(action, now)) return { kind: 'blocked', message: MONEY_UNREAD }
 
     let started
     try {
@@ -88,27 +80,10 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
       return { kind: 'already_started', action: started.action }
     }
 
-    // The device's clock may be wrong: look once more with the time the server gave this start, before anything is written.
-    const startedAt = Date.parse(started.action?.started_at ?? '')
-    if (mod.recheckOnServerTime && Number.isFinite(startedAt)) {
-      const message = mod.recheck(action, { ...ctx.live(), now: new Date(startedAt) })
-      if (message) {
-        let finished = null
-        try {
-          finished = (await rpc.finish(action.id, false, null, message.slice(0, 500))).action
-        } catch {
-          /* as below */
-        }
-        return { kind: 'failed', message, action: finished }
-      }
-    }
-
     let outcome
     try {
       outcome = await mod.execute(action, ctx)
     } catch (err) {
-      const existing = duplicateOf(err)
-      if (existing && mod.resolveDuplicate) return { kind: 'duplicate', existing }
       const message = failureMessage(err)
       reportError(err, action.kind === 'add_expense' ? 'createExpense' : `chat:${action.kind}`) // these writes no longer go through a mutation, so the global error reporter would never see them
       refreshAfterRefusal(ctx.queryClient as QueryClient, ctx.tripId, err)
@@ -135,43 +110,6 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
   }
 }
 
-/** The person's answer to "already recorded": then, and only then, is anything written, and the action is closed. */
-export async function resolveDuplicate(action: ChatActionEnvelope, choice: DuplicateChoice, existing: AskedDuplicate, { rpc, ctx }: ConfirmDeps): Promise<ConfirmOutcome> {
-  const mod = moduleFor(action.kind)
-  if (!mod?.resolveDuplicate) return { kind: 'invalid' }
-  if (inFlight.has(action.id)) return { kind: 'busy' }
-  inFlight.add(action.id)
-  try {
-    await ctx.refresh().catch(() => undefined)
-    if (ctx.live().archived) return { kind: 'duplicate', existing, message: ARCHIVED_REFUSAL }
-    // "it's the same one" writes nothing about paying; anything else does
-    if (choice !== 'same' && mod.waits?.(action, ctx.live())) return { kind: 'duplicate', existing, message: MONEY_UNREAD }
-    let outcome
-    try {
-      outcome = await mod.resolveDuplicate(action, ctx, choice, existing)
-    } catch (err) {
-      // not failures: the question changes to say what the person has to know before anything is written
-      const again = duplicateOf(err)
-      if (again) return { kind: 'duplicate', existing: again }
-      if ((err as { gone?: boolean }).gone) return { kind: 'duplicate', existing: { ...existing, gone: true } }
-      if ((err as { overDebt?: boolean }).overDebt) return { kind: 'duplicate', existing: { ...existing, over: true }, message: (err as Error).message }
-      reportError(err, `chat:${action.kind}`)
-      mod.invalidate(ctx)
-      return { kind: 'duplicate', existing, message: failureMessage(err) }
-    }
-    mod.invalidate(ctx)
-    let finishedAction: ChatActionEnvelope | null = null
-    try {
-      finishedAction = (await rpc.finish(action.id, true, outcome.result)).action
-    } catch {
-      /* the write happened (or none was wanted); only the bookkeeping failed */
-    }
-    return { kind: 'done', result: outcome.result, doneText: outcome.doneText, action: finishedAction }
-  } finally {
-    inFlight.delete(action.id)
-  }
-}
-
 export interface DismissOutcome {
   ok: boolean
   action: ChatActionEnvelope | null
@@ -190,8 +128,8 @@ export async function dismissAction(action: ChatActionEnvelope, rpc: ChatRpc): P
 /** Undo is offered for 10 minutes after a self-only action finished, on kinds that can be reversed. */
 export function canUndo(action: ChatActionEnvelope, nowMs: number, live?: LiveData | null): boolean {
   const mod = moduleFor(action.kind)
-  if (!mod?.undo || action.status !== 'done' || (action.requires !== 'tap' && !mod.undoInReview) || !action.finished_at) return false
-  if (wasUndone(action) || live?.archived) return false
+  if (!mod?.undo || action.status !== 'done' || action.requires !== 'tap' || !action.finished_at) return false
+  if (wasUndone(action)) return false
   const t = Date.parse(action.finished_at)
   if (!Number.isFinite(t) || nowMs - t > UNDO_WINDOW_MS) return false
   // Only while what the action wrote is still as it left it.
@@ -210,8 +148,7 @@ export async function undoAction(action: ChatActionEnvelope, ctx: ExecCtx, rpc?:
   try {
     // Look again first: if anyone changed what this wrote, leave it alone.
     await ctx.refresh().catch(() => undefined)
-    const now = ctx.live()
-    const blocked = now.archived ? ARCHIVED_REFUSAL : mod.undoBlocked?.(action, now)
+    const blocked = mod.undoBlocked?.(action, ctx.live())
     if (blocked) return { ok: false, message: blocked }
     await mod.undo(action, ctx)
     mod.invalidate(ctx)
@@ -241,17 +178,11 @@ const STUCK_WHERE: Record<string, string> = {
   add_option: 'the Plan tab',
   set_travel: 'your travel',
   add_plan_item: 'the Plan tab',
-  claim_items: 'the receipt',
-  not_there: 'the receipt',
-  rsvp: 'your reply on People',
-  record_payment: 'Settle up',
-  edit_todo: 'your to-dos',
 }
 /** "It went through": close the stuck row as done (the person saw it on the screen). Reconciled, never re-run. */
-export async function resolveStuck(action: ChatActionEnvelope, wentThrough: boolean, rpc: ChatRpc, ctx?: ExecCtx): Promise<ChatActionEnvelope | null> {
-  const found = wentThrough && ctx ? await moduleFor(action.kind)?.wentThrough?.(action, ctx) : undefined
+export async function resolveStuck(action: ChatActionEnvelope, wentThrough: boolean, rpc: ChatRpc): Promise<ChatActionEnvelope | null> {
   const r = wentThrough
-    ? await rpc.finish(action.id, true, { ...(action.result ?? {}), ...found, confirmed_by_person: true })
+    ? await rpc.finish(action.id, true, { ...(action.result ?? {}), confirmed_by_person: true })
     : await rpc.finish(action.id, false, null, "You told me this didn't go through. Ask again if you still want it.")
   return r.action
 }
@@ -287,16 +218,6 @@ export function outcomeLine(action: ChatActionEnvelope): string | null {
       return 'Travel saved.'
     case 'add_plan_item':
       return 'Added to the plan.'
-    case 'claim_items':
-      return 'Saved what you had.'
-    case 'not_there':
-      return "You've said you weren't there."
-    case 'rsvp':
-      return rsvpDoneText(action)
-    case 'record_payment':
-      return action.result?.second === true ? SECOND_SAVED : action.result?.confirmed_existing === true ? CONFIRMED_EXISTING : action.result?.replayed === true ? ALREADY_RECORDED : 'Payment recorded.'
-    case 'edit_todo':
-      return 'To-do updated.'
     default:
       return null
   }
@@ -311,7 +232,7 @@ export function mergeAction(prev: ChatActionEnvelope | undefined, incoming: Chat
   return incoming
 }
 
-export type CardPhase = 'proposed' | 'running' | 'done' | 'failed' | 'dismissed' | 'expired' | 'edited' | 'stuck' | 'working_elsewhere' | 'stale' | 'blocked' | 'actions_off' | 'checking'
+export type CardPhase = 'proposed' | 'running' | 'done' | 'failed' | 'dismissed' | 'expired' | 'edited' | 'stuck' | 'working_elsewhere' | 'stale' | 'blocked' | 'actions_off'
 
 /** What the card shows, from the stored status plus this device's transient state. Pure. */
 export function cardPhase(action: ChatActionEnvelope, local: { running: boolean; stale: string | null; blocked?: string | null; actionsOff?: boolean }, nowMs: number): CardPhase {

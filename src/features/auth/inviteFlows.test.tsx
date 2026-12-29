@@ -73,7 +73,7 @@ function run(fn: string) {
   return ok(null)
 }
 
-const rpcNames = () => supabaseMock.rpc.mock.calls.map((c) => c[0] as string).filter((n) => !['get_invitation_preview', 'set_my_time_zone', 'get_my_profile'].includes(n))
+const rpcNames = () => supabaseMock.rpc.mock.calls.map((c) => c[0] as string).filter((n) => !['get_invitation_preview', 'set_my_time_zone'].includes(n))
 /** The calls made by n goes at accepting: a link is one call; a personal code asks the link call (writes nothing) and then redeems. */
 const accepts = (kind: Kind, n = 1) => Array.from({ length: n }, () => (kind === 'link' ? ['join_trip_via_link'] : ['join_trip_via_link', 'redeem_invitation'])).flat()
 const spendingFn = (kind: Kind) => (kind === 'link' ? 'join_trip_via_link' : 'redeem_invitation')
@@ -165,7 +165,7 @@ describe.each(KINDS)('signed out, has an account (%s code)', (kind) => {
   const signInFromInvite = async () => {
     app(`/join/${CODE.toLowerCase()}`)
     fireEvent.click(await screen.findByRole('link', { name: 'Sign in' }))
-    await screen.findByText('Sign in to see the trip')
+    await screen.findByText('Welcome back')
     type(/^Email/, EMAIL)
     type(/^Password/, 'pw-123456')
     await click('Sign in')
@@ -215,7 +215,7 @@ describe.each(KINDS)('signed out, has an account, starts at sign-up (%s code)', 
     server.kind = kind
   })
   const signInAndJoin = async () => {
-    await screen.findByText('Sign in to see the trip')
+    await screen.findByText('Welcome back')
     type(/^Email/, EMAIL)
     type(/^Password/, 'pw-123456')
     await click('Sign in')
@@ -232,7 +232,7 @@ describe.each(KINDS)('signed out, has an account, starts at sign-up (%s code)', 
     await signInAndJoin()
   })
 
-  it('the "Sign in" link under the details keeps it too', async () => {
+  it('the "Sign in" link on the first step keeps it too', async () => {
     app(`/signup?code=${CODE}`)
     fireEvent.click(await screen.findByRole('link', { name: 'Sign in' }))
     await signInAndJoin()
@@ -256,8 +256,10 @@ it('someone signed in with a link that no longer works is offered their trips, n
 // ---- (iii) someone new ----------------------------------------------------------------------------------------------------
 async function signUpToVerifyStep() {
   app(`/signup?code=${CODE}`)
+  await click('Continue')
   await screen.findByRole('button', { name: 'Send my code' })
   type(/^Email/, EMAIL)
+  type(/^Confirm email/, EMAIL)
   type(/^First name/, 'Ann')
   type(/^Last name/, 'Lee')
   await click('Send my code')
@@ -275,7 +277,7 @@ describe.each(KINDS)('brand new, types the emailed code (%s code)', (kind) => {
     await signUpToVerifyStep()
     expect(rpcNames()).toEqual([]) // nothing is used before the address is proven
     await verify()
-    await click('Continue')
+    await click(/got it/i)
     await at('/trip-9')
     expect(rpcNames()).toEqual(accepts(kind))
     expect(server.uses).toBe(1)
@@ -286,7 +288,7 @@ describe.each(KINDS)('brand new, types the emailed code (%s code)', (kind) => {
     server.drop = { fn: spendingFn(kind), after }
     await verify()
     await click('Try again')
-    await click('Continue')
+    await click(/got it/i)
     expect(server.uses).toBe(1)
     expect(rpcNames()).toEqual(accepts(kind, 2))
   })
@@ -297,32 +299,8 @@ describe.each(KINDS)('brand new, types the emailed code (%s code)', (kind) => {
     await verify()
     await screen.findByRole('button', { name: 'Try again' })
     await verify()
-    await click('Continue')
+    await click(/got it/i)
     expect(server.uses).toBe(1)
-  })
-})
-
-describe('brand new, the code email could not be sent', () => {
-  const SENTENCE = 'We couldn’t send your code just now. Please try again in a few minutes.'
-
-  it('says so and stays on the details, then goes on once it is sent', async () => {
-    let sent = false
-    const usual = vi.mocked(globalThis.fetch).getMockImplementation()!
-    vi.mocked(globalThis.fetch).mockImplementation(async (url, init) =>
-      !sent && JSON.parse(String(init?.body)).action === 'signup' ? ({ json: async () => ({ status: 'error', code: 'email_failed' }) } as Response) : usual(url, init),
-    )
-    app(`/signup?code=${CODE}`)
-    await screen.findByLabelText(/^Email/, { selector: 'input' })
-    type(/^Email/, EMAIL)
-    type(/^First name/, 'Ada')
-    type(/^Last name/, 'Lee')
-    await click('Send my code')
-    expect((await screen.findByRole('alert')).textContent).toContain(SENTENCE)
-    expect(screen.queryByText('Check your email')).toBeNull()
-    expect(localStorage.getItem('trips:pending-signup')).toBeNull()
-    sent = true
-    await click('Send my code')
-    expect(await screen.findByText('Check your email')).toBeTruthy()
   })
 })
 
@@ -332,7 +310,7 @@ describe('brand new, code tied to no trip', () => {
     server.tripId = null
     await signUpToVerifyStep()
     await verify()
-    await click('Continue')
+    await click(/got it/i)
     await at('/')
     expect(rpcNames()).toEqual(accepts('personal'))
     expect(server.uses).toBe(1)

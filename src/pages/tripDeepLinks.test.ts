@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import { DEEP_LINKS } from '../lib/todos/copy'
-import { permitFor } from '../test/payPermit'
 import { chatIsOn } from '../features/chat/lib/chatSettings'
 import {
   deepLinkMustWait,
@@ -25,7 +24,6 @@ function ctx(over: Partial<DeepLinkContext> = {}): DeepLinkContext {
   return {
     userId: ME,
     isOrganizer: false,
-    gate: permitFor(ME, OTHER, 'st-pay'),
     isParticipant: true,
     tripFinished: false,
     participantCount: 4,
@@ -337,7 +335,7 @@ describe('planDeepLink', () => {
 
   describe('waitlist', () => {
     it('sends an organiser to People and anyone else to Today', () => {
-      expect(planDeepLink({ kind: 'waitlist' }, ctx({ isOrganizer: true }))).toEqual({ space: 'people', hash: '#waitlist' })
+      expect(planDeepLink({ kind: 'waitlist' }, ctx({ isOrganizer: true }))).toEqual({ space: 'people' })
       expect(planDeepLink({ kind: 'waitlist' }, ctx({ isOrganizer: false }))).toEqual({ space: 'today' })
     })
   })
@@ -422,20 +420,5 @@ describe('space in the address', () => {
   it('leaves ?sheet= alone when stripping one-shot params, and keeps ?open= handling', () => {
     expect(stripDeepLinkParams('?open=settle&sheet=console')).toBe('sheet=console')
     expect(stripDeepLinkParams('?tab=money&open=todos')).toBe('')
-  })
-})
-
-describe('expense and email links', () => {
-  it('resolve and format', () => {
-    expect(resolveOpenParam('expense:x1')).toEqual({ kind: 'expense', id: 'x1' })
-    expect(resolveOpenParam('emails')).toEqual({ kind: 'emails' })
-    expect(resolveOpenParam('expense:')).toBeNull()
-    expect(formatOpenParam({ kind: 'expense', id: 'x1' })).toBe('expense:x1')
-    expect(formatOpenParam({ kind: 'emails' })).toBe('emails')
-  })
-
-  it('open them without the trip data, too', () => {
-    expect(fallbackDeepLinkPlan({ kind: 'expense', id: 'x1' })).toEqual({ space: 'money', open: { sheet: 'expense', id: 'x1' } })
-    expect(fallbackDeepLinkPlan({ kind: 'emails' })).toEqual({ space: 'today', open: { sheet: 'emails' } })
   })
 })

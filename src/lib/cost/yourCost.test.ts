@@ -409,7 +409,7 @@ describe('C5: an open opt-in total divides by the people who opted in', () => {
     const votes = [ME, 'a', 'b', 'c'].map((u) => ({ option_id: 'b', user_id: u }))
     const m = run({ sections: [s], votes })
     expect(m.lines[0]).toMatchObject({ low: 150, high: 150 })
-    expect(m.lines[0].basisLine).toBe('£600 total · 4 in · estimate')
+    expect(m.lines[0].basisLine).toBe('£600 total · 4 in · est.')
   })
 })
 
@@ -492,12 +492,12 @@ describe('headcount noun follows the in-scope rule', () => {
   it('tracking off: everyone active is "going"', () => {
     const m = run({ sections: [s], headcount: { count: 9, isEstimate: true }, confirmationEnabled: false })
     expect(m.headcountNoun).toBe('going')
-    expect(m.lines[0].basisLine).toBe('£1,800 total · 9 going · estimate')
+    expect(m.lines[0].basisLine).toBe('£1,800 total · 9 going · est.')
   })
   it('tracking on and nobody confirmed: "invited"', () => {
     const m = run({ sections: [s], headcount: { count: 9, isEstimate: true }, confirmationEnabled: true })
     expect(m.headcountNoun).toBe('invited')
-    expect(m.lines[0].basisLine).toBe('£1,800 total · 9 invited · estimate')
+    expect(m.lines[0].basisLine).toBe('£1,800 total · 9 invited · est.')
   })
 })
 
@@ -580,18 +580,5 @@ describe('a decided question: who counts', () => {
     const votes = [{ option_id: 'cheap', user_id: ME }, { option_id: 'dear', user_id: 'a' }, { option_id: 'dear', user_id: 'b' }]
     const participants = [ME, 'a', 'b'].map((user_id) => ({ user_id, active: true, confirmation_status: user_id === ME ? 'confirmed' : 'declined' }))
     expect(run({ sections, votes, participants }).lines[0]).toMatchObject({ deepLink: { optionId: 'cheap' }, low: 10, high: 10 })
-  })
-})
-
-describe('an opt-in cost is shared only between people who still count', () => {
-  const boat = sec({ id: 'boat', title: 'Boat', status: 'completed', metadata: { decided_option_id: 'b', cost_scope: 'opt_in' }, options: [opt({ id: 'b', title: 'Boat', price: 90, price_type: 'total_split', selections: [{ user_id: ME }, { user_id: 'gone' }, { user_id: 'out' }] as never })] })
-  const participants = [
-    { user_id: ME, active: true, confirmation_status: 'confirmed' },
-    { user_id: 'gone', active: false, confirmation_status: 'confirmed' },
-    { user_id: 'out', active: true, confirmation_status: 'declined' },
-  ]
-  it('leaves out people who were removed or declined', () => {
-    expect(run({ sections: [boat], participants }).totals.high).toBe(90)
-    expect(run({ sections: [boat] }).totals.high).toBe(30)
   })
 })

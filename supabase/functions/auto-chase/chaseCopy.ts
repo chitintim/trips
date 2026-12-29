@@ -4,9 +4,8 @@
 //
 // TIMES. A moment (a question closing, an offer running out) is written on the RECIPIENT's clock with the zone named: "Fri 12 Dec, 17:00 (HK time)".
 // A calendar date (a reply-by day, a to-do's due date, a date someone gave) has no clock and is written as the date. Never "UTC" unless the person's zone is UTC.
-import { claimTitle, formatMoney, lookAlikePaymentTitle, rsvpTitle, TRAVEL_TITLE, waitlistOfferTitle } from '../_shared/todos/copy.ts'
+import { claimTitle, formatMoney, rsvpTitle, TRAVEL_TITLE, waitlistOfferTitle } from '../_shared/todos/copy.ts'
 import { formatDay, formatDeadline } from '../_shared/time/format.ts'
-import type { PayPermit } from '../_shared/money/payGateTypes.ts'
 
 /** "Fri 12 Dec, 17:00 (HK time)": a moment on the recipient's clock, zone always named. */
 export function momentText(iso: string, zone: string, now: Date): string {
@@ -41,24 +40,16 @@ export function claimDescription(expenseDescription: string, amount: number, cur
   return claimTitle(expenseDescription, formatMoney(amount, currency))
 }
 
-/** "£120.00 to send Tim for Japow 2027". Without a known payee name: "£120.00 to send for ...". */
-export function payDescription(_permit: PayPermit, tripName: string, amount: number, currency: string | null, payeeName?: string | null): string {
-  const who = payeeName ? ` ${payeeName}` : ''
-  return `${formatMoney(amount, currency || 'GBP')} to send${who} for ${tripName}`
+/** 'Pay Tim £120 to settle up for "Japow"'. Without a known payee name: 'Pay £120 to settle up ...'. */
+export function payDescription(tripName: string, amount: number, currency: string | null, payeeName?: string | null): string {
+  const who = payeeName ? `${payeeName} ` : ''
+  return `Pay ${who}${formatMoney(amount, currency)} to settle up for "${tripName}"`
 }
 
-/** The subject line of the row that asks somebody to pay. */
-export const payRowTitle = (_permit: PayPermit, payeeName?: string | null): string => `Pay ${payeeName ?? 'your share'} to settle up`
-
-/** "Did £42.50 from Sam arrive? (Japow 2027)". Without a known payer name: "Did £42.50 arrive? ...". */
+/** 'Confirm Sam paid you £42.50 for "Japow"'. Without a known payer name: 'Confirm you received ...'. */
 export function confirmPaymentDescription(tripName: string, amount: number, currency: string | null, payerName?: string | null): string {
-  const money = formatMoney(amount, currency || 'GBP')
-  return `Did ${money}${payerName ? ` from ${payerName}` : ''} arrive? (${tripName})`
-}
-
-/** One line for payments that look like the same one, as the to-do asks it. */
-export function lookAlikePaymentDescription(tripName: string, amount: number, currency: string | null, payerName?: string | null, count = 2): string {
-  return `${lookAlikePaymentTitle(payerName || 'someone', formatMoney(amount, currency || 'GBP'), count)} (${tripName})`
+  const money = formatMoney(amount, currency)
+  return payerName ? `Confirm ${payerName} paid you ${money} for "${tripName}"` : `Confirm you received ${money} for "${tripName}"`
 }
 
 const plural = (n: number, one: string, many: string = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -73,7 +64,7 @@ export function travelDescription(tripName: string, days: number): string {
 }
 
 export function noTransportDescription(tripName: string, days: number): string {
-  return `"${tripName}" ${startsIn(days)} and nobody has added flights or trains yet. Worth asking around?`
+  return `"${tripName}" ${startsIn(days)} and nobody has booked flights or transport yet. Worth chasing?`
 }
 
 export function checkinDescription(bookingTitle: string, ref: string): string {
@@ -81,6 +72,5 @@ export function checkinDescription(bookingTitle: string, ref: string): string {
 }
 
 export function actionDescription(chip: string, title: string, tripName: string, deadlineLabel: string): string {
-  // "Was due 5 Jan" already names the day
-  return `${chip}: "${title}" for "${tripName}"${chip.startsWith('Was due') ? '' : ` (${deadlineLabel})`}`
+  return `${chip}: "${title}" for "${tripName}" (${deadlineLabel})`
 }

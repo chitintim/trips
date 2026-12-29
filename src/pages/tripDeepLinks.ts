@@ -12,8 +12,6 @@
  * only has to apply the plan to its own state.
  */
 
-import { HELD_CONFIRM_ALONE, HELD_DISPUTED_ALONE } from '../features/expenses/lib/heldWords'
-
 export type SpaceId = 'today' | 'plan' | 'money' | 'people'
 
 export const SPACE_IDS: readonly SpaceId[] = ['today', 'plan', 'money', 'people']
@@ -60,19 +58,14 @@ export type OpenTarget =
   | { kind: 'claim'; id: string }
   | { kind: 'setup' }
   | { kind: 'waitlist' }
-  | { kind: 'people' }
   | { kind: 'decide'; id: string }
   | { kind: 'book'; id: string }
   | { kind: 'actions'; segment: 'actions' | 'bring' }
   /** Opens the trip assistant (chat). */
   | { kind: 'ask' }
-  /** One expense, open to read on Money. */
-  | { kind: 'expense'; id: string }
-  /** Profile, at the email choices. */
-  | { kind: 'emails' }
 
 /** Values that carry an id after a colon: `question:<id>` etc. */
-const ID_KINDS = ['question', 'todo', 'bring', 'payment', 'item', 'claim', 'decide', 'book', 'expense'] as const
+const ID_KINDS = ['question', 'todo', 'bring', 'payment', 'item', 'claim', 'decide', 'book'] as const
 type IdKind = (typeof ID_KINDS)[number]
 
 const BARE_KINDS: Record<string, OpenTarget> = {
@@ -83,9 +76,7 @@ const BARE_KINDS: Record<string, OpenTarget> = {
   'travel-details': { kind: 'travel-details' },
   setup: { kind: 'setup' },
   waitlist: { kind: 'waitlist' },
-  people: { kind: 'people' },
   ask: { kind: 'ask' },
-  emails: { kind: 'emails' },
   // Older links (action notes, emails sent before the to-dos engine).
   actions: { kind: 'actions', segment: 'actions' },
   // The whole grouped To-dos sheet (Today's "All to-dos" row, emails, the console).
@@ -120,7 +111,6 @@ export function formatOpenParam(target: OpenTarget): string {
     case 'claim':
     case 'decide':
     case 'book':
-    case 'expense':
       return `${target.kind}:${target.id}`
     default:
       return target.kind
@@ -157,10 +147,7 @@ export interface DeepLinkContext {
   answerSectionIds: ReadonlyArray<string>
   actionIds: ReadonlySet<string>
   checklistIds: ReadonlySet<string>
-  settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null; receipt_disputed_at?: string | null }>
-  /** What the viewer may be asked to pay (`payGate`): a payment link opens "Mark as paid" only on its "yes", and waits while it is unknown. */
-  // (spelled out, not imported: a server test runs this file, and cannot load what the gate's types lead to)
-  gate: { kind: 'unknown' | 'nothing' | 'held' | 'onHold' | 'pay'; rows?: ReadonlyArray<{ listedId: string | null }> }
+  settlements: ReadonlyArray<{ id: string; from_user_id: string; to_user_id: string; status: string | null }>
   expenses: ReadonlyArray<{ id: string; claimCode: string | null; /** Who paid: the payer's claim link opens on "Who had what". */ paidBy?: string | null }>
   /** Timeline event ids and option ids (what `item:` can point at). */
   itemIds: ReadonlySet<string>
@@ -178,8 +165,6 @@ export type DeepLinkSheet =
   | { sheet: 'actions'; segment: 'actions' | 'bring'; highlightId?: string }
   | { sheet: 'travel-details' }
   | { sheet: 'mark-paid'; settlementId: string }
-  /** Not yet known whether this person may be asked to pay: Money shows its own waiting or "couldn't load" state and the link is kept until it is known. */
-  | { sheet: 'payment-wait' }
   | { sheet: 'confirm-payment'; settlementId: string }
   | { sheet: 'plan-item'; id: string }
   | { sheet: 'plan-question'; id: string }
@@ -191,34 +176,25 @@ export type DeepLinkSheet =
   | { sheet: 'add-to-plan'; asQuestion?: boolean }
   | { sheet: 'scroll-todos' }
   | { sheet: 'ask' }
-  | { sheet: 'expense'; id: string }
-  | { sheet: 'emails' }
 
 export interface DeepLinkPlan {
   space: SpaceId
   open?: DeepLinkSheet
   /** Soft-failure message: shown as a brief toast. */
   toast?: string
-  /** A place on the space to land on (People scrolls to '#waitlist'). */
-  hash?: string
-  /** What the link names is not in what was read (Money says so itself): not to be believed of a saved copy. */
-  missing?: boolean
 }
-
-/** Shown in place of "it isn't there" while what is on screen is a saved copy and there is no signal. */
-export const NEEDS_SIGNAL_TOAST = "That needs signal."
 
 /** Shown when a link points at something that no longer exists, or the data never loaded. */
 export const DEEP_LINK_GONE_TOAST = "That's no longer available."
 
 export const DEEP_LINK_TOASTS = {
   question: DEEP_LINK_GONE_TOAST,
-  noAnswers: "You're all set. Nothing needs your answer.",
+  noAnswers: "You're all set ✓ Nothing needs your answer.",
   todo: "That to-do isn't on the list any more.",
   bring: "That bring-list item isn't on the list any more.",
   payment: "That payment isn't there any more.",
   claim: "That receipt isn't there any more.",
-  claimClosed: "That receipt isn't open for picking items yet.",
+  claimClosed: "Claiming isn't open for that receipt.",
   item: "That item isn't on the plan any more.",
   rsvp: "You're not on this trip's list of who's coming.",
   /** decide: / book: for a question already decided / option already booked (or book: from a viewer who can't manage the trip). */
@@ -241,37 +217,7 @@ const soft = (toast: string): DeepLinkPlan => ({ space: 'today', toast })
  * Today and say so. `todos` still just scrolls to the card.
  */
 export function fallbackDeepLinkPlan(target: OpenTarget): DeepLinkPlan {
-  if (target.kind === 'todos') return { space: 'today', open: { sheet: 'scroll-todos' } }
-  // Neither needs the trip's data: Money reads the expense itself, and Profile is the person's own.
-  if (target.kind === 'expense') return { space: 'money', open: { sheet: 'expense', id: target.id } }
-  if (target.kind === 'emails') return { space: 'today', open: { sheet: 'emails' } }
-  return soft(DEEP_LINK_GONE_TOAST)
-}
-
-/** A payment's link needs only the payments and the viewer's gate, so it waits for nothing else on the trip. */
-export function planPaymentLink(id: string, ctx: Pick<DeepLinkContext, 'userId' | 'gate'> & { settlements: DeepLinkContext['settlements'] | undefined }): DeepLinkPlan {
-  // not read yet, or not to be had: unknown is not "no", so nothing is opened that asks for money
-  if (!ctx.settlements || ctx.gate.kind === 'unknown') return { space: 'money', open: { sheet: 'payment-wait' } }
-  const st = ctx.settlements.find((s) => s.id === id)
-  if (!st) return { space: 'money', open: { sheet: 'settle-up' }, toast: DEEP_LINK_TOASTS.payment }
-  // The payer marks a suggested payment as paid in the MarkPaid sheet.
-  if (st.from_user_id === ctx.userId && st.status === 'suggested') {
-    if (ctx.gate.kind === 'held') {
-      // nothing to pay yet: the thing to do is answer the payment that is waiting for them
-      const waiting = ctx.settlements.find((s) => s.to_user_id === ctx.userId && s.status === 'marked_paid' && !s.receipt_disputed_at)
-      if (waiting) return { space: 'money', open: { sheet: 'confirm-payment', settlementId: waiting.id }, toast: HELD_CONFIRM_ALONE }
-      return { space: 'money', open: { sheet: 'settle-up' }, toast: HELD_DISPUTED_ALONE }
-    }
-    // on hold, or the list has changed: Settle up says why, and there is no "Mark as paid"
-    if (ctx.gate.kind !== 'pay' || !ctx.gate.rows?.some((r) => r.listedId === st.id)) return { space: 'money', open: { sheet: 'settle-up' } }
-    return { space: 'money', open: { sheet: 'mark-paid', settlementId: st.id } }
-  }
-  // The receiver's "confirm" opens its confirm step directly.
-  if (st.to_user_id === ctx.userId && st.status === 'marked_paid') {
-    return { space: 'money', open: { sheet: 'confirm-payment', settlementId: st.id } }
-  }
-  // Anything else (already settled, or not the viewer's payment) lives on Settle up.
-  return { space: 'money', open: { sheet: 'settle-up' } }
+  return target.kind === 'todos' ? { space: 'today', open: { sheet: 'scroll-todos' } } : soft(DEEP_LINK_GONE_TOAST)
 }
 
 /** Where a parsed `?open=` target lands, given the current data. Pure; unknown/stale ids fail soft to Today + toast. */
@@ -279,12 +225,6 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
   switch (target.kind) {
     case 'todos':
       return { space: 'today', open: { sheet: 'scroll-todos' } }
-
-    case 'expense':
-      return { space: 'money', open: { sheet: 'expense', id: target.id }, ...(ctx.expenses.some((e) => e.id === target.id) ? {} : { missing: true }) }
-
-    case 'emails':
-      return { space: 'today', open: { sheet: 'emails' } }
 
     // The assistant opens over whatever space the person is on; `space` is only the type's required field.
     case 'ask':
@@ -326,8 +266,20 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
     case 'settle':
       return { space: 'money', open: { sheet: 'settle-up' } }
 
-    case 'payment':
-      return planPaymentLink(target.id, ctx)
+    case 'payment': {
+      const st = ctx.settlements.find((s) => s.id === target.id)
+      if (!st) return { space: 'money', open: { sheet: 'settle-up' }, toast: DEEP_LINK_TOASTS.payment }
+      // The payer marks a suggested payment as paid in the MarkPaid sheet.
+      if (st.from_user_id === ctx.userId && st.status === 'suggested') {
+        return { space: 'money', open: { sheet: 'mark-paid', settlementId: st.id } }
+      }
+      // The receiver's "confirm" opens its confirm step directly.
+      if (st.to_user_id === ctx.userId && st.status === 'marked_paid') {
+        return { space: 'money', open: { sheet: 'confirm-payment', settlementId: st.id } }
+      }
+      // Anything else (already settled, or not the viewer's payment) lives on Settle up.
+      return { space: 'money', open: { sheet: 'settle-up' } }
+    }
 
     case 'claim': {
       const expense = ctx.expenses.find((e) => e.id === target.id)
@@ -359,12 +311,9 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
       return { space: 'plan', open: { sheet: 'manage-question', id: section.id, mode: 'book', optionId: option.id } }
     }
 
-    case 'people':
-      return { space: 'people' }
-
     case 'waitlist':
-      // The waitlist is a group on People; only an organiser can offer a place.
-      return ctx.isOrganizer ? { space: 'people', hash: '#waitlist' } : { space: 'today' }
+      // The waitlist tab lives on People; only an organiser can offer a place.
+      return ctx.isOrganizer ? { space: 'people' } : { space: 'today' }
 
     case 'setup': {
       if (!ctx.isOrganizer) return { space: 'today' }

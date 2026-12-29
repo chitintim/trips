@@ -1,14 +1,12 @@
 import { Suspense } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
-import { SignedOutNotice } from './lib/auth/SignedOutNotice'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AuthCallback } from './components/AuthCallback'
 import { NewVersionBanner } from './components/NewVersionBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { Skeleton, ToastProvider } from './components/ui'
+import { Spinner, ToastProvider } from './components/ui'
 import { authRoutes } from './features/auth/routes'
 import { AnnouncementGate } from './features/announcements'
-import { SavedCopyGate } from './lib/offline/SavedCopyGate'
 import { lazyWithRetry } from './lib/lazyWithRetry'
 
 // Each screen is its own chunk, fetched when its route is first opened. The trip page (plan, money, people, organiser
@@ -19,14 +17,12 @@ const ReceiptClaimPage = lazyWithRetry(() => import('./features/receipts').then(
 const UnsubscribePage = lazyWithRetry(() => import('./features/unsubscribe/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })))
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
 const TripDetail = lazyWithRetry(() => import('./pages/TripDetail').then((m) => ({ default: m.TripDetail })))
-const EmailReplyPage = lazyWithRetry(() => import('./features/email-reply/EmailReplyPage').then((m) => ({ default: m.EmailReplyPage })))
-const AdminPage = lazyWithRetry(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })))
 const SharePage = lazyWithRetry(() => import('./pages/SharePage').then((m) => ({ default: m.SharePage })))
 
 function RouteFallback() {
   return (
-    <div className="mx-auto max-w-2xl p-4">
-      <Skeleton variant="list" lines={4} />
+    <div className="flex justify-center p-12" role="status" aria-label="Loading">
+      <Spinner />
     </div>
   )
 }
@@ -46,7 +42,6 @@ function App() {
       <Router basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
         <AuthCallback />
         <NewVersionBanner />
-        <SignedOutNotice />
         {/* Site-wide one-time announcement popup — app-shell level so it
             shows on the dashboard and trip pages alike (renders nothing
             when signed out or nothing is due). */}
@@ -66,31 +61,16 @@ function App() {
             {/* Public: "stop these emails" in reminder emails (token is the credential; opening it changes nothing) */}
             <Route path="/unsubscribe" element={<UnsubscribePage />} />
 
-            {/* Public: "reply from the email" (token is the credential) */}
-            <Route path="/reply" element={<EmailReplyPage />} />
-
             {/* Protected Routes */}
             <Route
               path="/"
               element={
                 <ProtectedRoute>
-                  <SavedCopyGate page="list">
-                    <Dashboard />
-                  </SavedCopyGate>
+                  <Dashboard />
                 </ProtectedRoute>
               }
             />
             <Route path="/dashboard" element={<Navigate to="/" replace />} />
-
-            {/* The site admin's console. Before /:tripId, which would take "admin" for a trip. */}
-            <Route
-              path="/admin"
-              element={
-                <ProtectedRoute>
-                  <AdminPage />
-                </ProtectedRoute>
-              }
-            />
 
             {/* Claim Items Route (owned by the expenses feature) */}
             <Route
@@ -118,9 +98,7 @@ function App() {
               path="/:tripId/:space?"
               element={
                 <ProtectedRoute>
-                  <SavedCopyGate page="trip">
-                    <TripDetail />
-                  </SavedCopyGate>
+                  <TripDetail />
                 </ProtectedRoute>
               }
             />

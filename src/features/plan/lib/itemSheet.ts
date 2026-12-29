@@ -46,11 +46,9 @@ export function planItemStatus(item: StatusInput, today: string = todayLocal(), 
   return null
 }
 
-/** The Days row for decided items with no event yet. Quiet wording once the trip is over (nothing is pending). */
+/** Days lens heading for decided items with no event yet. Quiet wording once the trip is over (nothing is pending). */
 export function notScheduledHeading(tripFinished: boolean, count: number): string {
-  const things = count === 1 ? '1 thing' : `${count} things`
-  if (tripFinished) return `${things} decided, never given a day`
-  return `${things} ${count === 1 ? 'has' : 'have'} no day yet`
+  return `${tripFinished ? 'Decided, not scheduled' : 'Not scheduled yet'} (${count})`
 }
 
 /** "Booked · £1,989.60 · ref HMX42" (parts that are missing are left out). */

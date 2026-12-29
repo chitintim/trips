@@ -9,7 +9,6 @@
  * `confirmationEnabled` defaults to true (the historical behaviour) for
  * callers that don't know the trip setting.
  */
-import { offerable } from '../../../lib/deletedMember'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { inScopePeople } from '../../people/lib/inScopePeople'
 
@@ -17,7 +16,7 @@ export function defaultTaggedParticipants(
   participants: ParticipantWithUser[],
   confirmationEnabled = true
 ): ParticipantWithUser[] {
-  return inScopePeople(offerable(participants), confirmationEnabled)
+  return inScopePeople(participants, confirmationEnabled)
 }
 
 export function defaultTaggedParticipantIds(participants: ParticipantWithUser[], confirmationEnabled = true): string[] {

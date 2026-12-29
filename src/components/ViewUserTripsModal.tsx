@@ -1,9 +1,7 @@
 import { formatDateRange, tripToday } from '../lib/time'
-import { DATES_UNDECIDED, datesUndecided } from '../lib/tripDates'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Modal, Button, Badge, Banner, Card, EmptyState, Row, Skeleton } from './ui'
-import { MetaText } from './ui/MetaText'
+import { Modal, Button, Badge, Spinner, EmptyState } from './ui'
 import { supabase } from '../lib/supabase'
 import { Trip, User } from '../types'
 import { getTripStatusBadgeVariant, getTripStatusLabel, getTripTiming } from '../lib/tripStatus'
@@ -26,7 +24,6 @@ export function ViewUserTripsModal({
   const navigate = useNavigate()
   const [trips, setTrips] = useState<TripWithRole[]>([])
   const [loading, setLoading] = useState(false)
-  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (isOpen) {
@@ -36,7 +33,6 @@ export function ViewUserTripsModal({
 
   const fetchUserTrips = async () => {
     setLoading(true)
-    setFailed(false)
 
     // Fetch trips where user is a participant
     const { data, error } = await supabase
@@ -58,7 +54,6 @@ export function ViewUserTripsModal({
 
       setTrips(tripsWithRole)
     }
-    setFailed(!!error)
 
     setLoading(false)
   }
@@ -76,31 +71,68 @@ export function ViewUserTripsModal({
       size="lg"
     >
       {loading ? (
-        <Skeleton variant="list" lines={3} />
-      ) : failed ? (
-        <Banner tone="danger" role="alert" action={<Button type="button" variant="secondary" size="sm" onClick={() => void fetchUserTrips()}>Try again</Button>}>
-          Couldn't load their trips.
-        </Banner>
+        <div className="flex justify-center py-12">
+          <Spinner size="lg" />
+        </div>
       ) : trips.length === 0 ? (
-        <EmptyState title={`${user.full_name || user.email} hasn't been added to any trips yet.`} />
+        <div className="py-8">
+          <EmptyState
+            icon="🎿"
+            title="No trips yet"
+            description={`${user.full_name || user.email} hasn't been added to any trips yet.`}
+          />
+        </div>
       ) : (
-        <Card noPadding className="-mx-[16px]">
+        <div className="space-y-4">
           {trips.map((trip) => {
-            // Dates still being chosen are a placeholder: not shown, and not counted down to.
-            const undecided = datesUndecided(trip)
-            const timing = undecided ? null : getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
+            const timing = getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
             return (
-              <Row
+              <div
                 key={trip.id}
-                title={trip.name}
-                meta={<MetaText parts={[trip.location, undecided ? DATES_UNDECIDED : formatDateRange(trip.start_date, trip.end_date), trip.role === 'organizer' ? 'Organiser' : 'Member', timing?.label]} />}
-                trailing={<Badge variant={getTripStatusBadgeVariant(trip.status)}>{getTripStatusLabel(trip.status)}</Badge>}
-                onClick={() => handleViewTrip(trip.id)}
-              />
+                className="border border-[var(--border-subtle)] rounded-[var(--radius-md)] p-4 hover:bg-[var(--surface-sunken)] transition-colors"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-2 flex-wrap">
+                      <h3 className="text-lg font-semibold text-[var(--text-primary)]">
+                        {trip.name}
+                      </h3>
+                      <Badge variant={getTripStatusBadgeVariant(trip.status)}>
+                        {getTripStatusLabel(trip.status)}
+                      </Badge>
+                      <Badge variant={trip.role === 'organizer' ? 'primary' : 'neutral'}>
+                        {trip.role}
+                      </Badge>
+                      {timing && (
+                        <Badge variant={timing.variant}>
+                          {timing.label}
+                        </Badge>
+                      )}
+                    </div>
+                  <div className="flex items-center gap-4 text-sm text-[var(--text-secondary)]">
+                    <span>📍 {trip.location}</span>
+                    <span>📅 {formatDateRange(trip.start_date, trip.end_date)}</span>
+                  </div>
+                </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleViewTrip(trip.id)}
+                  >
+                    View trip
+                  </Button>
+                </div>
+              </div>
             )
           })}
-        </Card>
+        </div>
       )}
+
+      <div className="flex justify-end pt-4 mt-6 border-t border-[var(--border-subtle)]">
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      </div>
     </Modal>
   )
 }

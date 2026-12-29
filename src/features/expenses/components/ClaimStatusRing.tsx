@@ -18,7 +18,7 @@ export function ClaimStatusRing({ percentClaimed, size = 28, className = '' }: C
   const offset = circumference * (1 - clamped / 100)
   const isFull = clamped >= 99.9
 
-  const color = isFull ? 'var(--text-success)' : 'var(--action)'
+  const color = isFull ? 'var(--color-success-500, #22c55e)' : 'var(--color-accent-500, #6366f1)'
 
   return (
     <svg
@@ -27,14 +27,14 @@ export function ClaimStatusRing({ percentClaimed, size = 28, className = '' }: C
       viewBox={`0 0 ${size} ${size}`}
       className={className}
       role="img"
-      aria-label={isFull ? 'All picked' : `${Math.round(clamped)}% picked`}
+      aria-label={isFull ? 'Fully claimed' : `${Math.round(clamped)}% claimed`}
     >
       <circle
         cx={size / 2}
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke="var(--surface-sunken)"
+        stroke="var(--border-subtle, #e5e7eb)"
         strokeWidth={strokeWidth}
       />
       <circle

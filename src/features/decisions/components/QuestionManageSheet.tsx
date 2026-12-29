@@ -1,9 +1,6 @@
-import { MetaText } from '../../../components/ui/MetaText'
 import { formatDay } from '../../../lib/time'
-import { readableTitle } from '../../../lib/readableTitle'
-import { offerable } from '../../../lib/deletedMember'
 import { useMemo, useState } from 'react'
-import { Badge, Button, Card, Icon, Modal, Row, useToast } from '../../../components/ui'
+import { Badge, Button, Modal, useToast } from '../../../components/ui'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useQuestionPasses, useSections, useVotes } from '../../../lib/queries/usePlanning'
@@ -14,7 +11,6 @@ import { useActions } from '../../../lib/queries/useActions'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
 import { NudgeDraftSheet } from '../../organizer/components/NudgeDraftSheet'
 import type { Blocker } from '../../organizer/lib/blockers'
-import { countedPeople } from '../../../lib/todos/counted'
 import { readFollowupActionId, resolveDecidedOptionId } from '../lib/closeDecision'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { planInitialChild, type ManageInitialChild } from '../lib/manageInitialChild'
@@ -34,7 +30,6 @@ import { ReopenDecisionDialog } from './ReopenDecisionDialog'
 import { AddTodoSheet } from './AddTodoSheet'
 import { EveryonesAnswers } from './EveryonesAnswers'
 import { getDecisionShape } from '../lib/decisionShapes'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface QuestionManageSheetProps {
   isOpen: boolean
@@ -61,7 +56,7 @@ type View = 'home' | 'answers' | 'nudge'
  *
  *   Open     Decide · See everyone's answers · Nudge · Question settings · Add option · Delete
  *   Decided  outcome · Put it on the plan · Add a to-do · Mark booked · Settings · Reopen · Delete
- *   Booked   read-only summary · See everyone's answers · Booking details · Not booked after all · Reopen
+ *   Booked   read-only summary · See everyone's answers · Track booking · Not booked after all · Reopen
  *
  * Renders nothing for people who cannot manage the trip.
  */
@@ -113,7 +108,7 @@ function ManageBody({
   const bookedOptionIds = useMemo(() => new Set(liveBookings.map((b) => b.option_id).filter((x): x is string => !!x)), [liveBookings])
   const { card } = useQuestionAnswers(trip, section, { bookedOptionIds })
 
-  const decidedOptionId = card.decided?.optionId ?? (section.status === 'completed' ? resolveDecidedOptionId(section, votes, participants) : null)
+  const decidedOptionId = card.decided?.optionId ?? (section.status === 'completed' ? resolveDecidedOptionId(section, votes) : null)
   const decidedOption = decidedOptionId ? section.options.find((o) => o.id === decidedOptionId) ?? null : null
   const booking = decidedOptionId ? liveBookings.find((b) => b.option_id === decidedOptionId) ?? null : null
   const scheduledEvent = decidedOptionId ? (events ?? []).find((e) => e.source_option_id === decidedOptionId) ?? null : null
@@ -167,7 +162,7 @@ function ManageBody({
   })()
 
   const stageLabel = card.stage === 'booked' ? CARD_CHIP.booked : card.stage === 'decided' ? CARD_CHIP.decided : card.stage === 'closed' ? CLOSED_NO_DECISION : 'Open'
-  const stageTone = card.stage === 'booked' || card.stage === 'decided' ? 'success' : 'neutral'
+  const stageTone = card.stage === 'booked' || card.stage === 'decided' ? 'success' : card.stage === 'closed' ? 'neutral' : 'info'
 
   const closeChild = () => setChild(null)
   const finishAndClose = () => {
@@ -177,7 +172,11 @@ function ManageBody({
   }
 
   const waitingPeople = (() => {
-    const waitingIds = new Set(offerable(countedPeople('question', trip, participants)).map((p) => p.user_id))
+    const waitingIds = new Set(
+      participants
+        .filter((p) => p.active !== false && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled')
+        .map((p) => p.user_id)
+    )
     for (const id of [...waitingIds]) {
       const answered = votes.some((v) => v.user_id === id && section.options.some((o) => o.id === v.option_id))
       const selected = section.options.some((o) => o.selections.some((s) => s.user_id === id))
@@ -235,7 +234,7 @@ function ManageBody({
       showToast({ type: 'success', message: 'Question deleted', description: section.title })
       finishAndClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete the question", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't delete the question", description: (err as Error).message })
     }
   }
 
@@ -248,77 +247,89 @@ function ManageBody({
     <>
       <Modal isOpen={homeOpen} onClose={onClose} size="md" title={title}>
         <div className="space-y-4">
-          <header className="min-w-0 space-y-1">
-            <h3 className="break-words text-body font-semibold text-[var(--text-primary)]">{section.title}</h3>
-            <Badge variant={stageTone}>{stageLabel}</Badge>
-            <p className="text-meta text-[var(--text-muted)]">{[card.counts.label, card.deadline?.label].filter(Boolean).join(' · ')}</p>
-            {decidedOption && <p className="break-words text-body font-medium text-[var(--text-primary)]">{readableTitle(decidedOption.title).text}</p>}
-            {card.stage !== 'open' && shape === 'own' && card.ownClosedLabel && <p className="text-body font-medium text-[var(--text-primary)]">{card.ownClosedLabel}</p>}
+          <header className="min-w-0 space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="min-w-0 break-words text-base font-semibold text-[var(--text-primary)]">{section.title}</h3>
+              <Badge variant={stageTone} size="sm">
+                {stageLabel}
+              </Badge>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              {[card.counts.label, card.deadline?.label].filter(Boolean).join(' · ')}
+            </p>
+            {decidedOption && (
+              <p className="min-w-0 break-words text-sm font-medium text-[var(--text-primary)]">
+                <span aria-hidden="true">✅ </span>
+                {decidedOption.title}
+              </p>
+            )}
+            {card.stage !== 'open' && shape === 'own' && card.ownClosedLabel && <p className="text-sm font-medium text-[var(--text-primary)]">{card.ownClosedLabel}</p>}
           </header>
 
           {view !== 'home' && (
-            <Button variant="quiet" size="sm" leftIcon={<Icon name="back" size={20} />} onClick={() => setView('home')}>
-              Back to Manage
+            <Button variant="ghost" size="sm" onClick={() => setView('home')}>
+              <span aria-hidden="true">← </span>Back to Manage
             </Button>
           )}
 
           {view === 'home' && (
             <>
               {(scheduledEvent || followup || booking) && (
-                <ul className="space-y-1 text-meta text-[var(--text-secondary)]" aria-label="What has been done with this answer">
+                <div className="flex flex-wrap items-center gap-1.5" aria-label="What has been done with this answer">
                   {scheduledEvent && (
-                    <li>
-                      <MetaText parts={['On the plan', formatDay(scheduledEvent.event_date)]} />
-                    </li>
+                    <Badge variant="success" size="sm" wrap>
+                      📅 On the plan ·{' '}
+                      {formatDay(scheduledEvent.event_date)}
+                    </Badge>
                   )}
                   {followup && (
-                    <li className="break-words">
-                      {followup.completed_at ? 'Done' : 'To-do'}: {followup.title}
-                    </li>
+                    <Badge variant={followup.completed_at ? 'success' : 'neutral'} size="sm" wrap>
+                      {followup.completed_at ? '✅' : '☑️'} {followup.title}
+                    </Badge>
                   )}
                   {booking && (
-                    <li className="break-words">
-                      <MetaText parts={['Booked', booking.confirmation_ref ? `ref ${booking.confirmation_ref}` : null]} />
-                    </li>
+                    <Badge variant="success" size="sm" wrap>
+                      🧾 Booked{booking.confirmation_ref ? ` · ref ${booking.confirmation_ref}` : ''}
+                    </Badge>
                   )}
-                </ul>
+                </div>
               )}
 
               {available.length === 0 ? (
-                <p className="text-body text-[var(--text-secondary)]">Only organisers can manage a question.</p>
+                <p className="text-sm text-[var(--text-secondary)]">Only organisers can manage a question.</p>
               ) : (
-                <div className="space-y-3" role="group" aria-label="Question actions">
-                  {/* The one thing this state is waiting for is filled; the rest are rows; deleting is last and quiet. */}
-                  {available
-                    .filter((a) => a.tone === 'primary')
-                    .map((a) => (
-                      <div key={a.id} className="space-y-2">
-                        <Button fullWidth onClick={() => run(a)}>
-                          {a.label}
-                        </Button>
-                        <p className="text-meta text-[var(--text-muted)]">{a.hint}</p>
-                      </div>
-                    ))}
-                  <Card noPadding className="-mx-[16px] bg-transparent">
-                    {available
-                      .filter((a) => a.tone === 'default')
-                      .map((a) => (
-                        <Row key={a.id} title={a.label} meta={a.hint} onClick={() => run(a)} />
-                      ))}
-                  </Card>
-                </div>
+                <ul className="space-y-2" aria-label="Question actions">
+                  {available.map((a) => (
+                    <li key={a.id}>
+                      <button
+                        type="button"
+                        onClick={() => run(a)}
+                        className={`flex w-full min-w-0 flex-col items-start rounded-[var(--radius-lg)] border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 ${
+                          a.tone === 'primary'
+                            ? 'border-accent-500 bg-[var(--surface-accent-soft)] dark:bg-accent-950/30'
+                            : a.tone === 'danger'
+                              ? 'border-[var(--border-default)] hover:border-error-400'
+                              : 'border-[var(--border-default)] hover:border-accent-300'
+                        }`}
+                      >
+                        <span className={`break-words text-sm font-medium ${a.tone === 'danger' ? 'text-error-600 dark:text-error-400' : 'text-[var(--text-primary)]'}`}>{a.label}</span>
+                        <span className="break-words text-xs text-[var(--text-muted)]">{a.hint}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
               {card.stage === 'open' && !isTripFinished(trip) && liveOptions.length > 0 && (
-                <div className="space-y-1">
-                  <h4 className="text-body font-semibold text-[var(--text-primary)]">Options</h4>
-                  <ul aria-label="Options">
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-medium text-[var(--text-primary)]">Options</h4>
+                  <ul className="space-y-2" aria-label="Options">
                     {liveOptions.map((o) => (
-                      <li key={o.id} className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-2 first:border-t-0">
-                        <span className="min-w-0 break-words text-body text-[var(--text-primary)]">{readableTitle(o.title).text}</span>
+                      <li key={o.id} className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] p-2.5">
+                        <span className="min-w-0 break-words text-sm text-[var(--text-primary)]">{o.title}</span>
                         <Button
                           size="sm"
-                          variant="secondary"
-                          aria-label={`Edit or delete ${readableTitle(o.title).text}`}
+                          variant="outline"
+                          aria-label={`Edit or delete ${o.title}`}
                           onClick={() => {
                             setEditOptionId(o.id)
                             setChild('edit_option')
@@ -331,38 +342,28 @@ function ManageBody({
                   </ul>
                 </div>
               )}
-              {card.stage === 'booked' && <p className="text-meta text-[var(--text-muted)]">This question is booked, so it is read-only. Reopen it to change it.</p>}
-              {available
-                .filter((a) => a.tone === 'danger')
-                .map((a) => (
-                  <div key={a.id} className="space-y-2">
-                    <Button variant="danger-quiet" fullWidth onClick={() => run(a)}>
-                      {a.label}
-                    </Button>
-                    <p className="text-center text-meta text-[var(--text-muted)]">{a.hint}</p>
-                  </div>
-                ))}
+              {card.stage === 'booked' && <p className="text-xs text-[var(--text-muted)]">This question is booked, so it is read-only. Reopen it to change it.</p>}
             </>
           )}
 
           {view === 'answers' && (
-            <EveryonesAnswers trip={trip} section={section} participants={participants} votes={votes} passes={passes} fallbackCurrency={trip.base_currency || 'GBP'} />
+            <EveryonesAnswers section={section} participants={participants} votes={votes} passes={passes} fallbackCurrency={trip.base_currency || 'GBP'} />
           )}
 
           {view === 'nudge' && (
             <div className="space-y-2">
               {waitingPeople.length === 0 ? (
-                <p className="text-body text-[var(--text-secondary)]">Everyone has answered.</p>
+                <p className="text-sm text-[var(--text-secondary)]">Everyone has answered.</p>
               ) : (
                 <>
-                  <p className="text-body text-[var(--text-secondary)]">Pick someone to write a reminder for. You copy it and send it yourself.</p>
-                  <ul aria-label="People who have not answered">
+                  <p className="text-sm text-[var(--text-secondary)]">Pick someone to write a reminder for. You copy it and send it yourself.</p>
+                  <ul className="space-y-2" aria-label="People who have not answered">
                     {waitingPeople.map((p) => (
-                      <li key={p.userId} className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-2 first:border-t-0">
-                        <span className="min-w-0 break-words text-body text-[var(--text-primary)]">{p.name}</span>
+                      <li key={p.userId} className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] p-2.5">
+                        <span className="min-w-0 break-words text-sm text-[var(--text-primary)]">{p.name}</span>
                         <Button
                           size="sm"
-                          variant="secondary"
+                          variant="outline"
                           onClick={() => {
                             setNudgeTarget(p)
                             setChild('nudge_draft')
@@ -449,24 +450,25 @@ function ManageBody({
         />
       )}
 
-      <Modal isOpen={isOpen && child === 'delete'} onClose={closeChild} size="sm" title="Delete this question?">
+      <Modal isOpen={isOpen && child === 'delete'} onClose={closeChild} size="sm" title={`Delete "${section.title}"?`}>
         <div className="space-y-3">
-          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{section.title}</p>
-          <p className="text-body text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-secondary)]">
             <strong>This deletes:</strong> the question, its {liveOptions.length === 1 ? '1 option' : `${liveOptions.length} options`},{' '}
             {card.counts.answered === 0 ? 'any answers' : `everyone's answers (${card.counts.answered} of ${card.counts.total} ${card.counts.total === 1 ? 'person has' : 'people have'} answered)`}
             , and any to-do that only asks people to answer it. <strong>It cannot be undone.</strong>
           </p>
-          <p className="text-body text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-secondary)]">
             <strong>This keeps:</strong> bookings, plan events and expenses made from its options (they stay, but are no longer linked to the question), and
             every other to-do.
           </p>
-          {!deleteQuestion.deleteAvailable && <p className="text-body text-[var(--text-secondary)]">Deleting questions will be available shortly.</p>}
-          <div className="flex flex-wrap gap-2 [&>*]:flex-1">
-            <Button variant="secondary" onClick={closeChild} disabled={deleteQuestion.isPending}>
-              Keep it
+          {!deleteQuestion.deleteAvailable && (
+            <p className="text-sm text-[var(--text-secondary)]">Deleting questions will be available shortly.</p>
+          )}
+          <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+            <Button variant="ghost" onClick={closeChild} disabled={deleteQuestion.isPending}>
+              Cancel
             </Button>
-            <Button variant="danger" onClick={handleDelete} isLoading={deleteQuestion.isPending} blocked={deleteQuestion.deleteAvailable ? null : { text: 'Not available yet.' }}>
+            <Button variant="danger" onClick={handleDelete} isLoading={deleteQuestion.isPending} disabled={!deleteQuestion.deleteAvailable}>
               Delete question
             </Button>
           </div>

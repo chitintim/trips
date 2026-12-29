@@ -8,20 +8,20 @@ import type { ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
 export const MAX_RE_ASKS = 2
 export const RE_ASKED_VERB = 'settlement_re_asked'
 
-export const RETRACT_CONFIRM_TITLE = 'Take this payment back?'
+export const RETRACT_CONFIRM_TITLE = 'This undoes "marked as paid".'
 /** `onBehalf`: an organizer recorded this payment as paid for the payer (so undoing it corrects THEIR entry). */
 export const retractConfirmBody = (receiverName: string, onBehalf = false) =>
   onBehalf
-    ? `An organiser wrote this down for you. It goes back to unpaid, and ${receiverName} will be told.`
-    : `It goes back to unpaid, and ${receiverName} will be told.`
+    ? `An organiser recorded this payment as paid for you. Undoing it puts it back to unpaid, and ${receiverName} will be told.`
+    : `${receiverName} will be told.`
 
 /** Settle up: shown (and Freeze / Unfreeze paused) while any payment is flagged "hasn't arrived". */
-export const DISPUTED_PAYMENT_PAUSE = "One payment hasn't arrived yet. Sort that out first."
+export const DISPUTED_PAYMENT_PAUSE = 'A payment is in question — sort that out first'
 
 /**
  * Payments the receiver has flagged "hasn't arrived" and nobody has answered.
  *
- * NOTE (kept on purpose): a flagged payment STILL COUNTS AS SENT in the money maths (countWaiting, the freeze
+ * NOTE (kept on purpose): a flagged payment STILL COUNTS AS SENT in the money maths (withSentPaymentsCounted, the freeze
  * suggestions, the Money header). Un-counting it would make a refreeze insert a second suggestion for the same debt while
  * the marked_paid row exists, and the payer could end up asked to pay twice if the money does turn up. The explicit way
  * back is the payer's "Undo" (back to suggested), after which a refreeze recomputes the debt correctly. To stop a
@@ -81,8 +81,8 @@ const NONE: DisputeView = { statusLine: null, actions: [], helpText: null }
 
 export const ACTION_LABELS: Record<DisputeAction, string> = {
   not_arrived: "It hasn't arrived",
-  ask_again: 'I did send it, ask them again',
-  retract: "Take it back, I haven't sent it",
+  ask_again: "I've sent it — ask again",
+  retract: "Undo — I haven't paid yet",
 }
 
 export function disputeView(
@@ -100,7 +100,7 @@ export function disputeView(
     // "I marked it paid by mistake". Quiet: no status line.
     return isPayer ? { statusLine: null, actions: ['retract'], helpText: null } : NONE
   }
-  const statusLine = isReceiver ? `You said this hasn't arrived. ${opts.payerName} has been told.` : `${opts.receiverName} says this hasn't arrived`
+  const statusLine = isReceiver ? `You said this hasn't arrived — waiting for ${opts.payerName}` : `${opts.receiverName} says this hasn't arrived`
   const mayAct = isPayer || viewer.canManageTrip
   if (!mayAct) return { statusLine, actions: [], helpText: null }
   const actions: DisputeAction[] = []
@@ -109,12 +109,4 @@ export function disputeView(
   else if (isPayer && !viewer.canManageTrip) helpText = ASK_ORGANIZER_TEXT
   actions.push('retract')
   return { statusLine, actions, helpText }
-}
-
-/**
- * On an archived trip the database still takes "it hasn't arrived" and "I haven't paid yet" on a payment already marked as paid, but sends no
- * emails (no "ask again") and deletes nothing (a payment recorded by hand stays).
- */
-export function archivedDisputeView(view: DisputeView, recordedByHand: boolean): DisputeView {
-  return { ...view, helpText: null, actions: view.actions.filter((a) => a !== 'ask_again' && !(a === 'retract' && recordedByHand)) }
 }

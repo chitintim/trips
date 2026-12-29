@@ -1,12 +1,10 @@
-// one-primary: one step is shown at a time
-// Like sign-in, the invitation and details steps keep a filled button while empty (see Login.tsx and lib/filledValue).
-import { useState, FormEvent, useEffect, useMemo, useRef } from 'react'
+import { useState, FormEvent, useEffect, useMemo } from 'react'
 import { useNavigate, Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../lib/supabase'
 import { useFormDraft } from '../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../lib/forms/useUnsavedChangesGuard'
-import { Avatar, Banner, Button, Card, Disclosure, Icon, Input, SegmentedControl, Skeleton, Stepper } from '../../components/ui'
+import { Button, Input, Card, SegmentedControl, Stepper, Avatar } from '../../components/ui'
 import { AvatarBuilder } from '../../components/AvatarBuilder'
 import { AvatarIconPicker } from '../../components/AvatarIconPicker'
 import { AvatarPhotoPicker } from '../../components/AvatarPhotoPicker'
@@ -15,9 +13,7 @@ import { processAndUploadAvatar } from '../../lib/avatarUpload'
 import { type AvatarIconName } from '../../components/ui/Avatar'
 import { AvatarData, AnyAvatarData } from '../../types'
 import { AuthLayout } from './AuthLayout'
-import { HadAccount, InviteRefused } from './HadAccount'
-import { INLINE_LINK } from './linkStyles'
-import { validateEmail, validatePassword, validateRequired } from './lib/validation'
+import { validateEmail, validateEmailConfirmation, validatePassword, validateRequired } from './lib/validation'
 import { finalizeSignup, storePendingSignup, clearPendingSignup } from './lib/finalizeSignup'
 import {
   checkInvitation,
@@ -26,19 +22,16 @@ import {
   signupErrorMessage,
   RESEND_COOLDOWN_SECONDS,
 } from './lib/inviteSignup'
-import { completeSignupVerification, hadAccount } from './lib/verifySignup'
-import { clearSignupFlow, markSignupFlowRecorded, readSignupFlow, signupFlow } from './lib/signupFlow'
-import { filledValue, focusFirstProblem } from './lib/filledValue'
+import { completeSignupVerification } from './lib/verifySignup'
 import { reportError } from '../../lib/reportError'
 
-type Step = 'checking' | 'invitation' | 'details' | 'otp-verify' | 'welcome' | 'had-account' | 'refused'
+type Step = 'invitation' | 'details' | 'otp-verify' | 'welcome'
+type AccountMode = 'otp' | 'password'
 type AvatarTab = 'photo' | 'icons' | 'emoji'
 
 // Matches ProfileModal's DEFAULT_ICON (same default icon/color for both
 // pickers, since they're the same design).
-// design-ok: the default avatar a person can change (stored data, not a screen colour)
 const DEFAULT_ICON: { icon: AvatarIconName; bgColor: string } = { icon: 'mountain', bgColor: '#0ea5e9' }
-// design-ok: the same default in the older emoji shape
 const DEFAULT_EMOJI_AVATAR: AvatarData = { emoji: '😊', accessory: null, bgColor: '#0ea5e9' }
 
 /** Fields draft-persisted across the details step (Form & Flow Standard §5.2)
@@ -52,6 +45,7 @@ const DEFAULT_EMOJI_AVATAR: AvatarData = { emoji: '😊', accessory: null, bgCol
  */
 interface SignupDraftValues {
   email: string
+  confirmEmail: string
   firstName: string
   lastName: string
   avatarTab: AvatarTab
@@ -61,6 +55,7 @@ interface SignupDraftValues {
 
 const EMPTY_DRAFT: SignupDraftValues = {
   email: '',
+  confirmEmail: '',
   firstName: '',
   lastName: '',
   avatarTab: 'icons',
@@ -69,17 +64,20 @@ const EMPTY_DRAFT: SignupDraftValues = {
 }
 
 /**
- * Invitation-only signup, OTP-first. A code in the address is checked by itself and the person starts at their details:
- * email and name. A password and a picture are optional, behind "More choices"; with no password they sign in with an
- * emailed code (a password can be added from the profile). The account is finished, and the invitation used up, only
- * after the emailed code is verified.
+ * Invitation-only signup, OTP-first: after the invitation code validates,
+ * the user picks between "email me a code" (no password ever needed,
+ * settable later in profile) or setting a password up front. Both paths
+ * converge on the same profile completion (name + avatar system v2 picker
+ * -- Photo/Icons/Emoji(legacy), same as ProfileModal, UX_REDESIGN.md
+ * "Avatar system v2") before finalizing the account and consuming the
+ * invitation.
  */
 export function Signup() {
   const navigate = useNavigate()
   const { user, loading: authLoading, verifyEmailOtp } = useAuth()
   const [searchParams] = useSearchParams()
 
-  const [step, setStep] = useState<Step>(() => (searchParams.get('code')?.trim() ? 'checking' : 'invitation'))
+  const [step, setStep] = useState<Step>('invitation')
 
   // Invitation validation. Lazy-initialized from the URL (not a useEffect)
   // so a `?code=` deep link is available synchronously on first render --
@@ -94,7 +92,10 @@ export function Signup() {
   const [validatingCode, setValidatingCode] = useState(false)
   const [codeError, setCodeError] = useState<string | null>(null)
 
+  // Account mode + profile form
+  const [accountMode, setAccountMode] = useState<AccountMode>('otp')
   const [email, setEmail] = useState('')
+  const [confirmEmail, setConfirmEmail] = useState('')
   const [password, setPassword] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -103,6 +104,11 @@ export function Signup() {
   // input must show inline, role="alert" text under the offending field --
   // never a silent no-op).
   const [emailError, setEmailError] = useState<string | null>(null)
+  // Real-incident guard (2026-07-26): a typo'd signup email with no working
+  // inbox means the confirmation mail never arrives and the account is
+  // unrecoverable -- the invite reads as "used" forever. The confirm field
+  // catches the typo before the account is ever created.
+  const [confirmEmailError, setConfirmEmailError] = useState<string | null>(null)
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [firstNameError, setFirstNameError] = useState<string | null>(null)
   const [lastNameError, setLastNameError] = useState<string | null>(null)
@@ -114,8 +120,11 @@ export function Signup() {
   // there's no existing avatar to preserve at signup, unlike ProfileModal's
   // `initialTabFor(user)`.
   const [avatarTab, setAvatarTab] = useState<AvatarTab>('icons')
-  // Password and picture: closed to begin with, since most people need neither.
-  const [moreOpen, setMoreOpen] = useState(false)
+  // Collapsed by default (Form & Flow Standard, "compact by default"): the
+  // picker takes ~2/3 of the details screen otherwise, and most users are
+  // happy with the default icon. Tapping the summary row expands the full
+  // tab control + picker body.
+  const [avatarExpanded, setAvatarExpanded] = useState(false)
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null)
   const [iconChoice, setIconChoice] = useState<{ icon: AvatarIconName; bgColor: string }>(DEFAULT_ICON)
   const [avatarData, setAvatarData] = useState<AvatarData>(DEFAULT_EMOJI_AVATAR)
@@ -127,10 +136,6 @@ export function Signup() {
 
   const [signupError, setSignupError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-
-  const existingAccount = useRef(false)
-  // Why the invitation was refused for good, once signed in (the 'refused' step).
-  const [refusal, setRefusal] = useState('')
 
   // Set when the auth user exists but finalizeAccount failed (profile
   // update / invitation consumption) -- drives the "Try again" button so
@@ -159,7 +164,7 @@ export function Signup() {
   // Someone already signed in who opens a sign-up link needs no account: the invitation page joins them in one tap. Only on arrival: the
   // person who signs in during this flow (by verifying their code) is past the first step.
   const codeInUrl = searchParams.get('code')?.trim()
-  const alreadySignedIn = !authLoading && !!user && (step === 'invitation' || step === 'checking') && !!codeInUrl
+  const alreadySignedIn = !authLoading && !!user && step === 'invitation' && !!codeInUrl
   useEffect(() => {
     if (alreadySignedIn && codeInUrl) navigate(`/join/${encodeURIComponent(codeInUrl.toUpperCase())}`, { replace: true })
   }, [alreadySignedIn, codeInUrl, navigate])
@@ -185,6 +190,7 @@ export function Signup() {
   useEffect(() => {
     if (!isRestored) return
     setEmail(draft.email)
+    setConfirmEmail(draft.confirmEmail)
     setFirstName(draft.firstName)
     setLastName(draft.lastName)
     setAvatarTab(draft.avatarTab)
@@ -216,18 +222,12 @@ export function Signup() {
 
   const handleValidateCode = async (e: FormEvent) => {
     e.preventDefault()
-    const typedCode = filledValue(e.target, 'invitation-code').toUpperCase()
-    setInvitationCode(typedCode)
     setCodeError(null)
-    await checkCode(typedCode.trim(), e.target)
-  }
 
-  /** Checks a code and moves to the details, or back to the first step with the reason. `form` is absent for a code from the address. */
-  const checkCode = async (codeToValidate: string, form?: EventTarget) => {
+    const codeToValidate = invitationCode.trim()
     const requiredErr = validateRequired(codeToValidate, 'Invitation code')
     if (requiredErr) {
       setCodeError(requiredErr)
-      focusFirstProblem(form ?? null, [['invitation-code', requiredErr]])
       return
     }
 
@@ -237,7 +237,6 @@ export function Signup() {
       const result = await checkInvitation(codeToValidate)
       if (!result.ok) {
         setCodeError(signupErrorMessage(result.code))
-        setStep('invitation')
         return
       }
 
@@ -245,20 +244,10 @@ export function Signup() {
       setStep('details')
     } catch {
       setCodeError(signupErrorMessage('unavailable'))
-      setStep('invitation')
     } finally {
       setValidatingCode(false)
     }
   }
-
-  // A code in the address is checked by itself, once, as soon as it is known that nobody is signed in (somebody who is
-  // goes to the invitation page instead).
-  const checkedFromUrl = useRef(false)
-  useEffect(() => {
-    if (authLoading || user || !codeInUrl || step !== 'checking' || checkedFromUrl.current) return
-    checkedFromUrl.current = true
-    void checkCode(codeInUrl.toUpperCase())
-  }, [authLoading, user, codeInUrl, step])
 
   /**
    * Finish account creation once we have a signed-in person (their emailed code has been verified). Safe to repeat: the "Try again" path re-runs it whole
@@ -266,31 +255,6 @@ export function Signup() {
    */
   const finalizeAccount = async (userId: string) => {
     if (!invitation) return
-    /** The sign-up is over, whichever way: nothing of it is kept. */
-    const end = (next: Step) => {
-      setFinalizeRetryUserId(null)
-      clearPendingSignup()
-      clearSignupDraft()
-      clearSignupFlow()
-      setStep(next)
-    }
-
-    // Somebody who already had an account keeps their name, picture and password: only the invitation is accepted, and they are told so.
-    if (existingAccount.current) {
-      const result = await finalizeSignup({ userId, code: invitationCode.trim(), profileUpdate: null })
-      if (result.refused) {
-        setRefusal(result.errors.join(' '))
-        end('refused')
-        return
-      }
-      if (!result.ok) {
-        setFinalizeRetryUserId(userId)
-        setOtpError(`${result.errors.join(' ')} You’re signed in to your account. Tap Try again to ${invitation.trip_id ? 'join the trip' : 'finish'}.`)
-        return
-      }
-      end('had-account')
-      return
-    }
 
     // Avatar system v2: mirrors ProfileModal.handleSubmit's branching. Photo
     // upload can only happen now (not in signUp's options.data) because it
@@ -324,11 +288,6 @@ export function Signup() {
 
     const result = await finalizeSignup({ userId, code: invitationCode.trim(), profileUpdate: update })
 
-    if (result.refused) {
-      setRefusal(result.errors.join(' '))
-      end('refused')
-      return
-    }
     if (!result.ok) {
       // Visible error + retry instead of silently advancing to welcome
       // with a half-created account. The auth user already exists, so the
@@ -343,7 +302,10 @@ export function Signup() {
       return
     }
 
-    end('welcome')
+    setFinalizeRetryUserId(null)
+    clearPendingSignup()
+    clearSignupDraft()
+    setStep('welcome')
   }
 
   const handleRetryFinalize = async () => {
@@ -380,53 +342,34 @@ export function Signup() {
     return undefined
   }
 
-  /**
-   * The details step's text boxes, read as they are now (a password manager may have filled them unheard), kept in state and
-   * checked: names and an email, and a password only when one was typed. Returns null after saying what is wrong and
-   * moving to the first such box.
-   */
-  const readDetails = (form: EventTarget) => {
-    const filled = {
-      email: filledValue(form, 'email'),
-      // Its box is only on the page while "More choices" is open.
-      password: moreOpen ? filledValue(form, 'new-password') : password,
-      firstName: filledValue(form, 'given-name'),
-      lastName: filledValue(form, 'family-name'),
-    }
-    setEmail(filled.email)
-    setPassword(filled.password)
-    setFirstName(filled.firstName)
-    setLastName(filled.lastName)
-    setDraft((prev) => ({ ...prev, email: filled.email, firstName: filled.firstName, lastName: filled.lastName }))
-
-    const emailErr = validateEmail(filled.email)
-    const firstNameErr = validateRequired(filled.firstName, 'First name')
-    const lastNameErr = validateRequired(filled.lastName, 'Last name')
-    const passwordErr = filled.password ? validatePassword(filled.password) : null
+  /** Shared client-side validation for the details step's text fields (Form &
+   * Flow Standard): both submit paths need first/last name + email, and
+   * password mode additionally needs a password. */
+  const validateDetailsFields = (): boolean => {
+    const emailErr = validateEmail(email)
+    // Only check the confirmation against the primary email once the
+    // primary is itself well-formed -- otherwise a malformed primary email
+    // would surface a confusing "don't match" error on the confirm field
+    // instead of pointing at the actual problem.
+    const confirmEmailErr = emailErr ? null : validateEmailConfirmation(email, confirmEmail)
+    const firstNameErr = validateRequired(firstName, 'First name')
+    const lastNameErr = validateRequired(lastName, 'Last name')
+    const passwordErr = accountMode === 'password' ? validatePassword(password) : null
     setEmailError(emailErr)
+    setConfirmEmailError(confirmEmailErr)
     setFirstNameError(firstNameErr)
     setLastNameError(lastNameErr)
     setPasswordError(passwordErr)
-    if (passwordErr) setMoreOpen(true)
-    // In the order the boxes are drawn.
-    const problems = [
-      ['email', emailErr],
-      ['given-name', firstNameErr],
-      ['family-name', lastNameErr],
-      ['new-password', passwordErr],
-    ] as const
-    if (problems.every(([, problem]) => !problem)) return filled
-    focusFirstProblem(form, problems)
-    return null
+    return !emailErr && !confirmEmailErr && !firstNameErr && !lastNameErr && !passwordErr
   }
 
   // Both modes start the same way: the server creates the account (unconfirmed, no password yet) and emails a 6-digit code.
   // Proving the address with that code is the next step in both modes; in password mode the password is saved right after it.
   const handleCreateAccount = async (e: FormEvent) => {
     e.preventDefault()
-    const filled = readDetails(e.target)
     setSignupError(null)
-    if (!filled) return
+
+    if (!validateDetailsFields()) return
 
     setLoading(true)
     try {
@@ -434,28 +377,25 @@ export function Signup() {
         setSignupError(signupErrorMessage('invalid_code'))
         return
       }
-      const flow = signupFlow(filled.email)
       const result = await requestInviteSignup({
-        flow: flow.token,
         code: invitationCode.trim(),
-        email: filled.email.trim(),
-        firstName: filled.firstName.trim(),
-        lastName: filled.lastName.trim(),
+        email: email.trim(),
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
         avatarData: avatarMetadataForSignup() ?? null,
       })
       if (!result.ok) {
         setSignupError(signupErrorMessage(result.code))
         return
       }
-      if (result.recorded) markSignupFlowRecorded(filled.email)
       // So that clicking the emailed link instead of typing the code still finishes the job (AuthCallback reconciles it).
       storePendingSignup({
         invitationId: result.invitationId,
         code: invitationCode.trim(),
-        email: filled.email.trim(),
+        email: email.trim(),
         tripId: result.tripId,
-        firstName: filled.firstName,
-        lastName: filled.lastName,
+        firstName,
+        lastName,
         avatarData: (avatarMetadataForSignup() as AnyAvatarData | undefined) ?? null,
       })
       setInvitation({ id: result.invitationId, trip_id: result.tripId })
@@ -471,28 +411,14 @@ export function Signup() {
     }
   }
 
-  /**
-   * The same request as the first one: the server sends a new address its confirmation code and an address that already has an account the
-   * sign-in code, and answers both alike (review 143 item 17). Supabase's own resend sends nothing to a confirmed account.
-   */
   const handleResendCode = async () => {
     if (resendWait > 0) return
     setOtpError(null)
     setOtpNotice(null)
     setLoading(true)
     try {
-      const flow = signupFlow(email)
-      const result = await requestInviteSignup({
-        flow: flow.token,
-        code: invitationCode.trim(),
-        email: email.trim(),
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        avatarData: avatarMetadataForSignup() ?? null,
-      })
-      if (result.ok && result.recorded) markSignupFlowRecorded(email)
-      if (!result.ok) setOtpError(signupErrorMessage(result.code))
-      else if (!result.emailSent) setOtpError(resendErrorMessage(undefined))
+      const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() })
+      if (error) setOtpError(resendErrorMessage(error.message))
       else setOtpNotice('We’ve sent you a new code.')
       setResendWait(RESEND_COOLDOWN_SECONDS)
     } catch {
@@ -521,11 +447,11 @@ export function Signup() {
       }
 
       const outcome = await completeSignupVerification(
-        { email: email.trim(), code: otpCode.trim(), mode: password ? 'password' : 'otp', password },
+        { email: email.trim(), code: otpCode.trim(), mode: accountMode, password },
         {
           verifyOtp: async (addr, code) => {
             const { user, error } = await verifyEmailOtp(addr, code)
-            return { userId: user?.id ?? null, errorMessage: error?.message, existing: hadAccount(user, readSignupFlow(addr)) }
+            return { userId: user?.id ?? null, errorMessage: error?.message }
           },
           setPassword: async (pw) => {
             const { error } = await supabase.auth.updateUser({ password: pw })
@@ -537,7 +463,6 @@ export function Signup() {
         setOtpError(outcome.message)
         return
       }
-      existingAccount.current = !!outcome.existing
       setPasswordNote(outcome.passwordNote)
       await finalizeAccount(outcome.userId)
     } catch {
@@ -547,18 +472,15 @@ export function Signup() {
     }
   }
 
-  if (step === 'had-account') {
-    return <HadAccount tripId={invitation?.trip_id} onOpen={() => navigate(invitation?.trip_id ? `/${invitation.trip_id}` : '/', { replace: true })} />
-  }
-
-  if (step === 'refused') {
-    return <InviteRefused existing={existingAccount.current} reason={refusal} onOpen={() => navigate('/', { replace: true })} />
-  }
-
   if (step === 'welcome') {
     return (
+      <>
+      {passwordNote && (
+        <p role="status" className="mx-auto max-w-md px-4 pt-4 text-center text-sm text-[var(--text-secondary)]">
+          {passwordNote}
+        </p>
+      )}
       <Welcome
-        note={passwordNote}
         firstName={firstName}
         avatarUrl={savedAvatarUrl}
         avatarData={savedAvatarData}
@@ -568,21 +490,7 @@ export function Signup() {
         // Part 2 "Invite → join funnel").
         onContinue={() => navigate(invitation?.trip_id ? `/${invitation.trip_id}` : '/')}
       />
-    )
-  }
-
-  if (step === 'checking') {
-    return (
-      <AuthLayout title="You’re invited">
-        <Card>
-          <Card.Content>
-            <p role="status" className="text-body text-[var(--text-secondary)]">
-              Checking your invitation…
-            </p>
-            <Skeleton variant="list" lines={3} />
-          </Card.Content>
-        </Card>
-      </AuthLayout>
+      </>
     )
   }
 
@@ -597,36 +505,32 @@ export function Signup() {
 
   return (
     <AuthLayout
-      // The first screen keeps its own focus (the code box); each step after it takes the focus to its title.
-      step={step === 'details' || step === 'otp-verify' ? step : undefined}
       title={step === 'invitation' ? 'You’re invited' : step === 'otp-verify' ? 'Check your email' : 'Create your account'}
       subtitle={
         step === 'invitation'
           ? 'Enter your invitation code to get started'
           : step === 'otp-verify'
-            ? 'Enter the 6-digit code from the email.'
-            : 'Tell us who you are'
+            ? `Enter the code we sent to ${email}`
+            : 'Set up your profile and avatar'
       }
     >
-      <Stepper steps={stepperSteps} current={step} size="sm" />
+      <Stepper steps={stepperSteps} current={step} size="sm" className="mb-5" />
       {step === 'invitation' && (
         <Card>
           <Card.Content>
             <form onSubmit={handleValidateCode} className="space-y-4" noValidate>
               <Input
                 label="Invitation code"
-                className="!px-[8px]"
-                name="invitation-code"
                 type="text"
                 value={invitationCode}
                 onChange={(e) => {
                   setInvitationCode(e.target.value.toUpperCase())
                   setCodeError(null)
                 }}
-                placeholder="e.g. ABCD1234"
+                placeholder="ABCD1234"
                 required
                 disabled={validatingCode}
-                helperText="Capital or small letters both work."
+                helperText="Enter the code exactly as provided (case-insensitive)"
                 error={codeError ?? undefined}
                 autoFocus
               />
@@ -636,9 +540,9 @@ export function Signup() {
             </form>
           </Card.Content>
           <Card.Footer>
-            <p className="w-full text-center text-body text-[var(--text-secondary)]">
+            <p className="text-center text-sm text-[var(--text-secondary)]">
               Already have an account?{' '}
-              <Link to="/login" state={signInState} className={INLINE_LINK}>
+              <Link to="/login" state={signInState} className="text-[var(--text-accent)] font-medium hover:underline">
                 Sign in
               </Link>
             </p>
@@ -649,28 +553,36 @@ export function Signup() {
       {step === 'details' && (
         <Card>
           <Card.Content>
-            <form onSubmit={handleCreateAccount} className="space-y-4" noValidate>
+            <form onSubmit={handleCreateAccount} className="space-y-5" noValidate>
               {signupError && (
-                <Banner
-                  tone="danger"
-                  role="alert"
-                  action={
-                    finalizeRetryUserId ? (
-                      <Button variant="secondary" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
-                        Try again
-                      </Button>
-                    ) : undefined
-                  }
-                >
-                  {signupError}
-                </Banner>
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
+                  <p>{signupError}</p>
+                  {finalizeRetryUserId && (
+                    <Button type="button" variant="outline" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
+                      Try again
+                    </Button>
+                  )}
+                </div>
               )}
 
-              {/* Real-incident note (2026-07-26): two people were locked out after a typo here, because the code never
-                  arrived. The warning is short and upfront, and the code step shows the address with "Wrong address?". */}
-              <div className="flex items-start gap-3 rounded-card bg-[var(--surface-sunken)] px-4 py-3">
-                <Icon name="mail" size={20} className="text-[var(--text-secondary)]" />
-                <p className="text-body text-[var(--text-secondary)]">
+              <SegmentedControl
+                fullWidth
+                value={accountMode}
+                onChange={setAccountMode}
+                options={[
+                  { value: 'otp', label: 'Email code (no password)' },
+                  { value: 'password', label: 'Set a password' },
+                ]}
+              />
+
+              {/* Real-incident note (2026-07-26): two users have been
+                  permanently locked out after typo'ing this field -- the
+                  confirmation email never arrived and the invite then read
+                  as used/expired with no recovery path. Short and upfront
+                  rather than buried in helper text. */}
+              <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-dashed border-[var(--border-accent-soft)] bg-accent-50/50 dark:bg-accent-950/20 px-3 py-2.5">
+                <span aria-hidden="true" className="text-base leading-none mt-0.5">✉️</span>
+                <p className="text-sm text-[var(--text-secondary)]">
                   Use an email you can actually check — we’ll send a 6-digit code there to confirm it’s you, and you’ll need it to sign back in later.
                 </p>
               </div>
@@ -689,6 +601,11 @@ export function Signup() {
                 onChange={(e) => {
                   setEmail(e.target.value)
                   setEmailError(null)
+                  // A confirm-field mismatch may no longer apply once the
+                  // primary email changes -- clear the stale error instead
+                  // of leaving it on screen; it's re-checked on the confirm
+                  // field's own blur and again on submit.
+                  setConfirmEmailError(null)
                   setDraft((prev) => ({ ...prev, email: e.target.value }))
                 }}
                 placeholder="you@example.com"
@@ -696,6 +613,59 @@ export function Signup() {
                 disabled={loading}
                 error={emailError ?? undefined}
               />
+
+              <Input
+                id="signup-confirm-email"
+                name="confirm-email"
+                label="Confirm email"
+                type="email"
+                inputMode="email"
+                // "email", not "off": letting the password manager fill this
+                // from the same saved value keeps the two fields consistent
+                // instead of fighting the very autofill that helps prevent
+                // typos in the first place.
+                autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={confirmEmail}
+                onChange={(e) => {
+                  setConfirmEmail(e.target.value)
+                  setConfirmEmailError(null)
+                  setDraft((prev) => ({ ...prev, confirmEmail: e.target.value }))
+                }}
+                onBlur={() => {
+                  // Validate on blur, not on every keystroke -- flagging a
+                  // "mismatch" while the user is still mid-typing the second
+                  // copy is just noise until they've actually finished.
+                  if (!confirmEmail) return
+                  setConfirmEmailError(validateEmailConfirmation(email, confirmEmail))
+                }}
+                placeholder="you@example.com"
+                required
+                disabled={loading}
+                error={confirmEmailError ?? undefined}
+              />
+
+              {accountMode === 'password' && (
+                <Input
+                  id="signup-password"
+                  name="new-password"
+                  label="Password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value)
+                    setPasswordError(null)
+                  }}
+                  placeholder="••••••••"
+                  required
+                  disabled={loading}
+                  helperText={passwordError ? undefined : 'Minimum 6 characters — you can also add this later in your profile'}
+                  error={passwordError ?? undefined}
+                />
+              )}
 
               <Input
                 id="signup-first-name"
@@ -730,41 +700,44 @@ export function Signup() {
                 error={lastNameError ?? undefined}
               />
 
-              <div className="overflow-hidden rounded-card border border-[var(--border-subtle)]">
-                <Disclosure
-                  title="More choices"
-                  meta="Add a password or a picture now, or later."
-                  open={moreOpen}
-                  onOpenChange={(open) => {
-                    if (!loading) setMoreOpen(open)
-                  }}
+              <div>
+                <label className="block text-sm font-medium text-[var(--text-primary)] mb-2">Avatar</label>
+
+                {/* Compact-by-default (Form & Flow Standard): the user who
+                    doesn't care gets the default icon and scrolls straight
+                    past; tapping expands the full picker. */}
+                <button
+                  type="button"
+                  onClick={() => setAvatarExpanded((v) => !v)}
+                  disabled={loading}
+                  aria-expanded={avatarExpanded}
+                  className="w-full flex items-center gap-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 text-left transition-colors hover:brightness-95"
                 >
-                  <div className="space-y-3 px-3 pb-3">
-                    <Input
-                      id="signup-password"
-                      name="new-password"
-                      label="Password"
-                      type="password"
-                      autoComplete="new-password"
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value)
-                        setPasswordError(null)
-                      }}
-                      disabled={loading}
-                      helperText={passwordError ? undefined : 'At least 6 characters. Leave it empty to sign in with a code we email you.'}
-                      error={passwordError ?? undefined}
-                    />
-                    <div className="flex flex-wrap items-center gap-3">
-                      <Avatar
-                        size="md"
-                        alt="Your avatar"
-                        avatarUrl={avatarTab === 'photo' ? photoPreviewUrl : undefined}
-                        avatarData={avatarTab === 'photo' ? undefined : compactAvatarPreview}
-                        fallback={firstName ? firstName.charAt(0) : undefined}
-                      />
-                      <p className="min-w-0 break-words text-body text-[var(--text-secondary)]">Your picture</p>
-                    </div>
+                  <Avatar
+                    size="md"
+                    alt="Your avatar"
+                    avatarUrl={avatarTab === 'photo' ? photoPreviewUrl : undefined}
+                    avatarData={avatarTab === 'photo' ? undefined : compactAvatarPreview}
+                    fallback={firstName ? firstName.charAt(0) : undefined}
+                  />
+                  <span className="flex-1 text-sm text-[var(--text-secondary)]">
+                    {avatarExpanded ? 'Choose your avatar' : "We picked a default — tap to change"}
+                  </span>
+                  <svg
+                    className={`w-4 h-4 text-[var(--text-muted)] transition-transform shrink-0 ${avatarExpanded ? 'rotate-180' : ''}`}
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth={2}
+                    stroke="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                  </svg>
+                </button>
+
+                {avatarExpanded && (
+                  <div className="mt-3 space-y-3">
                     <SegmentedControl
                       size="sm"
                       fullWidth
@@ -815,34 +788,25 @@ export function Signup() {
                         matches ProfileModal's avatar preview pattern (Photo
                         tab already has its own crop preview above). */}
                     {avatarTab !== 'photo' && (
-                      <div className="flex flex-wrap items-center justify-center gap-3 rounded-control bg-[var(--surface-sunken)] p-3">
+                      <div className="flex items-center justify-center gap-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3">
                         <Avatar size="lg" alt="Preview" avatarData={compactAvatarPreview} />
-                        <span className="text-meta text-[var(--text-muted)]">This is how you'll appear to others</span>
+                        <span className="text-sm text-[var(--text-muted)]">This is how you'll appear to others</span>
                       </div>
                     )}
                   </div>
-                </Disclosure>
+                )}
               </div>
 
-              <div className="flex flex-wrap gap-3">
-                <Button type="button" variant="secondary" onClick={() => setStep('invitation')} disabled={loading}>
+              <div className="flex gap-3">
+                <Button type="button" variant="outline" onClick={() => setStep('invitation')} disabled={loading}>
                   Back
                 </Button>
-                <Button type="submit" variant="primary" className="flex-1 basis-[8em]" isLoading={loading}>
+                <Button type="submit" variant="primary" fullWidth isLoading={loading}>
                   Send my code
                 </Button>
               </div>
             </form>
           </Card.Content>
-          {/* A link's code skips the first step, so the way to an account one already has is here too. */}
-          <Card.Footer>
-            <p className="w-full text-center text-body text-[var(--text-secondary)]">
-              Already have an account?{' '}
-              <Link to="/login" state={signInState} className={INLINE_LINK}>
-                Sign in
-              </Link>
-            </p>
-          </Card.Footer>
         </Card>
       )}
 
@@ -851,33 +815,21 @@ export function Signup() {
           <Card.Content>
             <form onSubmit={handleVerifySignupOtp} className="space-y-4" noValidate>
               {otpError && (
-                <Banner
-                  tone="danger"
-                  role="alert"
-                  action={
-                    finalizeRetryUserId ? (
-                      <Button variant="secondary" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
-                        Try again
-                      </Button>
-                    ) : undefined
-                  }
-                >
-                  {otpError}
-                </Banner>
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
+                  <p>{otpError}</p>
+                  {finalizeRetryUserId && (
+                    <Button type="button" variant="outline" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
+                      Try again
+                    </Button>
+                  )}
+                </div>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-x-3">
-                <p className="min-w-0 break-words text-body text-[var(--text-secondary)]">Sent to {email.trim()}.</p>
-                <Button type="button" variant="quiet" size="sm" onClick={() => setStep('details')} disabled={loading || !!finalizeRetryUserId}>
-                  Wrong address?
-                </Button>
-              </div>
               {otpNotice && (
-                <p className="text-body text-[var(--text-secondary)]" role="status">
+                <p className="text-sm text-[var(--text-secondary)]" role="status">
                   {otpNotice}
                 </p>
               )}
               <Input
-                id="signup-code"
                 label="6-digit code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -887,39 +839,44 @@ export function Signup() {
                 placeholder="123456"
                 required
                 disabled={loading}
+                autoFocus
               />
-              <Button
-                type="submit"
-                variant="primary"
-                fullWidth
-                isLoading={loading}
-                missing={otpCode.length !== 6 && !finalizeRetryUserId ? { text: 'Enter the 6-digit code.', field: 'signup-code' } : null}
-              >
+              <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={otpCode.length !== 6}>
                 Verify and create my account
               </Button>
-              <div className="space-y-2 text-center text-body text-[var(--text-secondary)]">
-                <Button variant="quiet" fullWidth onClick={handleResendCode} disabled={loading || resendWait > 0}>
+              <div className="space-y-1 text-center text-sm text-[var(--text-secondary)]">
+                <button
+                  type="button"
+                  onClick={handleResendCode}
+                  disabled={loading || resendWait > 0}
+                  className="font-medium text-accent-700 hover:underline disabled:opacity-60 disabled:no-underline"
+                >
                   {resendWait > 0 ? `Send the code again (${resendWait}s)` : 'Send the code again'}
-                </Button>
+                </button>
                 <p>No email after a minute? Check your spam folder.</p>
                 <p>
                   If you already have an account,{' '}
-                  <Link to="/login" state={signInState} className="font-medium text-[var(--text-action)] underline">
+                  <Link to="/login" state={signInState} className="font-medium text-accent-700 hover:underline">
                     sign in instead
                   </Link>{' '}
                   — your invitation is kept.
                 </p>
               </div>
-              <Button variant="quiet" fullWidth onClick={() => setStep('details')} disabled={loading}>
+              <button
+                type="button"
+                onClick={() => setStep('details')}
+                className="w-full text-center text-sm text-[var(--text-secondary)] hover:underline"
+                disabled={loading}
+              >
                 Back
-              </Button>
+              </button>
             </form>
           </Card.Content>
         </Card>
       )}
 
       {step === 'invitation' && (
-        <p className="text-center text-meta text-[var(--text-muted)]">
+        <p className="text-center text-xs text-[var(--text-muted)] mt-6">
           Don’t have an invitation code? Ask the organiser who invited you.
         </p>
       )}

@@ -10,7 +10,7 @@ import type { BlockerType } from '../../../shared/contracts/nudgeDraft'
 import { computeWaitingOn } from '../../../lib/todos/computeTodos'
 import { diffDays } from '../../../lib/time'
 import { DAILY_LOCK_KIND, wasSent } from './emailLog'
-import type { SnapshotAction, SnapshotChecklistItem, SnapshotTravelEvent, Todo, TodoKind, TripSnapshot } from '../../../lib/todos/types'
+import type { SnapshotAction, SnapshotChecklistItem, SnapshotTravelEvent, Todo, TripSnapshot } from '../../../lib/todos/types'
 
 /**
  * Thin adapter between the to-dos engine and the organiser console.
@@ -61,9 +61,6 @@ export interface Blocker {
    * no sensible nudge (e.g. a booking deadline is trip-level info).
    */
   nudgeType: BlockerType | null
-  /** The to-do's own kind and deep link (`?open=…`), for the reminder message. Absent on rows not made from a to-do. */
-  todoKind?: TodoKind
-  link?: string
 }
 
 export interface PersonBlockers {
@@ -115,8 +112,6 @@ export interface ComputeBlockersInput {
   checklists?: ReadonlyArray<SnapshotChecklistItem>
   travelEvents?: ReadonlyArray<SnapshotTravelEvent>
   balances?: Readonly<Record<string, number>>
-  /** What each person may be asked to pay (`payGate`): without it no payment is listed as theirs to make. */
-  asks?: TripSnapshot['asks']
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -183,8 +178,6 @@ export function todoToBlocker(todo: Todo): Blocker {
     entityId: todo.kind !== 'rsvp' && todo.kind !== 'waitlist_offer' && UUID_RE.test(todo.entityId) ? todo.entityId : undefined,
     deadline: todo.due,
     nudgeType: nudgeTypeFor(todo),
-    todoKind: todo.kind,
-    link: todo.link,
   }
 }
 
@@ -203,17 +196,11 @@ function wentOut(n: Pick<LogRow, 'channel' | 'status'>): boolean {
   return wasSent({ status: (n.status ?? null) as 'sent' | null, channel: n.channel ?? 'email' })
 }
 
-/** Emails in the log that remind nobody of anything: a place offer, news, a notice of something done. (`digest` is the day's lock row.) */
-const NOT_REMINDERS = new Set([
-  DAILY_LOCK_KIND, 'waitlist_offer', 'group_update', 'decision', 'payment_paid_notice', 'payment_confirmed_notice', 'payment_retracted_notice',
-  'payment_disputed_notice', 'receipt_table', 'receipt_result',
-])
-
 /** Latest reminder time per recipient, from the notifications log. */
-export function lastRemindedByUser(notifications: ReadonlyArray<Pick<LogRow, 'user_id' | 'sent_at' | 'channel' | 'status'> & { kind?: string }>): Map<string, string> {
+export function lastRemindedByUser(notifications: ReadonlyArray<Pick<LogRow, 'user_id' | 'sent_at' | 'channel' | 'status'>>): Map<string, string> {
   const out = new Map<string, string>()
   for (const n of notifications) {
-    if (!n.sent_at || !wentOut(n) || (n.kind && NOT_REMINDERS.has(n.kind))) continue
+    if (!n.sent_at || !wentOut(n)) continue
     const prev = out.get(n.user_id)
     if (!prev || new Date(n.sent_at).getTime() > new Date(prev).getTime()) out.set(n.user_id, n.sent_at)
   }
@@ -295,7 +282,6 @@ export function computeBlockers(input: ComputeBlockersInput): BlockersBoardData 
     expenses: input.expenses,
     settlements: input.settlements,
     balances: input.balances,
-    asks: input.asks,
     travelEvents: input.travelEvents ?? [],
     bookings: input.bookings,
   }
@@ -311,7 +297,7 @@ export function computeBlockers(input: ComputeBlockersInput): BlockersBoardData 
     const p = byId.get(wp.userId)
     return {
       userId: wp.userId,
-      name: p?.user?.full_name || wp.name,
+      name: p?.user?.full_name || p?.user?.email || wp.name,
       avatarUrl: p?.user?.avatar_url ?? null,
       avatarData: p?.user?.avatar_data ?? null,
       blockers: wp.todos.map(todoToBlocker),

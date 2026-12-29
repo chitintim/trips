@@ -6,53 +6,15 @@
  * useFormDraft can persist/restore the whole draft as one JSON blob.
  */
 import type { SplitMode } from '../types'
+import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import { newExpenseClientId } from './clientId'
-import { heldNumber, type Held } from './heldMoney'
-import type { ItemizedDraft } from '../itemized/itemizedState'
-import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseResult'
 
 export interface SplitEntry {
   userId: string
   /** Custom mode: raw entered amount (major units, string for input binding). Percentage mode: percent string. Shares mode: share weight (default 1, couples 2x). */
   value: string
-  /** Custom mode: the amount as read when it was typed. */
-  money?: Held
-}
-
-/** Scanned or typed item figures: their currency and total (major units). */
-export interface Figures {
-  currency: string
-  total: number
-  scanned: boolean
-  /** The person has to say which currency is meant (while the form's differs). */
-  ask?: boolean
-  /** The amount the form held when it left the figures' currency. */
-  kept?: Held
-  /** "Use what I typed": the figures are left out, untouched, until Undo or until they are wanted again. */
-  aside?: boolean
-  /** The person answered "keep the numbers": the figures are now in a currency they were not read in, and are not said to have been. */
-  relabelled?: boolean
-  /** The receipt these were read off (its path): scanned figures are only ever held with their own photo. */
-  receipt?: string | null
-}
-
-/** A receipt and what came with it, taken off the form by the person, so that Undo can put it back. */
-export interface RemovedReceipt {
-  receiptPath: string | null
-  scan: { parsed: ParsedReceiptData | null; receipt: ReceiptParseResult | null } | null
-  items?: ItemizedDraft
-  figures?: Figures
-  /** The amount box held the receipt's own number under another currency, unanswered, and was emptied with it. */
-  cleared?: boolean
-  /** The amount box as it was with this receipt. Undo puts it back, unless an amount has been typed since. */
-  box?: Held
-  typedSince?: boolean
-  /** What was taken off before this and is still waiting for its own Undo. */
-  earlier?: RemovedReceipt
-  /** Taken by an Undo, with the items as they stood: restoring it restores exactly those (or none). */
-  whole?: boolean
 }
 
 export interface ExpenseWizardDraft {
@@ -67,25 +29,15 @@ export interface ExpenseWizardDraft {
   amount: string
   currency: string
   paymentDate: string // YYYY-MM-DD
-  /** Nobody chose the date: it is the trip's today, and moves when the day turns over. Unset on a date that was picked, read off a receipt or kept. */
-  followsToday?: boolean
   category: string
   /** expenses.participant_ids -- "who was there?", defaults to all participants. */
   participantIds: string[]
   receiptPath: string | null
-  /** `amount` as read when it was typed or scanned (see heldMoney.ts). */
-  money?: Held
-  /** The currency the scanned or typed item figures are in (see readCurrency.ts). */
-  figures?: Figures
-  /** The one copy of the items: read off the receipt, saved, or typed. Kept when the split is something else. */
-  items?: ItemizedDraft
-  removed?: RemovedReceipt
-  /** "Who was at this meal?" where it was changed on the items screen (unset: the people the expense is for). */
-  atMeal?: string[]
-  /** Who has been asked about ("Were they part of it?") and answered: not asked again. */
-  leftOutAsked?: string[]
-  /** What came back, as typed, while the amount on the form is the saved one less that. */
-  moneyBack?: string
+  /**
+   * The currency (and total) that scanned or typed item figures are in. While `currency` differs, the form asks which was meant and saves nothing.
+   * See readCurrency.ts.
+   */
+  figures?: { currency: string; total: number; scanned: boolean }
 
   // --- payer step ---
   paidBy: string
@@ -113,7 +65,6 @@ export function emptyWizardDraft(defaults: {
     amount: '',
     currency: defaults.baseCurrency,
     paymentDate: defaults.today,
-    followsToday: true,
     category: 'other',
     participantIds: [...defaults.allParticipantIds],
     receiptPath: null,
@@ -127,8 +78,7 @@ export function emptyWizardDraft(defaults: {
 
 /** Only a form with something typed or attached is worth keeping: an untouched one is never stored, so it can never be "restored" over anything. */
 export function hasDraftContent(draft: ExpenseWizardDraft): boolean {
-  const typedItems = draft.items?.lineItems.some((l) => l.nameOriginal.trim() || l.lineTotal.trim() || l.unitPrice.trim())
-  return !!(draft.amount.trim() || draft.description.trim() || draft.vendorName.trim() || draft.receiptPath || typedItems || draft.removed)
+  return !!(draft.amount.trim() || draft.description.trim() || draft.vendorName.trim() || draft.receiptPath)
 }
 
 /** A new expense's payer is the signed-in user; if they were not known when the draft was made, fill it in later but never over a choice. */
@@ -148,10 +98,21 @@ export function seedParticipantIds(
   expense: Pick<ExpenseWithDetails, 'participant_ids' | 'splits' | 'line_items'>,
   defaultTaggedIds: string[]
 ): string[] {
-  // An empty stored list means the same as none to the database (everyone), so the default people are shown rather than nobody.
+  // an empty stored list means the same as none
   if (expense.participant_ids?.length) return expense.participant_ids
   if (expense.line_items.length === 0 && expense.splits.length > 0) return expense.splits.map((s) => s.user_id)
   return defaultTaggedIds
+}
+
+/**
+ * People who have left the trip but are on this saved expense. They still owe their share, so the editor shows them (ticked, marked "left the trip")
+ * and keeps them unless they are unticked. None on a new expense, and none until the trip's people have loaded.
+ */
+export function peopleWhoLeft(onExpense: string[], active: ParticipantWithUser[], everyone: ParticipantWithUser[]): ParticipantWithUser[] {
+  if (active.length === 0) return []
+  return onExpense
+    .filter((id) => !active.some((p) => p.user_id === id))
+    .map((id) => ({ ...(everyone.find((p) => p.user_id === id) ?? ({ user_id: id, user: { id, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }))
 }
 
 /** True when the selection differs from what the editor was seeded with (order does not matter). */
@@ -201,14 +162,12 @@ export function draftFromParsedReceipt(blank: ExpenseWizardDraft, parsed: Parsed
   const readTotal = parsed.total > 0 ? parsed.total : (parsed.v2?.receipt.line_items ?? []).reduce((sum, l) => sum + l.line_total, 0)
   return {
     ...blank,
-    figures: readIn && readTotal > 0 ? { currency: readIn, total: readTotal, scanned: true, receipt: receiptPath ?? blank.receiptPath } : undefined,
+    figures: readIn && readTotal > 0 ? { currency: readIn, total: readTotal, scanned: true } : undefined,
     description: vendor || blank.description || 'Receipt',
     vendorName: vendor,
-    amount: parsed.total > 0 ? heldNumber(parsed.total, parsed.currency || blank.currency).text : blank.amount,
-    money: parsed.total > 0 ? heldNumber(parsed.total, parsed.currency || blank.currency) : blank.money,
+    amount: parsed.total > 0 ? String(parsed.total) : blank.amount,
     currency: parsed.currency || blank.currency,
     paymentDate: parsed.receipt_date || blank.paymentDate,
-    followsToday: parsed.receipt_date ? undefined : blank.followsToday,
     category: VALID_CATEGORIES.includes(parsed.expense_category) ? parsed.expense_category : 'food',
     receiptPath: receiptPath ?? blank.receiptPath,
   }

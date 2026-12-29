@@ -1,24 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { callRpc, refreshAfterSaveError } from '../../../lib/queries/useExpenses'
+import { supabase } from '../../../lib/supabase'
+import { callRpc } from '../../../lib/queries/useExpenses'
 import { invalidateReceiptTable } from '../../../lib/queries/useReceiptTable'
-import { buildItemisedHeader, type ItemisedInput } from './editorWrites'
-import { changedOnly } from './rebase'
-import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ItemizedSaveLine } from '../itemized/itemizedState'
 import { previewReitemize, runReitemize, ReitemizeError, type ReitemizeOutcome, type ReitemizeSaveResult } from './reitemizeRun'
 
 export interface ReitemizeParams {
   expenseId: string
-  /** What the person entered; the header is built from it here. */
-  input: ItemisedInput
+  /** The whole itemised header payload. */
+  expense: Record<string, unknown>
   lineItems: ItemizedSaveLine[]
-  /** The expense as stored now: only the header keys that differ from it are sent. */
-  stored?: ExpenseWithDetails
   allocationCode: string
-  /** The `updated_at` the form was opened with. */
-  expectedUpdatedAt?: string | null
-  /** Called as soon as the items are written, with the expense's new version: a later step can still fail, and the form must not then call its own write somebody else's. */
-  onWritten?: (updatedAt: string) => void
+  createdBy: string
 }
 
 export interface ReitemizeResult extends ReitemizeSaveResult {
@@ -26,15 +19,9 @@ export interface ReitemizeResult extends ReitemizeSaveResult {
   code: string
 }
 
-/** The header an itemised save sends, and which of its keys this person changed. */
-function headerOf(input: ItemisedInput, stored?: ExpenseWithDetails) {
-  const expense = buildItemisedHeader(input)
-  return { expense, headerKeys: stored ? Object.keys(changedOnly(expense, stored)) : undefined }
-}
-
 /** What a save would clear, asked at Save time (writes nothing). */
-export function previewReitemizeExpense({ input, stored, ...params }: Pick<ReitemizeParams, 'expenseId' | 'input' | 'lineItems' | 'stored' | 'expectedUpdatedAt'>): Promise<ReitemizeOutcome> {
-  return previewReitemize(callRpc, { ...params, ...headerOf(input, stored) })
+export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId' | 'expense' | 'lineItems'>): Promise<ReitemizeOutcome> {
+  return previewReitemize(callRpc, params)
 }
 
 /**
@@ -45,18 +32,31 @@ export function previewReitemizeExpense({ input, stored, ...params }: Pick<Reite
 export function useReitemizeExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ expenseId, input, lineItems, stored, allocationCode, expectedUpdatedAt, onWritten }: ReitemizeParams): Promise<ReitemizeResult> => {
-      const saved = await runReitemize(callRpc, { expenseId, ...headerOf(input, stored), lineItems, expectedUpdatedAt })
-      if (saved.updatedAt) onWritten?.(saved.updatedAt)
+    mutationFn: async ({ expenseId, expense, lineItems, allocationCode, createdBy }: ReitemizeParams): Promise<ReitemizeResult> => {
+      const saved = await runReitemize(callRpc, { expenseId, expense, lineItems })
 
-      // The existing share link, or (when the database says there is none, `needs_link`) a new one with the code made here.
-      const { data, error } = await callRpc('ensure_claim_link', { p_expense_id: expenseId, p_code: allocationCode })
-      if (error) throw new ReitemizeError("The receipt was saved, but we couldn't open its share link. Try again.")
-      return { ...saved, id: expenseId, code: (data as { code?: string } | null)?.code ?? allocationCode }
+      // Reuse the existing share code if there is one. The database says when there is none (`needs_link`) and then the code made here is
+      // used, as the create path does.
+      let existingLink: { code: string } | null = null
+      if (!saved.needsLink) {
+        const { data: found, error: linkFetchError } = await supabase.from('expense_allocation_links').select('*').eq('expense_id', expenseId).maybeSingle()
+        if (linkFetchError) throw new ReitemizeError("The receipt was saved, but we couldn't open its share link. Try again.")
+        existingLink = found
+      }
+      if (!existingLink) {
+        const { error: linkError } = await supabase.from('expense_allocation_links').insert({
+          expense_id: expenseId,
+          trip_id: tripId,
+          code: allocationCode,
+          expires_at: null,
+          created_by: createdBy,
+        })
+        if (linkError) throw new ReitemizeError("The receipt was saved, but we couldn't open its share link. Try again.")
+      }
+      return { ...saved, id: expenseId, code: existingLink?.code ?? allocationCode }
     },
     // The claim page reads outside the trip expenses prefix (['claimLink', code], ['expenseClaims', id], ['expense', id]), and the to-dos
     // and balances live under 'actions' / 'settlements': refresh all of them so the claim page never shows the old items or total.
     onSuccess: (_result, vars) => invalidateReceiptTable(queryClient, tripId, vars.expenseId),
-    onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
   })
 }

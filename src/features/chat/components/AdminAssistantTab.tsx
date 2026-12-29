@@ -1,10 +1,8 @@
 import { deviceZone, formatDay, isYmd, todayInZone } from '../../../lib/time'
 import { useState } from 'react'
-import { Button, Card, DataList, EmptyState, Modal, OptionCard, Section, Select, SegmentedControl, Skeleton, useToast, type DataColumn } from '../../../components/ui'
+import { Button, Card, Modal, Select, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
 import { effectiveLabel, type ActionsScope, type AdminChatTripRow, type SiteMode, type TripActionsSetting, type TripChatSetting } from '../lib/chatSettings'
-import { useAdminChatSettings, useSavingTripChat, useSetAdminChatSettings, useSetTripChatSettings } from '../lib/useChatSettings'
-import { loadView } from '../../../lib/queries/loadView'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { useAdminChatSettings, useSetAdminChatSettings, useSetTripChatSettings } from '../lib/useChatSettings'
 
 const MODE_OPTIONS: { value: SiteMode; label: string }[] = [
   { value: 'off', label: 'Off' },
@@ -16,74 +14,67 @@ const SCOPE_OPTIONS: { value: ActionsScope; label: string }[] = [
   { value: 'all', label: 'All trips' },
 ]
 const CHAT_OPTIONS = [
-  { value: 'inherit', label: 'Site setting' },
+  { value: 'inherit', label: 'Follow site' },
   { value: 'off', label: 'Off' },
 ]
 const ACTIONS_OPTIONS = [
-  { value: 'inherit', label: 'Site setting' },
+  { value: 'inherit', label: 'Follow site' },
   { value: 'off', label: 'Off' },
   { value: 'on', label: 'On' },
 ]
 
+const th = 'px-2 py-1 text-left font-medium text-[var(--text-secondary)]'
+const td = 'px-2 py-1 align-middle'
+
 const formatDate = (d: string | null) => (d ? formatDay(isYmd(d) ? d : todayInZone(d, deviceZone()), { year: true }) : '')
 const dates = (r: AdminChatTripRow) => (r.startDate || r.endDate ? [formatDate(r.startDate), formatDate(r.endDate)].filter(Boolean).join(' to ') : 'No dates')
 
-/** One of a trip's two switches, in the table or in the phone's row. */
-function TripSelect({ row, setting }: { row: AdminChatTripRow; setting: 'chat' | 'actions' }) {
+function TripRow({ row }: { row: AdminChatTripRow }) {
   const { showToast } = useToast()
   const save = useSetTripChatSettings(row.tripId)
-  const saving = useSavingTripChat(row.tripId)
+  const change = (v: { chat?: TripChatSetting; actions?: TripActionsSetting }) =>
+    save.mutate(v, { onError: (e) => showToast({ type: 'error', message: "Couldn't save that", description: (e as Error).message }) })
   return (
-    <div className="w-36 text-left">
-      <Select
-        aria-label={`${setting === 'chat' ? 'Assistant' : 'Actions'} on ${row.name}`}
-        options={setting === 'chat' ? CHAT_OPTIONS : ACTIONS_OPTIONS}
-        value={row[setting]}
-        disabled={saving}
-        onChange={(e) =>
-          save.mutate(
-            setting === 'chat' ? { chat: e.target.value as TripChatSetting } : { actions: e.target.value as TripActionsSetting },
-            { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(err) }) },
-          )
-        }
-      />
-    </div>
+    <tr className="border-t border-[var(--border-subtle)]">
+      <td className={td}>{row.name}</td>
+      <td className={`${td} whitespace-nowrap`}>{dates(row)}</td>
+      <td className={td}>
+        <Select
+          size="sm"
+          aria-label={`Assistant on ${row.name}`}
+          options={CHAT_OPTIONS}
+          value={row.chat}
+          disabled={save.isPending}
+          onChange={(e) => change({ chat: e.target.value as TripChatSetting })}
+        />
+      </td>
+      <td className={td}>
+        <Select
+          size="sm"
+          aria-label={`Actions on ${row.name}`}
+          options={ACTIONS_OPTIONS}
+          value={row.actions}
+          disabled={save.isPending}
+          onChange={(e) => change({ actions: e.target.value as TripActionsSetting })}
+        />
+      </td>
+      <td className={`${td} whitespace-nowrap`}>{effectiveLabel(row.effectiveChat, row.effectiveActions)}</td>
+    </tr>
   )
 }
-
-const TRIP_COLUMNS: DataColumn<AdminChatTripRow>[] = [
-  { key: 'trip', header: 'Trip', cell: (r) => <span className="wrap-anywhere">{r.name}</span>, phone: 'title' },
-  { key: 'dates', header: 'Dates', cell: dates },
-  { key: 'chat', header: 'Assistant', cell: (r) => <TripSelect row={r} setting="chat" /> },
-  { key: 'actions', header: 'Actions', cell: (r) => <TripSelect row={r} setting="actions" /> },
-  { key: 'result', header: 'Result', cell: (r) => effectiveLabel(r.effectiveChat, r.effectiveActions) },
-]
 
 /** Dashboard -> "Assistant" tab. Rendered only for site admins (same gate as "AI usage"; the RPCs enforce it too). */
 export function AdminAssistantTab() {
   const { showToast } = useToast()
-  const settings = useAdminChatSettings(true)
-  const { data, refetch } = settings
-  const view = loadView(settings)
+  const { data, isLoading, isError } = useAdminChatSettings(true)
   const save = useSetAdminChatSettings()
   const [confirmOff, setConfirmOff] = useState(false)
 
-  if (view === 'loading') return <Skeleton variant="list" lines={4} />
-  if (view === 'failed' || !data) {
-    return (
-      <EmptyState
-        title="Couldn't load the assistant settings."
-        action={
-          <Button variant="secondary" onClick={() => void refetch()}>
-            Try again
-          </Button>
-        }
-      />
-    )
-  }
+  if (isLoading) return <Skeleton variant="card" height={160} />
+  if (isError || !data) return <p className="text-sm text-[var(--text-secondary)]">Couldn't load the assistant settings. Try again in a moment.</p>
 
   const apply = (v: { mode?: SiteMode; actionsScope?: ActionsScope }) =>
-    save.mutate(v, { onError: (e) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(e) }) })
+    save.mutate(v, { onError: (e) => showToast({ type: 'error', message: "Couldn't save that", description: (e as Error).message }) })
 
   const onMode = (mode: SiteMode) => {
     if (mode === data.mode) return
@@ -94,43 +85,57 @@ export function AdminAssistantTab() {
 
   return (
     <div className="space-y-6">
-      {/* One width for the whole tab: the settings and the table under them both use the page. */}
-      <Section title="Assistant">
-        <Card>
-          <p className="text-body text-[var(--text-secondary)]">What the assistant does across the whole site. Each trip can switch it off, and you can switch actions on for one trip below.</p>
+      <Card>
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">Assistant</h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">What the assistant does across the whole site. Each trip can switch it off, and you can switch actions on for one trip below.</p>
 
-          <div className="mt-4 space-y-4">
-            <div role="radiogroup" data-arrows="focus" aria-label="Assistant mode" className="space-y-2">
-              {MODE_OPTIONS.map((o) => (
-                <OptionCard key={o.value} kind="one" title={o.label} selected={data.mode === o.value} disabled={save.isPending} onClick={() => onMode(o.value)} />
-              ))}
-            </div>
-            <div>
-              <p className="mb-1 text-meta font-semibold text-[var(--text-primary)]">Let it make changes on</p>
-              <SegmentedControl
-                fullWidth
-                // side by side while the words fit, one under another at large text
-                className="grid! grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] [&_span]:whitespace-normal!"
-                aria-label="Where actions are allowed"
-                options={SCOPE_OPTIONS.map((o) => ({ ...o, disabled: scopeDisabled || save.isPending }))}
-                value={data.actionsScope}
-                onChange={(actionsScope) => apply({ actionsScope })}
-              />
-              {scopeDisabled && <p className="mt-1 text-meta text-[var(--text-muted)]">Only applies when the assistant is set to Answers and actions.</p>}
-            </div>
+        <div className="mt-4 space-y-4">
+          <div>
+            <p className="mb-1 text-sm font-medium text-[var(--text-primary)]">Assistant</p>
+            <SegmentedControl aria-label="Assistant mode" options={MODE_OPTIONS.map((o) => ({ ...o, disabled: save.isPending }))} value={data.mode} onChange={onMode} />
           </div>
-        </Card>
-      </Section>
+          <div>
+            <p className="mb-1 text-sm font-medium text-[var(--text-primary)]">Let it make changes on</p>
+            <SegmentedControl
+              aria-label="Where actions are allowed"
+              options={SCOPE_OPTIONS.map((o) => ({ ...o, disabled: scopeDisabled || save.isPending }))}
+              value={data.actionsScope}
+              onChange={(actionsScope) => apply({ actionsScope })}
+            />
+            {scopeDisabled && <p className="mt-1 text-xs text-[var(--text-muted)]">Only applies when the assistant is set to Answers and actions.</p>}
+          </div>
+        </div>
+      </Card>
 
-      <Section title="By trip">
-        <DataList label="The assistant by trip" columns={TRIP_COLUMNS} rows={data.trips} rowKey={(r) => r.tripId} empty="No trips yet." />
-      </Section>
+      <section className="overflow-x-auto">
+        <h3 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">By trip</h3>
+        {data.trips.length === 0 ? (
+          <p className="text-sm text-[var(--text-secondary)]">No trips yet.</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                {['Trip', 'Dates', 'Assistant', 'Actions', 'Result'].map((h) => (
+                  <th key={h} className={th}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.trips.map((r) => (
+                <TripRow key={r.tripId} row={r} />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
 
       <Modal isOpen={confirmOff} onClose={() => setConfirmOff(false)} size="sm" title="Switch the assistant off?">
-        <p className="text-body text-[var(--text-secondary)]">The assistant disappears for everyone on every trip, and anything it suggested but nobody has confirmed yet can no longer be confirmed. You can switch it back on at any time.</p>
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <p className="text-sm text-[var(--text-secondary)]">The assistant disappears for everyone on every trip, and anything it suggested but nobody has confirmed yet can no longer be confirmed. You can switch it back on at any time.</p>
+        <div className="mt-4 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setConfirmOff(false)}>
-            Keep it
+            Cancel
           </Button>
           <Button
             variant="danger"

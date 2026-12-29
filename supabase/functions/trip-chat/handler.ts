@@ -24,11 +24,9 @@ import { CHAT_EFFORT, MAX_ROUND_RESULT_CHARS, runChatTurn, type ToolOutcome, typ
 import { chatStreamErrorLog, chatStreamErrorPayload } from './streamError.ts'
 import { CHAT_OFF_CODE, CHAT_OFF_MESSAGE, decideChat } from './chatSettings.ts'
 import { normalizeToolInput } from './toolSchema.ts'
-import { tripIsArchived } from '../_shared/tripArchived.ts'
-import { buildToolDefs, statusLabelFor, toolFor, toolNames } from './registry.ts'
-import { moreActionsOn } from './flags.ts'
+import { TOOL_BY_NAME, buildToolDefs, statusLabelFor } from './registry.ts'
 import { storedLinkOf, type StoredLink } from './storedLinks.ts'
-import { STATIC_SYSTEM, STATIC_SYSTEM_WITHOUT_MORE, tripBlock } from './prompt.ts'
+import { STATIC_SYSTEM, tripBlock } from './prompt.ts'
 import { stageWords } from './tools/read/index.ts'
 import {
   buildContextBlock, tzDisplayName, loadActionOutcomes, loadHistory, loadThreadState, loadTripAndRoster, withHistoryBreakpoint,
@@ -69,8 +67,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 class ChatOffError extends ForbiddenError {
   constructor() { super(CHAT_OFF_MESSAGE) }
 }
-
-export const ARCHIVED_CHAT_MESSAGE = 'This trip is archived, so it can’t be changed and the assistant is closed for it. An organiser can unarchive it from the trip menu.'
 
 /** The same turn is already being answered by another request. */
 class TurnRunningError extends Error {}
@@ -128,9 +124,6 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
     // spend check, model call or message insert; the same decision feeds the tools, the prompt wording, action gating and done.actions_enabled.
     const admin = deps.serviceClient()
     const decision = await decideChat(admin, tripId, trip, deps.env('TRIP_CHAT_ACTIONS'), deps.now())
-    // An archived trip is left alone: the assistant takes no turns and proposes nothing for it.
-    // (Its own words, not "switched off": the person can unarchive it.) No turn means no tool and no card; frozen balances are refused by the money tools themselves.
-    if (await tripIsArchived(admin, tripId)) throw new ForbiddenError(ARCHIVED_CHAT_MESSAGE)
     if (!decision.chat) throw new ChatOffError()
 
     const maxLength = viewer.canManageTrip ? MAX_LENGTH_ORGANIZER : MAX_LENGTH_PARTICIPANT
@@ -180,7 +173,6 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       history_private = history.private
 
       const actionsEnabled = decision.actions
-      const moreActions = moreActionsOn(deps.env('TRIP_CHAT_MORE_ACTIONS'))
       const local = localNow(deps.now(), tz)
       const now = local.now
       const proposedIds: string[] = []
@@ -200,7 +192,7 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
 
       const ctx: ToolCtx = {
         client, admin, tripId, userId: user.id, turnId, trip, roster, me: viewer,
-        actionsEnabled, moreActions, today: local.today, now,
+        actionsEnabled, today: local.today, now,
         private: history.private, userMessage: message, tzLabel: tz ? 'your local date' : 'UTC', tzName: tzDisplayName(tz),
         proposedThisTurn: { count: 0 },
         emitAction: (a) => {
@@ -222,10 +214,10 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
         { role: 'user', content: [{ type: 'text', text: contextBlock }, { type: 'text', text: message }] },
       ]
       const system = [
-        { type: 'text' as const, text: moreActions ? STATIC_SYSTEM : STATIC_SYSTEM_WITHOUT_MORE, cache_control: { type: 'ephemeral' as const } },
+        { type: 'text' as const, text: STATIC_SYSTEM, cache_control: { type: 'ephemeral' as const } },
         { type: 'text' as const, text: tripBlock(trip, roster, stageWords(trip, ctx.now), ctx.now), cache_control: { type: 'ephemeral' as const } },
       ]
-      const tools = buildToolDefs({ actions: actionsEnabled, more: moreActions })
+      const tools = buildToolDefs()
 
       // Store the user message before calling the AI. A retry of a turn that failed finds it already there and takes it over, so
       // that two retries arriving together cannot both run the model.
@@ -248,9 +240,9 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       let tFirstText: number | null = null
 
       const executeTool = async (tu: ToolUse): Promise<ToolOutcome> => {
-        const tool = toolFor(tu.name, moreActions)
+        const tool = TOOL_BY_NAME.get(tu.name)
         if (!tool) {
-          return { content: `Unknown tool "${tu.name}". Use one of: ${toolNames(moreActions).join(', ')}.`, is_error: true }
+          return { content: `Unknown tool "${tu.name}". Use one of: ${[...TOOL_BY_NAME.keys()].join(', ')}.`, is_error: true }
         }
         const out = await tool.run(normalizeToolInput(tool.inputSchema, tu.input), ctx)
         return { content: boundToolResult(out.content), ...(out.is_error ? { is_error: true } : {}) }
@@ -296,7 +288,7 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
             input: totalUsage.input_tokens, output: totalUsage.output_tokens,
             cache_read: totalUsage.cache_read_input_tokens ?? 0, cache_write: totalUsage.cache_creation_input_tokens ?? 0,
             cost_usd: estimateCostUsd(totalUsage, state.model), actions_proposed: proposedIds.length,
-            actions_enabled: actionsEnabled, more_actions: moreActions, settings_source: decision.source, ...(decision.fallback ? { settings_fallback: decision.fallback } : {}), ms_first_text: tFirstText, ms_total: Date.now() - t0,
+            actions_enabled: actionsEnabled, settings_source: decision.source, ...(decision.fallback ? { settings_fallback: decision.fallback } : {}), ms_first_text: tFirstText, ms_total: Date.now() - t0,
             ...(disconnected ? { client_gone: true } : {}),
           }))
 
@@ -308,7 +300,6 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
             actions: proposedIds,
             actions_summary: [],
             actions_enabled: actionsEnabled,
-            more_actions_enabled: actionsEnabled && moreActions,
           })
         } catch (streamError) {
           console.error('[trip-chat] stream error:', chatStreamErrorLog(streamError))

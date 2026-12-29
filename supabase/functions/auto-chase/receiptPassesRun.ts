@@ -20,9 +20,6 @@ import {
 } from './receiptPasses.ts'
 import type { AdminClient, ReceiptNoticeSenders } from './receiptSenders.ts'
 import { toMinorUnits } from '../_shared/money/minorUnits.ts'
-import { archivedTripIds } from '../_shared/tripArchived.ts'
-import { loadHeldBack } from '../_shared/heldBack.ts'
-import { type EmailChoiceRow, readWithChoices, wantsReminders } from '../_shared/paymentNoticeSwitches.ts'
 import { decideResultSequence, RECEIPT_RESULT_KIND } from '../_shared/receiptNoticeCore.ts'
 
 export interface ReceiptPassSummary {
@@ -43,17 +40,7 @@ export interface ReceiptPassSummary {
 export const RECEIPT_SELECT =
   'id, trip_id, paid_by, description, currency, claims_sent_at, claims_closed_at, claim_deadline, trips!inner(name, base_currency, settlement_snapshot, receipt_notices_enabled, chase_settings)'
 
-/** One receipt reminder that a run which sends nothing would have sent. */
-export interface PlannedReceiptReminder { userId: string; tripId: string; description: string }
-
-export interface ReceiptPassOptions {
-  /** Called (only when there are no senders) for each reminder that would go out, so a dry run can list it. */
-  onPlanned?: (r: PlannedReceiptReminder) => void
-  /** Only work out the plan: apply no deadline and send no result notice. */
-  planOnly?: boolean
-}
-
-export async function runReceiptPasses(admin: AdminClient, now: Date, senders: ReceiptNoticeSenders | null, options: ReceiptPassOptions = {}): Promise<ReceiptPassSummary> {
+export async function runReceiptPasses(admin: AdminClient, now: Date, senders: ReceiptNoticeSenders | null): Promise<ReceiptPassSummary> {
   const s: ReceiptPassSummary = {
     receipt_senders_available: !!senders, receipts_considered: 0, reminder_receipts: 0, reminders_sent: 0,
     apply_candidates: 0, applied: 0, apply_skipped: 0, result_receipts: 0, result_notices_sent: 0, errors: 0, rpc_missing: false, skipped_reason: null,
@@ -67,15 +54,13 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
       if (s.skipped_reason === 'query_failed') s.errors++
       return s
     }
-    // an archived trip's receipts are frozen as they are: no reminder, no deadline applied, no result email
-    const archived = await archivedTripIds(admin)
-    const rows = ((data ?? []) as Array<ReceiptRow & { trips: unknown }>).filter((r) => !archived.has(r.trip_id)).map((r) => ({
+    const rows = ((data ?? []) as Array<ReceiptRow & { trips: unknown }>).map((r) => ({
       ...r, trips: (Array.isArray(r.trips) ? r.trips[0] : r.trips) as ReceiptRow['trips'],
     }))
     s.receipts_considered = rows.length
 
     // ---- receipt reminders ----
-    const reminders = senders || options.onPlanned ? selectReminderCandidates(rows, now) : []
+    const reminders = senders ? selectReminderCandidates(rows, now) : []
     s.reminder_receipts = reminders.length
     for (const r of reminders) {
       try {
@@ -102,19 +87,7 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
           const { data: mutedRows, error: mErr } = await admin.from('trip_participants').select('user_id').eq('trip_id', r.trip_id).eq('reminders_muted', true).in('user_id', who)
           if (!mErr) for (const m of (mutedRows ?? []) as Array<{ user_id: string }>) muted.add(m.user_id)
         }
-        const toRemind = who.filter((u) => !muted.has(u))
-        if (!senders) {
-          // Planning only. The sender itself checks the reminder switch, the account and the address, so the plan must too.
-          if (toRemind.length === 0) continue
-          const { data: people, error: oErr } = await readWithChoices<Array<EmailChoiceRow & { id: string; email: string | null }>>(
-            'id, email, email_notifications_enabled', (cols) => admin.from('users').select(cols).in('id', toRemind))
-          if (oErr) throw oErr
-          const cannot = new Set((people ?? []).filter((p) => !p.email || !wantsReminders(p)).map((p) => p.id))
-          const held = await loadHeldBack(admin, [r.trip_id])
-          for (const userId of toRemind) if (!cannot.has(userId) && !held(r.trip_id, userId)) options.onPlanned!({ userId, tripId: r.trip_id, description: r.description ?? 'receipt' })
-          continue
-        }
-        for (const userId of toRemind) {
+        for (const userId of who.filter((u) => !muted.has(u))) {
           const out = await senders!.sendReceiptReminderNotice({ admin, expenseId: r.id, userId, deadline: r.claim_deadline! })
           if (out && out.sent) s.reminders_sent++
         }
@@ -123,8 +96,6 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
         console.warn('[auto-chase] receipt reminder failed for', r.id, e instanceof Error ? e.message : e)
       }
     }
-
-    if (options.planOnly) return s
 
     // ---- apply deadlines (no provider needed, quiet hours never apply: the rule applies whether or not anyone is emailed) ----
     const due = selectApplyCandidates(rows, now)
@@ -164,7 +135,7 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
         if (!isMissingColumnOrTable(cErr)) { s.errors++; console.warn('[auto-chase] receipt result query failed:', cErr.message) }
       } else {
         const closed = selectRecentlyClosed(
-          ((closedData ?? []) as Array<ReceiptRow & { trips: unknown }>).filter((r) => !archived.has(r.trip_id)).map((r) => ({
+          ((closedData ?? []) as Array<ReceiptRow & { trips: unknown }>).map((r) => ({
             ...r, trips: (Array.isArray(r.trips) ? r.trips[0] : r.trips) as ReceiptRow['trips'],
           })),
           now,

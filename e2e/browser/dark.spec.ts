@@ -1,8 +1,7 @@
 /** Dark mode: every piece of text on the main screens has enough contrast (4.5:1, or 3:1 for large text), measured from computed styles. */
 import type { Page } from '@playwright/test'
-import { test, expect, signIn, duringTrip, ID, type Who } from '../support/test'
-import { openAddExpense, openDayGroups } from '../support/app'
-import type { MockBackend } from '../support/mock'
+import { test, expect, signIn, ID, type Who } from '../support/test'
+import { openDayGroups } from '../support/app'
 
 test.use({ colorScheme: 'dark' })
 
@@ -62,16 +61,7 @@ async function lowContrast(page: Page): Promise<{ measured: number; low: string[
   })
 }
 
-const dialog = (page: Page) => page.getByRole('dialog').last()
-
-interface Extra {
-  /** Changes the data or the clock before the page loads. */
-  before?: (page: Page, mock: MockBackend) => void | Promise<void>
-  /** A short sheet or screen has little to read. */
-  atLeast?: number
-}
-
-const screens: Array<[string, Who, string, (page: Page) => Promise<void>, Extra?]> = [
+const screens: Array<[string, Who, string, (page: Page) => Promise<void>]> = [
   ['Today (organiser)', 'organiser', T, async (p) => expect(p.getByRole('region', { name: 'Your to-dos' })).toBeVisible()],
   ['Today (not replied)', 'nora', T, async (p) => expect(p.getByText(/Are you coming/i).first()).toBeVisible()],
   ['Today (finished trip)', 'participant', `/${ID.tripDone}`, async (p) => expect(p.getByRole('heading', { name: 'Harbour Settled' })).toBeVisible()],
@@ -80,46 +70,10 @@ const screens: Array<[string, Who, string, (page: Page) => Promise<void>, Extra?
   ['People (organiser)', 'organiser', `${T}/people`, async (p) => expect(p.getByText('Gina Going').first()).toBeVisible()],
   ['People (member)', 'participant', `${T}/people`, async (p) => expect(p.getByText('Gina Going').first()).toBeVisible()],
   ['reply chooser', 'nora', `${T}?open=rsvp`, async (p) => expect(p.getByRole('dialog')).toBeVisible()],
-  ['Your trips', 'participant', '/', async (p) => expect(p.getByText('Alpine Planning').first()).toBeVisible()],
-  ['Settle up', 'participant', `${T}/money?tab=settle-up`, async (p) => expect(dialog(p)).toBeVisible()],
-  [
-    'Today (on the trip)',
-    'participant',
-    T,
-    async (p) => expect(p.getByText(/Day 2 of 8/).first()).toBeVisible(),
-    { before: duringTrip },
-  ],
-  [
-    'the Add sheet',
-    'organiser',
-    T,
-    async (p) => {
-      await p.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
-      await expect(p.getByRole('dialog', { name: 'Add' })).toBeVisible()
-    },
-  ],
-  [
-    'a form with something missing (incomplete)',
-    'organiser',
-    `${T}/money`,
-    async (p) => {
-      await openAddExpense(p)
-      await expect(dialog(p).locator('button[type="submit"][data-incomplete]')).toBeEnabled()
-    },
-  ],
-  [
-    'a question',
-    'participant',
-    `${T}?open=question:${ID.qStay}`,
-    async (p) => expect(dialog(p).getByText('Lodge by the lifts').first()).toBeVisible(),
-    // Answered already, so the link opens the question itself and not the answer flow.
-    { before: (_page, mock) => void mock.db.option_votes.push({ ...mock.db.option_votes[0], id: 'vote-pat', option_id: ID.optA, user_id: ID.pat }) },
-  ],
 ]
 
-for (const [name, who, path, ready, extra = {}] of screens) {
+for (const [name, who, path, ready] of screens) {
   test(`${name}: text contrast in dark mode`, async ({ page, mock }) => {
-    await extra.before?.(page, mock)
     await signIn(page, mock, who)
     // A free place, so someone who has not replied is still asked.
     mock.db.trips[0].capacity_limit = 10
@@ -127,7 +81,7 @@ for (const [name, who, path, ready, extra = {}] of screens) {
     await ready(page)
     expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
     const { measured, low } = await lowContrast(page)
-    expect(measured, 'pieces of text measured').toBeGreaterThan(extra.atLeast ?? 8)
+    expect(measured, 'pieces of text measured').toBeGreaterThan(8)
     expect(low).toEqual([])
   })
 }

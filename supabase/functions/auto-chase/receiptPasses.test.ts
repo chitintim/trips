@@ -111,7 +111,6 @@ function fakeAdmin(opts: {
     admin: {
       from: q,
       rpc: (fn: string, args: { p_expense_id: string }) => {
-      if (fn === 'emails_held_back') return Promise.resolve({ data: [], error: null }) // everybody joined
         rpcCalls.push(`${fn}:${args.p_expense_id}`)
         if (fn === '_receipt_tagged') return Promise.resolve({ data: opts.tagged ?? [], error: null })
         const r = opts.apply?.(args.p_expense_id) ?? { data: null, error: { code: 'PGRST202', message: 'x' } }
@@ -145,16 +144,6 @@ Deno.test('runner: reminders go to tagged non-responders only; trip reminder swi
   assertEquals(log.reminders, ['e1:a'])
   assertEquals(sum.reminders_sent, 1)
   assertEquals(f.rpcCalls.includes('apply_receipt_deadline:e1'), false)
-})
-
-Deno.test('runner: with no senders a dry run lists the reminders it would send; plan-only applies nothing', async () => {
-  const f = fakeAdmin({ rows: [row({ claim_deadline: hrs(5) }), row({ id: 'e2', claim_deadline: hrs(-1) })], tagged: ['payer', 'a', 'b'], responded: ['b'], apply: () => ({ data: { applied: true } }) })
-  const planned: string[] = []
-  const sum = await runReceiptPasses(f.admin, now, null, { onPlanned: (r) => planned.push(`${r.userId}:${r.tripId}`), planOnly: true })
-  assertEquals(planned, ['a:t1'])
-  assertEquals(sum.reminders_sent, 0)
-  assertEquals(sum.applied, 0)
-  assertEquals(f.rpcCalls, ['_receipt_tagged:e1'])
 })
 
 const closedRow = (o: Partial<ReceiptRow> & { trip?: Record<string, unknown> } = {}) => row({ claim_deadline: hrs(-2), claims_closed_at: hrs(-1), ...o })

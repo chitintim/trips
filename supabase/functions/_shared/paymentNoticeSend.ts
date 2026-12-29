@@ -19,10 +19,7 @@ export interface SupabaseClient {
   from(table: string): Query
   rpc(fn: string, args: Record<string, unknown>): Query
 }
-import { tripIsArchived } from './tripArchived.ts'
-import { loadHeldBack } from './heldBack.ts'
 import type { EmailSender } from './emailSender.ts'
-import { type LinkSettings, personalEmailLinks, readWithChoices } from './paymentNoticeSwitches.ts'
 import {
   CONFIRMED_NOTICE_KIND,
   DISPUTED_NOTICE_KIND,
@@ -79,17 +76,9 @@ interface UserRow {
   full_name: string | null
   first_name: string | null
   email_notifications_enabled: boolean | null
-  personal_emails_enabled?: boolean | null
-  deleted_at?: string | null
-  not_joined?: boolean
 }
 
 const USER_COLS = 'id, email, full_name, first_name, email_notifications_enabled'
-
-/** Payment emails are about the person's money: the second switch (the only one before it exists). */
-const factsOf = (u: UserRow, sender: EmailSender) => ({
-  email: u.email, emailNotificationsEnabled: u.email_notifications_enabled, personalEmailsEnabled: u.personal_emails_enabled, deletedAt: u.deleted_at, channelAvailable: sender.available, notJoined: u.not_joined,
-})
 
 async function loadContext(admin: SupabaseClient, settlementId: string) {
   const { data: s } = await admin
@@ -99,14 +88,12 @@ async function loadContext(admin: SupabaseClient, settlementId: string) {
     .maybeSingle()
   if (!s) return null
   const settlement = s as SettlementRow
-  if (await tripIsArchived(admin, settlement.trip_id)) return null // an archived trip sends nothing
   const [{ data: trip }, { data: users }] = await Promise.all([
     admin.from('trips').select('id, name, base_currency, settlement_snapshot').eq('id', settlement.trip_id).maybeSingle(),
-    readWithChoices<UserRow[]>(USER_COLS, (cols) => admin.from('users').select(cols).in('id', [settlement.from_user_id, settlement.to_user_id])),
+    admin.from('users').select(USER_COLS).in('id', [settlement.from_user_id, settlement.to_user_id]),
   ])
   if (!trip) return null
-  const held = await loadHeldBack(admin, [settlement.trip_id])
-  const byId = new Map((users ?? []).map((u) => [u.id, { ...u, not_joined: held(settlement.trip_id, u.id) }]))
+  const byId = new Map(((users ?? []) as UserRow[]).map((u) => [u.id, u]))
   return {
     settlement,
     trip: trip as { id: string; name: string; base_currency: string; settlement_snapshot: unknown },
@@ -230,7 +217,7 @@ async function writeActivity(admin: SupabaseClient, row: Record<string, unknown>
 export async function sendPaidNotice(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { settlementId: string; actorId: string; appBaseUrl: string; links?: LinkSettings }
+  opts: { settlementId: string; actorId: string; appBaseUrl: string }
 ): Promise<NoticeResult> {
   const ctx = await loadContext(admin, opts.settlementId)
   if (!ctx || !ctx.payer || !ctx.receiver) return { sent: false, reason: 'not_found' }
@@ -241,7 +228,7 @@ export async function sendPaidNotice(
     payerId: s.from_user_id,
     receiverId: s.to_user_id,
     callerId: opts.actorId,
-    receiver: factsOf(receiver, sender),
+    receiver: { email: receiver.email, emailNotificationsEnabled: receiver.email_notifications_enabled, channelAvailable: sender.available },
   })
   if (!decision.send) return { sent: false, reason: decision.reason! }
   if (!(await bothOnTrip(admin, trip.id, s.from_user_id, s.to_user_id))) return { sent: false, reason: 'not_found' }
@@ -280,9 +267,7 @@ export async function sendPaidNotice(
     const payerName = displayFirstName(payer)
     const recordedByName = opts.actorId === s.from_user_id ? null : await actorName(admin, opts.actorId)
     const currency = s.currency || trip.base_currency
-    const links = await personalEmailLinks(receiver, opts.appBaseUrl, opts.links)
     const mail = renderPaidNotice({
-      footer: links.footer,
       receiverFirstName: displayFirstName(receiver, 'there'),
       payerName,
       recordedByName,
@@ -294,7 +279,7 @@ export async function sendPaidNotice(
       confirmNoUrl: confirmPageUrl(opts.appBaseUrl, token, 'no'),
       appUrl: paymentAppUrl(opts.appBaseUrl, trip.id, s.id),
     })
-    await sender.send({ toEmail: receiver.email!, toName: receiver.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html, unsubscribeUrl: links.unsubscribeUrl })
+    await sender.send({ toEmail: receiver.email!, toName: receiver.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html })
 
     // So the payer and organisers can see it went out (notifications is not readable by the payer).
     await admin.from('activity_feed').insert({
@@ -321,7 +306,7 @@ async function actorName(admin: SupabaseClient, userId: string): Promise<string>
 export async function sendConfirmedNotice(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { settlementId: string; appBaseUrl: string; links?: LinkSettings }
+  opts: { settlementId: string; appBaseUrl: string }
 ): Promise<NoticeResult> {
   const ctx = await loadContext(admin, opts.settlementId)
   if (!ctx || !ctx.payer || !ctx.receiver) return { sent: false, reason: 'not_found' }
@@ -331,7 +316,7 @@ export async function sendConfirmedNotice(
     status: s.status,
     payerId: s.from_user_id,
     receiverId: s.to_user_id,
-    payer: factsOf(payer, sender),
+    payer: { email: payer.email, emailNotificationsEnabled: payer.email_notifications_enabled, channelAvailable: sender.available },
   })
   if (!decision.send) return { sent: false, reason: decision.reason! }
   if (!(await bothOnTrip(admin, trip.id, s.from_user_id, s.to_user_id))) return { sent: false, reason: 'not_found' }
@@ -365,9 +350,7 @@ export async function sendConfirmedNotice(
         .or(`trip_id.eq.${trip.id},source_trip_id.eq.${trip.id}`)
         .or(payerNotes),
     ])
-    const links = await personalEmailLinks(payer, opts.appBaseUrl, opts.links)
     const mail = renderConfirmedNotice({
-      footer: links.footer,
       payerFirstName: displayFirstName(payer, 'there'),
       receiverName: displayFirstName(receiver),
       amount: Number(s.amount),
@@ -376,7 +359,7 @@ export async function sendConfirmedNotice(
       square: isPayerSquare({ tripFrozen: !!trip.settlement_snapshot, otherUnfinishedPaymentsByPayer: others.count ?? null, carryoversInvolvingPayer: carryovers.count ?? null }),
       tripUrl: tripUrl(opts.appBaseUrl, trip.id),
     })
-    await sender.send({ toEmail: payer.email!, toName: payer.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html, unsubscribeUrl: links.unsubscribeUrl })
+    await sender.send({ toEmail: payer.email!, toName: payer.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html })
     return { sent: true, reason: null }
   } catch (e) {
     console.error('[payment-notice] confirmed notice failed:', e instanceof Error ? e.message.slice(0, 200) : 'unknown')
@@ -398,7 +381,7 @@ export async function sendConfirmedNotice(
 export async function sendDisputedNotice(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { settlementId: string; appBaseUrl: string; requireFlag?: boolean; activityActorId?: string; links?: LinkSettings }
+  opts: { settlementId: string; appBaseUrl: string; requireFlag?: boolean; activityActorId?: string }
 ): Promise<NoticeResult> {
   const ctx = await loadContext(admin, opts.settlementId)
   if (!ctx || !ctx.payer || !ctx.receiver) return { sent: false, reason: 'not_found' }
@@ -413,7 +396,7 @@ export async function sendDisputedNotice(
     status: s.status,
     payerId: s.from_user_id,
     receiverId: s.to_user_id,
-    payer: factsOf(payer, sender),
+    payer: { email: payer.email, emailNotificationsEnabled: payer.email_notifications_enabled, channelAvailable: sender.available },
   })
   if (!decision.send) return { sent: false, reason: decision.reason! }
   if (!(await bothOnTrip(admin, trip.id, s.from_user_id, s.to_user_id))) return { sent: false, reason: 'not_found' }
@@ -452,9 +435,7 @@ export async function sendDisputedNotice(
   if (!claimed) return { sent: false, reason: 'already_sent' }
 
   try {
-    const links = await personalEmailLinks(payer, opts.appBaseUrl, opts.links)
     const mail = renderDisputedNotice({
-      footer: links.footer,
       payerFirstName: displayFirstName(payer, 'there'),
       receiverName: displayFirstName(receiver),
       amount: Number(s.amount),
@@ -462,7 +443,7 @@ export async function sendDisputedNotice(
       tripName: trip.name,
       tripUrl: tripUrl(opts.appBaseUrl, trip.id),
     })
-    await sender.send({ toEmail: payer.email!, toName: payer.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html, unsubscribeUrl: links.unsubscribeUrl })
+    await sender.send({ toEmail: payer.email!, toName: payer.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html })
     return { sent: true, reason: null }
   } catch (e) {
     console.error('[payment-confirm] disputed notice failed:', e instanceof Error ? e.message.slice(0, 200) : 'unknown')
@@ -486,7 +467,7 @@ export async function sendDisputedNotice(
 export async function sendReAskNotice(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { settlementId: string; actorId: string; appBaseUrl: string; links?: LinkSettings }
+  opts: { settlementId: string; actorId: string; appBaseUrl: string }
 ): Promise<NoticeResult> {
   const ctx = await loadContext(admin, opts.settlementId)
   if (!ctx || !ctx.payer || !ctx.receiver) return { sent: false, reason: 'not_found' }
@@ -522,7 +503,7 @@ export async function sendReAskNotice(
       metadata: { receiver_id: s.to_user_id, emailed },
     })
 
-  const gate = recipientDecision(factsOf(receiver, sender))
+  const gate = recipientDecision({ email: receiver.email, emailNotificationsEnabled: receiver.email_notifications_enabled, channelAvailable: sender.available })
   if (!gate.send) {
     // No email can go out. Still unblock the payer: clear the flag and record the re-ask (it counts toward the cap of 2).
     const cleared = await rpcClear(null)
@@ -554,9 +535,7 @@ export async function sendReAskNotice(
   }
 
   try {
-    const links = await personalEmailLinks(receiver, opts.appBaseUrl, opts.links)
     const mail = renderReAskNotice({
-      footer: links.footer,
       receiverFirstName: displayFirstName(receiver, 'there'),
       payerName: displayFirstName(payer),
       recordedByName: null,
@@ -568,7 +547,7 @@ export async function sendReAskNotice(
       confirmNoUrl: confirmPageUrl(opts.appBaseUrl, token, 'no'),
       appUrl: paymentAppUrl(opts.appBaseUrl, trip.id, s.id),
     })
-    await sender.send({ toEmail: receiver.email!, toName: receiver.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html, unsubscribeUrl: links.unsubscribeUrl })
+    await sender.send({ toEmail: receiver.email!, toName: receiver.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html })
   } catch (e) {
     console.error('[payment-notice] re-ask notice failed:', e instanceof Error ? e.message.slice(0, 200) : 'unknown')
     // The email did not go: put the receiver's "not received" back and retire the link nobody got, so a retry works.
@@ -601,7 +580,7 @@ export async function sendReAskNotice(
 export async function sendRetractedNotice(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { settlementId: string; actorId: string; appBaseUrl: string; links?: LinkSettings }
+  opts: { settlementId: string; actorId: string; appBaseUrl: string }
 ): Promise<NoticeResult> {
   const ctx = await loadContext(admin, opts.settlementId)
   if (!ctx || !ctx.payer || !ctx.receiver) return { sent: false, reason: 'not_found' }
@@ -631,7 +610,7 @@ export async function sendRetractedNotice(
   }
   if (!rule.send) return { sent: false, reason: rule.reason }
 
-  const gate = recipientDecision(factsOf(receiver, sender))
+  const gate = recipientDecision({ email: receiver.email, emailNotificationsEnabled: receiver.email_notifications_enabled, channelAvailable: sender.available })
   if (!gate.send) return { sent: false, reason: gate.reason! }
   if (await overCap(admin, s.to_user_id, RETRACTED_NOTICE_KIND)) return { sent: false, reason: 'capped' }
 
@@ -648,9 +627,7 @@ export async function sendRetractedNotice(
   if (!claimed) return { sent: false, reason: 'already_sent' }
 
   try {
-    const links = await personalEmailLinks(receiver, opts.appBaseUrl, opts.links)
     const mail = renderRetractedNotice({
-      footer: links.footer,
       receiverFirstName: displayFirstName(receiver, 'there'),
       payerName: displayFirstName(payer),
       amount: Number(s.amount),
@@ -658,7 +635,7 @@ export async function sendRetractedNotice(
       tripName: trip.name,
       tripUrl: tripUrl(opts.appBaseUrl, trip.id),
     })
-    await sender.send({ toEmail: receiver.email!, toName: receiver.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html, unsubscribeUrl: links.unsubscribeUrl })
+    await sender.send({ toEmail: receiver.email!, toName: receiver.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html })
     return { sent: true, reason: null }
   } catch (e) {
     console.error('[payment-notice] retracted notice failed:', e instanceof Error ? e.message.slice(0, 200) : 'unknown')

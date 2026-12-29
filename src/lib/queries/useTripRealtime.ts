@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { queryKeys } from './queryKeys'
-import { refreshMoney } from './refreshMoney'
 import { questionPassesKey, useQuestionPasses } from './usePlanning'
 import { claimResponsesKey, useClaimResponses } from './useClaimResponses'
 
@@ -99,6 +98,9 @@ const INDIRECT_TABLES = [
   'expense_line_items',
   'expense_item_claims',
   'expense_allocation_links',
+  // No trip_id column and not trip-scoped at all -- any user's row can be
+  // embedded into this trip's cached queries, so we subscribe unfiltered.
+  'users',
 ]
 
 /**
@@ -107,9 +109,6 @@ const INDIRECT_TABLES = [
  * postpone the refresh indefinitely.
  */
 const MAX_WAIT_MS = 1000
-
-/** Changes to these are read from more than one query (lib/queries/refreshMoney). */
-const MONEY_TABLES = new Set(['settlements', 'settlement_carryovers'])
 
 /** Events on these tables also refresh the dashboard's trip list (counts and "needs you" come from it). */
 const TRIPS_LIST_TABLES = new Set(['trips', 'trip_participants'])
@@ -163,9 +162,6 @@ export function useTripRealtime(tripId: string | undefined) {
   const queryClient = useQueryClient()
   useQuestionPassesRealtime(tripId)
   useClaimResponsesRealtime(tripId)
-  // People's names and pictures, on a channel of their own. After the column lockdown a change of `users` should arrive with the readable columns only (nothing here
-  // reads the payload), but that has not been seen on the real service: if it refuses the table instead, only this channel goes, never the trip's other updates.
-  useGuardedTableRealtime(tripId, true, 'users', 'trip_people', (id) => queryKeys.trip(id))
 
   useEffect(() => {
     if (!tripId) return
@@ -173,9 +169,7 @@ export function useTripRealtime(tripId: string | undefined) {
     const throttle = makeThrottledFlush((tables) => {
       for (const t of tables) {
         const fn = TABLE_TO_KEY[t]
-        // a payment somebody else marked or confirmed is on every money screen, not only where the payments themselves are read
-        if (MONEY_TABLES.has(t)) void refreshMoney(queryClient, tripId)
-        else if (fn) queryClient.invalidateQueries({ queryKey: fn(tripId) })
+        if (fn) queryClient.invalidateQueries({ queryKey: fn(tripId) })
         if (TRIPS_LIST_TABLES.has(t)) queryClient.invalidateQueries({ queryKey: queryKeys.trips() })
       }
     })

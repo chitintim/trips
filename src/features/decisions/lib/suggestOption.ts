@@ -3,7 +3,6 @@
  * supabase/migrations/20261119090000_suggest_option.sql so the app never shows
  * a person a form the server will reject. No React, no Supabase.
  */
-import { withScheme } from '../../../lib/externalLink'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { isOwnChoice } from '../../../lib/answers/answers'
 import type { Json } from '../../../types/database.types'
@@ -20,10 +19,13 @@ export interface SuggestionValues {
   link: string
 }
 
-/** The link as the server will store it: http(s) only, an address without a scheme gets https://. Null when empty or not a single link. */
+/** The link as the server will store it: http(s) only, a bare "www." address gets https://. Null when empty or not a single link. */
 export function normalizeSuggestionLink(raw: string): string | null {
-  const t = withScheme(raw)
-  return /^https?:\/\/\S+$/i.test(t) && t.length <= 2000 ? t : null
+  const t = raw.trim()
+  if (!t || /\s/.test(t)) return null
+  if (/^https?:\/\/\S+$/i.test(t)) return t.length <= 2000 ? t : null
+  if (/^www\.[^\s.]+\.\S+$/i.test(t)) return `https://${t}`.length <= 2000 ? `https://${t}` : null
+  return null
 }
 
 /** First problem with the form, in plain words, or null. Same limits as the RPC. */
@@ -102,10 +104,11 @@ interface NameSource {
   user?: { first_name?: string | null; full_name?: string | null; email?: string | null } | null
 }
 
-/** First name for a person ("Alex"), or "someone". */
+/** First name for a person ("Alex"), falling back to the email's local part, then "someone". */
 export function firstNameOf(p: NameSource | undefined): string {
   const u = p?.user
-  return u?.first_name?.trim() || u?.full_name?.trim().split(/\s+/)[0] || 'someone'
+  const name = u?.first_name?.trim() || u?.full_name?.trim().split(/\s+/)[0] || u?.email?.split('@')[0]
+  return name || 'someone'
 }
 
 /** "Suggested by Alex" (or "Suggested by you" for the viewer), or null when this option was not suggested. */

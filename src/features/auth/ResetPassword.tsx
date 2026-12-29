@@ -1,12 +1,9 @@
-// one-primary: the expired-link screen and the form never show together
-// Like sign-in and sign-up, the button stays filled while the boxes are empty (see Login.tsx and lib/filledValue).
 import { useState, useEffect, FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { Banner, Button, Input, Card, Skeleton } from '../../components/ui'
+import { Button, Input, Card, Spinner } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
 import { validatePassword } from './lib/validation'
-import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { resetHashKind, resetLinkView, type ResetHashKind } from './lib/resetLinkState'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
 
@@ -72,28 +69,21 @@ export function ResetPassword() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    const filled = filledValue(e.target, 'new-password')
-    const filledAgain = filledValue(e.target, 'confirm-password')
-    setPassword(filled)
-    setConfirmPassword(filledAgain)
     setError(null)
 
-    const passwordErr = validatePassword(filled, 'New password')
-    const confirmErr = !filledAgain
+    const passwordErr = validatePassword(password, 'New password')
+    const confirmErr = !confirmPassword
       ? 'Please confirm your password'
-      : filledAgain !== filled
+      : confirmPassword !== password
         ? 'Passwords do not match'
         : null
     setPasswordError(passwordErr)
     setConfirmPasswordError(confirmErr)
-    if (passwordErr || confirmErr) {
-      focusFirstProblem(e.target, [['new-password', passwordErr], ['confirm-password', confirmErr]])
-      return
-    }
+    if (passwordErr || confirmErr) return
 
     setLoading(true)
     try {
-      const { error } = await supabase.auth.updateUser({ password: filled })
+      const { error } = await supabase.auth.updateUser({ password })
       if (error) {
         setError(friendlyMessage(error))
       } else {
@@ -111,8 +101,8 @@ export function ResetPassword() {
     return (
       <AuthLayout title="This link has expired">
         <Card>
-          <Card.Content className="space-y-4">
-            <p className="text-body text-[var(--text-secondary)]">Request a new one.</p>
+          <Card.Content className="text-center py-8 space-y-4">
+            <p className="text-sm text-[var(--text-secondary)]">This link has expired. Request a new one.</p>
             <Button fullWidth onClick={() => navigate('/forgot-password')}>
               Request a new link
             </Button>
@@ -124,11 +114,13 @@ export function ResetPassword() {
 
   if (view === 'checking') {
     return (
-      <AuthLayout title="Checking your link">
+      <AuthLayout title="Validating link...">
         <Card>
-          <Card.Content className="space-y-4">
-            <p className="text-body text-[var(--text-secondary)]">Please wait while we verify your reset link.</p>
-            <Skeleton variant="list" lines={2} />
+          <Card.Content className="text-center py-10">
+            <Spinner size="lg" />
+            <p className="text-sm text-[var(--text-secondary)] mt-4">
+              Please wait while we verify your reset link.
+            </p>
           </Card.Content>
         </Card>
       </AuthLayout>
@@ -139,10 +131,9 @@ export function ResetPassword() {
     return (
       <AuthLayout title="Password updated">
         <Card>
-          <Card.Content>
-            <p role="status" className="text-body text-[var(--text-secondary)]">
-              Taking you to your trips…
-            </p>
+          <Card.Content className="text-center py-10">
+            <div className="text-5xl mb-4">✅</div>
+            <p className="text-[var(--text-secondary)]">Redirecting you to your trips...</p>
           </Card.Content>
         </Card>
       </AuthLayout>
@@ -155,14 +146,12 @@ export function ResetPassword() {
         <Card.Content>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {error && (
-              <Banner tone="danger" role="alert">
+              <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                 {error}
-              </Banner>
+              </div>
             )}
             <Input
               label="New password"
-              name="new-password"
-              autoComplete="new-password"
               type="password"
               value={password}
               onChange={(e) => {
@@ -171,6 +160,7 @@ export function ResetPassword() {
                 // Re-validate confirm too, since it's checked against this value.
                 if (confirmPasswordError) setConfirmPasswordError(null)
               }}
+              placeholder="••••••••"
               required
               disabled={loading}
               helperText={passwordError ? undefined : 'Minimum 6 characters'}
@@ -179,14 +169,13 @@ export function ResetPassword() {
             />
             <Input
               label="Confirm password"
-              name="confirm-password"
-              autoComplete="new-password"
               type="password"
               value={confirmPassword}
               onChange={(e) => {
                 setConfirmPassword(e.target.value)
                 setConfirmPasswordError(null)
               }}
+              placeholder="••••••••"
               required
               disabled={loading}
               error={confirmPasswordError ?? undefined}

@@ -1,10 +1,11 @@
-import { formatDay, formatDeadline as formatDeadlineOnClock, formatTime } from '../../lib/time/format'
+import { formatDay, formatTime } from '../../lib/time/format'
 import { addDays } from '../../lib/time/ymd'
-import { deviceZone, fromZonedInput, isValidZone, todayInZone, wallClock, wallTimeToInstant } from '../../lib/time/zones'
+import { deviceZone, fromZonedInput, todayInZone, wallClock, wallTimeToInstant } from '../../lib/time/zones'
 /**
  * Wording and dates shared by the public receipt page (/receipt) and the signed-in screens.
- * A deadline reads as everywhere else (lib/time/format, review 141 section 4.6): the reader's own time first, the trip's in brackets when that clock
- * differs. No "UTC". The emails word their own times.
+ * ONE RULE for the reader: the deadline is shown on THEIR clock, with the UTC time in brackets (the deadline is a UTC instant: the trip has
+ * no timezone). So the same deadline never reads as two different days on two screens. Emails cannot know the reader's zone and spell the
+ * day in UTC; the to-dos (src/lib/todos/copy.ts) use the reader's local day too.
  */
 
 function parts(date: Date, timeZone: string | undefined): { day: string; time: string } {
@@ -12,14 +13,21 @@ function parts(date: Date, timeZone: string | undefined): { day: string; time: s
   return { day: formatDay(at.date), time: formatTime(at.time) }
 }
 
-/** `localZone` is only for tests; the default is the device's own zone. `tripZone` is left out where the trip's clock is not known. */
-export function formatDeadline(iso: string, localZone?: string, tripZone?: string | null): string {
-  const viewerTz = localZone ?? deviceZone()
-  return formatDeadlineOnClock(iso, isValidZone(tripZone) ? tripZone : viewerTz, { viewerTz })
+/**
+ * "Sat 21 Nov, 07:00 (Fri 20 Nov, 18:00 UTC)" on the reader's clock; "Fri 20 Nov, 19:00 (18:00 UTC)" when the UTC time is on the same day;
+ * just "Fri 20 Nov, 18:00 UTC" when the reader is on UTC. `localZone` is only for tests; the default is the device's own zone.
+ */
+export function formatDeadline(iso: string, localZone?: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const utc = parts(date, 'UTC')
+  const local = parts(date, localZone)
+  if (local.day === utc.day && local.time === utc.time) return `${utc.day}, ${utc.time} UTC`
+  return `${local.day}, ${local.time} (${local.day === utc.day ? utc.time : `${utc.day}, ${utc.time}`} UTC)`
 }
 
-/** "Reply by Fri 20 Nov, 10:00 your time (19:00 in Tokyo)". */
-export const replyByLine = (iso: string, localZone?: string, tripZone?: string | null): string => `Reply by ${formatDeadline(iso, localZone, tripZone)}`
+/** "Reply by Sat 21 Nov, 07:00 (Fri 20 Nov, 18:00 UTC)". */
+export const replyByLine = (iso: string, localZone?: string): string => `Reply by ${formatDeadline(iso, localZone)}`
 
 /** "Sat 21 Nov": the reader's own day, for short lines (the same day the to-dos show). */
 export function formatDeadlineDay(iso: string, localZone?: string): string {
@@ -29,7 +37,7 @@ export function formatDeadlineDay(iso: string, localZone?: string): string {
 
 /** The one rule sentence people are told up front (proposal 2d). */
 export const LEFTOVER_RULE =
-  "After that, what's left goes to people who haven't tapped \"That's everything\", up to an even share each. Anything still left is shared by everyone."
+  "After that, anything nobody has claimed is split between the people who haven't tapped \"That's everything\" (never more than an even share each), and the rest is shared by everyone."
 
 export type DeadlineChoice = 'tomorrow' | 'three_days' | 'week' | 'custom'
 

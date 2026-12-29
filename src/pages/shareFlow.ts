@@ -76,9 +76,9 @@ export function startingStage(read: { source: ShareSource } | null): ShareStage 
   return read.source === 'link' ? 'confirm_link' : 'pick_trip'
 }
 
-/** Trips the shared item may be added to: ones the person is on (active), not archived, and that have not ended. */
+/** Trips the shared item may be added to: ones the person is on (active) and that have not ended. */
 export function eligibleShareTrips<T extends Pick<Trip, 'end_date' | 'time_zone'> & { is_member?: boolean }>(trips: T[] | undefined, today?: string): T[] {
-  return (trips ?? []).filter((t) => t.is_member === true && !(t as { archived_at?: string | null }).archived_at && t.end_date.slice(0, 10) >= (today ?? tripToday(t)))
+  return (trips ?? []).filter((t) => t.is_member === true && t.end_date.slice(0, 10) >= (today ?? tripToday(t)))
 }
 
 /** What the `ingest` function is given: the first photo, else the link, else the text (a link found in text counts as a link). */
@@ -109,15 +109,15 @@ export function sharedLink(payload: SharePayload): string | null {
 export type ShareOutcome = 'auto_applied' | 'staged_organiser' | 'staged_participant' | 'option'
 
 /** The words under the result. Plain, and honest about who has to approve. */
-export function shareOutcomeCopy(outcome: ShareOutcome): { icon: 'done' | 'send' | 'link'; text: string } {
+export function shareOutcomeCopy(outcome: ShareOutcome): { icon: string; text: string } {
   switch (outcome) {
     case 'auto_applied':
-      return { icon: 'done', text: 'Added to the plan automatically. You can delete it from the trip if that was a mistake.' }
+      return { icon: '⚡', text: 'Added to the plan automatically. You can delete it from the trip if that was a mistake.' }
     case 'staged_participant':
-      return { icon: 'send', text: 'Sent to the organisers to review. Nothing is added to the plan until one of them approves it.' }
+      return { icon: '✅', text: 'Sent to the organisers to review. Nothing is added to the plan until one of them approves it.' }
     case 'option':
-      return { icon: 'link', text: 'This looks like an option to compare. Open the trip, go to Plan and use "Paste a link" to add it.' }
+      return { icon: '🔗', text: 'This looks like an option to compare. Open the trip, go to Plan and use "Paste a link" to add it.' }
     default:
-      return { icon: 'done', text: 'Saved for your review. Nothing is added until you approve it in the trip chat.' }
+      return { icon: '✅', text: 'Saved for your review. Nothing is added until you approve it in the trip chat.' }
   }
 }

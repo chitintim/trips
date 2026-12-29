@@ -1,30 +1,50 @@
-// one-primary: "Open the trip", "Join this trip" signed in and "Join this trip" signed out never show together
-import { fetchInvitationPreview } from './lib/invitationPreview'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { callRpc } from '../../lib/callRpc'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUserRow } from '../../lib/queries'
-import { Banner, Button, Card, Skeleton } from '../../components/ui'
+import { Button, Card, Skeleton } from '../../components/ui'
+import { JoinCover } from '../../components/ui/illustrations'
+import { getTripAccentStyle } from '../../components/layout/tripAccent'
 import { formatMoney } from '../../lib/money'
-import { formatDateRange, formatDay, isYmd } from '../../lib/time'
+import { formatDateRange } from '../../lib/time'
 import { useSubmitGuard } from '../../lib/submitGuard'
 import { acceptInvitation, InvitationRefused } from './lib/acceptInvitation'
-import { invitationMessage } from './lib/plainText'
-import { CONTACTS_LOCKED } from '../../lib/contactsLocked'
-import { clearPendingSignup, readPendingSignup } from './lib/finalizeSignup'
-import { useRefreshIfStale } from './lib/useRefreshIfStale'
-import { PublicShell } from './PublicShell'
-import { JoinFoot, OrganiserMessage } from './JoinParts'
-import { TripMark } from '../dashboard/components/TripMark'
-import { DATES_UNDECIDED } from '../../lib/tripDates'
-import type { TripWithCount } from '../../lib/queries/useTrip'
-import { INLINE_LINK, OUTLINED_LINK, PLAIN_LINK } from './linkStyles'
 
+interface InvitationPreview {
+  trip_name: string
+  location: string
+  start_date: string
+  end_date: string
+  accent_seed: string
+  estimated_cost: number | null
+  cost_currency: string | null
+  confirmed_count: number
+  organizer_first_name: string | null
+}
 
-/** How long "are they already on it?" may hold the button back. */
-const MEMBERSHIP_WAIT_MS = 4_000
+/**
+ * `get_invitation_preview` is a post-codegen RPC (see
+ * supabase/migrations/20260707130000_invitation_preview.sql) — the generated
+ * Database types don't know it yet, hence the narrow local typing here.
+ * Returns zero rows for invalid/used/expired codes. Routed through callRpc
+ * (src/lib/callRpc.ts), which guarantees this never throws (a thrown
+ * client-side exception used to be swallowed by useQuery into an
+ * indistinguishable "invalid" dead end with zero trace, which is exactly
+ * what made the 2026-07-10 incident hard to diagnose — callRpc now reports
+ * every failure via reportError instead) and always calls
+ * `supabase.rpc(...)` as a direct method call, so the detached-`this`
+ * footgun that bit this exact call site on 2026-07-10 is structurally
+ * avoided rather than relying on a comment.
+ */
+async function fetchInvitationPreview(code: string): Promise<InvitationPreview | null> {
+  const { data, error } = await callRpc<InvitationPreview[]>('get_invitation_preview', { p_code: code })
+  if (error) return null // treat any failure as "not a valid invitation"
+  const rows = Array.isArray(data) ? data : []
+  return rows[0] ?? null
+}
 
 /**
  * Is this signed-in person already on the trip? The preview's accent_seed is the trip's id, and a person can only read
@@ -42,7 +62,7 @@ async function isOnTrip(tripId: string, userId: string): Promise<boolean> {
 /**
  * PUBLIC trip teaser for invitation links (UX_REDESIGN Part 2 "Invite →
  * join funnel"): /join/:code shows what you're being invited to BEFORE
- * signup — the trip's date tile, dates, cost band, who's-in count
+ * signup — cover with the trip's accent, dates, cost band, who's-in count
  * and the organizer's name — then hands off to /signup with the code
  * pre-filled. Invalid/used/expired codes get a friendly dead-end, never a
  * crash.
@@ -56,13 +76,11 @@ export function JoinTrip() {
   const { code = '' } = useParams<{ code: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { user, session } = useAuth()
+  const { user } = useAuth()
   const { data: profile } = useCurrentUserRow(user?.id)
   const [joining, setJoining] = useState(false)
   const guard = useSubmitGuard()
   const [joinError, setJoinError] = useState<string | null>(null)
-
-  useRefreshIfStale()
 
   const { data: preview, isLoading } = useQuery({
     queryKey: ['invitationPreview', code.toUpperCase()],
@@ -76,20 +94,9 @@ export function JoinTrip() {
   const membership = useQuery({
     queryKey: ['invitationMembership', tripId, user?.id],
     queryFn: () => isOnTrip(tripId!, user!.id),
-    enabled: !!tripId && !!user && !!session,
+    enabled: !!tripId && !!user,
     retry: false,
   })
-
-  // Neither question may hold the button back for long. A sign-in that is stored but cannot be renewed gives a person and no session: joining
-  // would be refused, so the way on is to sign in. A slow answer to "am I on it?" counts as no: joining is safe to press either way.
-  const unchecked = !!user && !session
-  const asking = !!user && !!session && membership.isLoading
-  const [gaveUp, setGaveUp] = useState(false)
-  useEffect(() => {
-    if (!asking) return
-    const timer = setTimeout(() => setGaveUp(true), MEMBERSHIP_WAIT_MS)
-    return () => clearTimeout(timer)
-  }, [asking])
 
   /**
    * One server call uses the code for the signed-in person and puts them on the trip, all or nothing (acceptInvitation): a failure part-way cannot burn the
@@ -105,187 +112,129 @@ export function JoinTrip() {
         const { tripId } = await acceptInvitation(code)
         navigate(tripId ? `/${tripId}` : '/', { replace: true })
       } catch (err) {
-        setJoinError(err instanceof InvitationRefused ? err.message : "Couldn't join this trip. Try again.") // raw-error-ok: InvitationRefused carries our own sentence
+        setJoinError(err instanceof InvitationRefused ? err.message : "Couldn't join this trip. Try again.")
       } finally {
         setJoining(false)
       }
     })
   }
 
-  // `?auto=1` joins without another tap, ONLY for somebody who signed up with this very code on this device: an address anybody can send must not put a signed-in person
-  // on a trip with one click (that would open their address and payment details to whoever made the trip).
-  const autoJoin = searchParams.get('auto') === '1' && readPendingSignup()?.code?.trim().toUpperCase() === code.toUpperCase()
+  // `?auto=1` (the sign-up page sends a brand-new person back here once they are signed in): join without another tap.
+  const autoJoin = searchParams.get('auto') === '1'
   const autoJoinStarted = useRef(false)
   useEffect(() => {
-    if (!autoJoin || !user || !session || !preview || autoJoinStarted.current) return
+    if (!autoJoin || !user || !preview || autoJoinStarted.current) return
     autoJoinStarted.current = true
     void handleJoinAsAuthenticated()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoJoin, user, session, preview])
-
-  // A sign-up from this device whose answer was lost: the code now reads as used although the person may be on the trip. Asking again is safe
-  // for the same person (acceptInvitation), so try once before saying the link is not valid.
-  const recoverStarted = useRef(false)
-  useEffect(() => {
-    if (isLoading || preview || !user || !session || recoverStarted.current) return
-    if (readPendingSignup()?.code?.trim().toUpperCase() !== code.toUpperCase()) return
-    recoverStarted.current = true
-    void acceptInvitation(code)
-      .then(({ tripId }) => {
-        clearPendingSignup()
-        if (tripId) navigate(`/${tripId}`, { replace: true })
-      })
-      .catch(() => {
-        /* truly not usable: the page already says so, with a way to the person's trips */
-      })
-  }, [isLoading, preview, user, session, code, navigate])
+  }, [autoJoin, user, preview])
 
   if (isLoading) {
     return (
-      <PublicShell>
-        <Card className="space-y-4">
-          <Skeleton variant="list" lines={2} />
-          <Skeleton variant="card" height={48} />
-        </Card>
-      </PublicShell>
+      <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
+        <div className="max-w-md w-full space-y-4">
+          <Skeleton variant="card" height={168} />
+          <Card>
+            <Card.Content className="space-y-3">
+              <Skeleton variant="text" lines={2} />
+              <Skeleton variant="card" height={44} />
+            </Card.Content>
+          </Card>
+        </div>
+      </div>
     )
   }
 
   if (!preview) {
     return (
-      <PublicShell>
-        <Card>
-          <Card.Content className="space-y-3 text-center">
-            <h1 className="text-heading text-[var(--text-primary)]">This invitation link isn't valid</h1>
-            <p className="text-body text-[var(--text-secondary)]">The code may have expired or already been used. Ask your organiser for a fresh link.</p>
+      <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
+        <Card className="max-w-md w-full">
+          <Card.Content className="py-10 text-center space-y-3">
+            <JoinCover className="w-32 h-24 mx-auto text-[var(--text-muted)]" />
+            <h1 className="text-lg font-semibold text-[var(--text-primary)]">This invitation link isn't valid</h1>
+            <p className="text-sm text-[var(--text-secondary)]">
+              The code may have expired or already been used. Ask your organiser for a fresh link.
+            </p>
             {user ? (
               // A member who reopens a link that is now full, expired or switched off is still on the trip.
               <>
-                <p className="text-body text-[var(--text-secondary)]">If you have already joined, the trip is in your list.</p>
-                <Button variant="secondary" onClick={() => navigate('/')}>
-                  Go to my trips
-                </Button>
+                <p className="text-sm text-[var(--text-secondary)]">If you have already joined, the trip is in your list.</p>
+                <div className="flex justify-center pt-2">
+                  <Link to="/">
+                    <Button variant="secondary">Go to my trips</Button>
+                  </Link>
+                </div>
               </>
             ) : (
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <Link to="/login" className={OUTLINED_LINK}>
-                  Sign in
+              <div className="flex justify-center gap-3 pt-2">
+                <Link to="/login">
+                  <Button variant="secondary">Sign in</Button>
                 </Link>
-                <Link to="/signup" className={PLAIN_LINK}>
-                  I have another code
+                <Link to="/signup">
+                  <Button variant="ghost">I have another code</Button>
                 </Link>
               </div>
             )}
           </Card.Content>
         </Card>
-      </PublicShell>
+      </div>
     )
   }
 
-  const onIt = !!user && !!membership.data
-  const full = preview.is_full === true || preview.places_left === 0
-  const placesLeft = !full && typeof preview.places_left === 'number' && preview.places_left > 0 ? preview.places_left : null
-  const replyBy = !full && preview.reply_by && isYmd(preview.reply_by) ? preview.reply_by : null
-  const message = invitationMessage(preview.organizer_message)
-  const undecided = preview.dates_pending === true
-  // The tile needs only these: the trip's colour and its first day, or that there is none yet.
-  const mark = { id: preview.accent_seed, start_date: preview.start_date, chase_settings: { dates_pending: undecided } } as unknown as TripWithCount
-
   return (
-    <PublicShell>
-      <div>
-        <p className="text-meta font-semibold text-[var(--text-muted)]">You're invited</p>
-        <div className="mt-2 flex items-start gap-3">
-          <TripMark trip={mark} />
-          <div className="min-w-0 flex-1">
-            <h1 className="break-words text-title text-[var(--text-primary)]">{preview.trip_name}</h1>
-            <p className="break-words text-body text-[var(--text-secondary)]">{preview.location}</p>
-            <p className="text-body text-[var(--text-secondary)]">{undecided ? DATES_UNDECIDED : formatDateRange(preview.start_date, preview.end_date)}</p>
-            {undecided && !onIt && <p className="text-meta text-[var(--text-muted)]">You can help choose once you've joined.</p>}
-          </div>
+    <div
+      data-trip-accent
+      style={getTripAccentStyle(preview.accent_seed)}
+      className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4"
+    >
+      <div className="max-w-md w-full space-y-4">
+        {/* Cover */}
+        <div className="bg-accent-600 text-white px-6 pt-10 pb-8 rounded-[var(--radius-xl)] text-center">
+          <p className="text-white/80 text-sm font-medium uppercase tracking-wide">You're invited</p>
+          <h1 className="text-3xl font-semibold mt-2">{preview.trip_name}</h1>
+          <p className="text-white/90 mt-1">{preview.location}</p>
+          <p className="text-white/80 text-sm mt-3">{formatDateRange(preview.start_date, preview.end_date)}</p>
         </div>
-      </div>
 
-      {/* Not clipped: the foot below is pinned to the bottom of the window on a phone. */}
-      <Card className="overflow-visible!">
-        <Card.Content className="space-y-3">
-          {preview.organizer_first_name && (
-            <p className="break-words text-body text-[var(--text-secondary)]">
-              <span className="font-medium text-[var(--text-primary)]">{preview.organizer_first_name}</span> is organising this trip.
-            </p>
-          )}
-          <p className="text-body text-[var(--text-secondary)]">
-            <span className="font-medium text-[var(--text-primary)]">
-              {preview.confirmed_count} {preview.confirmed_count === 1 ? 'person' : 'people'}
-            </span>{' '}
-            in so far
-          </p>
-          {preview.estimated_cost != null && preview.estimated_cost > 0 && (
-            <p className="text-body text-[var(--text-secondary)]">
-              Planned so far: <span className="font-medium tabular-nums text-[var(--text-primary)]">≈{formatMoney(preview.estimated_cost, preview.cost_currency || 'GBP')}</span> a person
-            </p>
-          )}
-
-          {full && <p className="text-body font-medium text-[var(--text-primary)]">The trip is full. If you join, you can go on the waitlist.</p>}
-          {(placesLeft !== null || replyBy) && (
-            <div className="text-body text-[var(--text-secondary)]">
-              {placesLeft !== null && (
-                <p>
-                  {placesLeft} {placesLeft === 1 ? 'place' : 'places'} left
-                </p>
-              )}
-              {replyBy && <p>Reply by {formatDay(replyBy)}</p>}
-            </div>
-          )}
-          {message && <OrganiserMessage from={preview.organizer_first_name || 'the organiser'} message={message} />}
-
-          {/* What joining means, before the button that does it. Who sees your details stands with the button, in the foot. */}
-          {!onIt && (
-            <ul className="space-y-1 border-t border-[var(--border-subtle)] pt-3 text-meta text-[var(--text-secondary)]">
-              <li>Joining doesn't say you're coming. You answer that next.</li>
-              <li>It's free, and it opens in your browser.</li>
-            </ul>
-          )}
-
-          {joinError && (
-            <Banner tone="danger" role="alert">
-              {joinError}
-            </Banner>
-          )}
-
-          {/* Always here, so that the sentence is read out when it arrives. */}
-          <p role="status" className="text-body text-[var(--text-primary)] empty:hidden">
-            {unchecked ? 'We couldn’t check your sign-in just now.' : ''}
-          </p>
-
-          {!unchecked && !user && (
-            <p className="text-center text-meta text-[var(--text-muted)]">
-              Already have an account?{' '}
-              <Link to="/login" state={{ from: { pathname: `/join/${code.toUpperCase()}` } }} className={INLINE_LINK}>
-                Sign in
-              </Link>{' '}
-              to join with your existing account.
-            </p>
-          )}
-
-          <JoinFoot>
-            {!onIt && (
-              <p className="text-meta text-[var(--text-secondary)]">
-                {CONTACTS_LOCKED
-                  ? 'People on this trip can see your name and picture. Organisers can see your email address.'
-                  : 'People on this trip can see your name, picture and email address.'}
+        <Card>
+          <Card.Content className="space-y-3">
+            {preview.organizer_first_name && (
+              <p className="text-sm text-[var(--text-secondary)]">
+                <span className="font-medium text-[var(--text-primary)]">{preview.organizer_first_name}</span> is
+                organizing this trip.
               </p>
             )}
-            {unchecked ? (
-              <Button fullWidth onClick={() => navigate('/login', { state: { from: { pathname: `/join/${code.toUpperCase()}` } } })}>
-                Sign in to join
-              </Button>
-            ) : asking && !gaveUp ? (
+            <div className="flex items-center gap-4 text-sm text-[var(--text-secondary)]">
+              <span>
+                👥{' '}
+                <span className="font-medium text-[var(--text-primary)]">
+                  {preview.confirmed_count} {preview.confirmed_count === 1 ? 'person' : 'people'}
+                </span>{' '}
+                in so far
+              </span>
+              {preview.estimated_cost != null && preview.estimated_cost > 0 && (
+                <span>
+                  💷 ~
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {formatMoney(preview.estimated_cost, preview.cost_currency || 'GBP')}
+                  </span>
+                  /person
+                </span>
+              )}
+            </div>
+
+            {joinError && (
+              <div role="alert" className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+                {joinError}
+              </div>
+            )}
+
+            {user && membership.isLoading ? (
               // Not yet known whether they are on the trip: no button to press until it is.
-              <Skeleton variant="card" height={48} />
+              <Skeleton variant="card" height={44} />
             ) : user && membership.data ? (
               <>
-                <p className="text-center text-body font-medium text-[var(--text-primary)]">You're already on this trip.</p>
+                <p className="text-center text-sm font-medium text-[var(--text-primary)]">You're already on this trip.</p>
                 <Button fullWidth onClick={() => navigate(`/${tripId}`)}>
                   Open the trip
                 </Button>
@@ -295,13 +244,26 @@ export function JoinTrip() {
                 Join this trip{profile?.first_name ? ` as ${profile.first_name}` : ''}
               </Button>
             ) : (
-              <Button fullWidth onClick={() => navigate(`/signup?code=${encodeURIComponent(code.toUpperCase())}`)}>
-                Join this trip
-              </Button>
+              <>
+                <Button fullWidth onClick={() => navigate(`/signup?code=${encodeURIComponent(code.toUpperCase())}`)}>
+                  Join this trip
+                </Button>
+                <p className="text-center text-xs text-[var(--text-muted)]">
+                  Already have an account?{' '}
+                  <Link
+                    to="/login"
+                    state={{ from: { pathname: `/join/${code.toUpperCase()}` } }}
+                    className="text-[var(--text-accent)] hover:underline"
+                  >
+                    Sign in
+                  </Link>{' '}
+                  to join with your existing account.
+                </p>
+              </>
             )}
-          </JoinFoot>
-        </Card.Content>
-      </Card>
-    </PublicShell>
+          </Card.Content>
+        </Card>
+      </div>
+    </div>
   )
 }

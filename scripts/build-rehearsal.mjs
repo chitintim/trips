@@ -121,10 +121,6 @@ const WAVE1 = [
   ['20261221130000_ledger_v2.sql', 'rehearsal_ledger.template.sql', '20261221130000_ledger_v2_rehearsal.sql'],
   ['20261222130000_dashboard_rpc.sql', 'rehearsal_dashboard.template.sql', '20261222130000_dashboard_rpc_rehearsal.sql'],   // W3-D: my_dashboard()
   ['20261222150000_reminders.sql', 'rehearsal_reminders.template.sql', '20261222150000_reminders_rehearsal.sql'],   // W4-B: reminder engine
-  ['20261223090000_known_gaps.sql', 'rehearsal_known_gaps.template.sql', '20261223090000_known_gaps_rehearsal.sql'],   // T1: known database gaps
-  ['20261223100000_calendar_links.sql', 'rehearsal_calendar_links.template.sql', '20261223100000_calendar_links_rehearsal.sql'],   // T2: calendar-subscribe links
-  ['20261223140000_removed_member_policies.sql', 'rehearsal_removed_member_policies.template.sql', '20261223140000_removed_member_policies_rehearsal.sql'],
-  ['20261223145000_profile_email_guard.sql', 'rehearsal_profile_email_guard.template.sql', '20261223145000_profile_email_guard_rehearsal.sql'],
 ]
 for (const [migName, tplName, outName] of WAVE1) {
   const m = fs.readFileSync(rel('supabase/migrations/' + migName), 'utf8')
@@ -138,4 +134,4 @@ for (const [migName, tplName, outName] of WAVE1) {
 // api surface: the builder reads the grant lists out of the migration, so it stays its own file and is run from here
 execFileSync(process.execPath, [rel('scripts/build-rehearsal-api-surface.mjs')], { stdio: 'inherit' })
 // the second release: each has its own builder (the questions one reads the live md5s out of the baseline)
-for (const name of ['atomic-creates', 'admin-health', 'questions', 'plan-apply', 'people', 'money-ux', 'trip-lifecycle', 'data-rights', 'pay-handles', 'money-lockdown', 'needs-you', 'emails', 'essentials', 'replies', 'contacts', 'money-rules', 'users-lockdown']) execFileSync(process.execPath, [rel(`scripts/build-rehearsal-${name}.mjs`)], { stdio: 'inherit' })
+for (const name of ['atomic-creates', 'admin-health', 'questions', 'plan-apply', 'people', 'money-ux']) execFileSync(process.execPath, [rel(`scripts/build-rehearsal-${name}.mjs`)], { stdio: 'inherit' })

@@ -1,6 +1,3 @@
-import { USER_PUBLIC_COLUMNS } from './userColumns'
-import { fetchMyProfile } from './myProfile'
-import { fillMissingPeople } from './tripPeople'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { Trip, TripInsert, TripUpdate, TripParticipant, User } from '../../types'
@@ -29,8 +26,6 @@ export interface TripWithCount extends Trip {
   is_member?: boolean
   /** The signed-in person's role on this trip when they are an active participant, else null. */
   my_role?: 'organizer' | 'participant' | null
-  /** This person put the (finished) trip away from their own list (`my_dashboard`). */
-  hidden?: boolean
   /** People on the roster who have not answered yet (`my_dashboard`). */
   invited_count?: number
   /**
@@ -39,14 +34,6 @@ export interface TripWithCount extends Trip {
    * database function is not there yet), 0 = nothing.
    */
   attention_count?: number
-  /** What those things are, for the words on the card (P13). Absent until the database says so: the card then says only "Needs you". */
-  attention_items?: AttentionItem[]
-}
-
-export type AttentionKind = 'offer' | 'reply' | 'confirm_payment' | 'respond_payment' | 'pay' | 'questions' | 'receipts' | 'todos' | 'offer_place'
-export interface AttentionItem {
-  kind: AttentionKind
-  n: number
 }
 
 /** One element of what `my_dashboard()` returns. */
@@ -59,9 +46,6 @@ export interface DashboardRow {
   participant_count: number
   capacity: number | null
   attention: number
-  attention_items?: AttentionItem[]
-  /** Added by 20261223110000; absent before it. */
-  hidden?: boolean
 }
 
 export function tripFromDashboardRow(row: DashboardRow): TripWithCount {
@@ -73,8 +57,6 @@ export function tripFromDashboardRow(row: DashboardRow): TripWithCount {
     is_member: row.is_member,
     my_role: row.my_role,
     attention_count: row.attention,
-    ...(row.attention_items && { attention_items: row.attention_items }),
-    ...(row.hidden && { hidden: true }),
   }
 }
 
@@ -171,19 +153,17 @@ export function useTrip(tripId: string | undefined) {
 
 /** Every roster row of the trip (removed people included) with the user joined. Read once, whichever of the two lists below asks first. */
 function readRoster(tripId: string): Promise<ParticipantWithUser[]> {
-  return sharedRead(`roster:${tripId}`, async () => {
-    const roster = await fetchAll<ParticipantWithUser>(
+  return sharedRead(`roster:${tripId}`, () =>
+    fetchAll<ParticipantWithUser>(
       (from, to) =>
         supabase
           .from('trip_participants')
-          .select(`*, user:user_id (${USER_PUBLIC_COLUMNS})`)
+          .select(`*, user:user_id (*)`)
           .eq('trip_id', tripId)
           .order('user_id')
           .range(from, to) as unknown as PromiseLike<{ data: ParticipantWithUser[] | null; error: { message: string } | null }>
     )
-    await fillMissingPeople(tripId, roster.map((p) => [p, 'user', p.user_id]))
-    return roster
-  })
+  )
 }
 
 /** Active participants + joined user rows, as used across TripDetail and its tabs. */
@@ -211,11 +191,20 @@ export function useAllParticipants(tripId: string | undefined) {
   })
 }
 
-/** Current user's `public.users` row (role, avatar, payment details, etc), from `get_my_profile` (myProfile.ts says what a database without it gives). */
+/** Current user's `public.users` row (role, avatar, payment details, etc). */
 export function useCurrentUserRow(userId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.currentUser(userId),
-    queryFn: async (): Promise<User | null> => (await fetchMyProfile(userId as string)).row,
+    queryFn: async (): Promise<User | null> => {
+      const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('id', userId as string)
+        .single()
+
+      throwIfError(error)
+      return data
+    },
     enabled: !!userId,
   })
 }

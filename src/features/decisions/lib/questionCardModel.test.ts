@@ -1,11 +1,8 @@
-import { describe, expect, it, afterAll, beforeAll, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { buildQuestionCardModel, type CardInput } from './questionCardModel'
 import { legacySkiRental, option, rankedStay, section, tripDates, vote } from './answerFixtures'
 
 const NOW = new Date('2026-11-16T12:00:00Z')
-// a deadline is worded for the reader's clock: here, somebody on the trip's own
-beforeAll(() => { vi.stubEnv('TZ', 'Europe/London') })
-afterAll(() => { vi.unstubAllEnvs() })
 const trip = { status: 'booking_details' as const, start_date: '2027-02-06', end_date: '2027-02-13' }
 const people = ['sam', 'tim', 'amy', 'bo'].map((id) => ({ user_id: id, active: true, confirmation_status: 'confirmed' }))
 
@@ -20,21 +17,21 @@ describe('QuestionCard model: four states', () => {
     expect(m.chip).toEqual({ label: 'Needs your answer', tone: 'warning' })
     expect(m.defaultExpanded).toBe(true)
     // the trip's clock (London in November = UTC); the zone is named only when the device's clock differs
-    expect(m.subtitle).toMatch(/^Group choice · Rank your top choices · 1 of 4 answered · answer by Sat 21 Nov, 12:00$/)
+    expect(m.subtitle).toMatch(/^Group choice · Rank your top choices · 1 of 4 answered · answer by Sat 21 Nov, 12:00( \(UK time\))?$/)
     expect(m.strip?.map((s) => [s.key, s.state])).toEqual([['open', 'current'], ['decided', 'todo'], ['booked', 'todo']])
     expect(m.answersClosed).toBe(false)
   })
 
   it('Open, answered: success chip, collapsed', () => {
     const m = card({ section: tripDates, votes: [vote('v1', 'd-aug1', 'sam')] })
-    expect(m.chip).toEqual({ label: 'Answered', tone: 'success' })
+    expect(m.chip).toEqual({ label: 'Answered ✓', tone: 'success' })
     expect(m.defaultExpanded).toBe(false)
     expect(m.counts).toEqual({ answered: 1, total: 4, label: '1 of 4 answered' })
   })
 
   it('a pass counts as answered on the chip and in "N of M"', () => {
     const m = card({ section: rankedStay, passes: [{ section_id: 's-stay', user_id: 'sam', kind: 'no_preference' }] })
-    expect(m.chip?.label).toBe('Answered')
+    expect(m.chip?.label).toBe('Answered ✓')
     expect(m.counts.answered).toBe(1)
   })
 
@@ -102,7 +99,7 @@ describe('QuestionCard model: four states', () => {
     const future = '2026-11-21T12:00:00Z'
     it('says when it decides and how many answers it needs (half of four people = 2)', () => {
       const m = card({ section: { ...rankedStay, vote_deadline: future }, trip: on })
-      expect(m.autoDecideNote).toMatch(/^Decides automatically on Sat 21 Nov, 12:00 if there's a clear leader and at least 2 people have answered\.$/)
+      expect(m.autoDecideNote).toMatch(/^Decides automatically on Sat 21 Nov, 12:00( \(UK time\))? if there's a clear leader and at least 2 people have answered\.$/)
     })
     it('uses the question\'s own quorum', () => {
       const m = card({ section: { ...rankedStay, vote_deadline: future, quorum: 3 }, trip: on })
@@ -145,22 +142,7 @@ describe('QuestionCard model: own choice', () => {
   })
   it('"None for me" counts as done', () => {
     const m = card({ section: legacySkiRental('tim'), passes: [{ section_id: 's-ski', user_id: 'sam', kind: 'none_for_me' }] })
-    expect(m.chip?.label).toBe('Answered')
+    expect(m.chip?.label).toBe('Answered ✓')
     expect(m.counts.answered).toBe(2)
-  })
-})
-
-describe('QuestionCard model: the Ideas question', () => {
-  // Add > An idea saved the idea but the card stayed closed behind "Change my answer", so no idea could be seen or liked.
-  const ideas = (options: ReturnType<typeof option>[]) => section('s-ideas', { title: 'Ideas', voting_method: 'approval', metadata: { decision_shape: 'vote', ideas_bucket: true }, options })
-
-  it('shows its list from the start, with no "Needs your answer"', () => {
-    const m = card({ section: ideas([option('i1', 'Night skiing')]) })
-    expect([m.defaultExpanded, m.chip]).toEqual([true, null])
-  })
-
-  it('stays open after this person has liked one', () => {
-    const m = card({ section: ideas([option('i1', 'Night skiing')]), votes: [vote('v1', 'i1', 'sam')] })
-    expect(m.defaultExpanded).toBe(true)
   })
 })

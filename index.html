@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="en" data-trip-set="cool">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a1816" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#1f9d90" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1b1916" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Trips" />
@@ -37,32 +37,22 @@
         var KEY = 'bundle-heal-at', WINDOW_MS = 120000;
         function now() { return new Date().getTime(); }
         function last() { try { return Number(w.sessionStorage.getItem(KEY)) || 0; } catch (e) { return 0; } }
-        // False when the mark cannot be written and read back (blocked storage): then nothing would stop a reload loop.
-        function remember() { try { w.sessionStorage.setItem(KEY, String(now())); return last() > 0; } catch (e) { return false; } }
-        function busy() { return !!(w.__tripsBusy && w.__tripsBusy()); }
-        function showReload(text, broken) {
+        function remember() { try { w.sessionStorage.setItem(KEY, String(now())); } catch (e) {} }
+        function showReload() {
           if (d.getElementById('bundle-heal-msg')) return;
           var box = d.createElement('div');
           box.id = 'bundle-heal-msg';
           box.setAttribute('role', 'alert');
           box.style.cssText = 'position:fixed;left:16px;right:16px;top:16px;z-index:2147483647;padding:14px 16px;border-radius:12px;background:#fff;color:#1b1916;border:1px solid #d6d3d1;font:16px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15)';
-          box.appendChild(d.createTextNode(text || 'The app could not finish loading. '));
+          box.appendChild(d.createTextNode('The app could not finish loading. '));
           var a = d.createElement('a');
           a.href = w.location.href;
           a.textContent = 'Reload';
           a.style.cssText = 'font-weight:600;color:#0f766e;text-decoration:underline';
-          a.onclick = function(ev) {
-            if (ev && ev.preventDefault) ev.preventDefault();
-            function go() { w.location.reload(); }
-            // WebKit keeps a failed answer across a reload, so fetch the broken file past the cache first.
-            if (broken) w.fetch(broken, { cache: 'reload', credentials: 'same-origin' }).then(function(r) { return r.arrayBuffer(); }).then(go, go);
-            else go();
-          };
+          a.onclick = function(ev) { if (ev && ev.preventDefault) ev.preventDefault(); w.location.reload(); };
           box.appendChild(a);
           (d.body || d.documentElement).appendChild(box);
         }
-        var UNFINISHED = 'Part of the app did not load. Reload when you have finished here (anything not saved will be lost). ';
-        w.__tripsOfferReload = function() { showReload(UNFINISHED); };
         function heal(broken) {
           // Offline, a reload would swap the running app for the browser's "no internet" page. The screen says so itself (ErrorBoundary).
           if (w.navigator && w.navigator.onLine === false) {
@@ -70,13 +60,11 @@
             if (!root || !root.firstChild) showReload();
             return;
           }
-          // A sheet or a half-filled form is open: a reload would throw it away, so only offer one.
-          if (busy()) { showReload(UNFINISHED, broken); return; }
           // One refresh per broken page: main.tsx (lib/chunkRecovery.ts) uses the same two marks.
           if (w.__tripsRefreshing) return;
           var at = last();
           if (at && now() - at < WINDOW_MS) { showReload(); return; }
-          if (!remember()) { showReload(); return; }
+          remember();
           w.__tripsRefreshing = true;
           var done = false;
           function go() { if (done) return; done = true; w.location.reload(); }
@@ -97,8 +85,6 @@
           if (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK') return;
           var url = t.src || t.href || '';
           if (url.indexOf(w.location.origin + '/') !== 0) return;
-          // A file fetched before anybody asked for it (src/lib/aheadOfNeed.ts): nothing is refreshed and nothing is said.
-          if (w.__tripsAhead > 0) return;
           heal(url);
         }, true);
         w.setTimeout(function() {
@@ -107,24 +93,9 @@
         }, 20000);
       })(window, document);
     </script>
-    <!-- A still header and three grey bars until the app's own code has run. They sit BESIDE #root (bundle-heal looks at #root.firstChild) and
-         show only while #root is empty. -->
-    <style>
-      #boot-shell { display: none; }
-      #root:empty + #boot-shell { display: block; min-height: 100vh; background: #f4f2ee; }
-      #boot-shell i { display: block; border-radius: 12px; background: #ffffff; }
-      #boot-shell .boot-head { height: calc(56px + env(safe-area-inset-top)); border-radius: 0; border-bottom: 1px solid #e4e0d8; }
-      #boot-shell .boot-bar { height: 72px; max-width: 672px; margin: 16px auto 0; width: calc(100% - 32px); }
-      @media (prefers-color-scheme: dark) {
-        #root:empty + #boot-shell { background: #12110f; }
-        #boot-shell i { background: #24211d; }
-        #boot-shell .boot-head { background: #1a1816; border-bottom-color: #35312c; }
-      }
-    </style>
   </head>
   <body>
     <div id="root"></div>
-    <div id="boot-shell" aria-hidden="true"><i class="boot-head"></i><i class="boot-bar"></i><i class="boot-bar"></i><i class="boot-bar"></i></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

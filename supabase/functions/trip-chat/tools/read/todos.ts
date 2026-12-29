@@ -9,8 +9,7 @@ import { boundedResult } from './budget.ts'
 import type { ToolCtx, ToolModule } from '../types.ts'
 import { computeInfo, computeTodos, computeWaitingOn, personalTodos } from '../../../_shared/todos/computeTodos.ts'
 import { todoHref } from '../../../_shared/todos/copy.ts'
-import type { Todo, TodoKind, TripSnapshot } from '../../../_shared/todos/types.ts'
-import { datesUndecided } from '../../../_shared/tripDates.ts'
+import type { Todo, TodoKind } from '../../../_shared/todos/types.ts'
 import { S, dateWords, failed, loadSnapshot, nameOf, readTool, uuidArg, z } from './shared.ts'
 import { wrap } from './questions.ts'
 import { refuse } from '../types.ts'
@@ -23,7 +22,7 @@ const KIND_WORDS: Record<TodoKind, string> = {
   pay: 'Pay someone',
   confirm_payment: 'Confirm a payment you received',
   respond_payment: 'Reply about a payment',
-  claim: 'Pick what you had on a receipt',
+  claim: 'Say what you had on a receipt',
   travel: 'Add your travel details',
   waitlist_offer: 'A waitlist spot is open for you',
   org_decide: 'Decide a question (organiser)',
@@ -67,28 +66,10 @@ function titleOf(todo: Todo): string {
   return MEMBER_TEXT_KINDS.has(todo.kind) ? wrap(todo.title) : todo.title
 }
 
-/**
- * While the trip's dates are a placeholder, a due date worked out from them (travel details, a "before the trip" to-do) is not given to the model, and
- * nothing is "overdue" by it. The engine itself keeps the dates: it needs them for the trip's stage.
- */
-function dueWithheld(ctx: ToolCtx, snapshot: TripSnapshot): (kind: TodoKind, entityId: string) => boolean {
-  if (!datesUndecided(ctx.trip)) return () => false
-  const beforeTrip = new Set(snapshot.actions.filter((a) => a.deadline_kind === 'before_trip').map((a) => a.id))
-  return (kind, entityId) => kind === 'travel' || (kind === 'task' && beforeTrip.has(entityId))
-}
-
-const undated = <T extends { kind: TodoKind; entityId: string }>(items: T[], withheld: ReturnType<typeof dueWithheld>): T[] =>
-  items.map((t) => {
-    if (!withheld(t.kind, t.entityId)) return t
-    // the line under a task repeats the date ("You · due 19 Jan"): keep who, drop the rest
-    const subtitle = (t as { subtitle?: string }).subtitle
-    return { ...t, due: null, overdue: false, ...(subtitle ? { subtitle: subtitle.split(' · ')[0] } : {}) }
-  })
-
 async function myTodos(ctx: ToolCtx) {
   const snapshot = await loadSnapshot(ctx)
   if (!snapshot) return null
-  const todos = undated(computeTodos(snapshot, ctx.userId, ctx.now), dueWithheld(ctx, snapshot))
+  const todos = computeTodos(snapshot, ctx.userId, ctx.now)
   return { snapshot, todos }
 }
 
@@ -178,21 +159,7 @@ export const getWaitingOnTool: ToolModule = readTool({
     }
     const snapshot = await loadSnapshot(ctx)
     if (!snapshot) return failed()
-    const computed = computeWaitingOn(snapshot, ctx.now)
-    const withheld = dueWithheld(ctx, snapshot)
-    const waiting = {
-      ...computed,
-      byItem: undated(computed.byItem, withheld),
-      byPerson: computed.byPerson.map((p) => {
-        const todos = undated(p.todos, withheld)
-        return { ...p, todos, overdueCount: todos.filter((t) => t.overdue).length }
-      }),
-    }
-    // As the app's board: a person's list holds what an item names them for, so somebody held back from a question is not listed for it.
-    const listed = waiting.byPerson.flatMap((p) => {
-      const todos = p.todos.filter((t) => waiting.byItem.some((i) => i.todoIds[p.userId] === t.id && i.userIds.includes(p.userId)))
-      return todos.length === 0 ? [] : [{ ...p, todos, count: todos.length, overdueCount: todos.filter((t) => t.overdue).length }]
-    })
+    const waiting = computeWaitingOn(snapshot, ctx.now)
     if (question_id) {
       const item = waiting.byItem.find((i) => i.kind === 'answer' && i.entityId === question_id)
       return {
@@ -205,8 +172,8 @@ export const getWaitingOnTool: ToolModule = readTool({
       }
     }
     return {
-      content: boundedResult({ people_waiting: listed.length, total_to_dos: listed.reduce((n, p) => n + p.count, 0) }, [
-        { key: 'by_person', noun: 'people', rest: 'pass a question_id for one question', share: 0.5, rows: listed.map((p) => ({
+      content: boundedResult({ people_waiting: waiting.totalPeople, total_to_dos: waiting.totalTodos }, [
+        { key: 'by_person', noun: 'people', rest: 'pass a question_id for one question', share: 0.5, rows: waiting.byPerson.map((p) => ({
           person: p.name,
           count: p.count,
           overdue: p.overdueCount,

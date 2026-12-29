@@ -21,7 +21,19 @@ export interface DateRange {
   end: string
 }
 
-export { parseDatesPending, type DatesPendingState } from '../../../lib/tripDates'
+export interface DatesPendingState {
+  pending: boolean
+  sectionId: string | null
+}
+
+export function parseDatesPending(raw: Json | null | undefined): DatesPendingState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { pending: false, sectionId: null }
+  const r = raw as Record<string, unknown>
+  return {
+    pending: r.dates_pending === true,
+    sectionId: typeof r.dates_section_id === 'string' ? r.dates_section_id : null,
+  }
+}
 
 /**
  * Merge a patch into the raw chase_settings jsonb WITHOUT dropping keys we

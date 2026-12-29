@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Banner, Chip, Input } from '../../../components/ui'
+import { SegmentedControl, Input } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { WhichAmount } from '../editor/WhichAmount'
-import { readHeld, canonicalText } from '../editor/heldMoney'
-import { thirdDecimalMessage } from '../editor/thirdDecimal'
-import { computeDraftReconciliation, setPrintedTotal, answerBox, answerAdjustment, type AdjustmentField, type ItemizedDraft } from './itemizedState'
+import { computeDraftReconciliation, type ItemizedDraft } from './itemizedState'
 import type { AdjustmentMode } from '../lib/adjustmentDistribution'
 
 export interface AdjustmentsPanelProps {
@@ -27,57 +24,9 @@ const MODE_OPTIONS: Array<{ value: AdjustmentMode; label: string }> = [
  * discounts, with a live reconciliation bar showing Σitems ± adjustments
  * vs printed total (green when exact, amber with delta otherwise).
  */
-const HEADINGS: Record<AdjustmentField, string> = {
-  tip: 'Which tip did you mean?',
-  discount: 'Which discount did you mean?',
-  service: 'Which service amount did you mean?',
-  tax: 'Which tax amount did you mean?',
-  rounding: 'Which rounding did you mean?',
-}
-
 export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
   const reconciliation = computeDraftReconciliation(draft)
-  const printedRead = draft.printedTotal.trim() === '' || (draft.printed?.text === draft.printedTotal && draft.printed.minor !== null) ? null : parseMoneyInput(draft.printedTotal, draft.currency)
-  const printedProblem = printedRead && !printedRead.ok ? printedRead.reason : ((draft.printed?.minor != null && thirdDecimalMessage(draft.printed.minor, draft.currency)) || undefined)
 
-  /** A money box's edit: its amount, or, when it cannot be read, its text kept (and nothing saves until it is put right). */
-  const commit = (field: AdjustmentField, next: ItemizedDraft, text: string | null) => {
-    const unreadable = { ...next.unreadable }
-    const unreadableIn = { ...next.unreadableIn }
-    if (text === null) delete unreadable[field]
-    else {
-      unreadable[field] = text
-      unreadableIn[field] = next.currency
-    }
-    onChange({ ...next, unreadable: Object.keys(unreadable).length ? unreadable : undefined, unreadableIn })
-  }
-  /** An ambiguous box that has since moved to another currency: the two readings, as on every other box. */
-  const which = (field: AdjustmentField) => {
-    const text = draft.unreadable?.[field]
-    const from = draft.unreadableIn?.[field]
-    if (text === undefined || !from) return null
-    const sign = /^\s*[-−–]/.test(text) ? -1 : 1
-    return (
-      <WhichAmount
-        same
-        place="items"
-        heading={HEADINGS[field]}
-        text={text}
-        held={readHeld(text, from)}
-        currency={draft.currency}
-        onPick={(c) => {
-          if (c.write === undefined) return onChange(answerAdjustment(draft, field, c.read!, from))
-          const minor = sign * c.write
-          const next =
-            field === 'tip' || field === 'discount'
-              ? { ...draft, adjustments: { ...draft.adjustments, [field === 'tip' ? 'tipMinor' : 'discountMinor']: c.write } }
-              : { ...draft, [field === 'service' ? 'flatServiceMinor' : field === 'tax' ? 'flatTaxMinor' : 'roundingMinor']: minor }
-          commit(field, next, null)
-        }}
-      />
-    )
-  }
-  const box = (field: AdjustmentField) => ({ currency: draft.currency, unreadable: draft.unreadable?.[field] })
   const updateTax = (patch: Partial<ItemizedDraft['adjustments']['tax']>) =>
     onChange({ ...draft, adjustments: { ...draft.adjustments, tax: { ...draft.adjustments.tax, ...patch } } })
 
@@ -85,10 +34,11 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
     onChange({ ...draft, adjustments: { ...draft.adjustments, service: { ...draft.adjustments.service, ...patch } } })
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Tax */}
       <div>
-        <ModeChoice label="Tax" value={draft.adjustments.tax.mode} onChange={(mode) => updateTax({ mode })} />
+        <label className="block text-sm font-medium text-[var(--text-primary)] mb-1.5">Tax</label>
+        <SegmentedControl options={MODE_OPTIONS} value={draft.adjustments.tax.mode} onChange={(mode) => updateTax({ mode })} fullWidth size="sm" />
         {draft.adjustments.tax.mode === 'added_on_top' && (
           <PercentQuickSelects value={draft.adjustments.tax.percent} onChange={(percent) => updateTax({ percent })} />
         )}
@@ -96,7 +46,14 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 
       {/* Service charge */}
       <div>
-        <ModeChoice label="Service charge" value={draft.adjustments.service.mode} onChange={(mode) => updateService({ mode })} />
+        <label className="block text-sm font-medium text-[var(--text-primary)] mb-1.5">Service charge</label>
+        <SegmentedControl
+          options={MODE_OPTIONS}
+          value={draft.adjustments.service.mode}
+          onChange={(mode) => updateService({ mode })}
+          fullWidth
+          size="sm"
+        />
         {draft.adjustments.service.mode === 'added_on_top' && (
           <PercentQuickSelects value={draft.adjustments.service.percent} onChange={(percent) => updateService({ percent })} />
         )}
@@ -104,75 +61,61 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 
       {/* Tip + discount */}
       <div className="grid grid-cols-2 gap-3">
-        <FlatMinorInput label="Tip" {...box('tip')} minor={draft.adjustments.tipMinor} onCommit={(tipMinor, text) => commit('tip', { ...draft, adjustments: { ...draft.adjustments, tipMinor } }, text)} />
-        <FlatMinorInput label="Discount" {...box('discount')} minor={draft.adjustments.discountMinor} onCommit={(discountMinor, text) => commit('discount', { ...draft, adjustments: { ...draft.adjustments, discountMinor } }, text)} />
+        <FlatMinorInput
+          label="Tip"
+          currency={draft.currency}
+          minor={draft.adjustments.tipMinor}
+          onCommit={(tipMinor) => onChange({ ...draft, adjustments: { ...draft.adjustments, tipMinor } })}
+        />
+        <FlatMinorInput
+          label="Discount"
+          currency={draft.currency}
+          minor={draft.adjustments.discountMinor}
+          onCommit={(discountMinor) => onChange({ ...draft, adjustments: { ...draft.adjustments, discountMinor } })}
+        />
       </div>
 
-      {which('tip')}
-      {which('discount')}
-
       {/* Flat amounts printed on the receipt (no percent): added on top of the items. */}
-      <div className="grid grid-cols-2 gap-3">
-        <FlatMinorInput label="Service (amount)" {...box('service')} minor={draft.flatServiceMinor ?? 0} onCommit={(m, text) => commit('service', { ...draft, flatServiceMinor: m }, text)} />
-        <FlatMinorInput label="Tax (amount)" {...box('tax')} minor={draft.flatTaxMinor ?? 0} onCommit={(m, text) => commit('tax', { ...draft, flatTaxMinor: m }, text)} />
+      <div className="grid grid-cols-3 gap-3">
+        <FlatMinorInput label="Service (amount)" currency={draft.currency} minor={draft.flatServiceMinor ?? 0} onCommit={(m) => onChange({ ...draft, flatServiceMinor: m })} />
+        <FlatMinorInput label="Tax (amount)" currency={draft.currency} minor={draft.flatTaxMinor ?? 0} onCommit={(m) => onChange({ ...draft, flatTaxMinor: m })} />
         <FlatMinorInput
           label="Rounding"
-          {...box('rounding')}
+          currency={draft.currency}
           minor={draft.roundingMinor ?? 0}
-          onCommit={(m, text) => commit('rounding', { ...draft, roundingMinor: m }, text)}
+          onCommit={(m) => onChange({ ...draft, roundingMinor: m })}
           allowNegative
           helperText="Can be negative"
         />
       </div>
 
-      {which('service')}
-      {which('tax')}
-      {which('rounding')}
-
       <Input
         label="Printed total (from receipt)"
+        size="sm"
         inputMode="decimal"
         value={draft.printedTotal}
-        onChange={(e) => onChange(setPrintedTotal(draft, e.target.value))}
-        error={printedProblem}
-      />
-      <WhichAmount
-        same
-        place="items"
-        heading="Which printed total did you mean?"
-        text={draft.printedTotal}
-        held={draft.printed}
-        currency={draft.currency}
-        onPick={(c) => onChange(c.write !== undefined ? setPrintedTotal(draft, canonicalText(c.write, draft.currency)) : answerBox(draft, null, 'printedTotal', c.read!, draft.printed?.text === draft.printedTotal ? draft.printed.currency : draft.currency))}
+        onChange={(e) => onChange({ ...draft, printedTotal: e.target.value })}
       />
 
       {/* Live reconciliation bar */}
-      <Banner tone={reconciliation.isExact ? 'success' : 'warn'} role="status">
-        <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
-          <span>{reconciliation.isExact ? 'Reconciled exactly' : "Doesn't reconcile"}</span>
+      <div
+        className={`rounded-[var(--radius-md)] border px-3 py-2.5 text-sm font-medium ${
+          reconciliation.isExact
+            ? 'bg-[var(--surface-success-soft)] border-[var(--border-success-soft)] text-[var(--text-success-on-soft)] dark:bg-success-900 dark:border-success-800 dark:text-success-300'
+            : 'bg-[var(--surface-warn-soft)] border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] dark:bg-warn-900 dark:border-warn-800 dark:text-warn-300'
+        }`}
+        role="status"
+      >
+        <div className="flex items-center justify-between">
+          <span>{reconciliation.isExact ? '✓ Reconciled exactly' : "⚠️ Doesn't reconcile"}</span>
           <span className="tabular-nums">{formatMoneyMinor(reconciliation.computedTotalMinor, draft.currency)}</span>
         </div>
         {!reconciliation.isExact && (
-          <p className="mt-1 text-meta">
+          <p className="mt-1 text-xs opacity-90">
             Off by {formatMoneyMinor(Math.abs(reconciliation.deltaMinor), draft.currency)} vs printed total{' '}
             {formatMoneyMinor(reconciliation.printedTotalMinor, draft.currency)}.
           </p>
         )}
-      </Banner>
-    </div>
-  )
-}
-
-function ModeChoice({ label, value, onChange }: { label: string; value: AdjustmentMode; onChange: (mode: AdjustmentMode) => void }) {
-  return (
-    <div role="group" aria-label={label}>
-      <p className="mb-2 text-meta font-semibold text-[var(--text-secondary)]">{label}</p>
-      <div className="flex flex-wrap gap-2">
-        {MODE_OPTIONS.map((o) => (
-          <Chip key={o.value} selected={value === o.value} onClick={() => onChange(o.value)}>
-            {o.label}
-          </Chip>
-        ))}
       </div>
     </div>
   )
@@ -185,23 +128,31 @@ function PercentQuickSelects({ value, onChange }: { value: number; onChange: (pe
     setText((current) => (decimalOr(current, 0, { maxDecimals: 2 }) === value ? current : value === 0 ? '' : String(value)))
   }, [value])
   return (
-    <div className="flex flex-wrap gap-2 mt-2">
+    <div className="flex flex-wrap gap-1.5 mt-2">
       {SERVICE_TAX_PERCENT_QUICK_SELECTS.map((pct) => (
-        <Chip key={pct} selected={value === pct} onClick={() => onChange(pct)}>
+        <button
+          key={pct}
+          type="button"
+          onClick={() => onChange(pct)}
+          className={`px-2.5 py-1 rounded-[var(--radius-full)] text-xs font-medium border transition-colors ${
+            value === pct
+              ? 'bg-accent-600 border-accent-600 text-white'
+              : 'bg-[var(--surface-sunken)] border-transparent text-[var(--text-secondary)] hover:bg-[var(--border-subtle)]'
+          }`}
+        >
           {pct}%
-        </Chip>
+        </button>
       ))}
       <input
         type="text"
         inputMode="decimal"
-        aria-label="Custom percentage"
         value={text}
         onChange={(e) => {
           setText(e.target.value)
           onChange(decimalOr(e.target.value, 0, { maxDecimals: 2 }))
         }}
         placeholder="Custom %"
-        className="w-28 min-h-11 px-3 rounded-full border border-[var(--border-control)] bg-[var(--surface-raised)] text-body focus-visible:outline-2 focus-visible:outline-[var(--action)]"
+        className="w-20 h-7 px-2 rounded-[var(--radius-full)] border border-[var(--border-default)] bg-[var(--surface-raised)] text-xs focus:outline-none focus:ring-2 focus:ring-accent-500"
       />
     </div>
   )
@@ -209,15 +160,13 @@ function PercentQuickSelects({ value, onChange }: { value: number; onChange: (pe
 
 /**
  * Money field in minor units with its own text state, so half-typed values
- * ("1.", "-") are not rewritten under the user's fingers. The text is read once,
- * as it is typed; it is rewritten from outside only when the held amount (or
- * its currency) changes, e.g. by a one-tap fix.
+ * ("1.", "-") are not rewritten under the user's fingers. Resets from the
+ * outside only when the committed amount changes (e.g. a one-tap fix).
  */
 function FlatMinorInput({
   label,
   currency,
   minor,
-  unreadable,
   onCommit,
   allowNegative,
   helperText,
@@ -225,34 +174,33 @@ function FlatMinorInput({
   label: string
   currency: string
   minor: number
-  unreadable?: string
-  /** `text` is set when what was typed cannot be read as an amount. */
-  onCommit: (minor: number, text: string | null) => void
+  onCommit: (minor: number) => void
   allowNegative?: boolean
   helperText?: string
 }) {
   const format = (m: number) => (m === 0 ? '' : String(fromMinorUnits(m, currency)))
-  const read = (t: string) => {
+  const parse = (t: string) => {
     const negative = allowNegative && /^\s*[-−–]/.test(t)
-    const r = parseMoneyInput(allowNegative ? t.replace(/^\s*[-−–+]/, '') : t, currency)
-    const third = r.ok ? thirdDecimalMessage(r.minor, currency) : null
-    return { minor: r.ok && !third ? (negative ? -r.minor : r.minor) : 0, problem: third ?? (r.ok || r.empty || (allowNegative && t.trim() === '-') ? null : r.reason) }
+    const r = parseMoneyInput(t.replace(/^\s*[-−–+]/, ''), currency)
+    return r.ok ? (negative ? -r.minor : r.minor) : 0
   }
-  const [held, setHeld] = useState(() => ({ text: unreadable ?? format(minor), minor, currency }))
-  if (held.minor !== minor || held.currency !== currency) setHeld({ text: unreadable ?? format(minor), minor, currency })
+  const [text, setText] = useState(() => format(minor))
+  useEffect(() => {
+    setText((current) => (parse(current) === minor ? current : format(minor)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [minor, currency])
   return (
     <Input
       label={label}
+      size="sm"
       inputMode={allowNegative ? 'text' : 'decimal'}
-      value={held.text}
+      value={text}
       onChange={(e) => {
-        const next = read(e.target.value)
-        setHeld({ text: e.target.value, minor: next.minor, currency })
-        onCommit(next.minor, next.problem ? e.target.value : null)
+        setText(e.target.value)
+        onCommit(parse(e.target.value))
       }}
       placeholder="0.00"
       helperText={helperText}
-      error={unreadable !== undefined ? (read(unreadable).problem ?? 'Type that amount again.') : undefined}
     />
   )
 }

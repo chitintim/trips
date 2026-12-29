@@ -60,41 +60,36 @@ export function historyWindowStart(total: number): number {
 }
 
 export async function loadTripAndRoster(client: SupabaseClient, tripId: string, userId: string): Promise<{ trip: ChatTrip; roster: RosterPerson[]; viewer: ChatViewer }> {
-  const [tripRes, rosterRes, userRes, adminRes] = await Promise.all([
-    client.from('trips').select('id, name, location, start_date, end_date, status, base_currency, created_by, confirmation_enabled, confirmation_deadline, capacity_limit, settlement_snapshot, time_zone, chase_settings').eq('id', tripId).single(),
-    client.from('trip_participants').select('user_id, role, active, confirmation_status, conditional_type, conditional_date, waitlist_offer_expires_at, user:user_id(full_name, first_name, deleted_at)').eq('trip_id', tripId),
-    client.from('users').select('full_name').eq('id', userId).maybeSingle(),
-    // not the role column: after the later lockdown a person cannot select it (review 115 section 2)
-    client.rpc('is_admin', { p_user_id: userId }),
+  const [tripRes, rosterRes, userRes] = await Promise.all([
+    client.from('trips').select('id, name, location, start_date, end_date, status, base_currency, created_by, confirmation_enabled, confirmation_deadline, capacity_limit, settlement_snapshot, time_zone').eq('id', tripId).single(),
+    client.from('trip_participants').select('user_id, role, active, confirmation_status, conditional_type, conditional_date, waitlist_offer_expires_at, user:user_id(full_name, email)').eq('trip_id', tripId),
+    client.from('users').select('full_name, email, role').eq('id', userId).maybeSingle(),
   ])
   if (tripRes.error || !tripRes.data) throw new Error('Trip not found')
   const trip = tripRes.data as unknown as ChatTrip
   // deno-lint-ignore no-explicit-any
   const roster: RosterPerson[] = ((rosterRes.data ?? []) as any[]).map((p) => ({
     userId: p.user_id,
-    // never the address: it is for the person, their organisers and site admins only, and these names reach everybody who chats
-    name: p.user?.full_name || p.user?.first_name || 'Someone',
+    name: p.user?.full_name || p.user?.email || 'Someone',
     role: p.role ?? null,
-    // a deleted account keeps its row for the money history: it is offered for nothing new (no split, payment or to-do)
-    active: p.active !== false && !p.user?.deleted_at,
+    active: p.active !== false,
     confirmationStatus: p.confirmation_status ?? null,
     conditionalType: p.conditional_type ?? null,
     conditionalDate: p.conditional_date ?? null,
     waitlistOfferExpiresAt: p.waitlist_offer_expires_at ?? null,
   }))
-  const me = userRes.data as { full_name?: string } | null
-  return { trip, roster, viewer: computeViewer(userId, { full_name: me?.full_name, role: adminRes.data === true ? 'admin' : null }, trip, roster) }
+  return { trip, roster, viewer: computeViewer(userId, userRes.data as { full_name?: string; email?: string; role?: string } | null, trip, roster) }
 }
 
 /** Same rules as src/hooks/useTripPermissions: canManageTrip = site admin OR active organiser OR creator. */
-export function computeViewer(userId: string, user: { full_name?: string | null; role?: string | null } | null, trip: Pick<ChatTrip, 'created_by'>, roster: RosterPerson[]): ChatViewer {
+export function computeViewer(userId: string, user: { full_name?: string | null; email?: string | null; role?: string | null } | null, trip: Pick<ChatTrip, 'created_by'>, roster: RosterPerson[]): ChatViewer {
   const mine = roster.find((p) => p.userId === userId)
   const isSiteAdmin = user?.role === 'admin'
   const isOrganiser = !!mine && mine.active && mine.role === 'organizer'
   const out = !mine || !mine.active || mine.confirmationStatus === 'declined' || mine.confirmationStatus === 'cancelled'
   return {
     userId,
-    name: user?.full_name || mine?.name || 'You',
+    name: user?.full_name || user?.email || mine?.name || 'You',
     canManageTrip: isSiteAdmin || isOrganiser || trip.created_by === userId,
     isSiteAdmin,
     isOnRoster: !!mine,
@@ -184,7 +179,6 @@ export function withHistoryBreakpoint(history: AnthropicMessage[]): AnthropicMes
 const KIND_WORDS: Record<string, string> = {
   add_todo: 'add a to-do', tick_todo: 'update a to-do', set_travel: 'save travel', add_plan_item: 'add to the plan', answer: 'record an answer', add_expense: 'add an expense',
   suggest_option: 'suggest an option', create_question: 'create a question', add_option: 'add an option',
-  claim_items: 'pick what you had on a receipt', not_there: 'say you were not there', rsvp: 'reply to "Are you coming?"', record_payment: 'record a payment', edit_todo: 'change a to-do',
 }
 const STATUS_WORDS: Record<string, string> = {
   done: 'was confirmed and done', failed: 'was confirmed but did not go through', dismissed: 'was dismissed', expired: 'expired unanswered',
@@ -205,17 +199,13 @@ export async function loadActionOutcomes(admin: SupabaseClient | null, tripId: s
   }
 }
 
-export function capabilitiesText(viewer: ChatViewer, actionsEnabled: boolean, frozen: boolean, more = true): string {
-  const newer = (text: string | null) => (more ? text : null)
-  if (viewer.isOut) {
-    const extra = !more ? ' Do not propose anything except an expense.' : actionsEnabled ? ' Do not propose anything except an expense, their own items or "I wasn\'t there" on a receipt, a payment they made or received, or their own reply to "Are you coming?" (they may change their mind).' : ' Do not propose anything.'
-    return `This person is NOT going on the trip (declined, cancelled or removed): answer only money questions (what they owe, balances, expenses). Say so politely for anything else.${extra}`
-  }
+export function capabilitiesText(viewer: ChatViewer, actionsEnabled: boolean, frozen: boolean): string {
+  if (viewer.isOut) return 'This person is NOT going on the trip (declined, cancelled or removed): answer only money questions (what they owe, balances, expenses). Say so politely for anything else. Do not propose anything except an expense.'
   const lines: string[] = []
   if (!actionsEnabled) {
     lines.push('Proposing changes is switched OFF for this trip. If asked, say you can look things up but cannot make changes from chat yet, and offer open_screen links.')
   } else {
-    const can = ['add a to-do (for themselves, someone, everyone or anyone)', 'save their own travel (flights, trains, times)', viewer.canManageTrip ? 'add something to the plan (for themselves or everyone)' : 'add something to the plan for themselves', 'tick/untick/claim their own to-do', newer('change the title or due date of their own to-do'), newer('reply to "Are you coming?" for themselves'), newer(frozen ? null : 'say what they had on a receipt (or "I wasn\'t there")'), newer(frozen ? null : 'record a payment they made or received'), "record their own answer to an open question", frozen ? null : 'add an expense', viewer.canManageTrip ? 'create a question with options, add an option to a question, add an idea to the Ideas list' : 'suggest an option or an idea'].filter(Boolean)
+    const can = ['add a to-do (for themselves, someone, everyone or anyone)', 'save their own travel (flights, trains, times)', viewer.canManageTrip ? 'add something to the plan (for themselves or everyone)' : 'add something to the plan for themselves', 'tick/untick/claim their own to-do', "record their own answer to an open question", frozen ? null : 'add an expense', viewer.canManageTrip ? 'create a question with options, add an option to a question, add an idea to the Ideas list' : 'suggest an option or an idea'].filter(Boolean)
     lines.push(`They may ask you to: ${can.join('; ')}.`)
     if (frozen) lines.push('Balances are FROZEN: expenses cannot be added. Say so and offer open_screen settle.')
   }
@@ -254,7 +244,7 @@ export async function buildContextBlock(i: DigestInput): Promise<string> {
     ...todayLines(ctx.today, ctx.tzName),
     `Talking to: ${ctx.me.name.replace(/[<>\n]/g, ' ')}.`,
     i.page ? `They are looking at the ${i.page} page.` : null,
-    capabilitiesText(ctx.me, ctx.actionsEnabled, i.frozen, ctx.moreActions !== false),
+    capabilitiesText(ctx.me, ctx.actionsEnabled, i.frozen),
   ]
   if (todos) {
     lines.push(todos.count === 0 ? 'Your to-dos: none open.' : `Your to-dos: ${todos.count} open${todos.items.length ? ':' : '.'}`)

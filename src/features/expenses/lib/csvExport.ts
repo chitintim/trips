@@ -8,8 +8,6 @@ import type { Settlement } from '../../../lib/queries/useSettlements'
 import { isItemizedExpense } from '../types'
 import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
 import { expenseLedgerLines } from './balances'
-import { ON_HOLD_LINE } from './askWords'
-import type { PayGate, PayPermit } from '../../../lib/money/payGate'
 
 /** One entry per person: a person holds one claim row per line (any leftover share is a part of it); all lines are counted. */
 function sumClaimsByUser(claims: ExpenseWithDetails['claims'], currency: string): Map<string, number> {
@@ -59,8 +57,6 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
     'Currency',
     'Base amount',
     'Base currency',
-    'Rate',
-    'Rate date',
     'Split type',
     'Itemized',
     'Splits (name:amount)',
@@ -85,9 +81,6 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
       e.currency,
       baseAmount,
       baseCurrency && lines ? baseCurrency : '',
-      // only where something was converted
-      e.currency === baseCurrency ? '' : (e.fx_rate ?? ''),
-      e.currency === baseCurrency ? '' : (e.fx_rate_date ?? ''),
       splitType,
       itemized ? 'yes' : 'no',
       splitsSummary,
@@ -97,41 +90,18 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
   return [header, ...rows].join('\n')
 }
 
-export interface CsvPayment {
-  from: string
-  to: string
-  amount: number
-  currency: string
-  /** The payer's gate said yes: a payment somebody may not be asked for is not written as still to pay. */
-  permit: PayPermit
-}
-
-/** The stored status, in the words the app uses. */
-const STATUS_WORDS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Not confirmed yet', confirmed: 'Received' }
-
-/** The status of a row, in the screen's words where the payer may not be asked to pay it. */
-function statusWords(s: Settlement, gate: PayGate): string {
-  if (s.status === 'suggested' && gate.kind === 'held') return 'Nothing to pay until a payment is confirmed'
-  if (s.status === 'suggested' && gate.kind === 'onHold') return ON_HOLD_LINE
-  return STATUS_WORDS[s.status] ?? s.status
-}
-
-/** Builds the settlement summary CSV: one row per settlement payment, then "Who pays whom": what is still to be paid. */
+/** Builds the settlement summary CSV: one row per settlement payment. */
 export function buildSettlementSummaryCsv(
   settlements: Settlement[],
   userName: CsvUserLookup,
-  /** What each payer may be asked right now (`payGate`): a listed payment that is held or on hold says so in the Status column. */
-  gateOf: (userId: string) => PayGate,
   /** Memos are private to payer, payee and trip managers; omit to include all. */
-  canSeeMemo: (s: Settlement) => boolean = () => true,
-  whoPaysWhom: ReadonlyArray<CsvPayment> = []
+  canSeeMemo: (s: Settlement) => boolean = () => true
 ): string {
   const header = toRow(['From', 'To', 'Amount', 'Currency', 'Status', 'Settled at', 'Notes'])
   const rows = settlements.map((s) =>
-    toRow([userName(s.from_user_id), userName(s.to_user_id), s.amount, s.currency ?? '', statusWords(s, gateOf(s.from_user_id)), s.settled_at, canSeeMemo(s) ? s.notes ?? '' : ''])
+    toRow([userName(s.from_user_id), userName(s.to_user_id), s.amount, s.currency ?? '', s.status, s.settled_at, canSeeMemo(s) ? s.notes ?? '' : ''])
   )
-  const still = whoPaysWhom.length === 0 ? [] : ['', toRow(['Who pays whom']), toRow(['From', 'To', 'Amount', 'Currency']), ...whoPaysWhom.map((p) => toRow([p.from, p.to, p.amount, p.currency]))]
-  return [header, ...rows, ...still].join('\n')
+  return [header, ...rows].join('\n')
 }
 
 /** Triggers a browser download of the given CSV text as a Blob (no dependency, plain DOM APIs). */

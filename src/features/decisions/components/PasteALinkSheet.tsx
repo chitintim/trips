@@ -1,17 +1,10 @@
-import { looksLikeWebAddress, safeExternalUrl, withScheme } from '../../../lib/externalLink'
-import { readableTitle } from '../../../lib/readableTitle'
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Banner, Button, Input, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, Input, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { formatMoney } from '../../../lib/money'
 import type { IngestResult, OptionDraft } from '../../../shared/contracts'
 import { ingestFailureReason } from '../lib/ingestError'
-
-const NOT_A_LINK = "That isn't a web address. Try one like www.example.com."
-
-/** The address as it will be kept ("www.villa.com" -> "https://www.villa.com/"), or null when the text is not a web address. */
-const webAddress = (text: string) => (looksLikeWebAddress(withScheme(text)) ? safeExternalUrl(text) : null)
 
 interface PasteALinkSheetProps {
   isOpen: boolean
@@ -45,7 +38,6 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   const [url, setUrl] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [linkError, setLinkError] = useState('')
   const [preview, setPreview] = useState<OptionDraft | null>(null)
   const [nonOptionWarning, setNonOptionWarning] = useState<string | null>(null)
 
@@ -53,7 +45,6 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
     setUrl('')
     setLoading(false)
     setError(null)
-    setLinkError('')
     setPreview(null)
     setNonOptionWarning(null)
   }
@@ -68,11 +59,8 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   const handleClose = () => confirmClose(closeAndReset)
 
   const handleFetch = async (override?: string) => {
-    const target = webAddress(override ?? url)
-    if (!target) {
-      setLinkError(NOT_A_LINK)
-      return
-    }
+    const target = (override ?? url).trim()
+    if (!target) return
     setLoading(true)
     setError(null)
     setPreview(null)
@@ -130,26 +118,14 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   }
 
   const handleManualFallback = () => {
-    onApproved({ title: '', description: null, price: null, currency: null, price_type: null, place_name: null, place_url: webAddress(url), image_url: null })
+    onApproved({ title: '', description: null, price: null, currency: null, price_type: null, place_name: null, place_url: url || null, image_url: null })
     reset()
   }
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={handleClose}
-      size="md"
-      title="Pull details from a link"
-      footer={
-        preview ? (
-          <Button fullWidth onClick={handleApprove}>
-            Use these details
-          </Button>
-        ) : undefined
-      }
-    >
+    <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Pull details from a link">
       <div className="space-y-4">
-        <p className="text-body text-[var(--text-secondary)]">
+        <p className="text-sm text-[var(--text-secondary)]">
           Paste an Airbnb, Booking.com, restaurant, or Google Maps link. We’ll try to pull out the title, price and
           place for you to check before anything is used.
         </p>
@@ -162,56 +138,58 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
           }}
         >
           <Input
-            id="paste-link"
-            // Not type="url": the browser's own check would refuse "www.villa.com" before ours runs.
-            type="text"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            error={linkError || undefined}
+            type="url"
             aria-label="Link"
             enterKeyHint="go"
             autoComplete="off"
             value={url}
-            onChange={(e) => {
-              setLinkError('')
-              setUrl(e.target.value)
-            }}
+            onChange={(e) => setUrl(e.target.value)}
             placeholder="https://..."
             fullWidth
             autoFocus
           />
-          <Button type="submit" variant={preview ? 'secondary' : 'primary'} isLoading={loading} missing={url.trim() ? null : { text: 'Paste a link first.', field: 'paste-link' }}>
+          <Button type="submit" isLoading={loading} disabled={!url.trim()}>
             Fetch
           </Button>
         </form>
 
         {error && (
-          <Banner
-            tone="warn"
-            action={
-              <Button type="button" size="sm" variant="secondary" onClick={handleManualFallback}>
-                Type it in
-              </Button>
-            }
-          >
-            {error}
-          </Banner>
-        )}
-
-        {nonOptionWarning && <Banner tone="warn">{nonOptionWarning}</Banner>}
-
-        {preview && (
-          <div className="space-y-2 rounded-card bg-[var(--surface-sunken)] p-4">
-            <p className="text-meta text-[var(--text-muted)]">Check before using</p>
-            <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(preview.title).text}</p>
-            {preview.description && <p className="break-words text-body text-[var(--text-secondary)]">{preview.description}</p>}
-            {preview.price != null && (
-              <p className="text-body tabular-nums text-[var(--text-primary)]">{preview.currency ? formatMoney(preview.price, preview.currency) : preview.price}</p>
-            )}
-            {preview.place_name && <p className="break-words text-meta text-[var(--text-muted)]">{preview.place_name}</p>}
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] rounded-[var(--radius-md)] p-3 text-sm flex items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button type="button" size="sm" variant="outline" onClick={handleManualFallback}>
+              Type it in
+            </Button>
           </div>
         )}
+
+        {nonOptionWarning && (
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+            {nonOptionWarning}
+          </div>
+        )}
+
+        {preview && (
+          <div className="border border-[var(--border-default)] rounded-[var(--radius-md)] p-4 space-y-2">
+            <p className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide">Check before using</p>
+            <p className="font-semibold text-[var(--text-primary)]">{preview.title}</p>
+            {preview.description && <p className="text-sm text-[var(--text-secondary)]">{preview.description}</p>}
+            {preview.price != null && (
+              <p className="text-sm text-[var(--text-primary)]">
+                {preview.currency ? formatMoney(preview.price, preview.currency) : preview.price}
+              </p>
+            )}
+            {preview.place_name && <p className="text-xs text-[var(--text-muted)]">📍 {preview.place_name}</p>}
+            <div className="flex justify-end pt-2">
+              <Button onClick={handleApprove}>Use these details</Button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex justify-end pt-2">
+          <Button variant="outline" onClick={handleClose}>
+            {preview ? 'Cancel' : 'Close'}
+          </Button>
+        </div>
       </div>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />

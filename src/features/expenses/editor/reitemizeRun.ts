@@ -21,14 +21,12 @@ const MESSAGES: Record<string, string> = {
   frozen: "Balances are frozen while people settle up, so this receipt can't be changed. An organiser can unfreeze them in Settle up.",
   currency_unsupported: "Itemising isn't available in this currency yet.",
   bad_line: "One of the items has an amount we can't save. Check the quantities and prices.",
-  claims_closed: 'This receipt is finished. Reopen it to change anything.',
-  closed: 'This receipt is finished. Reopen it to change anything.',
+  claims_closed: "This receipt's claims are closed, so its items can't be changed. Reopen it first.",
+  closed: "This receipt's claims are closed, so its items can't be changed. Reopen it first.",
   bad_header: 'The currency changed, so enter the exchange rate for it before saving.',
   bad_input: "One of the amounts is too large or isn't a valid number. Check the prices.",
   not_found: "This receipt can't be found any more.",
   reload: 'This copy of the app is out of date. Reload the page, then try again.',
-  // the database's own sentence, the same one a stale `save_expense` shows
-  stale: 'Someone else changed this expense while you were editing it. Reload it and make your change again.',
 }
 const GENERIC = "We couldn't save the changes to this receipt. Try again."
 
@@ -62,10 +60,9 @@ const HEADER_KEYS = [
   'receipt_url', 'currency', 'fx_rate', 'fx_rate_date', 'rate_source',
 ] as const
 
-/** `only` (an edit): the keys this person changed; nothing else in the header is sent. */
-export function toRpcHeader(expense: Record<string, unknown>, only?: string[]): Record<string, unknown> {
+export function toRpcHeader(expense: Record<string, unknown>): Record<string, unknown> {
   const header: Record<string, unknown> = {}
-  for (const key of HEADER_KEYS) if (key in expense && expense[key] !== undefined && (!only || only.includes(key))) header[key] = expense[key]
+  for (const key of HEADER_KEYS) if (key in expense && expense[key] !== undefined) header[key] = expense[key]
   return header
 }
 
@@ -93,8 +90,6 @@ export interface ReitemizeOutcome {
   leftoversCleared: boolean
   /** The expense had no allocation link: the CLIENT creates it (the code is client-generated). */
   needsLink: boolean
-  /** The expense's version after a real save; absent for a preview. */
-  updatedAt?: string
 }
 
 export function parseReitemizeResult(data: unknown): ReitemizeOutcome {
@@ -104,7 +99,6 @@ export function parseReitemizeResult(data: unknown): ReitemizeOutcome {
   return {
     reconfirmUserIds: reconfirm,
     needsLink: d.needs_link === true,
-    ...(typeof d.updated_at === 'string' ? { updatedAt: d.updated_at } : {}),
     keptClaims: typeof d.kept_claims === 'number' ? d.kept_claims : 0,
     clearedClaims: typeof d.cleared_claims === 'number' ? d.cleared_claims : ids.length,
     clearedUserIds: ids,
@@ -119,12 +113,7 @@ export interface ReitemizeArgs {
   /** The whole itemised header payload (amount = sum of the lines, status 'unallocated', ...). */
   expense: Record<string, unknown>
   lineItems: ItemizedSaveLine[]
-  headerKeys?: string[]
-  /** The `updated_at` of the copy this save was worked out from: the database refuses (`stale`) if the expense changed since. */
-  expectedUpdatedAt?: string | null
 }
-
-const versionArg = (args: ReitemizeArgs) => (args.expectedUpdatedAt ? { p_expected_updated_at: args.expectedUpdatedAt } : {})
 
 /** Refuses, with a plain message, a write the database would reject (zero total, over-long text). */
 function assertWritable(args: ReitemizeArgs): void {
@@ -141,10 +130,9 @@ export async function previewReitemize(rpc: RpcFn, args: ReitemizeArgs): Promise
   assertWritable(args)
   const { data, error } = await rpc('reitemize_expense', {
     p_expense_id: args.expenseId,
-    p_header: toRpcHeader(args.expense, args.headerKeys),
+    p_header: toRpcHeader(args.expense),
     p_lines: toRpcLines(args.lineItems),
     p_preview: true,
-    ...versionArg(args),
   })
   if (error) throw toReitemizeError(error)
   return parseReitemizeResult(data)
@@ -161,19 +149,17 @@ export interface ReitemizeSaveResult {
   /** true = no allocation link exists yet; the caller creates one. */
   needsLink: boolean
   leftoversCleared: boolean
-  updatedAt?: string
 }
 
 export async function runReitemize(rpc: RpcFn, args: ReitemizeArgs): Promise<ReitemizeSaveResult> {
   assertWritable(args)
   const { data, error } = await rpc('reitemize_expense', {
     p_expense_id: args.expenseId,
-    p_header: toRpcHeader(args.expense, args.headerKeys),
+    p_header: toRpcHeader(args.expense),
     p_lines: toRpcLines(args.lineItems),
     p_preview: false,
-    ...versionArg(args),
   })
   if (error) throw toReitemizeError(error)
   const o = parseReitemizeResult(data)
-  return { clearedClaims: o.clearedClaims, clearedUserIds: o.clearedUserIds, reconfirmUserIds: o.reconfirmUserIds, needsLink: o.needsLink, leftoversCleared: o.leftoversCleared, ...(o.updatedAt ? { updatedAt: o.updatedAt } : {}) }
+  return { clearedClaims: o.clearedClaims, clearedUserIds: o.clearedUserIds, reconfirmUserIds: o.reconfirmUserIds, needsLink: o.needsLink, leftoversCleared: o.leftoversCleared }
 }

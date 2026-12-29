@@ -8,23 +8,6 @@ re-itemise / freeze enforcement / own claims; `pglite/parts/*.mjs` are concatena
 `concurrency/locks.mjs` races real transactions on separate connections (lock-order, deadlocks, final money). It needs `TEST_PG_URL` (a Postgres 17); without it
 it runs the same scenarios sequentially as a smoke test. CI: `.github/workflows/db.yml` (pglite job + a `postgres:17` service container job).
 
-`pglite/real.mjs` runs the whole of `phase2` on that real server (`TEST_PG_URL`, localhost only) and fails on a crash or any failing check. With `TEST_PG_URL` set,
-`openDb()` and `buildLiveDb()` without a target make a new database each time, as they make a new PGlite without it; connections that must share one use `pgAdapter`.
-
-## Contract tests
-`contract/` (suite `contract`, run by vitest) runs the app's own builders, hooks and data functions against the real database functions on the live-shaped database with
-every migration applied, as the signed-in role the screen would use. `contract/pgSupabase.ts` is the supabase client it talks to (argument names choose the function, values
-are cast as PostgREST casts them, unknown columns are refused). A case never types a database call itself. `contract/sites.ts` reads every call site in `src/` from the syntax
-tree; `cases/coverage.ts` fails when a site has not been reached (or is not listed with a reason), and when what a site sends differs from `shapes.json` (keys and JSON types,
-nested ones too). For a new site: keep the call in a function the screen and the case share, add a case, then `UPDATE_SHAPES=1 npx vitest run --config
-supabase/tests/contract/vitest.config.ts` and read the diff.
-
-## Live-shaped database
-`lib/base.mjs` is deliberately small, and fixtures passed on it that live refuses. `lib/liveDb.mjs` builds a second stand-in from the committed baseline (live functions, constraints, policies, triggers,
-enums), every migration applied on live since, and `lib/live-shape.json` (every column's type and NOT NULL, every check and enum, read from the live catalogue). The `livethird` suite dry-runs every rehearsal
-from 20261221 on there, plus the third release's write probe and rollbacks; `concurrency/third.mjs` races the third release's functions on it (real Postgres in CI). After a release, move `LIVE_NEWEST` and
-refresh `live-shape.json` (read only, schema only): run `lib/live-shape.sql` with `db query --read-only` and save its `shape` value as that file.
-
 ## What is stubbed (honestly)
 `lib/base.mjs` documents it at the top. In short: the Supabase roles, `auth.uid()/role()` over `request.jwt.claims`, the base tables with the LIVE constraints recorded in
 `scratchpad/live-checks-*.md` (amount > 0, char-length limits, the real `expense_category` labels, NOT NULL columns of `expense_allocation_links`, UNIQUE / CHECKs on claims and

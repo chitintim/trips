@@ -6,7 +6,7 @@
  */
 
 /** Targets with no id: `?open=<kind>`. */
-export const BARE_TARGETS = ['todos', 'rsvp', 'answer-all', 'settle', 'travel-details', 'setup', 'actions', 'actions-bring', 'people'] as const
+export const BARE_TARGETS = ['todos', 'rsvp', 'answer-all', 'settle', 'travel-details', 'setup', 'actions', 'actions-bring'] as const
 
 /** Targets with an id: `?open=<kind>:<id>`. */
 export const ID_TARGETS = ['question', 'todo', 'bring', 'payment', 'item', 'claim', 'decide', 'book'] as const
@@ -40,7 +40,6 @@ export const TARGET_LABELS: Record<OpenTargetName, string> = {
   setup: 'Open trip setup',
   actions: 'Open the to-dos',
   'actions-bring': 'Open the bring list',
-  people: 'Open the people',
   question: 'Open the question',
   todo: 'Open the to-do',
   bring: 'Open the bring item',

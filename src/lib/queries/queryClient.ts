@@ -15,8 +15,6 @@ const BENIGN_QUERY_ERROR_PATTERNS = [
 ]
 
 function isBenignQueryError(error: unknown): boolean {
-  // record_payment asking "is it the same one?" is a question for the person, not a fault
-  if ((error as { hint?: unknown } | null)?.hint === 'possible_duplicate') return true
   const message = error instanceof Error ? error.message : String(error)
   return BENIGN_QUERY_ERROR_PATTERNS.some((pattern) => pattern.test(message))
 }
@@ -62,7 +60,3 @@ export const queryClient = new QueryClient({
     },
   },
 })
-
-// A trip's data, the list of trips and your own row stay for as long as the app is open: with no signal a query dropped after five quiet
-// minutes cannot be fetched again, and its tab would open on an error (review 143 item 10). Signing out empties the cache all the same.
-for (const head of ['trip', 'trips', 'currentUser']) queryClient.setQueryDefaults([head], { gcTime: Infinity })

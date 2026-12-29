@@ -1,7 +1,6 @@
 import { deviceZone, endOfDayInZone, formatInstantDay } from '../../../lib/time'
-import { useState } from 'react'
-import { ActionRow, Badge, Button, Card, ConfirmDiscardSheet, DataList, EmptyState, Icon, Input, Modal, SheetForm, Skeleton, TextArea, useToast, type DataColumn } from '../../../components/ui'
-import { useUnsavedChangesGuard } from '../../../lib/forms'
+import { FormEvent, useState } from 'react'
+import { Badge, Button, Card, EmptyState, Input, Modal, Skeleton, TextArea, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { announcementState, AnnouncementState } from '../lib/visibility'
 import {
@@ -11,12 +10,10 @@ import {
   useDeleteAnnouncement,
   useUpdateAnnouncement,
 } from '../lib/useAnnouncements'
-import { buildAnnouncementPatch, buildNewAnnouncement } from '../lib/announcementRows'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
-const stateBadge: Record<AnnouncementState, { variant: 'success' | 'neutral'; label: string }> = {
+const stateBadge: Record<AnnouncementState, { variant: 'success' | 'info' | 'neutral'; label: string }> = {
   active: { variant: 'success', label: 'Active' },
-  scheduled: { variant: 'neutral', label: 'Scheduled' },
+  scheduled: { variant: 'info', label: 'Scheduled' },
   expired: { variant: 'neutral', label: 'Expired' },
 }
 
@@ -36,37 +33,7 @@ interface FormState {
   endDate: string
 }
 
-const COLUMNS: DataColumn<AdminAnnouncement>[] = [
-  {
-    key: 'announcement',
-    header: 'Announcement',
-    phone: 'title',
-    cell: (a) => (
-      <div className="wrap-anywhere">
-        <p className="text-body font-medium text-[var(--text-primary)]">{a.title}</p>
-        <p className="text-meta font-normal text-[var(--text-muted)]">{a.body_md}</p>
-      </div>
-    ),
-  },
-  {
-    key: 'status',
-    header: 'Status',
-    cell: (a) => {
-      const badge = stateBadge[announcementState(a)]
-      return (
-        <Badge variant={badge.variant} size="sm">
-          {badge.label}
-        </Badge>
-      )
-    },
-  },
-  { key: 'window', header: 'Window', cell: (a) => `${formatDate(a.starts_at)} – ${formatDate(a.ends_at)}` },
-  { key: 'dismissed', header: 'Dismissed by', cell: (a) => a.dismissal_count, numeric: true },
-]
-
 const emptyForm: FormState = { title: '', body_md: '', endDate: '' }
-
-// one-primary: the page's button and the form sheet's button are never on screen together
 
 /**
  * Dashboard → Announcements tab (admins only — the Dashboard only renders
@@ -88,26 +55,19 @@ export function AdminAnnouncementsTab() {
   const [form, setForm] = useState<FormState>(emptyForm)
   const [deleting, setDeleting] = useState<AdminAnnouncement | null>(null)
 
-  // what the form held when it opened, so closing asks only after typing
-  const [opened, setOpened] = useState<FormState>(emptyForm)
-  const { confirmClose, guardProps } = useUnsavedChangesGuard(formOpen && JSON.stringify(form) !== JSON.stringify(opened))
-
   const openCreate = () => {
     setEditing(null)
     setForm(emptyForm)
-    setOpened(emptyForm)
     setFormOpen(true)
   }
 
   const openEdit = (announcement: AdminAnnouncement) => {
     setEditing(announcement)
-    const values = {
+    setForm({
       title: announcement.title,
       body_md: announcement.body_md,
       endDate: announcement.ends_at.slice(0, 10),
-    }
-    setForm(values)
-    setOpened(values)
+    })
     setFormOpen(true)
   }
 
@@ -118,22 +78,28 @@ export function AdminAnnouncementsTab() {
 
   const saving = createAnnouncement.isPending || updateAnnouncement.isPending
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
     if (!user || saving) return
     try {
       if (editing) {
         await updateAnnouncement.mutateAsync({
           id: editing.id,
-          patch: buildAnnouncementPatch(form, endOfDayIso(form.endDate)),
+          patch: { body_md: form.body_md.trim(), ends_at: endOfDayIso(form.endDate) },
         })
         showToast({ type: 'success', message: 'Announcement updated' })
       } else {
-        await createAnnouncement.mutateAsync(buildNewAnnouncement(form, endOfDayIso(form.endDate), user.id))
+        await createAnnouncement.mutateAsync({
+          title: form.title.trim(),
+          body_md: form.body_md.trim(),
+          ends_at: endOfDayIso(form.endDate),
+          created_by: user.id,
+        })
         showToast({ type: 'success', message: 'Announcement published', description: 'Everyone sees it once on their next visit.' })
       }
       closeForm()
     } catch (err) {
-      showToast({ type: 'error', message: 'Save failed', description: friendlyMessage(err) })
+      showToast({ type: 'error', message: 'Save failed', description: (err as Error)?.message || 'Please try again' })
     }
   }
 
@@ -144,7 +110,7 @@ export function AdminAnnouncementsTab() {
       showToast({ type: 'success', message: 'Announcement deleted' })
       setDeleting(null)
     } catch (err) {
-      showToast({ type: 'error', message: 'Delete failed', description: friendlyMessage(err) })
+      showToast({ type: 'error', message: 'Delete failed', description: (err as Error)?.message || 'Please try again' })
     }
   }
 
@@ -157,103 +123,137 @@ export function AdminAnnouncementsTab() {
     )
   }
 
-  const missing =
-    !editing && !form.title.trim()
-      ? { text: 'Add a title.', field: 'announcement-title' }
-      : !form.body_md.trim()
-        ? { text: 'Write the announcement.', field: 'announcement-body' }
-        : !form.endDate
-          ? { text: 'Choose the day it ends.', field: 'announcement-end' }
-          : null
+  const canSubmit = (editing || form.title.trim()) && form.body_md.trim() && form.endDate
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-heading text-[var(--text-primary)]">Site announcements</h2>
-          <p className="text-body text-[var(--text-secondary)]">One-time popups every user sees once while active</p>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold text-[var(--text-primary)]">Site announcements</h2>
+          <p className="text-sm text-[var(--text-secondary)]">One-time popups every user sees once while active</p>
         </div>
-        <Button onClick={openCreate} leftIcon={<Icon name="add" size={20} />}>New announcement</Button>
+        <Button onClick={openCreate}>+ New announcement</Button>
       </div>
 
       {!announcements || announcements.length === 0 ? (
         <Card>
-          <EmptyState title="No announcements yet" description="Publish one and every user sees it once as a popup while it's active." />
+          <Card.Content className="py-12">
+            <EmptyState
+              icon="📢"
+              title="No announcements yet"
+              description="Publish one and every user sees it once as a popup while it's active."
+              action={<Button onClick={openCreate}>New announcement</Button>}
+            />
+          </Card.Content>
         </Card>
       ) : (
-        <DataList
-          label="Site announcements"
-          columns={COLUMNS}
-          rows={announcements}
-          rowKey={(a) => a.id}
-          actions={(a) => (
-            <ActionRow
-              danger={
-                <Button variant="danger-quiet" size="sm" onClick={() => setDeleting(a)}>
-                  Delete
-                </Button>
-              }
-            >
-              <Button variant="quiet" size="sm" onClick={() => openEdit(a)}>
-                Edit
-              </Button>
-            </ActionRow>
-          )}
-        />
+        <Card noPadding>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="border-b border-[var(--border-subtle)] bg-[var(--surface-sunken)]">
+                <tr>
+                  {['Announcement', 'Status', 'Window', 'Dismissed by', ''].map((h, i) => (
+                    <th
+                      key={i}
+                      className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {announcements.map((announcement) => {
+                  const state = announcementState(announcement)
+                  const badge = stateBadge[state]
+                  return (
+                    <tr key={announcement.id}>
+                      <td className="max-w-xs px-4 py-3">
+                        <p className="truncate font-medium text-[var(--text-primary)]">{announcement.title}</p>
+                        <p className="truncate text-xs text-[var(--text-muted)]">{announcement.body_md}</p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <Badge variant={badge.variant} size="sm">
+                          {badge.label}
+                        </Badge>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                        {formatDate(announcement.starts_at)} – {formatDate(announcement.ends_at)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                        👁️ {announcement.dismissal_count}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <Button variant="ghost" size="sm" onClick={() => openEdit(announcement)}>
+                          Edit
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setDeleting(announcement)}>
+                          Delete
+                        </Button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
 
-      <Modal isOpen={formOpen} onClose={() => confirmClose(closeForm)} title={editing ? 'Edit announcement' : 'New announcement'} size="md">
-        <SheetForm onSubmit={handleSubmit} submitLabel={editing ? 'Save changes' : 'Publish'} pending={saving} missing={missing}>
+      <Modal isOpen={formOpen} onClose={closeForm} title={editing ? 'Edit announcement' : 'New announcement'} size="md">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {editing ? (
-            <p className="break-words text-body font-semibold text-[var(--text-primary)]">{editing.title}</p>
+            <p className="text-sm font-medium text-[var(--text-primary)]">{editing.title}</p>
           ) : (
             <Input
-              id="announcement-title"
               label="Title"
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              placeholder="Welcome to the new home"
+              placeholder="👋 Welcome to the new home"
               maxLength={200}
+              required
             />
           )}
           <TextArea
-            id="announcement-body"
             label="Body (markdown)"
             value={form.body_md}
             onChange={(e) => setForm((f) => ({ ...f, body_md: e.target.value }))}
             rows={6}
             maxLength={5000}
+            required
           />
           <Input
-            id="announcement-end"
             label="Ends on"
             type="date"
             value={form.endDate}
             onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
+            required
           />
-        </SheetForm>
-        <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
+          <div className="flex justify-end gap-3">
+            <Button type="button" variant="ghost" onClick={closeForm} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" isLoading={saving} disabled={!canSubmit}>
+              {editing ? 'Save changes' : 'Publish'}
+            </Button>
+          </div>
+        </form>
       </Modal>
 
-      <Modal
-        isOpen={!!deleting}
-        onClose={() => setDeleting(null)}
-        size="sm"
-        title="Delete announcement?"
-        footer={
-          <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="secondary" fullWidth onClick={() => setDeleting(null)} disabled={deleteAnnouncement.isPending}>
-              Keep it
+      <Modal isOpen={!!deleting} onClose={() => setDeleting(null)} size="sm" title="Delete announcement?">
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--text-secondary)]">
+            "{deleting?.title}" will disappear for everyone, along with who has seen it.
+          </p>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => setDeleting(null)} disabled={deleteAnnouncement.isPending}>
+              Cancel
             </Button>
-            <Button type="button" variant="danger" fullWidth onClick={handleDelete} isLoading={deleteAnnouncement.isPending}>
+            <Button variant="danger" onClick={handleDelete} isLoading={deleteAnnouncement.isPending}>
               Delete
             </Button>
           </div>
-        }
-      >
-        <p className="break-words text-body text-[var(--text-secondary)]">
-          "{deleting?.title}" will disappear for everyone, along with who has seen it.
-        </p>
+        </div>
       </Modal>
     </div>
   )

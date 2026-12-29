@@ -1,13 +1,10 @@
 import { deviceZone, formatDateTime } from '../../../lib/time'
 import { useState } from 'react'
-import { Card, Button, CheckGroup, CheckRow, Modal, Note, useToast } from '../../../components/ui'
-import { MetaText } from '../../../components/ui/MetaText'
+import { Card, Button, Modal, useToast } from '../../../components/ui'
 import { useRemoveDuplicateSettlement } from '../../../lib/queries/useSettlements'
-import { isRecordedByHand } from '../../../lib/queries/useRecordPayment'
 import { formatMoney } from '../lib/formatMoney'
 import type { DuplicatePaymentGroup } from './settleUpLogic'
 import { canRemoveAsDuplicate } from './settlementFreeze'
-import { countedOnceLine } from './countedOnce'
 
 export interface DuplicatePaymentsNoticeProps {
   groups: DuplicatePaymentGroup[]
@@ -17,23 +14,14 @@ export interface DuplicatePaymentsNoticeProps {
   /** The trip's base currency (settlements with no currency are in it). */
   baseCurrency: string
   nameOf: (userId: string) => string
-  viewerId?: string
-  /** First names, for the sentence that says one of the two is counted. */
-  shortNameOf?: (userId: string) => string
-  /** The pairs whose question the reader is being asked on a card above. */
-  askedAbove?: ReadonlySet<string>
 }
 
-const maybeTwoLine = (payer: string) => `These are probably two separate payments: the second was asked for after the first was written down. Check with ${payer} before taking one off.`
-
-const STATUS_LABELS: Record<string, string> = { marked_paid: 'not confirmed yet', confirmed: 'received' }
+const STATUS_LABELS: Record<string, string> = { marked_paid: 'marked paid', confirmed: 'confirmed' }
 
 function formatDate(iso: string | null | undefined): string {
-  return iso ? `${formatDateTime(iso, deviceZone())} (your time)` : 'unknown date'
+  return iso ? formatDateTime(iso, deviceZone()) : 'unknown date'
 }
 
-import { countWord } from '../../../lib/todos/copy'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 /**
  * Read-only detection of payments that look recorded twice (same pair, amount
  * and currency, both past 'suggested'), with an organizer-only action that
@@ -47,7 +35,7 @@ import { friendlyMessage } from '../../../lib/errors/friendlyError'
  * The settlements query is invalidated on success, which refreshes Settle up,
  * the Money header and the "Confirm X paid you" to-dos together.
  */
-export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrency, nameOf, viewerId, shortNameOf = nameOf, askedAbove }: DuplicatePaymentsNoticeProps) {
+export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrency, nameOf }: DuplicatePaymentsNoticeProps) {
   const { showToast } = useToast()
   const deleteSettlement = useRemoveDuplicateSettlement(tripId)
   // Chosen row per group key; default is the earlier one (rows are oldest first).
@@ -60,94 +48,86 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
   const allRows = groups.flatMap((g) => g.rows)
   const removable = (g: DuplicatePaymentGroup, r: DuplicatePaymentGroup['rows'][number]) => canRemoveAsDuplicate(r, allRows, baseCurrency) && g.rows.length > 1
 
-  /** One written down by hand, then a listed payment made after it: the list was worked out with the first already taken off. */
-  const maybeTwo = (g: DuplicatePaymentGroup) => g.rows.some((r, i) => isRecordedByHand(r) && g.rows.slice(i + 1).some((later) => !isRecordedByHand(later)))
-
   const confirmRow = confirming ? confirming.group.rows.find((r) => r.id === confirming.rowId) : undefined
-
-  // the confirm step speaks of however many there are (triage A2)
-  const count = confirming?.group.rows.length ?? 2
-  const others = count === 2 ? 'The other one stays.' : `The other ${countWord(count - 1)} stay.`
-  const times = count === 2 ? 'twice' : `${countWord(count)} times`
-  const keepThem = count === 2 ? 'both' : `all ${countWord(count)}`
 
   const handleRemove = () => {
     if (!confirming || !confirmRow || deleteSettlement.isPending) return
     deleteSettlement.mutate(confirmRow.id, {
       onSuccess: () => {
-        showToast({ type: 'success', message: 'Taken off' })
+        showToast({ type: 'success', message: 'Duplicate payment removed' })
         setConfirming(null)
       },
       onError: (err) =>
-        showToast({ type: 'error', message: "Couldn't take it off", description: friendlyMessage(err) }),
+        showToast({ type: 'error', message: "Couldn't remove the duplicate", description: err instanceof Error ? err.message : undefined }),
     })
   }
 
   return (
-    <Card className="space-y-4" id="duplicate-payments" tabIndex={-1}>
-      <h3 className="text-body font-semibold text-[var(--text-primary)]">Is this one payment or {countWord(Math.max(...groups.map((g) => g.rows.length)))}?</h3>
+    <Card variant="sunken" noPadding className="p-4 space-y-3" id="duplicate-payments">
+      <div>
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">These look like the same payment recorded twice</h3>
+        <p className="text-xs text-[var(--text-muted)] mt-0.5">
+          {canRemove
+            ? 'Nothing is changed automatically. If it really is a repeat, an organiser can remove one of the two. Freezing is paused until this is sorted out.'
+            : 'Nothing is changed automatically. An organiser can remove one if it is a repeat. Freezing is paused until then.'}
+        </p>
+      </div>
 
       {groups.map((g) => {
         const removableRows = g.rows.filter((r) => removable(g, r))
         // Earliest removable row by default (rows are oldest first); the organiser can pick the other.
         const selectedId = chosen[g.key] ?? removableRows[0]?.id ?? ''
-        const counted = countedOnceLine(g, baseCurrency, viewerId, shortNameOf)
-        const heading = <MetaText parts={[`${nameOf(g.from)} ${g.rows.some((r) => r.status === 'marked_paid') ? 'sent' : 'paid'} ${nameOf(g.to)}`, formatMoney(g.amount, g.currency)]} />
-        const several = g.rows.length > 2
-        const all = several ? 'them all' : 'both'
-        // said to the person receiving it in their own words, never by their own name
-        const ifMore = g.to !== viewerId ? `${shortNameOf(g.to)} can confirm ${all}` : askedAbove?.has(g.key) ? `confirm ${all} above` : `keep ${all}`
-        const rows = g.rows.map((r) => ({ r, when: `Recorded ${formatDate(r.created_at)}`, status: STATUS_LABELS[r.status] ?? r.status }))
         return (
-          <div key={g.key} className="space-y-2" data-testid="duplicate-payment-group">
-            {canRemove && removableRows.length > 0 ? (
-              <CheckGroup legend={heading}>
-                {rows.map(({ r, when, status }) => (
-                  <CheckRow key={r.id} type="radio" name={`dup-${g.key}`} disabled={!removable(g, r)} checked={selectedId === r.id} onChange={() => setChosen((c) => ({ ...c, [g.key]: r.id }))} title={when} hint={status} />
-                ))}
-              </CheckGroup>
-            ) : (
-              <>
-                <p className="break-words text-body font-medium text-[var(--text-primary)]">{heading}</p>
-                <ul className="space-y-2">
-                  {rows.map(({ r, when, status }) => (
-                    <li key={r.id} className="text-meta text-[var(--text-secondary)]">
-                      <MetaText parts={[when, status]} />
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <Note>
-              {canRemove
-                ? `These look the same. If it was one payment, take the extra ${several ? 'ones' : 'one'} off here. If it was ${countWord(g.rows.length)}, ${ifMore}.`
-                : `These look the same. If it was one payment, an organiser can take the extra ${several ? 'ones' : 'one'} off. If it was ${countWord(g.rows.length)}, ${ifMore}.`}
-            </Note>
-            {counted && <Note>{counted}</Note>}
-            {maybeTwo(g) && <Note tone="warn">{maybeTwoLine(shortNameOf(g.from))}</Note>}
+          <div key={g.key} className="space-y-1.5" data-testid="duplicate-payment-group">
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              {nameOf(g.from)} → {nameOf(g.to)} · {formatMoney(g.amount, g.currency)}
+            </p>
+            <ul className="space-y-1">
+              {g.rows.map((r) => (
+                <li key={r.id} className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  {canRemove && removableRows.length > 0 && (
+                    <input
+                      type="radio"
+                      name={`dup-${g.key}`}
+                      disabled={!removable(g, r)}
+                      checked={selectedId === r.id}
+                      onChange={() => setChosen((c) => ({ ...c, [g.key]: r.id }))}
+                      aria-label={`Select the row recorded ${formatDate(r.created_at)}`}
+                    />
+                  )}
+                  <span>
+                    Recorded {formatDate(r.created_at)} · {STATUS_LABELS[r.status] ?? r.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
             {canRemove && removableRows.length > 0 && (
               <Button variant="secondary" size="sm" onClick={() => setConfirming({ group: g, rowId: selectedId })}>
-                Take one off
+                Remove duplicate
               </Button>
             )}
           </div>
         )
       })}
 
-      <Modal isOpen={!!confirming && !!confirmRow} onClose={() => !deleteSettlement.isPending && setConfirming(null)} title="Take this one off?" size="sm">
+      <Modal isOpen={!!confirming && !!confirmRow} onClose={() => !deleteSettlement.isPending && setConfirming(null)} title="Remove this payment?" size="sm">
         {confirming && confirmRow && (
           <div className="space-y-4">
-            <p className="text-body text-[var(--text-secondary)]">
-              {shortNameOf(confirming.group.from)} to {shortNameOf(confirming.group.to)}, {formatMoney(confirming.group.amount, confirming.group.currency)}, written down{' '}
-              {formatDate(confirmRow.created_at)}. {others} This can&apos;t be undone.
+            <p className="text-sm text-[var(--text-secondary)]">
+              This permanently deletes ONE payment record: {nameOf(confirming.group.from)} → {nameOf(confirming.group.to)},{' '}
+              {formatMoney(confirming.group.amount, confirming.group.currency)}, {STATUS_LABELS[confirmRow.status] ?? confirmRow.status},
+              recorded {formatDate(confirmRow.created_at)}. The other record is kept. This cannot be undone.
             </p>
-            <p className="text-body text-[var(--text-secondary)]">If {shortNameOf(confirming.group.from)} really paid {times}, keep {keepThem}.</p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" className="flex-1" onClick={() => setConfirming(null)} disabled={deleteSettlement.isPending}>
-                Keep {keepThem}
+            <p className="text-sm text-[var(--text-secondary)]">
+              Two genuine payments of the same amount made within a day look identical here. Check with {nameOf(confirming.group.from)} before
+              removing one. You can choose which of the two to remove; the earlier one is preselected.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="secondary" fullWidth onClick={() => setConfirming(null)} disabled={deleteSettlement.isPending}>
+                Keep both
               </Button>
-              <Button variant="danger" className="flex-1" onClick={handleRemove} isLoading={deleteSettlement.isPending} disabled={deleteSettlement.isPending}>
-                Take it off
+              <Button variant="danger" fullWidth onClick={handleRemove} isLoading={deleteSettlement.isPending} disabled={deleteSettlement.isPending}>
+                Remove this one
               </Button>
             </div>
           </div>

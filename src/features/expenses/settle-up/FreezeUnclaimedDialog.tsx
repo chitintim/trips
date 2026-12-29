@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, CheckGroup, CheckRow, Modal, Select, useToast } from '../../../components/ui'
+import { Button, Modal, Select, useToast } from '../../../components/ui'
 import { useLeftoversPreview, useShareLeftovers } from '../../../lib/queries/useExpenses'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import type { ReceiptClaimStatus } from '../lib/balances'
@@ -27,14 +27,12 @@ import {
   type ServerReceiptReport,
 } from './unclaimedReceipts'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
-import { loadView } from '../../../lib/queries/loadView'
 
 export interface ReceiptCandidate {
   userId: string
   name: string
 }
 
-// one-primary: the server report and the choices are two different views of this sheet, never on screen together
 interface Props {
   isOpen: boolean
   onClose: () => void
@@ -57,15 +55,12 @@ interface Props {
 
 /** Previews what "Share between everyone" would do for one receipt (nothing is written). Not shown while the dialog is closed. */
 function EveryonePreview({ receipt, nameOf }: { receipt: ReceiptClaimStatus; nameOf: (id: string) => string }) {
-  const preview = useLeftoversPreview({ expenseId: receipt.expenseId, mode: 'everyone', currency: receipt.currency })
-  const view = loadView(preview)
-  if (view === 'loading') return <p className="pl-8 text-meta text-[var(--text-muted)]">Working out the split…</p>
-  // A preview read before stays shown when the refresh of it fails.
-  const data = view === 'ready' ? preview.data : null
-  if (!data || data.shares.length === 0) return null
+  const { data, isLoading, isError } = useLeftoversPreview({ expenseId: receipt.expenseId, mode: 'everyone', currency: receipt.currency })
+  if (isLoading) return <p className="pl-6 text-xs text-[var(--text-muted)]">Working out the split…</p>
+  if (isError || !data || data.shares.length === 0) return null
   const parts = data.shares.filter((s) => s.amountMinor > 0).map((s) => `${nameOf(s.userId)} ${formatMoneyMinor(s.amountMinor, receipt.currency)}`)
   if (parts.length === 0) return null
-  return <p className="pl-8 text-meta text-[var(--text-muted)]">Would add: {parts.join(' · ')}</p>
+  return <p className="pl-6 text-xs text-[var(--text-muted)]">Would add: {parts.join(' · ')}</p>
 }
 
 /**
@@ -127,18 +122,18 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
     return (
       <Modal isOpen={isOpen} onClose={onClose} title={over ? SERVER_REPORT_OVERCLAIMED_TITLE : SERVER_REPORT_UNCLAIMED_TITLE} size="lg">
         <div className="space-y-3">
-          <p className="text-body text-[var(--text-secondary)]">{over ? SERVER_REPORT_OVERCLAIMED_INTRO : SERVER_REPORT_UNCLAIMED_INTRO}</p>
+          <p className="text-sm text-[var(--text-secondary)]">{over ? SERVER_REPORT_OVERCLAIMED_INTRO : SERVER_REPORT_UNCLAIMED_INTRO}</p>
           {serverReport.items.length > 0 && (
-            <ul className="max-h-[50vh] space-y-2 overflow-y-auto">
+            <ul className="space-y-1.5 max-h-[50vh] overflow-y-auto">
               {serverReport.items.map((it) => (
-                <li key={it.id} className="rounded-control border border-[var(--border-subtle)] p-3 text-body text-[var(--text-primary)]">
+                <li key={it.id} className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 text-sm text-[var(--text-primary)]">
                   {it.description}
-                  {it.amountMinor != null && it.amountMinor > 0 ? `: ${formatMoneyMinor(it.amountMinor, currencyOf?.(it.id) ?? 'GBP')} ${over ? 'too much picked' : 'not picked yet'}` : ''}
+                  {it.amountMinor != null && it.amountMinor > 0 ? ` — ${formatMoneyMinor(it.amountMinor, currencyOf?.(it.id) ?? 'GBP')} ${over ? 'too much claimed' : 'not claimed'}` : ''}
                 </li>
               ))}
             </ul>
           )}
-          <div className="flex flex-wrap justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2 pt-1">
             <Button variant="secondary" onClick={onClose}>
               Close
             </Button>
@@ -162,7 +157,6 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
     )
   }
 
-  const firstOpen = receipts.find((r) => !choiceIsComplete(choices[r.expenseId]))
   const everyoneChoice: LeftoverChoice = { mode: 'everyone' }
   const payerChoice: LeftoverChoice = { mode: 'payer' }
   const busy = running
@@ -170,16 +164,16 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
   return (
     <Modal isOpen={isOpen} onClose={busy ? () => undefined : onClose} title={FREEZE_DIALOG_TITLE} size="lg">
       <div className="space-y-3">
-        <p className="text-body text-[var(--text-secondary)]">{FREEZE_DIALOG_INTRO}</p>
+        <p className="text-sm text-[var(--text-secondary)]">{FREEZE_DIALOG_INTRO}</p>
         {serverRefused && (
-          <p className="text-meta text-[var(--text-muted)]" role="status">
+          <p className="text-xs text-[var(--text-muted)]" role="status">
             {SERVER_REFUSED_NOTE}
           </p>
         )}
 
         {receipts.length > 1 && (
-          <fieldset className="space-y-2 rounded-control bg-[var(--surface-sunken)] p-3">
-            <legend className="px-1 text-meta font-semibold text-[var(--text-secondary)]">{APPLY_TO_ALL}</legend>
+          <fieldset className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 space-y-2">
+            <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">{APPLY_TO_ALL}</legend>
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => setChoices(applyChoiceToAll(receipts, everyoneChoice))}>
                 {CHOICE_EVERYONE}
@@ -191,6 +185,7 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
             <div className="flex items-end gap-2">
               <Select
                 label={CHOICE_PERSON}
+                size="sm"
                 value={allPerson}
                 onChange={(e) => setAllPerson(e.target.value)}
                 placeholder="Choose a person"
@@ -215,20 +210,32 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
             const name = `choice-${r.expenseId}`
             const payerName = nameOf(r.paidBy)
             return (
-              <li key={r.expenseId} className="rounded-control border border-[var(--border-subtle)] p-3 space-y-2">
-                <p className="text-body font-medium text-[var(--text-primary)]">{notClaimedLine(r)}</p>
-                <p className="text-meta text-[var(--text-muted)]">Paid by {payerName}</p>
-                <CheckGroup id={name} legend={<span className="sr-only">What happens to the rest of {r.description}</span>}>
-                  <CheckRow type="radio" name={name} disabled={busy} checked={choice?.mode === 'everyone'} onChange={() => setChoice(r.expenseId, everyoneChoice)} title={CHOICE_EVERYONE_RECOMMENDED} />
+              <li key={r.expenseId} className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 space-y-2">
+                <p className="text-sm font-medium text-[var(--text-primary)]">{notClaimedLine(r)}</p>
+                <p className="text-xs text-[var(--text-muted)]">Paid by {payerName}</p>
+                <fieldset className="space-y-1.5" disabled={busy}>
+                  <legend className="sr-only">What happens to the rest of {r.description}</legend>
+                  <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
+                    <input type="radio" name={name} className="mt-1" checked={choice?.mode === 'everyone'} onChange={() => setChoice(r.expenseId, everyoneChoice)} />
+                    <span>{CHOICE_EVERYONE_RECOMMENDED}</span>
+                  </label>
                   {/* Shown straight away, so the default path can be read before anything is picked. */}
                   <EveryonePreview receipt={r} nameOf={nameOf} />
-                  <CheckRow type="radio" name={name} disabled={busy} checked={choice?.mode === 'person'} onChange={() => setChoice(r.expenseId, { mode: 'person', userId: choice?.mode === 'person' ? choice.userId : undefined })} title={CHOICE_PERSON} />
+                  <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
+                    <input
+                      type="radio"
+                      name={name}
+                      className="mt-1"
+                      checked={choice?.mode === 'person'}
+                      onChange={() => setChoice(r.expenseId, { mode: 'person', userId: choice?.mode === 'person' ? choice.userId : undefined })}
+                    />
+                    <span>{CHOICE_PERSON}</span>
+                  </label>
                   {choice?.mode === 'person' && (
-                    <div className="pl-8">
+                    <div className="pl-6">
                       <Select
-                        id={`${name}-person`}
-                        disabled={busy}
                         aria-label={`Who gets the rest of ${r.description}`}
+                        size="sm"
                         value={choice.userId ?? ''}
                         onChange={(e) => setChoice(r.expenseId, { mode: 'person', userId: e.target.value || undefined })}
                         placeholder="Choose a person"
@@ -236,10 +243,13 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
                       />
                     </div>
                   )}
-                  <CheckRow type="radio" name={name} disabled={busy} checked={choice?.mode === 'payer'} onChange={() => setChoice(r.expenseId, payerChoice)} title={coverChoiceLabel(viewerId, r.paidBy, payerName)} />
-                </CheckGroup>
+                  <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
+                    <input type="radio" name={name} className="mt-1" checked={choice?.mode === 'payer'} onChange={() => setChoice(r.expenseId, payerChoice)} />
+                    <span>{coverChoiceLabel(viewerId, r.paidBy, payerName)}</span>
+                  </label>
+                </fieldset>
                 {failures[r.expenseId] && (
-                  <p className="text-meta text-[var(--text-danger)]" role="alert">
+                  <p className="text-xs text-danger-700 dark:text-danger-300" role="alert">
                     Couldn&apos;t share this one: {failures[r.expenseId]}
                   </p>
                 )}
@@ -248,18 +258,11 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
           })}
         </ul>
 
-        <div className="flex flex-wrap justify-end gap-2 pt-1">
+        <div className="flex justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Not now
+            Cancel
           </Button>
-          <Button
-            variant="primary"
-            onClick={apply}
-            isLoading={busy}
-            disabled={busy}
-            // A tap goes to the first receipt without a choice.
-            missing={firstOpen ? { text: 'Choose what happens to the rest of each receipt.', field: choices[firstOpen.expenseId]?.mode === 'person' ? `choice-${firstOpen.expenseId}-person` : `choice-${firstOpen.expenseId}` } : null}
-          >
+          <Button variant="primary" onClick={apply} isLoading={busy} disabled={busy || plan.missing.length > 0 || !receipts.every((r) => choiceIsComplete(choices[r.expenseId]))}>
             {APPLY_AND_FREEZE}
           </Button>
         </div>

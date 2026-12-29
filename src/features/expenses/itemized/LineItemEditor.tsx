@@ -1,16 +1,11 @@
-import { Input, Button, Badge, Icon, IconButton } from '../../../components/ui'
-import { useStayPut } from '../../../components/ui/useStayPut'
+import { Input, Button, Badge } from '../../../components/ui'
+import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { currencyWords } from '../editor/readCurrency'
-import { WhichAmount } from '../editor/WhichAmount'
-import { canonicalText } from '../editor/heldMoney'
-import { addLineItem, removeLineItem, restoreLineItem, setLineAmount, answerBox, validateDraftLines, draftItemSubtotalsMinor, type ItemizedDraft } from './itemizedState'
+import { addLineItem, removeLineItem, validateDraftLines, type ItemizedDraft } from './itemizedState'
 
 export interface LineItemEditorProps {
   draft: ItemizedDraft
   onChange: (next: ItemizedDraft) => void
-  /** The items as they were read: a price that still matches says "as printed". */
-  printed: ItemizedDraft
 }
 
 /**
@@ -20,13 +15,7 @@ export interface LineItemEditorProps {
  * vs unit-price vs line-total disagreements are visible, not silently
  * papered over.
  */
-export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps) {
-  const asPrinted = (line: ItemizedDraft['lineItems'][number], field: 'unitPrice' | 'lineTotal') => {
-    const on = field === 'unitPrice' ? 'unit_price' : 'line_total'
-    const read = printed.lineItems.find((l) => l.lineNumber === line.lineNumber)
-    return (line.printedField === on || line.printedField === 'both') && read?.[field] === line[field] ? 'as printed' : undefined
-  }
-
+export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
   const updateLine = (lineNumber: number, patch: Partial<ItemizedDraft['lineItems'][number]>) => {
     onChange({
       ...draft,
@@ -38,25 +27,34 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
   const problemFor = (lineNumber: number, field: 'name' | 'quantity' | 'unitPrice' | 'lineTotal') =>
     problems.find((p) => p.lineNumber === lineNumber && p.field === field)?.message
 
-  const itemsTotalMinor = draftItemSubtotalsMinor(draft).reduce((sum, v) => sum + v, 0)
-  const removed = draft.removed?.[draft.removed.length - 1]
-  // A reading picked takes its two buttons away: the focus stays on that line.
-  const stayPut = useStayPut()
+  const itemsTotalMinor = draft.lineItems.reduce((sum, l) => {
+    const parsed = parseMoneyInput(l.lineTotal, draft.currency)
+    return sum + (parsed.ok ? parsed.minor : 0)
+  }, 0)
 
   return (
-    <div ref={stayPut} className="space-y-3">
+    <div className="space-y-3">
       {draft.lineItems.map((line) => (
-        <div key={line.lineNumber} data-stay="" className="border-b border-[var(--border-subtle)] pb-3 space-y-2">
+        <div key={line.lineNumber} className="border border-[var(--border-subtle)] rounded-[var(--radius-md)] p-3 space-y-2">
           <div className="flex items-start gap-2">
             <Input
               value={line.nameOriginal}
               onChange={(e) => updateLine(line.lineNumber, { nameOriginal: e.target.value })}
               placeholder="Item name"
               error={problemFor(line.lineNumber, 'name')}
-              aria-label="Item name"
+              size="sm"
               className="flex-1"
             />
-            <IconButton icon="delete" label="Remove line item" onClick={() => onChange(removeLineItem(draft, line.lineNumber))} />
+            <button
+              type="button"
+              onClick={() => onChange(removeLineItem(draft, line.lineNumber))}
+              className="p-2 text-[var(--text-muted)] hover:text-danger-600 shrink-0"
+              aria-label="Remove line item"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
 
           {line.nameEnglish !== undefined && line.nameOriginal !== line.nameEnglish && (
@@ -64,13 +62,14 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
               value={line.nameEnglish}
               onChange={(e) => updateLine(line.lineNumber, { nameEnglish: e.target.value })}
               placeholder="English translation (optional)"
-              aria-label="English translation"
+              size="sm"
             />
           )}
 
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))] gap-2 items-start">
+          <div className="grid grid-cols-3 gap-2 items-end">
             <Input
               label="Qty"
+              size="sm"
               inputMode="decimal"
               value={line.quantity}
               onChange={(e) => updateLine(line.lineNumber, { quantity: e.target.value })}
@@ -78,65 +77,35 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
             />
             <Input
               label="Unit price"
+              size="sm"
               inputMode="decimal"
               value={line.unitPrice}
-              onChange={(e) => onChange(setLineAmount(draft, line.lineNumber, 'unitPrice', e.target.value))}
+              onChange={(e) => updateLine(line.lineNumber, { unitPrice: e.target.value })}
               error={problemFor(line.lineNumber, 'unitPrice')}
-              helperText={asPrinted(line, 'unitPrice')}
+              success={line.printedField === 'unit_price' || line.printedField === 'both'}
             />
             <Input
               label="Line total"
+              size="sm"
               inputMode="decimal"
               value={line.lineTotal}
-              onChange={(e) => onChange(setLineAmount(draft, line.lineNumber, 'lineTotal', e.target.value))}
+              onChange={(e) => updateLine(line.lineNumber, { lineTotal: e.target.value })}
               error={problemFor(line.lineNumber, 'lineTotal')}
-              helperText={asPrinted(line, 'lineTotal')}
+              success={line.printedField === 'line_total' || line.printedField === 'both'}
             />
           </div>
 
-          {(['unitPrice', 'lineTotal'] as const).map((field) => {
-            const held = field === 'unitPrice' ? line.unit : line.total
-            return (
-              <WhichAmount
-                key={field}
-                same
-                place="items"
-                heading={`Which ${field === 'unitPrice' ? 'unit price' : 'line total'} did you mean for ${line.nameEnglish || line.nameOriginal || `Item ${line.lineNumber}`}?`}
-                text={line[field]}
-                held={held}
-                currency={draft.currency}
-                onPick={(c) =>
-                  onChange(c.write !== undefined ? setLineAmount(draft, line.lineNumber, field, canonicalText(c.write, draft.currency)) : answerBox(draft, line.lineNumber, field, c.read!, held?.text === line[field] ? held.currency : draft.currency))
-                }
-              />
-            )
-          })}
-
-          {line.printedField === 'ambiguous' && !line.byHand && (
-            <Badge variant="warning" wrap>Unclear which field was printed. Please check.</Badge>
+          {line.printedField === 'ambiguous' && (
+            <Badge variant="warning" size="sm">⚠️ Unclear which field was printed — please check</Badge>
           )}
         </div>
       ))}
 
-      {removed && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="status" className="text-meta text-[var(--text-secondary)]">
-            Removed {removed.line.nameEnglish || removed.line.nameOriginal || 'an item'}.
-            {removed.currency !== draft.currency && ` To put it back, change the expense to ${currencyWords(removed.currency)}.`}
-          </p>
-          {removed.currency === draft.currency && (
-            <Button variant="quiet" size="sm" onClick={() => onChange(restoreLineItem(draft))}>
-              Undo
-            </Button>
-          )}
-        </div>
-      )}
-
-      <Button variant="secondary" size="sm" onClick={() => onChange(addLineItem(draft))} leftIcon={<Icon name="add" size={20} />}>
+      <Button variant="secondary" size="sm" onClick={() => onChange(addLineItem(draft))} leftIcon={<span>+</span>}>
         Add item
       </Button>
 
-      <p className="text-meta text-[var(--text-muted)] text-right">
+      <p className="text-sm text-[var(--text-muted)] text-right">
         Items subtotal: <span className="font-medium text-[var(--text-primary)]">{formatMoneyMinor(itemsTotalMinor, draft.currency)}</span>
       </p>
     </div>

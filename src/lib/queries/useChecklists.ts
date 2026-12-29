@@ -44,17 +44,14 @@ export function useCreateChecklistItem(tripId: string) {
   })
 }
 
-/** The edit form's write for a bring item, also made by the trip assistant. */
-export async function updateChecklistItem({ id, update }: { id: string; update: { title: string; assigned_to: string | null } }): Promise<void> {
-  const { data, error } = await supabase.from('trip_checklists').update(update).eq('id', id).select('id')
-  throwIfError(error)
-  assertRowsAffected(data, "You don't have permission to edit this to-do, or it no longer exists.")
-}
-
 export function useUpdateChecklistItem(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: updateChecklistItem,
+    mutationFn: async ({ id, update }: { id: string; update: { title: string; assigned_to: string | null } }) => {
+      const { data, error } = await supabase.from('trip_checklists').update(update).eq('id', id).select('id')
+      throwIfError(error)
+      assertRowsAffected(data, "You don't have permission to edit this to-do, or it no longer exists.")
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.checklists(tripId) }),
   })
 }

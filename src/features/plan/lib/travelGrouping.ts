@@ -27,13 +27,13 @@
 import type { TimelineEvent } from '../../../types'
 import {
   isMainTravelLeg,
+  isTravelDetailsEvent,
   travelEventAirportCode,
   travelEventDirection,
   travelEventFlightRef,
   type TravelDirection,
 } from '../../people/lib/travelDetails'
 import type { PlanItem } from './planItems'
-import { isOutTravel, outUserIds } from './planList'
 
 /** The slice of a PlanItem the grouping logic needs — generic so tests don't have to build full PlanItems and callers get their real items back in `member.item`. */
 export type TravelPlanItemLike = Pick<PlanItem, 'id' | 'idKind' | 'eventId' | 'startTime' | 'allDay' | 'category' | 'title'>
@@ -200,12 +200,12 @@ export function travelMemberFirstName(
   return travelMemberDisplayName(member, usersById).split(/[\s@]+/)[0]
 }
 
-/** "Tim and Raine" / "Tim, Raine and Leo" / "Tim, Raine, Leo and 3 more": first 3 names, then a count. */
+/** "Tim & Raine" / "Tim, Raine, Leo" / "Tim, Raine, Leo +3" — first 3 names, then a count. */
 export function formatTravelNameSummary(names: string[]): string {
-  if (names.length <= 1) return names.join('')
-  const extra = names.length - 3
-  if (extra > 0) return `${names.slice(0, 3).join(', ')} and ${extra} more`
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  if (names.length <= 2) return names.join(' & ')
+  const shown = names.slice(0, 3)
+  const extra = names.length - shown.length
+  return extra > 0 ? `${shown.join(', ')} +${extra}` : shown.join(', ')
 }
 
 /** One entry in a day's settled list: either a normal item or a consolidated travel row. */
@@ -249,7 +249,14 @@ export interface RosterEntry {
   confirmation_status?: string | null
 }
 
-export { outUserIds }
+/** The ids of people who are not coming any more: declined, cancelled, or taken off the trip (the same rule as `isViewerOut`). */
+export function outUserIds(participants: ReadonlyArray<RosterEntry>): Set<string> {
+  const out = new Set<string>()
+  for (const p of participants) {
+    if (p.active === false || p.confirmation_status === 'declined' || p.confirmation_status === 'cancelled') out.add(p.user_id)
+  }
+  return out
+}
 
 /**
  * Drops the travel rows of people who are out ("Dana arrives" for someone who declined). A travel row belongs to one traveller (participant_ids = [them]);
@@ -261,6 +268,8 @@ export function withoutOutTravel<T extends TravelPlanItemLike>(items: T[], event
   return items.filter((item) => {
     if (item.idKind !== 'event' || !item.eventId) return true
     const event = eventsById.get(item.eventId)
-    return !event || !isOutTravel(event, out)
+    if (!event || !isTravelDetailsEvent(event)) return true
+    const who = event.participant_ids ?? []
+    return !(who.length === 1 && out.has(who[0]))
   })
 }

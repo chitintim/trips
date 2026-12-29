@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, Card, Chip, Modal, useToast } from '../../../components/ui'
+import { Button, Card, Modal, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { toMinorUnits } from '../../../lib/money'
@@ -19,11 +19,9 @@ import { useReceiptPeople } from './useReceiptPeople'
 import { shareLineMinor, hasDirectUnitClaims, REPLACES_OWN_ENTRIES_WARNING } from './claimMath'
 import { describeClaimError } from './claimErrors'
 import { leftoverFollowUp } from './leftoverReshare'
-import { LEAVE_IT_FOR_NOW, SORT_OUT_THE_REST, canEditItems, editExpenseUrl, staysWithLine, unassignedPrompt } from './claimDone'
+import { LEAVE_IT_FOR_NOW, SORT_OUT_THE_REST, canEditItems, editExpenseUrl, unassignedPrompt } from './claimDone'
 import { SendToTableSheet } from './SendToTableSheet'
 import { ReceiptTableStatus } from './ReceiptTableStatus'
-import { ClaimFoot } from './ClaimFoot'
-import { useStayPut } from '../../../components/ui/useStayPut'
 import { countToTell, receiptTableSupport, summarizeReplies } from './receiptTable'
 import type { ClaimRow, LineRow } from './claimMath'
 
@@ -49,8 +47,6 @@ export interface WhoHadWhatProps {
   onDone?: () => void
   /** Open the leftovers sheet (hidden when not available). */
   onOpenLeftovers?: () => void
-  /** The claim-link row, drawn inside the summary card. */
-  share?: ReactNode
 }
 
 /**
@@ -65,8 +61,7 @@ export interface WhoHadWhatProps {
  * it also retries by itself when the phone comes back online. "Done" saves
  * anything still pending before it leaves.
  */
-// one-primary: "Done" is the page's; the other two are alternatives inside the "leave it for now?" sheet
-export function WhoHadWhat({ expense, lineItems, claims, participants, disabled: frozen = false, onDone, onOpenLeftovers, share }: WhoHadWhatProps) {
+export function WhoHadWhat({ expense, lineItems, claims, participants, disabled: frozen = false, onDone, onOpenLeftovers }: WhoHadWhatProps) {
   const { showToast } = useToast()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -104,7 +99,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
 
   // What the server has: per line, who is on it (the leftover share inside a row is derived and ignored here: only each row's own part counts).
   const serverLines = useMemo(() => {
-    const result = new Map<string, { assign: Assign; custom: string | null; /** Not all of the line is picked yet. */ short: boolean; amounts: Map<string, number>; leftovers: Map<string, number>; hasLeftover: boolean }>()
+    const result = new Map<string, { assign: Assign; custom: string | null; amounts: Map<string, number>; leftovers: Map<string, number>; hasLeftover: boolean }>()
     for (const li of lineItems) {
       const rows = claims.filter((c) => c.line_item_id === li.id)
       const own = rows.filter(hasOwnClaim)
@@ -125,7 +120,6 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
       result.set(li.id, {
         assign: li.shared_by_all ? 'all' : ids,
         custom,
-        short: partial && sum < li.quantity,
         amounts,
         leftovers,
         hasLeftover: rows.some((c) => claimLeftoverAmount(c) > 0 || claimLeftoverQuantity(c) > 0),
@@ -140,14 +134,10 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
   const [undoStack, setUndoStack] = useState<Array<{ lineId: string; prev: Assign | undefined }>>([])
   const [assignee, setAssignee] = useState<string | null>(null)
   // The line whose "Start again" is waiting for a yes (it would replace what people entered themselves).
-  // "Start again", "Keep" and "Replace" take each other's place: the focus stays on their line.
-  const stayPut = useStayPut()
   const [confirmReset, setConfirmReset] = useState<string | null>(null)
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [leavePrompt, setLeavePrompt] = useState(false)
-  const [showOriginal, setShowOriginal] = useState(false)
-  const doneRef = useRef<HTMLButtonElement>(null)
 
   const localRef = useRef(local)
   const savedRef = useRef(saved)
@@ -281,8 +271,6 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
     const last = undoStack[undoStack.length - 1]
     if (!last) return
     setUndoStack((u) => u.slice(0, -1))
-    // the last Undo takes its own button away: keep the keyboard on the bar
-    if (undoStack.length === 1) doneRef.current?.focus()
     setLocal((prev) => {
       const next = { ...prev }
       if (last.prev === undefined) {
@@ -383,185 +371,190 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
   const assigneeLabel = assignee ? labelOf(assignee) : null
 
   return (
-    <div className="space-y-4 pb-48 has-[[data-pinned-foot=unpinned]]:pb-0">
-      {/* One summary: what is left, what each person has so far, where the replies are, and the link. */}
-      <Card className="space-y-4">
-        <div className="space-y-1">
-          <p className="break-words text-body font-semibold text-[var(--text-primary)]" aria-live="polite">
+    <div className="space-y-3 pb-28">
+      {/* Sticky summary: what is left, save state, undo. */}
+      <div className="sticky top-0 z-20 -mx-4 px-4 py-2 bg-[var(--surface-page)] border-b border-[var(--border-subtle)] space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-semibold text-[var(--text-primary)]" aria-live="polite">
             {unassignedCount === 0
               ? closed && leftoversText
-                ? `Everything is picked. Shared as leftovers: ${leftoversText}`
-                : 'Everything is picked'
-              : `Not picked yet: ${unassignedCount} ${unassignedCount === 1 ? 'item' : 'items'}, ${formatMoneyMinor(unassignedMinor, currency)}`}
+                ? `Everything is assigned ✓ Shared as leftovers: ${leftoversText}`
+                : 'Everything is assigned ✓'
+              : `Unassigned (${unassignedCount} ${unassignedCount === 1 ? 'item' : 'items'} · ${formatMoneyMinor(unassignedMinor, currency)})`}
           </p>
-          {unassignedCount > 0 && !closed && (
-            <p className="text-meta text-[var(--text-secondary)]">{staysWithLine(labelOfUser(expense.paid_by, people, participants), !!user && user.id === expense.paid_by)}</p>
-          )}
-          {frozen && <p className="text-meta text-[var(--text-secondary)]">Balances are frozen, so this can't be changed. An organiser can unfreeze them.</p>}
-          {closed && !frozen && <p className="text-meta text-[var(--text-secondary)]">This receipt is finished. Reopen it to change anything.</p>}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={undoStack.length === 0 || disabled}
+              className="min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400 disabled:opacity-30"
+            >
+              Undo
+            </button>
+          </div>
         </div>
+        <SaveStatus status={status} pending={dirtyLineIds.length} errorMsg={errorMsg} onRetry={() => void flush()} />
+      </div>
 
-        <ul className="grid grid-cols-1 gap-x-4 gap-y-1 min-[360px]:grid-cols-2" aria-label="So far">
-          {people.map((p) => (
-            <li key={p.id} className="flex items-baseline justify-between gap-2">
-              <span className="min-w-0 break-words text-meta text-[var(--text-secondary)]" title={p.fullName}>
-                {p.label}
-              </span>
-              <span className="text-meta tabular-nums text-[var(--text-primary)]">{formatMoneyMinor(totals.get(p.id) ?? 0, currency)}</span>
-            </li>
-          ))}
-        </ul>
-
-        {!disabled && unassignedCount > 0 && onOpenLeftovers && (
-          <Button variant="secondary" fullWidth onClick={onOpenLeftovers}>
-            {SORT_OUT_THE_REST}
-          </Button>
-        )}
-
-        {support.columns && support.hasStatus && (
-          <ReceiptTableStatus
-            expense={expense}
-            tripId={expense.trip_id}
-            columns={support.columns}
-            replies={replies}
-            participants={participants}
-            leftoversText={leftoversText}
-            frozen={frozen}
-          />
-        )}
-
-        {share}
-      </Card>
+      {support.columns && support.hasStatus && (
+        <ReceiptTableStatus
+          expense={expense}
+          tripId={expense.trip_id}
+          columns={support.columns}
+          replies={replies}
+          participants={participants}
+          leftoversText={leftoversText}
+          frozen={frozen}
+        />
+      )}
 
       {showEditItems && (
         <div>
-          <Button variant="secondary" onClick={() => void editItems()}>
+          <Button variant="secondary" size="sm" className="min-h-11" onClick={() => void editItems()}>
             Edit items
           </Button>
-          <p className="mt-1 text-meta text-[var(--text-muted)]">Change names, prices or tax. Items you didn't change stay as people picked them.</p>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">Change names, prices or tax. Claims on items you don't change are kept.</p>
         </div>
       )}
 
-      <p className="text-body text-[var(--text-secondary)]">
+      {frozen && <p className="text-sm text-[var(--text-secondary)]">🔒 Balances are frozen, so this can't be changed. An organiser can unfreeze them.</p>}
+      {closed && !frozen && <p className="text-sm text-[var(--text-secondary)]">This receipt's claims are closed, so nothing here can be changed. Tap Reopen above to change it.</p>}
+
+      <p className="text-sm text-[var(--text-secondary)]">
         Tap a name under each item. Tap several for a shared item, or Everyone for the table. Pass the phone round — friends can tap their own name.
       </p>
 
-      <Card className="space-y-2">
-        <p className="text-body font-semibold text-[var(--text-primary)]">Put somebody down…</p>
-        <div className="flex flex-wrap gap-3" role="group" aria-label="Put somebody down">
+      {/* Sticky "Assign to…" mode. */}
+      <Card noPadding className="p-3 space-y-2">
+        <p className="text-sm font-medium text-[var(--text-primary)]">Assign to…</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Assign to">
           {people.map((p) => (
-            <PersonChip key={p.id} pressed={assignee === p.id} onClick={() => setAssignee(assignee === p.id ? null : p.id)} label={`Put ${p.fullName} down`} title={p.fullName} disabled={disabled}>
+            <ChipButton key={p.id} pressed={assignee === p.id} onClick={() => setAssignee(assignee === p.id ? null : p.id)} label={`Assign to ${p.fullName}`} title={p.fullName} disabled={disabled}>
               {p.label}
-            </PersonChip>
+            </ChipButton>
           ))}
         </div>
-        <p className="text-meta text-[var(--text-muted)]">
-          {assigneeLabel ? `Putting ${assigneeLabel} down: tap each item they had. Tap again to take it off.` : 'Pick a person once, then tap all their items.'}
+        <p className="text-xs text-[var(--text-muted)]">
+          {assigneeLabel ? `Assigning to ${assigneeLabel}: tap each item ${assigneeLabel} had. Tap again to take it off.` : 'Pick a person once, then tap all their items.'}
         </p>
       </Card>
 
-      {lineItems.some((li) => !!li.name_english && !!li.name_original && li.name_original !== li.name_english) && (
-        <Button variant="quiet" size="sm" aria-pressed={showOriginal} onClick={() => setShowOriginal((v) => !v)}>
-          {showOriginal ? 'Hide the original' : 'Show the original'}
-        </Button>
-      )}
-
-      <Card noPadding>
-        <ul ref={stayPut} className="divide-y divide-[var(--border-subtle)]">
-          {lineItems.map((li) => {
-            const sv = serverLines.get(li.id)
-            const cur = effective(li.id)
-            const name = li.name_english || li.name_original
-            const sharedCount = cur === 'all' ? people.length : cur.length
-            const custom = local[li.id] === undefined ? sv?.custom : null
-            return (
-              <li key={li.id} data-stay="" className="space-y-2 p-4">
-                <button
-                  type="button"
-                  disabled={disabled || !assignee || !!custom}
-                  onClick={() => assignee && togglePerson(li.id, assignee)}
-                  className={`flex w-full items-start justify-between gap-3 rounded-control text-left ${assignee && !custom ? 'min-h-11' : ''} disabled:cursor-default`}
-                  aria-label={assignee ? `${name}: ${assigneeLabel} ${cur !== 'all' && cur.includes(assignee) ? 'had it, tap to remove' : 'tap to assign'}` : name}
-                >
-                  <span className="min-w-0">
-                    <span className="block break-words text-body font-semibold text-[var(--text-primary)]">
-                      <span className="font-normal tabular-nums text-[var(--text-muted)]">{li.line_number}.</span> {name}
-                    </span>
-                    {showOriginal && li.name_english && li.name_original && li.name_original !== li.name_english && (
-                      <span className="block break-words text-meta text-[var(--text-secondary)]">{li.name_original}</span>
-                    )}
-                    {li.quantity !== 1 && <span className="block text-meta text-[var(--text-muted)]">× {li.quantity}</span>}
+      <div className="space-y-2">
+        {lineItems.map((li) => {
+          const sv = serverLines.get(li.id)
+          const cur = effective(li.id)
+          const name = li.name_english || li.name_original
+          const sharedCount = cur === 'all' ? people.length : cur.length
+          const custom = local[li.id] === undefined ? sv?.custom : null
+          return (
+            <Card key={li.id} noPadding className="p-3 space-y-2">
+              <button
+                type="button"
+                disabled={disabled || !assignee || !!custom}
+                onClick={() => assignee && togglePerson(li.id, assignee)}
+                className={`w-full text-left flex items-start justify-between gap-3 rounded-[var(--radius-sm)] ${assignee && !custom ? 'min-h-11' : ''} disabled:cursor-default`}
+                aria-label={assignee ? `${name}: ${assigneeLabel} ${cur !== 'all' && cur.includes(assignee) ? 'had it, tap to remove' : 'tap to assign'}` : name}
+              >
+                <span className="min-w-0">
+                  <span className="block font-medium text-[var(--text-primary)] truncate">
+                    <span className="text-[var(--text-muted)] font-normal tabular-nums">{li.line_number}.</span> {name}
                   </span>
-                  <span className="shrink-0 text-right">
-                    <span className="block text-body font-medium tabular-nums text-[var(--text-primary)]">{formatMoneyMinor(toMinorUnits(li.total_amount, currency), currency)}</span>
-                    {sharedCount > 1 && !custom && <span className="block text-meta text-[var(--text-muted)]">÷{sharedCount}</span>}
-                  </span>
-                </button>
+                  {li.name_english && li.name_original && li.name_original !== li.name_english && (
+                    <span className="block text-xs text-[var(--text-secondary)] truncate">{li.name_original}</span>
+                  )}
+                  {li.quantity !== 1 && <span className="block text-xs text-[var(--text-muted)]">× {li.quantity}</span>}
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block font-medium tabular-nums text-[var(--text-primary)]">{formatMoneyMinor(toMinorUnits(li.total_amount, currency), currency)}</span>
+                  {sharedCount > 1 && !custom && <span className="block text-xs text-accent-700 dark:text-accent-400 font-medium">÷{sharedCount}</span>}
+                </span>
+              </button>
 
-                {custom ? (
-                  <div className="space-y-2">
-                    <p className="text-meta text-[var(--text-secondary)]">{confirmReset === li.id ? `${REPLACES_OWN_ENTRIES_WARNING} Start again?` : `${sv?.short ? 'Picked so far' : 'Split unevenly'}: ${custom}`}</p>
-                    {confirmReset === li.id ? (
-                      <div className="flex flex-wrap gap-2">
-                        <Button variant="secondary" size="sm" onClick={() => setConfirmReset(null)}>
-                          Keep
-                        </Button>
-                        <Button
-                          variant="quiet"
-                          size="sm"
-                          disabled={disabled}
-                          onClick={() => {
-                            setConfirmReset(null)
-                            setLine(li.id, [])
-                          }}
-                        >
-                          Replace
-                        </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        variant="quiet"
-                        size="sm"
+              {custom ? (
+                <div className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--surface-sunken)] px-3 py-2">
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {confirmReset === li.id ? `${REPLACES_OWN_ENTRIES_WARNING} Start again?` : `Split unevenly: ${custom}`}
+                  </p>
+                  {confirmReset === li.id ? (
+                    <div className="flex shrink-0">
+                      <button type="button" onClick={() => setConfirmReset(null)} className="min-h-11 px-3 text-sm font-medium text-[var(--text-secondary)]">
+                        Keep
+                      </button>
+                      <button
+                        type="button"
                         disabled={disabled}
-                        onClick={() => (hasDirectUnitClaims(li, claims.filter((c) => c.line_item_id === li.id)) ? setConfirmReset(li.id) : setLine(li.id, []))}
+                        onClick={() => {
+                          setConfirmReset(null)
+                          setLine(li.id, [])
+                        }}
+                        className="min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400"
                       >
-                        Start again
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-3" role="group" aria-label={`Who had ${name}`}>
-                    {people.map((p) => (
-                      <PersonChip key={p.id} pressed={cur !== 'all' && cur.includes(p.id)} onClick={() => togglePerson(li.id, p.id)} label={`${p.fullName}, ${name}`} title={p.fullName} disabled={disabled}>
-                        {p.label}
-                      </PersonChip>
-                    ))}
-                    <PersonChip pressed={cur === 'all'} onClick={() => toggleEveryone(li.id)} label={`Everyone, ${name}`} disabled={disabled} wide>
-                      Everyone{cur === 'all' ? ` ÷${people.length}` : ''}
-                    </PersonChip>
-                  </div>
-                )}
-              </li>
-            )
-          })}
+                        Replace
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => (hasDirectUnitClaims(li, claims.filter((c) => c.line_item_id === li.id)) ? setConfirmReset(li.id) : setLine(li.id, []))}
+                      className="min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400 shrink-0"
+                    >
+                      Start again
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2" role="group" aria-label={`Who had ${name}`}>
+                  {people.map((p) => (
+                    <ChipButton
+                      key={p.id}
+                      pressed={cur !== 'all' && cur.includes(p.id)}
+                      onClick={() => togglePerson(li.id, p.id)}
+                      label={`${p.fullName}, ${name}`}
+                      title={p.fullName}
+                      disabled={disabled}
+                    >
+                      {p.label}
+                    </ChipButton>
+                  ))}
+                  <ChipButton pressed={cur === 'all'} onClick={() => toggleEveryone(li.id)} label={`Everyone, ${name}`} disabled={disabled} wide>
+                    Everyone{cur === 'all' ? ` ÷${people.length}` : ''}
+                  </ChipButton>
+                </div>
+              )}
+            </Card>
+          )
+        })}
+      </div>
+
+      <Card noPadding className="p-3 space-y-2">
+        <p className="text-sm font-medium text-[var(--text-primary)]">So far</p>
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-1">
+          {people.map((p) => (
+            <li key={p.id} className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="min-w-0 break-words text-[var(--text-secondary)]" title={p.fullName}>
+                {p.label}
+              </span>
+              <span className="tabular-nums text-[var(--text-primary)]">{formatMoneyMinor(totals.get(p.id) ?? 0, currency)}</span>
+            </li>
+          ))}
         </ul>
       </Card>
 
-      <ClaimFoot className="pt-2">
-        <div className="mx-auto max-w-lg space-y-2 pb-3">
-          <SaveStatus status={status} pending={dirtyLineIds.length} errorMsg={errorMsg} onRetry={() => void flush()} />
-          <div className="flex flex-wrap items-center gap-2">
-            {undoStack.length > 0 && !disabled && (
-              <Button variant="quiet" onClick={undo}>
-                Undo
-              </Button>
-            )}
-            <Button ref={doneRef} className="flex-1" onClick={handleDone} isLoading={status === 'saving'}>
-              {support.canSend && !disabled ? 'Done — send to the table' : 'Done'}
+      <div className="fixed bottom-0 left-0 right-0 z-20 bg-[var(--surface-raised)] border-t border-[var(--border-subtle)] p-4 pb-safe">
+        <div className="max-w-lg mx-auto flex items-center gap-3">
+          {unassignedCount > 0 && onOpenLeftovers ? (
+            <Button variant="secondary" onClick={onOpenLeftovers} className="min-h-11">
+              {SORT_OUT_THE_REST}
             </Button>
-          </div>
+          ) : (
+            <span className="flex-1" />
+          )}
+          <Button variant="primary" className="ml-auto min-h-11" onClick={handleDone} isLoading={status === 'saving'}>
+            {support.canSend && !disabled ? 'Done — send to the table' : 'Done'}
+          </Button>
         </div>
-      </ClaimFoot>
+      </div>
 
       {support.canSend && (
         <SendToTableSheet
@@ -580,10 +573,10 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
 
       <Modal isOpen={leavePrompt && !!prompt} onClose={() => setLeavePrompt(false)} title={prompt?.title ?? ''}>
         <div className="space-y-4">
-          <p className="text-body text-[var(--text-secondary)]">{prompt?.body}</p>
+          <p className="text-sm text-[var(--text-secondary)]">{prompt?.body}</p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
-              variant="quiet"
+              variant="ghost"
               onClick={() => {
                 setLeavePrompt(false)
                 finish()
@@ -616,26 +609,54 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
 function SaveStatus({ status, pending, errorMsg, onRetry }: { status: string; pending: number; errorMsg: string | null; onRetry: () => void }) {
   if (status === 'error') {
     return (
-      <div className="flex items-center justify-between gap-2 text-meta text-[var(--text-danger)]" role="alert">
+      <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]" role="alert">
         <span>Not saved{errorMsg ? ` (${errorMsg})` : ''}. Your taps are kept.</span>
-        <Button variant="quiet" size="sm" onClick={onRetry} className="shrink-0">
+        <button type="button" onClick={onRetry} className="min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400 shrink-0">
           Try again
-        </Button>
+        </button>
       </div>
     )
   }
-  const text = status === 'saving' ? 'Saving…' : pending > 0 ? 'Saving in a moment…' : status === 'saved' ? 'Saved' : '\u00a0'
+  const text = status === 'saving' ? 'Saving…' : pending > 0 ? 'Saving in a moment…' : status === 'saved' ? 'Saved ✓' : ' '
   return (
-    <p className="text-meta text-[var(--text-muted)]" aria-live="polite">
+    <p className="text-xs text-[var(--text-muted)]" aria-live="polite">
       {text}
     </p>
   )
 }
 
-function PersonChip({ pressed, onClick, label, disabled, wide, title, children }: { pressed: boolean; onClick: () => void; label: string; title?: string; disabled?: boolean; wide?: boolean; children: ReactNode }) {
+function ChipButton({
+  pressed,
+  onClick,
+  label,
+  disabled,
+  wide,
+  title,
+  children,
+}: {
+  pressed: boolean
+  onClick: () => void
+  label: string
+  title?: string
+  disabled?: boolean
+  wide?: boolean
+  children: React.ReactNode
+}) {
   return (
-    <Chip mark selected={pressed} onClick={onClick} disabled={disabled} aria-label={label} title={title} className={`min-h-11 max-w-full break-words text-left ${wide ? 'border-dashed' : ''}`}>
+    <button
+      type="button"
+      aria-pressed={pressed}
+      aria-label={label}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={`min-h-11 max-w-full px-4 py-1.5 text-left break-words rounded-[var(--radius-full)] border text-sm font-medium transition-colors disabled:opacity-40 ${wide ? 'border-dashed' : ''} ${
+        pressed
+          ? 'bg-accent-600 border-accent-600 text-white'
+          : 'bg-[var(--surface-raised)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)]'
+      }`}
+    >
       {children}
-    </Chip>
+    </button>
   )
 }

@@ -7,8 +7,7 @@
  * MUST keep reading legacy snapshots for a trip that already has one).
  */
 import { minimizeTransactions, type Person, type Transaction } from '../../../lib/debtMinimization'
-import { fromMinorUnits, toMinorExact } from '../../../lib/money'
-import { settleUnavailable } from '../../../lib/money/settleSupport'
+import { fromMinorUnits, toMinorUnits, toMinorExact } from '../../../lib/money'
 
 /** Matches computeBalances' BALANCE_EPSILON_MINOR=1 threshold, currency-aware (0.01 for GBP/USD/EUR, 1 for JPY, 0.001 for BHD/KWD/JOD/OMR) -- see the doc comment on minimizeTransactions' `epsilon` param for why a hardcoded 0.01 was wrong. */
 export function balanceEpsilonMajor(currency: string): number {
@@ -16,12 +15,8 @@ export function balanceEpsilonMajor(currency: string): number {
 }
 import { computeBalances, carryoversToPseudoSettlements, partitionCarryovers } from '../lib/balances'
 import { computePairwiseBreakdown } from '../money-space/moneyPosition'
-import { countWaiting, findDuplicatePayments, type DuplicatePaymentGroup } from '../../../lib/money/position'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementSnapshot, SettlementCarryover } from '../../../lib/queries/useSettlements'
-
-// Counting waiting payments and finding look-alike pairs live with the one position rule (lib/money/position.ts, review 115).
-export { countWaiting, countWaiting as withSentPaymentsCounted, findDuplicatePayments, withinDuplicateWindow, DUPLICATE_WINDOW_MS, type DuplicatePaymentGroup } from '../../../lib/money/position'
 
 export interface SettleUpPerson {
   userId: string
@@ -180,27 +175,29 @@ export function computePendingMismatches(
 }
 
 /**
- * The waiting payments that no longer match what they are checked against (see computePendingMismatches). Unfrozen: fewest
- * payments, today. Frozen: the list that was frozen, made the way the organiser chose (the snapshot says which); a payment
- * that is one of the frozen rows is never a mismatch.
+ * Treats payments the payer has already marked as paid (status 'marked_paid',
+ * awaiting the receiver's confirmation) as sent, for the purpose of working out
+ * what is STILL left to suggest. balances.ts deliberately counts only
+ * 'confirmed' rows (money not yet confirmed is not yet a balance), so without
+ * this a freeze or refreeze recomputes the same debts again and suggests them a
+ * second time. Only rows in the trip's base currency are promoted: balances
+ * have no per-row fx for settlements, so a payment in another currency cannot
+ * honestly reduce a base-currency debt. The returned rows are for the maths
+ * only, never written back.
  */
-export function mismatchesNow({ expenses, settlements, people, baseCurrency, carryovers = [], snapshot }: {
-  expenses: ExpenseWithDetails[]
-  settlements: Settlement[]
-  people: SettleUpPerson[]
-  baseCurrency: string
-  carryovers?: SettlementCarryover[]
-  snapshot: unknown
-}): Map<string, number> {
-  // Stored amounts are two-decimal: in a three-decimal currency the difference is rounding, not a change (and there is no paying there).
-  if (settleUnavailable(baseCurrency)) return new Map()
-  const stored = snapshot ? readLegacySnapshot(snapshot) : null
-  const live = computeSuggestedPayments(expenses, settlements, people, baseCurrency, stored?.fewest ?? true, carryovers)
-  const map = computePendingMismatches(settlements, live, baseCurrency)
-  for (const s of settlements) {
-    if (stored?.transactions.some((t) => t.from === s.from_user_id && t.to === s.to_user_id && Math.abs(t.amount - s.amount) <= balanceEpsilonMajor(s.currency ?? baseCurrency))) map.delete(s.id)
+export function withSentPaymentsCounted(settlements: Settlement[], baseCurrency: string): Settlement[] {
+  // A payment recorded twice is ONE payment: count one row per duplicate group
+  // (and none when a confirmed row in the group is already in the balances).
+  const notCounted = new Set<string>()
+  for (const g of findDuplicatePayments(settlements, baseCurrency)) {
+    const hasConfirmed = g.rows.some((r) => r.status === 'confirmed')
+    g.rows.forEach((r, i) => {
+      if (r.status === 'marked_paid' && (hasConfirmed || i > 0)) notCounted.add(r.id)
+    })
   }
-  return map
+  return settlements.map((s) =>
+    s.status === 'marked_paid' && !notCounted.has(s.id) && (s.currency ?? baseCurrency) === baseCurrency ? { ...s, status: 'confirmed' } : s
+  )
 }
 
 /**
@@ -221,7 +218,7 @@ export function computeRemainingSuggestions(
   carryovers: SettlementCarryover[] = []
 ): Transaction[] {
   return dedupeTransactions(
-    computeSuggestedPayments(expenses, countWaiting(settlements, baseCurrency), people, baseCurrency, simplify, carryovers)
+    computeSuggestedPayments(expenses, withSentPaymentsCounted(settlements, baseCurrency), people, baseCurrency, simplify, carryovers)
   )
 }
 
@@ -236,6 +233,62 @@ export function dedupeTransactions(transactions: Transaction[]): Transaction[] {
   })
 }
 
+export interface DuplicatePaymentGroup {
+  key: string
+  from: string
+  to: string
+  amount: number
+  currency: string
+  /** Oldest first (by created_at, then id). Always at least two rows. */
+  rows: Settlement[]
+}
+
+/** Two rows count as the same payment only if created within this window (mirrors remove_duplicate_settlement). */
+export const DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Detection for payments recorded twice: two or more NON-suggested settlement
+ * rows (marked_paid or confirmed) between the same pair with the same amount
+ * and currency, each created within 24 hours of the previous one. It is only a
+ * hint, since two genuine identical payments are possible, so nothing acts on
+ * it automatically. Suggested rows are ignored (they are proposals, and a
+ * refreeze replaces them). Rows further apart than 24h are separate payments.
+ */
+export function findDuplicatePayments(settlements: Settlement[], baseCurrency: string): DuplicatePaymentGroup[] {
+  const groups = new Map<string, DuplicatePaymentGroup>()
+  for (const s of settlements) {
+    if (s.status === 'suggested') continue
+    const currency = s.currency ?? baseCurrency
+    const key = `${s.from_user_id}:${s.to_user_id}:${toMinorUnits(s.amount, currency)}:${currency}`
+    const g = groups.get(key)
+    if (g) g.rows.push(s)
+    else groups.set(key, { key, from: s.from_user_id, to: s.to_user_id, amount: s.amount, currency, rows: [s] })
+  }
+  const out: DuplicatePaymentGroup[] = []
+  for (const g of groups.values()) {
+    if (g.rows.length < 2) continue
+    const sorted = [...g.rows].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))
+    let cluster: Settlement[] = []
+    const flush = () => {
+      if (cluster.length > 1) out.push({ ...g, key: `${g.key}:${cluster[0].id}`, rows: cluster })
+      cluster = []
+    }
+    for (const r of sorted) {
+      const prev = cluster[cluster.length - 1]
+      if (prev && !withinDuplicateWindow(prev, r)) flush()
+      cluster.push(r)
+    }
+    flush()
+  }
+  return out
+}
+
+/** True when two rows were created within 24h of each other (rows with no timestamp are assumed close). */
+export function withinDuplicateWindow(a: Pick<Settlement, 'created_at'>, b: Pick<Settlement, 'created_at'>): boolean {
+  if (!a.created_at || !b.created_at) return true
+  return Math.abs(new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) < DUPLICATE_WINDOW_MS
+}
+
 /**
  * Duplicate groups that still need a human: at least one row is not yet
  * confirmed (so it can be removed). Freeze is blocked while any exist, because
@@ -248,9 +301,8 @@ export function unresolvedDuplicateGroups(settlements: Settlement[], baseCurrenc
 }
 
 /** Builds a fresh SettlementSnapshot to write on freeze, from the current suggested payments. */
-export function buildSnapshot(transactions: Transaction[], people: SettleUpPerson[], balancesMinor: Map<string, number>, baseCurrency: string, fewest: boolean): SettlementSnapshot {
+export function buildSnapshot(transactions: Transaction[], people: SettleUpPerson[], balancesMinor: Map<string, number>, baseCurrency: string): SettlementSnapshot {
   return {
-    fewest,
     transactions: transactions.map((t) => ({
       from: t.from,
       to: t.to,

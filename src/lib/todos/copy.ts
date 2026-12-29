@@ -3,7 +3,6 @@
  * place (proposal 3.3 / 3.4). Components and emails import from here instead
  * of re-typing copy. Pure.
  */
-import type { PayPermit } from '../money/payGateTypes'
 import { formatDateShort, formatDay } from '../time/format'
 import { tripZone } from '../time/tripToday'
 import { isYmd } from '../time/ymd'
@@ -66,20 +65,33 @@ export function formatDayMonth(value: string, tz: string = tripZone(null)): stri
 
 /**
  * "answer by Fri" when the deadline is within the next 6 days, otherwise
- * "answer by Fri 21 Nov" (answers are still accepted later, so never "closes"). After the deadline: "answers were due Fri 21 Nov".
+ * "answer by Fri 21 Nov" (answers are still accepted later, so never "closes"). After the deadline: "deadline passed".
  * The day is the one on the trip's calendar.
  */
 export function closesLabel(deadline: string, now: Date, tz: string = tripZone(null)): string {
   const at = toInstant(isYmd(deadline) ? endOfDayInZone(deadline, tz) : deadline)
-  if (!at) return ''
-  const full = formatDay(todayInZone(at, tz))
-  if (at.getTime() < now.getTime()) return `answers were due ${full}`
+  if (!at) return 'deadline passed'
+  if (at.getTime() < now.getTime()) return 'deadline passed'
   const days = (at.getTime() - now.getTime()) / 86_400_000
+  const full = formatDay(todayInZone(at, tz))
   return days < 6 ? `answer by ${full.split(' ')[0]}` : `answer by ${full}`
 }
 
-/** To-dos print money with the one formatter, always with the currency's full minor units. */
-export { formatMoneyExact as formatMoney } from '../money/format'
+/** `£120`, `£4,698.61`, `¥15,000`: no decimals when the amount is whole. */
+export function formatMoney(amount: number, currency: string | null | undefined): string {
+  const code = currency || 'GBP'
+  const whole = Math.abs(amount - Math.round(amount)) < 0.005
+  try {
+    return new Intl.NumberFormat('en-GB', {
+      style: 'currency',
+      currency: code,
+      minimumFractionDigits: whole ? 0 : undefined,
+      maximumFractionDigits: whole ? 0 : undefined,
+    }).format(whole ? Math.round(amount) : amount)
+  } catch {
+    return `${code} ${whole ? Math.round(amount) : amount.toFixed(2)}`
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Row copy, proposal 3.3
@@ -91,9 +103,9 @@ export const TODO_ACTION_LABEL: Record<TodoKind, string> = {
   answer: 'Answer',
   task: 'Done',
   pay: 'Pay',
-  confirm_payment: 'Answer',
+  confirm_payment: 'Confirm',
   respond_payment: 'Respond',
-  claim: 'Pick',
+  claim: 'Claim',
   travel: 'Add',
   waitlist_offer: 'Respond',
   org_decide: 'Decide',
@@ -126,51 +138,40 @@ export function answerSubtitle(
   return parts.join(' · ')
 }
 
-/** "Everyone · due 12 Dec" / "You · was due 5 Jan" / "You". A date that has passed is named, never counted. */
+/** "Everyone · due 12 Dec" / "You · overdue by 3 days" / "You". */
 export function taskSubtitle(who: 'Everyone' | 'You', due: string | null, overdueDays: number | null): string {
-  if (due && overdueDays != null && overdueDays > 0) return `${who} · was due ${formatDayMonth(due)}`
+  if (due && overdueDays != null && overdueDays > 0) {
+    return `${who} · overdue by ${overdueDays} day${overdueDays === 1 ? '' : 's'}`
+  }
   return due ? `${who} · due ${formatDayMonth(due)}` : who
 }
 
-/** How many payments look the same, in words up to ten: "…or three?". */
-export const countWord = (n: number) => ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n - 2] ?? String(n)
-
 export const bringTitle = (item: string) => `🎒 Bring: ${item}`
-export const payTitle = (_permit: PayPermit, toName: string, amount: string) => `Pay ${toName} ${amount}`
-export const settleUpTitle = (_permit: PayPermit, amount: string) => `Settle up: you owe ${amount}`
-/** Informational line (NOT a to-do): the person owes money before balances are frozen. Paying now is their choice. */
-/** In place of "You can pay now" while the gate holds the ask (`payGate`); `words`: `holdWords`, the same on every screen. */
-export const settleUpOnHoldText = (amount: string, words: string) => `You owe ${amount}. ${words}`
-/** `counting`: `countingSentence`, for somebody whose figure counts money they have not confirmed. */
-export const settleUpInfoText = (_permit: PayPermit, amount: string, counting?: string) =>
-  counting ? `You owe ${amount}, c${counting.slice(1)}` : `You owe ${amount}. You can pay now, and if expenses change later, only the difference is left.`
-export const confirmPaymentGroupTitle = (fromName: string) => `Did ${fromName}'s payment arrive?`
+export const payTitle = (toName: string, amount: string) => `Pay ${toName} ${amount}`
+export const settleUpTitle = (amount: string) => `Settle up: you owe ${amount}`
+/** Informational line (NOT a to-do): the person owes money but nobody can pay until balances are frozen. */
+export const settleUpInfoText = (amount: string) => `You'll be able to settle up (you owe ${amount}) once the organiser finalizes balances`
+export const confirmPaymentGroupTitle = (fromName: string) => `Confirm payment from ${fromName}`
 export const confirmPaymentGroupDetail = (n: number) => `${n} payments to confirm`
-/** Detail line of the organiser's freeze item: how many still owe (not who can act). */
-export const unblocksLabel = (n: number, held = 0) => {
-  const who = (k: number) => `${k} ${k === 1 ? 'person has' : 'people have'}`
-  // somebody who owes only because of money not yet confirmed has a payment to confirm, never something to pay
-  if (held === 0) return `${who(n)} something to pay`
-  const waiting = 'a payment not confirmed yet'
-  return n === held ? `${who(held)} ${waiting}` : `${who(n - held)} something to pay, ${held} ${held === 1 ? 'has' : 'have'} ${waiting}`
-}
+/** Detail line of the organiser's freeze item: who is BLOCKED (not who can act). */
+export const unblocksLabel = (n: number) => `${n} ${n === 1 ? 'person' : 'people'} can't settle until then`
 /** Heading above the names on a shared organiser item: they CAN do it, none of them individually owes it. */
 export const anyOrganizerLabel = (n: number) => `Any organiser can do this (${n})`
-export const freezeBalancesTitle = 'Freeze balances'
-export const FREEZE_BALANCES_SUBTITLE = 'The trip is over. Freeze balances so the amounts stay put while people pay.'
-export const respondPaymentTitle = (receiverName: string, amount: string) => `${receiverName} says your ${amount} hasn't arrived`
-export const confirmPaymentTitle = (fromName: string, amount: string) => `Did ${fromName}'s ${amount} arrive?`
-/** Two or more waiting payments that look like the same one: one to-do for the group. */
-export const lookAlikePaymentTitle = (fromName: string, amount: string, count = 2) => `Did you get one ${amount} from ${fromName}, or ${countWord(count)}?`
-export const LOOK_ALIKE_LABEL = 'See the payments'
-/** Tells two otherwise identical payment lines apart ("Did Tim's £619.18 arrive? (12 Jun)"). */
+export const freezeBalancesTitle = 'Freeze balances so people can settle'
+export const FREEZE_BALANCES_SUBTITLE = 'The trip is over and people owe money, but they cannot pay until you freeze balances'
+/** A flagged payment older than this many days shows its age (organisers see it in Waiting on). */
+export const DISPUTE_AGE_NUDGE_DAYS = 3
+export const respondPaymentTitle = (receiverName: string, amount: string, ageDays: number | null = null) =>
+  `${receiverName} says your ${amount} hasn't arrived${ageDays === null ? '' : ` — ${ageDays} ${ageDays === 1 ? 'day' : 'days'}`}`
+export const confirmPaymentTitle = (fromName: string, amount: string) => `Confirm ${fromName} paid you ${amount}`
+/** Tells two otherwise identical payment lines apart ("Confirm Tim paid you £619.18 (12 Jun)"). */
 export const distinguishedTitle = (title: string, label: string) => `${title} (${label})`
-export const claimTitle = (description: string, amount: string) => `What did you have on ${description}? (${amount})`
+export const claimTitle = (description: string, amount: string) => `Say what you had on ${description} (${amount})`
 /** Claim to-do, receipts sent to the table. The payer (or a manager) put this person down for items: they still have to reply. */
 export const claimPutDownTitle = (payerName: string, amount: string | null, description: string) =>
-  amount ? `${payerName} put you down for ${amount}. Is that right?` : `${payerName} put you down for items on ${description}. Is that right?`
+  amount ? `Check what ${payerName} put you down for — ${amount}` : `Check what ${payerName} put you down for on ${description}`
 /** Claim to-do: the person claimed something themselves but has not said "That's everything" yet. */
-export const claimFinishTitle = (description: string) => `Is that everything you had on ${description}?`
+export const claimFinishTitle = (description: string) => `Finish ${description}: tap "That's everything"`
 export const CLAIM_CHECK_LABEL = 'Check'
 export const CLAIM_FINISH_LABEL = 'Finish'
 /**
@@ -180,9 +181,9 @@ export const CLAIM_FINISH_LABEL = 'Finish'
 export function formatWeekdayDayMonth(value: string): string {
   return formatDay(value.slice(0, 10))
 }
-/** Second line of a claim to-do on a receipt sent to the table: "Reply by Fri 20 Nov", with the receipt's name first only when the title does not say it. */
-export const claimSubtitle = (description: string | null, deadline: string | null) =>
-  [description, deadline ? `Reply by ${formatWeekdayDayMonth(deadline)}` : null].filter(Boolean).join(' · ') || null
+/** Second line of a claim to-do on a receipt sent to the table: "Dinner at Kumo · Reply by Fri 20 Nov". */
+export const claimSubtitle = (description: string, deadline: string | null) =>
+  deadline ? `${description} · Reply by ${formatWeekdayDayMonth(deadline)}` : description
 /** The payer, before sending: someone is put down or items are unassigned. */
 export const sendToTableTitle = (description: string) => `Send ${description} to the table`
 export const sendToTableSubtitle = (people: number, unassigned: string | null) =>
@@ -190,19 +191,21 @@ export const sendToTableSubtitle = (people: number, unassigned: string | null) =
 export const SEND_TO_TABLE_LABEL = 'Send'
 /** The payer, after the deadline, while the receipt is still open (the job has not applied it, or applying failed). */
 export const sortOutRestTitle = (description: string, unassigned: string | null, notReplied: number) =>
-  unassigned ? `${description}: ${unassigned} nobody has picked` : `${description}: ${notReplied} ${notReplied === 1 ? "person hasn't" : "people haven't"} replied`
+  unassigned
+    ? `Sort out the rest of ${description} — ${unassigned} unassigned`
+    : `Sort out the rest of ${description} — ${notReplied} ${notReplied === 1 ? 'person has' : 'people have'} not replied`
 export const SORT_OUT_LABEL = 'Sort out'
 /** Waiting on, under a receipt: "3 of 8 have replied". */
 export const repliedLabel = (done: number, total: number) => `${done} of ${total} have replied`
 export const TRAVEL_TITLE = 'Add your flights or travel times'
-export const waitlistOfferTitle = (tripName: string) => `There's a place for you on ${tripName}`
+export const waitlistOfferTitle = (tripName: string) => `A spot opened up on ${tripName}`
 
 export function orgDecideTitle(
   question: string,
   reason: { kind: 'deadline_passed'; answered: number; total: number } | { kind: 'all_answered'; total: number }
 ): string {
   return reason.kind === 'deadline_passed'
-    ? `Decide: ${question} (${reason.answered} of ${reason.total} have answered)`
+    ? `Decide: ${question} (deadline passed, ${reason.answered} of ${reason.total} answered)`
     : `Decide: ${question} (all ${reason.total} answered)`
 }
 export const orgDecideShortTitle = (question: string) => `Decide: ${question}`
@@ -235,7 +238,7 @@ export function answerAllLabel(count: number): string {
   return `Answer all (${count}) · about ${minutes} min →`
 }
 
-export const WAITING_ON_EMPTY = 'Nobody has anything left to do right now.'
+export const WAITING_ON_EMPTY = 'Nobody owes anything right now.'
 
 /** Email footer link text (every email links to `?open=todos`). */
 export const EMAIL_TODOS_FOOTER = 'See all your to-dos'

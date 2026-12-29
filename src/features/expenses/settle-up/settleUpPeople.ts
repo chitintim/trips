@@ -1,5 +1,4 @@
 import { withMoneyParticipants } from '../lib/balances'
-import { countWaiting } from '../../../lib/money/position'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import type { SettleUpPerson } from './settleUpLogic'
@@ -27,12 +26,11 @@ export function buildSettleUpPeople(input: {
   active: ParticipantLike[]
   all: ParticipantLike[]
 }): SettleUpPerson[] {
-  const nameOf = (p: ParticipantLike | undefined) => p?.user?.full_name || (p?.user ? 'Someone' : 'Former member')
+  const nameOf = (p: ParticipantLike | undefined) => p?.user?.full_name || p?.user?.email || 'Former member'
   const allById = new Map(input.all.map((p) => [p.user_id, p]))
   const activeIds = input.active.map((p) => p.user_id)
   const activeSet = new Set(activeIds)
-  // The same people as `positions`: somebody known only from a waiting payment is one of them.
-  const ids = withMoneyParticipants(activeIds, input.expenses, countWaiting(input.settlements, input.baseCurrency), input.baseCurrency, input.carryovers)
+  const ids = withMoneyParticipants(activeIds, input.expenses, input.settlements, input.baseCurrency, input.carryovers)
   return ids.map((userId) => {
     const row = input.active.find((p) => p.user_id === userId) ?? allById.get(userId)
     return activeSet.has(userId) ? { userId, name: nameOf(row) } : { userId, name: nameOf(row), left: true }

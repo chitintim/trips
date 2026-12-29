@@ -37,8 +37,5 @@ export async function requestNudgeDraft(request: NudgeDraftRequest): Promise<Nud
   if (!response.ok) {
     throw new Error((body as { error?: string } | null)?.error || `Couldn't draft the reminder (HTTP ${response.status})`)
   }
-  // The function answers { success, data: draft }.
-  const draft = (body as { data?: Partial<NudgeDraftResponse> } | null)?.data
-  if (typeof draft?.message !== 'string' || !draft.message) throw new Error("Couldn't draft the reminder.")
-  return draft as NudgeDraftResponse
+  return body as NudgeDraftResponse
 }

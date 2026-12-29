@@ -27,7 +27,7 @@ Deno.test('renderDigestEmail: a section with zero items is not rendered', () => 
       section({ tripName: 'Sailing Sicily', actionRows: [sampleRow] }),
       section({ tripName: 'Japan 2026' }), // empty -- must vanish
     ],
-    ...LEAD,
+    appUrl: APP_URL,
   })
   assert(rendered.html.includes('Sailing Sicily'))
   assert(!rendered.html.includes('Japan 2026'))
@@ -37,13 +37,11 @@ Deno.test('renderDigestEmail: a section with zero items is not rendered', () => 
   assertEquals(rendered.itemCount, 1)
 })
 
-const LEAD = { subject: 'Japow 2027: reply by Friday', cta: { label: 'Open the trip', url: 'https://trips.fontem.ai/t' } }
-
 Deno.test('renderDigestEmail: all-empty input reports itemCount 0 (caller must not send)', () => {
   const rendered = renderDigestEmail({
     greetingName: 'Tim',
     sections: [section({ tripName: 'Japan 2026' }), section({ tripName: 'test4' })],
-    ...LEAD,
+    appUrl: APP_URL,
   })
   assertEquals(rendered.itemCount, 0)
   assert(!rendered.html.includes('Japan 2026'))
@@ -61,31 +59,21 @@ Deno.test('renderDigestEmail: itemCount counts actions plus other lines after fi
       }),
       section({ tripName: 'Empty trip' }),
     ],
-    ...LEAD,
+    appUrl: APP_URL,
   })
   assertEquals(rendered.itemCount, 3)
-  assertEquals(rendered.subject, LEAD.subject)
+  assertEquals(rendered.subject, 'Sailing Sicily: 3 to-dos are waiting on you')
 })
 
-Deno.test('renderDigestEmail: the subject and the one button are the ones given (emailTemplateSubject.ts chooses them)', () => {
-  const rendered = renderDigestEmail({ greetingName: 'Tim', sections: [section({ actionRows: [sampleRow] })], ...LEAD })
-  assertEquals(rendered.subject, 'Japow 2027: reply by Friday')
-  assert(rendered.html.includes('>Open the trip</a>'))
-  assert(rendered.text.includes('Open the trip: https://trips.fontem.ai/t'))
-  assertEquals(rendered.html.match(/background:#0f766e;color:#ffffff/g)?.length, 1, 'one main button')
-})
-
-Deno.test('renderDigestEmail: messages to the group come first in their trip, escaped, and are news, not to-dos', () => {
-  const updates = [{ text: 'From Olivia: Team dinner is now <20:00>', link: `${APP_URL}/t` }]
-  const only = renderDigestEmail({ greetingName: 'Tim', sections: [section({ tripName: 'Japow 2027', updates })], ...LEAD })
-  assertEquals(only.itemCount, 1)
-  assert(only.html.includes('News from your trips:') && only.html.includes('Team dinner is now &lt;20:00&gt;'))
-  assert(only.text.includes("You're receiving this because you're on the trip Japow 2027."))
-  assert(!only.html.includes('reminders are on'))
-  const mixed = renderDigestEmail({ greetingName: 'Tim', sections: [section({ tripName: 'Japow 2027', updates, actionRows: [sampleRow] })], ...LEAD })
-  assert(mixed.html.indexOf('Team dinner') < mixed.html.indexOf('Book the ferry'))
-  assert(mixed.text.indexOf('Team dinner') < mixed.text.indexOf('Book the ferry'))
-  assert(mixed.html.includes('reminders are on for it'))
+Deno.test('renderDigestEmail: single-action subject still works after filtering empties', () => {
+  const rendered = renderDigestEmail({
+    greetingName: 'Tim',
+    sections: [section({ tripName: 'Empty trip' }), section({ tripName: 'Sailing Sicily', actionRows: [sampleRow] })],
+    appUrl: APP_URL,
+  })
+  // With the empty section dropped only ONE section remains, so the
+  // specific single-action subject line applies.
+  assertEquals(rendered.subject, 'Sailing Sicily: "Book the ferry" is due in 6 days')
 })
 
 Deno.test('renderDigestEmail: action rows and footer carry their exact deep links (html and text)', () => {
@@ -99,7 +87,7 @@ Deno.test('renderDigestEmail: action rows and footer carry their exact deep link
         todosLink: `${APP_URL}/t?open=todos`,
       }),
     ],
-    ...LEAD,
+    appUrl: APP_URL,
   })
   assert(rendered.html.includes('href="https://trips.fontem.ai/t?open=todo:a1"'))
   assert(rendered.html.includes('href="https://trips.fontem.ai/t?open=question:s1"'))
@@ -112,7 +100,7 @@ Deno.test('renderDigestEmail: action rows and footer carry their exact deep link
 })
 
 Deno.test('renderDigestEmail: rows without links and sections without todosLink render as before', () => {
-  const rendered = renderDigestEmail({ greetingName: 'Tim', sections: [section({ actionRows: [sampleRow] })], ...LEAD })
+  const rendered = renderDigestEmail({ greetingName: 'Tim', sections: [section({ actionRows: [sampleRow] })], appUrl: APP_URL })
   assert(!rendered.html.includes('See all your to-dos'))
   assert(rendered.html.includes('Book the ferry'))
 })
@@ -127,9 +115,10 @@ Deno.test('renderDigestEmail: decisions-only email is "we have an answer", not a
         todosLink: `${APP_URL}/t?open=todos`,
       }),
     ],
-    ...LEAD,
+    appUrl: APP_URL,
   })
   assertEquals(rendered.itemCount, 1)
+  assertEquals(rendered.subject, 'Japow 2027: we have an answer. "Where to stay" \u2014 it\'s Hotel Kumo')
   assert(rendered.html.includes('We have an answer'))
   assert(rendered.html.includes('Sam is booking it'))
   assert(rendered.html.includes(`${APP_URL}/t?open=question:s1`))
@@ -138,13 +127,13 @@ Deno.test('renderDigestEmail: decisions-only email is "we have an answer", not a
   assert(!rendered.html.includes('See all your to-dos'))
 })
 
-Deno.test('renderDigestEmail: decisions fold into a to-do digest and count as items', () => {
+Deno.test('renderDigestEmail: decisions fold into a to-do digest without changing its subject or count', () => {
   const base = section({ tripName: 'Japow 2027', actionRows: [sampleRow] })
-  const without = renderDigestEmail({ greetingName: 'Tim', sections: [base], ...LEAD })
+  const without = renderDigestEmail({ greetingName: 'Tim', sections: [base], appUrl: APP_URL })
   const withDecision = renderDigestEmail({
     greetingName: 'Tim',
     sections: [{ ...base, decisions: [{ headline: '"Dinner" \u2014 it\'s Ramen', details: [], link: `${APP_URL}/t?open=question:s2` }] }],
-    ...LEAD,
+    appUrl: APP_URL,
   })
   assertEquals(withDecision.subject, without.subject)
   assertEquals(withDecision.itemCount, 2)
@@ -153,7 +142,7 @@ Deno.test('renderDigestEmail: decisions fold into a to-do digest and count as it
 })
 
 Deno.test('renderDigestEmail: no decisions -> output identical to before (to-do digests unchanged)', () => {
-  const r = renderDigestEmail({ greetingName: 'Tim', sections: [section({ tripName: 'T', actionRows: [sampleRow] })], ...LEAD })
+  const r = renderDigestEmail({ greetingName: 'Tim', sections: [section({ tripName: 'T', actionRows: [sampleRow] })], appUrl: APP_URL })
   assert(!r.html.includes('We have an answer'))
   assert(r.html.includes('A few to-dos are waiting on you'))
 })
@@ -179,7 +168,7 @@ const oneSection = (tripName: string, extra: Record<string, unknown> = {}) => ({
 })
 
 Deno.test('digest: full document, escaped text, subject on one line', () => {
-  const r = digestEmail({ greetingName: 'A<script>', sections: [oneSection('Japan\r\nBcc: x@y.z "&"')], ...LEAD })
+  const r = digestEmail({ greetingName: 'A<script>', sections: [oneSection('Japan\r\nBcc: x@y.z "&"')], appUrl: 'https://t.example/' })
   assert(r.html.startsWith('<!doctype html>'))
   assert(r.html.includes('color-scheme'))
   assert(!r.html.includes('<script>'))
@@ -191,7 +180,7 @@ Deno.test('digest: full document, escaped text, subject on one line', () => {
 
 Deno.test('digest: footer says why, and offers stop-all and profile links in html and text', () => {
   const r = digestEmail({
-    greetingName: 'Sam', sections: [oneSection('Japan', { muteUrl: 'https://u.example/mute?t=1' })], ...LEAD,
+    greetingName: 'Sam', sections: [oneSection('Japan', { muteUrl: 'https://u.example/mute?t=1' })], appUrl: 'https://t.example/',
     footer: { unsubscribeUrl: 'https://u.example/all?t=2', profileUrl: 'https://t.example/profile' }, zoneNote: 'Times are shown in UK time.',
   })
   for (const part of [r.html, r.text]) {
@@ -203,12 +192,13 @@ Deno.test('digest: footer says why, and offers stop-all and profile links in htm
   }
 })
 
-Deno.test('digest: without footer links the profile-settings line stays', () => {
-  const r = digestEmail({ greetingName: 'Sam', sections: [oneSection('Japan')], ...LEAD })
+Deno.test('digest: without footer links the profile-settings line stays; plural subject', () => {
+  const r = digestEmail({ greetingName: 'Sam', sections: [oneSection('Japan')], appUrl: 'https://t.example/' })
   assert(r.html.includes('You can turn these emails off in your profile settings.'))
   assert(r.text.includes('You can turn these emails off in your profile settings.'))
-  const two = digestEmail({ greetingName: 'Sam', sections: [oneSection('Japan', { otherLines: [{ description: 'a', link: 'https://x.example/a' }, { description: 'b', link: 'https://x.example/b' }] })], ...LEAD })
-  assert(two.html.includes('>b <a') || two.text.includes('• b'))
+  assert(r.subject.includes('1 to-do is waiting on you'))
+  const two = digestEmail({ greetingName: 'Sam', sections: [oneSection('Japan', { otherLines: [{ description: 'a', link: 'https://x.example/a' }, { description: 'b', link: 'https://x.example/b' }] })], appUrl: 'https://t.example/' })
+  assert(two.subject.includes('2 to-dos are waiting on you'))
 })
 
 Deno.test('waitlist offer: subject, expiry, button, escaping, footer', () => {

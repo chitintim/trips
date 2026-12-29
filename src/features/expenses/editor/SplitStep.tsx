@@ -1,15 +1,7 @@
-import { useState } from 'react'
-import { Chip, Input, Button, Icon, Row, UserAvatar } from '../../../components/ui'
-import { useStayPut } from '../../../components/ui/useStayPut'
+import { SegmentedControl, Input, Button, Badge, UserAvatar } from '../../../components/ui'
 import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
 import { formatMoney } from '../lib/formatMoney'
-import { splitGap, draftAmountMajor } from './expenseFormLogic'
-import { splitLocked } from './editorState'
-import { stepShares, sharesShown } from './whoWasThere'
-import { WhichAmount } from './WhichAmount'
-import type { AnswerId, Question } from './readCurrency'
-import { groupedAmount } from '../components/groupedAmount'
-import { decimalOr } from '../../../lib/money/parseMoneyInput'
+import { moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent } from '../../../types'
 import type { ExpenseWizardDraft, SplitEntry } from './wizardState'
@@ -23,11 +15,6 @@ export interface SplitStepProps {
   tripStartDate: string
   tripEndDate: string
   onGoToItemized: () => void
-  onReadAs: (text: string, userId: string, then?: { id: AnswerId; agreed?: string }) => void
-  /** The currency question as it would stand after a reading is taken. */
-  afterRead?: (text: string, userId: string) => Question | null
-  /** The currency question is open: its answers come first. */
-  asked?: boolean
   /** Edit mode only: signals that the CURRENT record already has itemized data, so switching away needs the claims guard below. */
   existingItemizedInfo?: { lineItemCount: number; claimCount: number }
   /** Called instead of switching when the user tries to leave itemized mode but items have already been claimed. */
@@ -39,27 +26,8 @@ const SPLIT_MODE_OPTIONS: Array<{ value: SplitMode; label: string }> = [
   { value: 'custom', label: 'Custom' },
   { value: 'percentage', label: '%' },
   { value: 'shares', label: 'Shares' },
+  { value: 'itemized', label: 'Itemized' },
 ]
-
-/** One person's amount in a custom split: at least 112px, grouped once it is left. */
-function SplitAmount({ label, currency, value, onChange }: { label: string; currency: string; value: string; onChange: (value: string) => void }) {
-  const [left, setLeft] = useState(false)
-  return (
-    <div className="ml-auto max-w-full">
-      <Input
-        aria-label={label}
-        inputMode="decimal"
-        value={left ? groupedAmount(value, currency) : value}
-        onChange={(e) => onChange(e.target.value)}
-        onFocus={() => setLeft(false)}
-        onBlur={() => setLeft(true)}
-        className="!w-36 max-w-full"
-        fullWidth={false}
-        leftAddon={currency}
-      />
-    </div>
-  )
-}
 
 /**
  * Split step (plan §10 #2): Equal / Custom / Percentage / Shares (with
@@ -75,16 +43,11 @@ export function SplitStep({
   tripStartDate,
   tripEndDate,
   onGoToItemized,
-  onReadAs,
-  afterRead,
-  asked,
   existingItemizedInfo,
   onItemizedSwitchBlocked,
 }: SplitStepProps) {
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
-  const stayPut = useStayPut()
-  const amountMajor = draftAmountMajor(draft)
-  const locked = splitLocked(draft, existingItemizedInfo?.claimCount ?? 0)
+  const amountMajor = moneyToMajor(draft.amount, draft.currency)
 
   const updateEntry = (userId: string, value: string) => {
     const next = draft.splitEntries.some((e) => e.userId === userId)
@@ -158,119 +121,93 @@ export function SplitStep({
 
   return (
     <div className="space-y-4">
-      {/* Four ways on one line; itemising is its own screen, so it is a row that says what it does. */}
-      <div role="group" aria-label="How to split it">
-        <div className="flex flex-wrap gap-2">
-          {SPLIT_MODE_OPTIONS.map((o) => (
-            <Chip key={o.value} selected={draft.splitMode === o.value} onClick={() => handleModeChange(o.value)} className="flex-auto whitespace-nowrap !px-2">
-              {o.label}
-            </Chip>
-          ))}
-        </div>
-        <div className="-mx-[16px] mt-2">
-          <Row title="Itemised" meta="List the items, then each person picks what they had." onClick={() => handleModeChange('itemized')} />
-        </div>
-      </div>
+      <SegmentedControl
+        options={SPLIT_MODE_OPTIONS}
+        value={draft.splitMode}
+        onChange={handleModeChange}
+        fullWidth
+        size="sm"
+      />
 
       {draft.category === 'accommodation' && (
-        <div className="space-y-2">
-          <Button variant="secondary" size="sm" disabled={locked} onClick={applyNightsWeighting} leftIcon={<Icon name="night" size={20} />}>
-            Weight by nights present
-          </Button>
-          {locked && <p className="text-meta text-[var(--text-muted)]">People have picked items, so this stays split by its items.</p>}
-        </div>
+        <Button variant="secondary" size="sm" onClick={applyNightsWeighting} leftIcon={<span>🌙</span>}>
+          Weight by nights present
+        </Button>
       )}
 
       {draft.nightsWeightingApplied && draft.splitMode === 'shares' && (
-        <p className="text-meta text-[var(--text-muted)]">Weighted by nights present. Change the weights below if needed.</p>
+        <Badge variant="info" size="sm">Weighted by nights present — edit weights below if needed</Badge>
       )}
 
-      <div ref={stayPut} id="expense-split-entries" className="space-y-2 rounded-control">
+      <div className="space-y-2">
         {activeParticipants.map((p) => {
           const computed = preview.find((s) => s.userId === p.user_id)
           return (
-            <div key={p.user_id} data-stay="self" className="flex flex-wrap items-center gap-2">
-              <UserAvatar avatarData={p.user} size="xs" alt="" />
-              <span className="wrap-names text-body font-medium text-[var(--text-primary)]">
-                {p.user.full_name || 'Someone'}
+            <div key={p.user_id} className="flex items-center gap-3">
+              <UserAvatar avatarData={p.user} size="xs" alt={p.user.full_name ?? p.user.email} />
+              <span className="flex-1 text-sm font-medium text-[var(--text-primary)] truncate">
+                {p.user.full_name || p.user.email}
                 {p.active === false && ' (left the trip)'}
-                {draft.splitMode === 'shares' && computed && (
-                  <span className="block text-meta font-normal text-[var(--text-secondary)] tabular-nums">{formatMoney(computed.amountMajor, draft.currency)}</span>
-                )}
               </span>
 
               {draft.splitMode === 'equal' && (
-                <span className="ml-auto text-body text-[var(--text-secondary)] tabular-nums">
+                <span className="text-sm text-[var(--text-secondary)] tabular-nums">
                   {computed ? formatMoney(computed.amountMajor, draft.currency) : '—'}
                 </span>
               )}
 
               {draft.splitMode === 'custom' && (
-                <SplitAmount
-                  key="box"
-                  label={`Amount for ${p.user.full_name || 'Someone'}`}
-                  currency={draft.currency}
+                <Input
+                  size="sm"
+                  inputMode="decimal"
                   value={entryValue(p.user_id)}
-                  onChange={(value) => updateEntry(p.user_id, value)}
+                  onChange={(e) => updateEntry(p.user_id, e.target.value)}
+                  className="w-28"
+                  fullWidth={false}
+                  leftAddon={draft.currency}
                 />
-              )}
-
-              {draft.splitMode === 'custom' && (
-                <div className="w-full">
-                  {!asked && (
-                    <WhichAmount
-                      place="share"
-                      heading={`Which amount did you mean for ${p.user.full_name || 'Someone'}?`}
-                      text={entryValue(p.user_id)}
-                      held={draft.splitEntries.find((e) => e.userId === p.user_id)?.money}
-                      currency={draft.currency}
-                      after={afterRead && ((read) => afterRead(read, p.user_id))}
-                      onPick={(c) => onReadAs(c.read!, p.user_id, c.then)}
-                    />
-                  )}
-                </div>
               )}
 
               {draft.splitMode === 'percentage' && (
                 <Input
-                  aria-label={`Percentage for ${p.user.full_name || 'Someone'}`}
+                  size="sm"
                   inputMode="decimal"
                   value={entryValue(p.user_id)}
                   onChange={(e) => updateEntry(p.user_id, e.target.value)}
-                  className="!w-28 ml-auto"
+                  className="w-20"
                   fullWidth={false}
                   rightAddon="%"
                 />
               )}
 
               {draft.splitMode === 'shares' && (
-                <div className="ml-auto flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    aria-label={`Fewer shares for ${p.user.full_name || 'Someone'}`}
                     onClick={() => {
                       const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
-                      updateEntry(p.user_id, String(stepShares(current, -1)))
+                      updateEntry(p.user_id, String(Math.max(0, current - 1)))
                     }}
-                    className="w-11 h-11 flex items-center justify-center rounded-control border border-[var(--border-control)] text-heading hover:bg-[var(--surface-sunken)]"
+                    className="w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] hover:bg-[var(--surface-sunken)]"
                   >
                     −
                   </button>
-                  <span className="min-w-6 text-center text-body tabular-nums">
-                    <span aria-hidden="true">{sharesShown(entryValue(p.user_id) || '1').text}</span>
-                    <span className="sr-only">{sharesShown(entryValue(p.user_id) || '1').spoken}</span>
-                  </span>
+                  <span className="w-6 text-center text-sm tabular-nums">{entryValue(p.user_id) || '1'}</span>
                   <button
                     type="button"
-                    aria-label={`More shares for ${p.user.full_name || 'Someone'}`}
                     onClick={() => {
-                      const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 })
-                      updateEntry(p.user_id, String(stepShares(current, 1)))
+                      const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
+                      updateEntry(p.user_id, String(current + 1))
                     }}
-                    className="w-11 h-11 flex items-center justify-center rounded-control border border-[var(--border-control)] text-heading hover:bg-[var(--surface-sunken)]"
+                    className="w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] hover:bg-[var(--surface-sunken)]"
                   >
                     +
                   </button>
+                  {computed && (
+                    <span className="text-sm text-[var(--text-secondary)] tabular-nums ml-1 w-16 text-right">
+                      {formatMoney(computed.amountMajor, draft.currency)}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -278,11 +215,14 @@ export function SplitStep({
         })}
       </div>
 
-      {draft.splitMode === 'shares' && <p className="text-meta text-[var(--text-muted)]">Paying for a guest as well? Give yourself 2 shares.</p>}
-
       {validation && !validation.isValid && (
-        <p className="text-meta text-[var(--text-danger)]" role="alert">
-          {splitGap(draft.splitMode as 'custom' | 'percentage', validation, draft.currency)}
+        <p className="text-sm text-[var(--text-danger)]" role="alert">
+          {draft.splitMode === 'percentage'
+            ? `Percentages sum to ${validation.sumMajor}%, must equal 100%.`
+            : `Splits sum to ${formatMoney(validation.sumMajor, draft.currency)}, must equal ${formatMoney(
+                validation.targetMajor,
+                draft.currency
+              )}.`}
         </p>
       )}
     </div>

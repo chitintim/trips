@@ -49,17 +49,25 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
       return {
         key: `sync-${storedStatus}-trip_completed`,
         to: 'trip_completed',
-        title: 'Mark the trip finished',
-        detail: 'The dates have passed, so it already shows as finished. This adds the Recap to the trip menu.',
+        title: 'Tidy up: save the trip as completed',
+        detail: 'The trip is already shown as finished because its dates have passed. This just updates the saved status to match.',
         kind: 'sync',
       }
     }
   }
 
   // Milestone advances (stored-status driven).
-  // "gathering_interest" and "confirming_participants" are one stage to everybody ("Who's coming"), and "Are you coming?" is asked in both, so no
-  // move between them is offered: it would change nothing anybody can see (wording review 164, M13).
-  if (storedStatus === 'confirming_participants' || (storedStatus === 'gathering_interest' && confirmationEnabled)) {
+  if (storedStatus === 'gathering_interest' && confirmationEnabled) {
+    return {
+      key: 'advance-gathering_interest-confirming_participants',
+      to: 'confirming_participants',
+      title: "Start asking who's coming",
+      detail: "RSVPs are on — move to “Who's coming” so the group knows replies are being collected.",
+      kind: 'advance',
+    }
+  }
+
+  if (storedStatus === 'confirming_participants') {
     if (!confirmationEnabled) {
       // Tracking is off, so there is no "Are you coming?" rule to apply: judge by the stored answers, as before.
       const statuses = standings.map((s) => s.status)
@@ -68,7 +76,7 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
         return {
           key: 'advance-confirming_participants-booking_details',
           to: 'booking_details',
-          title: 'Everyone has replied. Start planning?',
+          title: 'Everyone has answered — move to booking',
           detail: 'Everyone who is still in is going. Time to decide and book the details.',
           kind: 'advance',
         }
@@ -86,7 +94,7 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
         return {
           key: 'advance-confirming_participants-booking_details',
           to: 'booking_details',
-          title: 'Everyone has replied. Start planning?',
+          title: 'Everyone has answered — move to booking',
           detail:
             noPlace > 0
               ? `Everyone with a place has answered. ${noPlace} not sure or not replied, but the trip is full.`
@@ -101,8 +109,8 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
     return {
       key: 'advance-booking_details-booked_awaiting_departure',
       to: 'booked_awaiting_departure',
-      title: "You've got a booking. Ready to go?",
-      detail: 'Mark the trip ready to go and everyone sees the countdown.',
+      title: 'First booking recorded — mark as booked',
+      detail: 'A booking is on the tracker. Moving to "awaiting departure" switches everyone to countdown mode.',
       kind: 'advance',
     }
   }

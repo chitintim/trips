@@ -16,12 +16,10 @@ interface DisputeActionsProps {
   recordedOnBehalf?: boolean
   /** The payment was recorded with "Record a payment": there is no suggestion to go back to, so "I haven't paid yet" becomes "Remove this payment". */
   recordedByHand?: boolean
-  /** The viewer is the one who sent it: their button says they are taking it back, an organiser's says it is removed. */
-  sentByViewer?: boolean
 }
 
 /** The status line, quiet "It hasn't arrived", "ask again" and "I haven't paid yet" for one payment row. */
-export function DisputeActions({ tripId, settlementId, receiverName, view, recordedOnBehalf = false, recordedByHand = false, sentByViewer = false }: DisputeActionsProps) {
+export function DisputeActions({ tripId, settlementId, receiverName, view, recordedOnBehalf = false, recordedByHand = false }: DisputeActionsProps) {
   const { showToast } = useToast()
   const dispute = useReceiverDisputeReceipt(tripId)
   const askAgain = useAskReceiverAgain(tripId)
@@ -49,34 +47,34 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
   }
 
   return (
-    <div className="space-y-2">
-      {view.statusLine && <p className="text-meta font-medium text-[var(--text-warn)]">{view.statusLine}</p>}
-      {view.helpText && <p className="text-meta text-[var(--text-muted)]">{view.helpText}</p>}
+    <div className="pl-9 pt-0.5 space-y-1.5">
+      {view.statusLine && <p className="text-xs font-medium text-warn-700 dark:text-warn-300">{view.statusLine}</p>}
+      {view.helpText && <p className="text-xs text-[var(--text-muted)]">{view.helpText}</p>}
       {view.actions.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {view.actions.map((a) => (
             <Button
               key={a}
               size="sm"
-              variant={a === 'ask_again' || (a === 'retract' && view.statusLine) ? 'secondary' : 'quiet'}
+              variant={a === 'ask_again' ? 'primary' : a === 'retract' && !view.statusLine ? 'ghost' : 'secondary'}
               disabled={busy}
               isLoading={(a === 'not_arrived' && dispute.isPending) || (a === 'ask_again' && askAgain.isPending)}
               onClick={() => run(a)}
             >
-              {a === 'retract' && recordedByHand && !sentByViewer ? 'Remove this payment' : ACTION_LABELS[a]}
+              {a === 'retract' && recordedByHand ? 'Remove this payment' : ACTION_LABELS[a]}
             </Button>
           ))}
         </div>
       )}
-      {note && <p className="text-meta text-[var(--text-secondary)]" role="status">{note}</p>}
-      {error && <p className="text-meta text-[var(--text-danger)]" role="alert">{error}</p>}
+      {note && <p className="text-xs text-[var(--text-secondary)]" role="status">{note}</p>}
+      {error && <p className="text-xs text-danger-700 dark:text-danger-300" role="alert">{error}</p>}
       <Modal isOpen={confirmRetract} onClose={() => ((retract.isPending || removeRecorded.isPending) ? undefined : setConfirmRetract(false))} title={recordedByHand ? REMOVE_PAYMENT_TITLE : RETRACT_CONFIRM_TITLE} size="sm">
-        <div className="space-y-4">
-          <p className="text-body text-[var(--text-secondary)]">{recordedByHand ? removePaymentBody(receiverName, false) : retractConfirmBody(receiverName, recordedOnBehalf)}</p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirmRetract(false)} disabled={retract.isPending || removeRecorded.isPending}>Keep it</Button>
+        <div className="space-y-3">
+          <p className="text-sm text-[var(--text-secondary)]">{recordedByHand ? removePaymentBody(receiverName, false) : retractConfirmBody(receiverName, recordedOnBehalf)}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setConfirmRetract(false)} disabled={retract.isPending || removeRecorded.isPending}>Cancel</Button>
             <Button
-              variant={recordedByHand ? 'danger' : 'primary'}
+              variant="primary"
               isLoading={retract.isPending || removeRecorded.isPending}
               onClick={() =>
                 recordedByHand

@@ -12,13 +12,13 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
       {/* Preview */}
       <div className="flex justify-center">
         <div
-          className="w-24 h-24 rounded-full flex items-center justify-center text-title relative transition-colors duration-200"
+          className="w-24 h-24 rounded-full flex items-center justify-center text-4xl relative transition-colors duration-200"
           style={{ backgroundColor: value.bgColor }}
         >
           <span className="relative">
             {value.emoji}
             {value.accessory && (
-              <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-heading">
+              <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-2xl">
                 {value.accessory}
               </span>
             )}
@@ -28,20 +28,23 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
 
       {/* Base Emoji Selector */}
       <div>
-        <label className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">
+        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">
           Face
         </label>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-2">
+        <div className="grid grid-cols-6 gap-2">
           {AVATAR_EMOJIS.map((emoji) => (
             <button
               key={emoji}
               type="button"
               onClick={() => onChange({ ...value, emoji })}
               disabled={disabled}
-              aria-pressed={value.emoji === emoji}
               className={`
-                h-12 w-full rounded-control text-title flex items-center justify-center border-2
-                ${value.emoji === emoji ? 'border-[var(--action)] bg-[var(--action-soft)]' : 'border-[var(--border-default)]'}
+                w-full aspect-square rounded-lg text-2xl flex items-center justify-center
+                transition-all duration-200
+                ${value.emoji === emoji
+                  ? 'bg-[var(--surface-sunken)] border-2 border-sky-500 scale-110'
+                  : 'bg-[var(--surface-raised)] border-2 border-[var(--border-default)] hover:border-sky-300 hover:scale-105'
+                }
                 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
             >
@@ -53,25 +56,28 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
 
       {/* Accessory Selector */}
       <div>
-        <label className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">
+        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">
           Accessory (Optional)
         </label>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(max(3.5rem,calc((100%-1.5rem)/4)),1fr))] gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {AVATAR_ACCESSORIES.map((accessory) => (
             <button
               key={accessory.label}
               type="button"
               onClick={() => onChange({ ...value, accessory: accessory.value })}
               disabled={disabled}
-              aria-pressed={value.accessory === accessory.value}
               className={`
-                min-h-11 min-w-0 p-2 rounded-control text-heading flex flex-col items-center justify-center gap-1 border-2
-                ${value.accessory === accessory.value ? 'border-[var(--action)] bg-[var(--action-soft)]' : 'border-[var(--border-default)]'}
+                p-3 rounded-lg text-xl flex flex-col items-center justify-center gap-1
+                transition-all duration-200
+                ${value.accessory === accessory.value
+                  ? 'bg-[var(--surface-sunken)] border-2 border-sky-500 scale-105'
+                  : 'bg-[var(--surface-raised)] border-2 border-[var(--border-default)] hover:border-sky-300 hover:scale-105'
+                }
                 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
             >
               {accessory.emoji || '—'}
-              <span className="break-words text-meta font-medium text-[var(--text-secondary)]">
+              <span className="text-[11px] text-[var(--text-secondary)] font-medium">
                 {accessory.label}
               </span>
             </button>
@@ -81,20 +87,23 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
 
       {/* Background Color Selector */}
       <div>
-        <label className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">
+        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">
           Background colour
         </label>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(max(3.5rem,calc((100%-1.5rem)/4)),1fr))] gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {AVATAR_BG_COLORS.map((color) => (
             <button
               key={color.value}
               type="button"
               onClick={() => onChange({ ...value, bgColor: color.value })}
               disabled={disabled}
-              aria-pressed={value.bgColor === color.value}
               className={`
-                min-w-0 p-2 rounded-control flex flex-col items-center justify-center gap-1 border-2
-                ${value.bgColor === color.value ? 'border-[var(--action)] bg-[var(--action-soft)]' : 'border-[var(--border-default)]'}
+                p-2 rounded-lg flex flex-col items-center justify-center gap-1.5
+                transition-all duration-200 border-2
+                ${value.bgColor === color.value
+                  ? 'border-[var(--border-default)] scale-105'
+                  : 'border-[var(--border-default)] hover:border-gray-400 hover:scale-105'
+                }
                 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
             >
@@ -102,7 +111,7 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
                 className="w-8 h-8 rounded-full"
                 style={{ backgroundColor: color.preview }}
               />
-              <span className="break-words text-meta font-medium text-[var(--text-secondary)]">
+              <span className="text-[11px] text-[var(--text-secondary)] font-medium">
                 {color.label}
               </span>
             </button>

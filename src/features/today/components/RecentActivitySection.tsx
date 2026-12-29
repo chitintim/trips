@@ -1,52 +1,18 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Button, Card, Disclosure, Icon, Row, type IconName, CardFoot } from '../../../components/ui'
-import { ICONS } from '../../../components/ui/Icon/icons'
-import { ACTIVITY_PAGE, useActivityFeed, type ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
+import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
 import { useParticipants } from '../../../lib/queries/useTrip'
-import { expensePath } from '../../../lib/share/tripLinks'
 import { renderActivity } from '../../organizer'
 import { formatRelativeTime } from '../../notes'
 
 const SHOWN = 8
 
-/** The activity model gives an icon's name; anything else (an emoji from before that change) is shown as it is. Decoration either way. */
-function ActivityIcon({ icon }: { icon: string }) {
-  return Object.prototype.hasOwnProperty.call(ICONS, icon) ? <Icon name={icon as IconName} size={20} /> : <span aria-hidden="true">{icon}</span>
-}
-
-/** Where an entry leads, from the thing it is about. Null when it names nothing that can be opened (no id, or it says the thing was deleted). */
-function activityPath(tripId: string, entry: ActivityFeedEntry): string | null {
-  const entity = entry.entity && typeof entry.entity === 'object' && !Array.isArray(entry.entity) ? (entry.entity as Record<string, unknown>) : null
-  const id = typeof entity?.id === 'string' ? entity.id : null
-  if (!id || /deleted|removed/.test(entry.verb)) return null
-  switch (entity!.type) {
-    case 'expense':
-      return expensePath(tripId, id)
-    case 'section':
-      return `/${tripId}?open=question:${id}`
-    case 'option':
-    case 'timeline_event':
-      return `/${tripId}?open=item:${id}`
-    case 'settlement':
-      return `/${tripId}?open=settle`
-    case 'checklist_item':
-      return `/${tripId}?open=todo:${id}`
-    case 'participant':
-    case 'confirmation':
-    case 'user':
-      return `/${tripId}/people`
-    default:
-      return null
-  }
-}
-
-/** "Recent activity", closed, at the bottom of Today. The full feed is in Organiser tools. */
+/**
+ * Collapsed "recent activity" section at the bottom of Today (UX_REDESIGN
+ * §1: the activity feed folds in here; the full feed stays in the Console).
+ */
 export function RecentActivitySection({ tripId }: { tripId: string }) {
-  const navigate = useNavigate()
-  const [shown, setShown] = useState(SHOWN)
-  // one more than is shown is enough to know whether there is more
-  const { data: entries = [] } = useActivityFeed(tripId, Math.ceil((shown + 1) / ACTIVITY_PAGE) * ACTIVITY_PAGE)
+  const [open, setOpen] = useState(false)
+  const { data: entries = [] } = useActivityFeed(tripId)
   const { data: participants = [] } = useParticipants(tripId)
 
   const nameFor = useMemo(() => {
@@ -58,36 +24,31 @@ export function RecentActivitySection({ tripId }: { tripId: string }) {
   if (entries.length === 0) return null
 
   return (
-    <Card noPadding>
-      <Disclosure title="Recent activity">
-        <ul>
-          {entries.slice(0, shown).map((entry) => {
+    <section aria-label="Recent activity" className="pt-2">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between text-sm font-semibold text-[var(--text-muted)] uppercase tracking-wide py-1"
+        aria-expanded={open}
+      >
+        <span>Recent activity</span>
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-1.5">
+          {entries.slice(0, SHOWN).map((entry) => {
             const rendered = renderActivity(entry, nameFor(entry.actor), (id) => nameFor(id))
-            const path = activityPath(tripId, entry)
             return (
-              <li key={entry.id} className="inset-line">
-                <Row
-                  leading={
-                    <span className="flex w-6 justify-center">
-                      <ActivityIcon icon={rendered.icon} />
-                    </span>
-                  }
-                  title={rendered.text}
-                  meta={formatRelativeTime(entry.created_at)}
-                  onClick={path ? () => navigate(path) : undefined}
-                />
+              <li key={entry.id} className="text-sm text-[var(--text-secondary)] flex items-baseline gap-2">
+                <span aria-hidden="true">{rendered.icon}</span>
+                <span className="min-w-0 truncate">{rendered.text}</span>
+                <span className="text-xs text-[var(--text-muted)] shrink-0 ml-auto">
+                  {formatRelativeTime(entry.created_at)}
+                </span>
               </li>
             )
           })}
         </ul>
-        {entries.length > shown && (
-          <CardFoot className="!justify-end">
-            <Button size="sm" variant="quiet" onClick={() => setShown((n) => n + SHOWN * 2)}>
-              Show more
-            </Button>
-          </CardFoot>
-        )}
-      </Disclosure>
-    </Card>
+      )}
+    </section>
   )
 }

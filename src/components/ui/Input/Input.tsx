@@ -1,8 +1,6 @@
-import { InputHTMLAttributes, forwardRef, useId, useState } from 'react'
-import { LABEL_CLASS } from '../labelClass'
-import { Button } from '../Button'
+import { InputHTMLAttributes, forwardRef, useId } from 'react'
 import { inputHints } from './inputHints'
-import { DATE_LIKE_INPUT_CLASSES, INPUT_WRAPPER_CLASSES, emptyDateHint, isDateLikeType } from './inputClasses'
+import { DATE_LIKE_INPUT_CLASSES, INPUT_WRAPPER_CLASSES, isDateLikeType } from './inputClasses'
 
 // ============================================================================
 // TYPES
@@ -23,9 +21,6 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
    * Error message (also sets error state styling)
    */
   error?: string
-
-  /** An offer that fills the box in: a quiet button under it. */
-  suggestion?: { label: string; onClick: () => void }
 
   /**
    * Success state styling
@@ -64,8 +59,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       helperText,
       error,
       success,
-      suggestion,
-      size: _size,
+      size = 'md',
       leftAddon,
       rightAddon,
       fullWidth = true,
@@ -85,59 +79,66 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     const hasError = !!error
     const hasSuccess = success && !hasError
 
-    // A date or time box with nothing in it says "Add a date" in the muted colour. An uncontrolled one is followed by hand.
-    const dateLike = isDateLikeType(props.type)
-    const [typed, setTyped] = useState(String(props.defaultValue ?? ''))
-    const empty = dateLike && String(props.value ?? typed) === ''
-
     const baseStyles = `
-      ${dateLike ? '' : 'block'}
+      block
       w-full
-      rounded-control
+      rounded-[var(--radius-md)]
       border
       bg-[var(--surface-raised)]
-      text-body
       text-[var(--text-primary)]
       transition-colors duration-150
       placeholder:text-[var(--text-muted)]
-      focus:outline-2 focus:-outline-offset-1 focus:outline-[var(--action)]
-      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)]
+      focus:outline-none focus:ring-2 focus:ring-offset-0
+      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-muted)]
     `
 
-    // Every size is 48px high with 16px text; `size` is still accepted.
-    const sizeStyles = 'h-12 px-3'
-    const addonPaddingStyles = { left: 'pl-[40px]', right: 'pr-[48px]' }
+    const sizeStyles = {
+      sm: 'h-9 px-3 text-sm',
+      md: 'h-11 px-3.5 text-base',
+      lg: 'h-12 px-4 text-lg',
+    }
 
-    const stateStyles = hasError ? 'border-[var(--text-danger)]' : hasSuccess ? 'border-[var(--text-success)]' : 'border-[var(--border-control)]'
+    const addonPaddingStyles = {
+      left: { sm: 'pl-9', md: 'pl-10', lg: 'pl-12' },
+      right: { sm: 'pr-9', md: 'pr-10', lg: 'pr-12' },
+    }
+
+    const stateStyles = hasError
+      ? 'border-danger-500 focus:border-danger-500 focus:ring-danger-500'
+      : hasSuccess
+      ? 'border-success-500 focus:border-success-500 focus:ring-success-500'
+      : 'border-[var(--border-default)] focus:border-accent-500 focus:ring-accent-500'
 
     const inputClasses = `
       ${baseStyles}
-      ${sizeStyles}
-      ${leftAddon ? addonPaddingStyles.left : ''}
-      ${rightAddon ? addonPaddingStyles.right : ''}
-      ${dateLike ? DATE_LIKE_INPUT_CLASSES : ''}
-      ${empty ? 'text-[var(--text-muted)]!' : ''}
+      ${sizeStyles[size]}
+      ${leftAddon ? addonPaddingStyles.left[size] : ''}
+      ${rightAddon ? addonPaddingStyles.right[size] : ''}
+      ${isDateLikeType(props.type) ? DATE_LIKE_INPUT_CLASSES : ''}
       ${stateStyles}
       ${className}
     `.trim().replace(/\s+/g, ' ')
 
-    const addonBaseStyles = 'absolute top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-body text-[var(--text-muted)]'
+    const addonBaseStyles = 'absolute top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-[var(--text-muted)]'
+    const addonSizeStyles = { sm: 'text-sm', md: 'text-base', lg: 'text-lg' }
+    const leftAddonPosition = { sm: 'left-3', md: 'left-3', lg: 'left-4' }
+    const rightAddonPosition = { sm: 'right-3', md: 'right-3', lg: 'right-4' }
 
     return (
       <div className={`${fullWidth ? 'w-full' : 'w-auto'} ${INPUT_WRAPPER_CLASSES}`}>
         {label && (
           <label
             htmlFor={inputId}
-            className={`mb-1 block ${LABEL_CLASS}`}
+            className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5"
           >
             {label}
           </label>
         )}
 
-        <div className="group relative min-w-0">
+        <div className="relative min-w-0">
           {leftAddon && (
             <div
-              className={`${addonBaseStyles} left-3`}
+              className={`${addonBaseStyles} ${addonSizeStyles[size]} ${leftAddonPosition[size]}`}
               aria-hidden="true"
             >
               {leftAddon}
@@ -150,30 +151,17 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             required={required}
             disabled={disabled}
             className={inputClasses}
+            aria-invalid={hasError}
             aria-describedby={
               hasError ? errorId : helperText ? helperId : undefined
             }
             {...inputHints(props)}
             {...props}
-            // After the caller's own: an error on screen is always said.
-            aria-invalid={hasError || props['aria-invalid'] || false}
-            data-empty={empty || undefined}
-            onChange={(e) => {
-              if (dateLike) setTyped(e.target.value)
-              props.onChange?.(e)
-            }}
           />
-
-          {/* Hidden by CSS on focus, not by state: WebKit does not always send a focus event for a date box, and keeps a sibling's :focus style. */}
-          {empty && (
-            <span aria-hidden="true" data-date-hint="" className={`group-focus-within:hidden pointer-events-none absolute inset-y-0 flex items-center text-body text-[var(--text-muted)] ${leftAddon ? 'left-[41px]' : 'left-[13px]'}`}>
-              {emptyDateHint(props.type)}
-            </span>
-          )}
 
           {rightAddon && (
             <div
-              className={`${addonBaseStyles} right-3`}
+              className={`${addonBaseStyles} ${addonSizeStyles[size]} ${rightAddonPosition[size]}`}
               aria-hidden="true"
             >
               {rightAddon}
@@ -182,21 +170,15 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         </div>
 
         {hasError && (
-          <p id={errorId} className="mt-1 text-meta text-[var(--text-danger)]" role="alert">
+          <p id={errorId} className="mt-1.5 text-sm text-[var(--text-danger)]" role="alert">
             {error}
           </p>
         )}
 
         {!hasError && helperText && (
-          <p id={helperId} className="mt-1 text-meta text-[var(--text-muted)]">
+          <p id={helperId} className="mt-1.5 text-sm text-[var(--text-muted)]">
             {helperText}
           </p>
-        )}
-
-        {suggestion && (
-          <Button variant="quiet" size="sm" className="mt-2 max-w-full" disabled={disabled} onClick={suggestion.onClick}>
-            {suggestion.label}
-          </Button>
         )}
       </div>
     )

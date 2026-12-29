@@ -1,4 +1,3 @@
-import { formatDayMonth } from '../../../lib/todos/copy'
 import { tripToday } from '../../../lib/time/tripToday'
 import { daysUntil, deadlineUrgency } from '../../../lib/dates'
 import type { DeadlineUrgency } from '../../../lib/dates'
@@ -192,7 +191,7 @@ export function countdownLabel(action: ActionRow, trip: TripForActionStatus | nu
 
   if (days === null) return prefix ? 'Before trip' : 'No due date'
   if (days === 0) return `${prefix}Due today`
-  if (days < 0) return `${prefix}Was due ${formatDayMonth(resolveDueDate(action, trip) as string)}`
+  if (days < 0) return `${prefix}Overdue by ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`
   return `${prefix}${days} day${days === 1 ? '' : 's'} left`
 }
 

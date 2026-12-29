@@ -60,7 +60,6 @@ function fakeAdmin(
   const client = {
     from: (n: string) => builder(n),
     rpc: (fn: string, args: Record<string, unknown>) => {
-      if (fn === 'emails_held_back') return Promise.resolve({ data: [], error: null }) // everybody joined (joinedByOwnAction.test.ts covers the rest)
       calls.rpc.push({ fn, args })
       const data = rpc(fn, args)
       if (data && typeof data === 'object' && '__error' in (data as object)) return Promise.resolve({ data: null, error: { message: 'rpc failed' } })
@@ -357,8 +356,8 @@ Deno.test('result: once per person, exact amounts, no token issued, never the pa
   const d = fakeAdmin(closedBase())
   const { sender, sent } = fakeSender()
   assertEquals(await sendReceiptResultNotice(d.client, sender, RES()), { sent: true, reason: null })
-  assertEquals(sent[0].subject, '£3.00 from Le <b>Bistrot</b> was added to your part (La Tania)')
-  assertStringIncludes(sent[0].text, '£3.00 was added to your part, which is now £45.00.')
+  assertEquals(sent[0].subject, '£3.00 of unclaimed items on Le <b>Bistrot</b> was added to you — La Tania')
+  assertStringIncludes(sent[0].text, 'was added to your share (now £45.00).')
   assertFalse(sent[0].text.includes('/receipt#t='))
   assertEquals(d.calls.rpc.length, 0)
   assertEquals(d.tables.notifications[0].dedupe_key, 'notice:receipt:e1:marj:result:300')
@@ -489,17 +488,17 @@ Deno.test('result: never to inactive/declined people; wording follows the recipi
   done.expenses[0].claim_deadline = new Date(Date.now() - 3600_000).toISOString()
   done.expense_claim_responses.push({ expense_id: 'e1', user_id: 'marj', response: 'done' })
   assert((await sendReceiptResultNotice(fakeAdmin(done).client, s.sender, RES())).sent)
-  // one wording whether or not they had said "That's everything" (141 E10)
-  assertStringIncludes(s.sent[0].text, "If that's not right, you can still change what you had, or ask ")
+  assertStringIncludes(s.sent[0].text, "shared by everyone, including people who had said 'That's everything'")
+  assertFalse(s.sent[0].text.includes('between people who had not said'))
   const late = closedBase()
   late.expenses[0].claim_deadline = new Date(Date.now() - 3600_000).toISOString()
   assert((await sendReceiptResultNotice(fakeAdmin(late).client, s.sender, RES())).sent)
-  assertStringIncludes(s.sent[1].text, 'Nobody picked some of the items on')
-  assertStringIncludes(s.sent[1].text, "If that's not right, you can still change what you had, or ask ")
+  assertStringIncludes(s.sent[1].text, 'between people who had not said')
+  assertStringIncludes(s.sent[1].text, 'The deadline passed')
   const early = closedBase()
   early.expenses[0].claims_closed_at = new Date(Date.now() - 1000).toISOString() // deadline is 3 days away
   assert((await sendReceiptResultNotice(fakeAdmin(early).client, s.sender, RES())).sent)
-  assertStringIncludes(s.sent[2].text, ' shared out the items nobody picked on ')
+  assertStringIncludes(s.sent[2].text, 'The rest was shared early')
 })
 
 // --- review 2: resend, reopen, new deadline ----------------------------------------------------------------------
@@ -599,29 +598,4 @@ Deno.test('result: after a reopen and a second close, one more notice only if th
   assert(d.tables.notifications.some((r) => r.dedupe_key === 'notice:receipt:e1:marj:result:450'))
   assertEquals((await sendReceiptResultNotice(d.client, sender, RES('marj', { leftoverAmountMinor: 100 }))).reason, 'capped')
   assertEquals(sent.length, 2)
-})
-
-Deno.test('two switches: reminders off still gets the receipt sent to the table, not the reminder; the personal switch is the other way round', async () => {
-  const run = async (marj: Record<string, unknown>) => {
-    const d = base()
-    Object.assign(d.users[1], marj)
-    const { sender, sent } = fakeSender()
-    const r = await sendReceiptTableNotice(fakeAdmin(d).client, sender, T('marj', { links: { secret: 'u'.repeat(32), functionsBaseUrl: 'https://proj.example/functions/v1' } }))
-    return { r, sent }
-  }
-  const on = await run({ email_notifications_enabled: false, personal_emails_enabled: true })
-  assertEquals(on.r.sent, true)
-  assert(on.sent[0].unsubscribeUrl?.includes('/email-unsubscribe?t='))
-  assertStringIncludes(on.sent[0].text, "Tap what you had. On ")
-  assertStringIncludes(on.sent[0].text, 'https://trips.fontem.ai/?profile=emails')
-  assertEquals((await run({ email_notifications_enabled: true, personal_emails_enabled: false })).r, { sent: false, reason: 'opt_out' })
-})
-
-Deno.test('the reader\'s clock, or the trip\'s when theirs says only UTC', async () => {
-  const d = base()
-  Object.assign(d.users[1], { time_zone: 'Etc/UTC' })
-  const { sender, sent } = fakeSender()
-  assert((await sendReceiptTableNotice(fakeAdmin(d).client, sender, T())).sent)
-  assertStringIncludes(sent[0].text, '(UK time).')
-  assertFalse(sent[0].text.includes('UTC'))
 })

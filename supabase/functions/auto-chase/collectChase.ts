@@ -5,7 +5,6 @@
 // Each function returns the items for ONE trip and THROWS when a read it depends on fails, so the caller skips the trip for this run: a failed lookup
 // must never turn into "nobody has answered" and chase everybody (NOTIFY-12). Dates are read on the trip's clock (trip.today, trip.zone); the
 // shared to-dos engine (chaseEngine.ts) stays a pure FILTER on these candidates, so the set of emails can only shrink.
-import type { PayPermit } from '../_shared/money/payGateTypes.ts'
 import { diffDays } from '../_shared/time/ymd.ts'
 import { replyByDate } from '../_shared/time/replyBy.ts'
 import { fetchAllIn } from '../_shared/fetchAll.ts'
@@ -18,7 +17,6 @@ import {
 import { answerDescription, checkinDescription, claimDescription, conditionalDateDescription, noTransportDescription, rsvpDescription, travelDescription } from './chaseCopy.ts'
 import { chaseScopes, isChaseableParticipant, isSectionClosed } from './chaseScope.ts'
 import { isUnclaimedChaseRetired } from './receiptPasses.ts'
-import { localDate } from './localTime.ts'
 import { readInWithFallback, readWithFallback } from './loaders.ts'
 import type { AnswerPass } from '../_shared/answers/answers.ts'
 import type { ChaseKind } from './chaseKinds.ts'
@@ -29,8 +27,7 @@ const HOUR = 3600_000
 export function makeItem(
   trip: TripCtx,
   userId: string,
-  /** Asking somebody to pay is not made here: `makePayItem`. */
-  kind: Exclude<ChaseKind, 'unpaid_settlement'>,
+  kind: ChaseKind,
   entityType: string,
   entityId: string,
   description: string,
@@ -38,11 +35,6 @@ export function makeItem(
   extra: Partial<ChaseItem> = {},
 ): ChaseItem {
   return { tripId: trip.id, tripName: trip.name, userId, kind, entityType, entityId, description, deepLink, maxReminders: trip.settings.max_reminders, settings: trip.settings, ...extra }
-}
-
-/** The one reminder that asks for money: it takes the gate's yes (`payGate`), so a new one cannot be written without it. */
-export function makePayItem(_permit: PayPermit, trip: TripCtx, userId: string, entityId: string, description: string, deepLink: string, extra: Partial<ChaseItem> = {}): ChaseItem {
-  return { tripId: trip.id, tripName: trip.name, userId, kind: 'unpaid_settlement', entityType: 'settlement', entityId, description, deepLink, maxReminders: trip.settings.max_reminders, settings: trip.settings, ...extra }
 }
 
 /** A claim row the person made themselves (the engine's own rule: a share of leftovers, or a row somebody else made for them, is not a claim). */
@@ -107,7 +99,7 @@ export async function collectUnclaimed({ db, now, appBaseUrl, trip, participants
     for (const uid of targets) {
       if (expenseClaims.some((c) => isSelfMadeClaim(c, uid))) continue
       out.push(makeItem(trip, uid, 'unclaimed_items', 'expense', e.id, claimDescription(e.description, e.amount, e.currency), claimEmailLink(appBaseUrl, trip.id, code), {
-        title: `What did you have on ${e.description}?`,
+        title: `Say what you had on ${e.description}`,
       }))
     }
   }
@@ -154,7 +146,6 @@ export async function collectQuestions({ db, now, appBaseUrl, trip, participants
       const zone = recipientZoneFor(uid)
       out.push(makeItem(trip, uid, own ? 'unfilled_order' : 'unvoted_poll', 'planning_section', s.id, answerDescription(s.title, own, s.vote_deadline as string, zone, now), emailLink(appBaseUrl, trip.id, DEEP_LINKS.question(s.id)), {
         title: `${own ? 'Choose your own for' : 'Answer'} "${s.title}"`,
-        day: localDate(new Date(s.vote_deadline as string), zone),
         hasTime: true,
       }))
     }
@@ -199,7 +190,6 @@ export function collectRsvp({ now, appBaseUrl, trip, participants }: CollectCtx)
     .filter((p) => recipients.has(p.user_id))
     .map((p) => makeItem(trip, p.user_id, 'pending_rsvp', 'trip_participant', trip.id, rsvpDescription(trip.name, day), emailLink(appBaseUrl, trip.id, DEEP_LINKS.rsvp()), {
       title: `Are you coming to ${trip.name}?`,
-      ...(day ? { day } : {}),
     }))
 }
 

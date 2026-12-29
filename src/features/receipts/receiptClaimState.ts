@@ -4,8 +4,6 @@
  * 'not_there', 'undo_done' and 'toggle' act and are only ever sent from a visible tap.
  */
 
-import { isValidZone } from '../../lib/time/zones'
-
 export type Action = 'done' | 'not_there' | 'undo_done' | 'toggle'
 /** The answer the link hinted at (`a=done|not_there`). Only a pre-selection: nothing is sent until a button is tapped. */
 export type Hint = 'done' | 'not_there'
@@ -32,8 +30,6 @@ export interface AvailableItem {
 export interface ReceiptView {
   tripId: string
   tripName: string
-  /** The trip's clock, when the server says (it does not yet): the reply-by time then names it. */
-  tripZone?: string | null
   expenseId: string
   title: string
   currency: string
@@ -87,7 +83,6 @@ export function parseReceipt(raw: unknown): ReceiptView | null {
   return {
     tripId: str(expense.trip_id),
     tripName: str(expense.trip_name),
-    ...(str(expense.trip_time_zone) && isValidZone(expense.trip_time_zone) ? { tripZone: str(expense.trip_time_zone) } : {}),
     expenseId: str(expense.id),
     title: str(expense.title),
     currency: str(expense.currency),
@@ -133,7 +128,6 @@ export function parseServerReply(body: unknown): ServerReply {
 /** Why a tap was refused, in plain words. The server's own `message` is not shown, so the wording stays ours. */
 export const REFUSED_COPY: Record<string, string> = {
   frozen: "The trip's balances are frozen, so this can't be changed any more.",
-  archived: "This trip is archived, so this can't be changed any more.",
   claims_closed: 'This receipt has been closed.',
   closed: 'This receipt has been closed.',
   deadline_passed: 'The time to reply has passed.',
@@ -195,12 +189,10 @@ export function changeHint(state: PageState): PageState {
   return { ...state, hint: state.hint === 'done' ? 'not_there' : 'done' }
 }
 
-export type ScreenKind = 'archived' | 'frozen' | 'closed' | 'read_only' | 'not_there' | 'done' | 'open'
+export type ScreenKind = 'frozen' | 'closed' | 'read_only' | 'not_there' | 'done' | 'open'
 
 /** Which screen the receipt gets. Closed and frozen win over the person's own answer. */
 export function screenOf(r: ReceiptView): ScreenKind {
-  // archived first: it is the reason the database gives even on a trip that is also frozen
-  if (r.closedReason === 'archived') return 'archived'
   if (r.frozen || r.closedReason === 'frozen') return 'frozen'
   if (r.closedAt || r.closedReason === 'claims_closed' || r.closedReason === 'closed') return 'closed'
   if (!r.editable) return 'read_only'
@@ -209,15 +201,10 @@ export function screenOf(r: ReceiptView): ScreenKind {
   return 'open'
 }
 
-/**
- * "÷3" only when the person's amount really is one third of the line. Two people who each had one of five portions are not "÷2": the label then says
- * who else is on the line.
- */
-export function shareLabel(item: Pick<MyItem, 'others' | 'sharedByAll' | 'total' | 'myAmount'>): string | null {
+/** "÷3" when the item is shared with others (the person plus the others named). */
+export function shareLabel(item: Pick<MyItem, 'others' | 'sharedByAll'>): string | null {
   const n = item.others.length + 1
-  if (n === 1) return item.sharedByAll ? '÷ everyone' : null
-  const equal = Math.abs(item.myAmount - item.total / n) <= Math.max(0.01, item.total * 0.01)
-  return equal ? `÷${n}` : `${item.others.join(', ')} had some too`
+  return n > 1 ? `÷${n}` : item.sharedByAll ? '÷ everyone' : null
 }
 
 export const COPY = {
@@ -240,7 +227,6 @@ export const COPY = {
   closedOn: (day: string) => `Closed on ${day}.`,
   leftoverNote: (amount: string) => `That includes ${amount} from the leftovers that were shared out.`,
   frozenLine: (share: string) => `The trip's balances are frozen, so this can't be changed any more. Your share: ${share}`,
-  archivedLine: (share: string) => `This trip is archived, so this can't be changed any more. Your share: ${share}`,
   readOnly: "You can't change this any more.",
   expired: 'This link has expired. Open the trip to see this receipt there.',
   revoked: 'This link no longer works. Use the latest email you were sent, or open the trip.',

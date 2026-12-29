@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Chip, IconButton, Modal, TextArea, UserAvatar } from '../../../components/ui'
+import { Button, Chip, Modal, Skeleton, TextArea, UserAvatar } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -17,7 +17,7 @@ import { useChatAvailability } from '../lib/useChatSettings'
 import { chipsFor, spaceFor, type ChatChip } from '../lib/chips'
 import { mergeAction } from '../lib/confirmFlow'
 import { ownPendingProposals } from '../lib/ownProposals'
-import { MONEY_KINDS, readLive, refreshLive, useChatLive } from '../lib/live'
+import { readLive, refreshLive, useChatLive } from '../lib/live'
 import { dedupeLinkCards, detachedActions, resolveLink, storedLinks, withoutLinkCards } from '../lib/linkTargets'
 import { ChatMarkdown } from '../lib/markdown'
 import type { ChatActionEnvelope } from '../lib/payload'
@@ -25,7 +25,6 @@ import { ChatOffError, ChatQuotaError, isAbortError, streamChatMessage } from '.
 import { statusLine } from '../lib/turnStatus'
 import { useRevealedText } from '../lib/useRevealedText'
 import { ActionCard, type ActionRuntime } from './ActionCard'
-import { LaterSkeleton } from './LaterSkeleton'
 import { LinkCard } from './LinkCard'
 import { ProposalReview } from './ProposalReview'
 import type { Trip } from '../../../types'
@@ -50,36 +49,7 @@ interface EchoMessage {
 
 const newId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`)
 
-const bubble = 'max-w-[85%] rounded-card px-4 py-2 text-body break-words whitespace-pre-wrap'
-/** Mine: tinted, on the right. A reply is plain text, the full width. */
-const mineBubble = `${bubble} ml-auto w-fit bg-[var(--action-soft)] text-[var(--text-primary)]`
-const reply = 'min-w-0 break-words text-body text-[var(--text-primary)]'
-
-/**
- * The chat is a full-height sheet (100dvh less 8px). `dvh` does not shrink for the phone's keyboard, so while one covers
- * the page the sheet takes the height that is left, and the box and Send stay above it.
- */
-function useSheetAboveKeyboard(open: boolean, onResize: () => void) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const vv = window.visualViewport
-    if (!open || !vv) return
-    const update = () => {
-      const panel = ref.current
-      if (!panel) return
-      const covered = window.innerHeight - vv.height - vv.offsetTop > 1
-      for (const prop of ['height', 'max-height']) {
-        if (covered) panel.style.setProperty(prop, `${Math.round(vv.height) - 8}px`, 'important')
-        else panel.style.removeProperty(prop)
-      }
-      onResize()
-    }
-    update()
-    vv.addEventListener('resize', update)
-    return () => vv.removeEventListener('resize', update)
-  }, [open, onResize])
-  return ref
-}
+const bubble = 'max-w-[85%] rounded-[var(--radius-lg)] px-3 py-2 text-sm break-words'
 
 /**
  * Trip assistant. Private to the person (when the private-thread migration is live), streams its answer with a status line,
@@ -98,6 +68,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
   const { data: participants } = useParticipants(isOpen ? tripId : undefined)
   const { data: threadInfo } = useChatThreadInfo(isOpen ? tripId : undefined, user?.id)
   const { data: fetchedActions } = useChatActions(isOpen ? tripId : undefined)
+  const live = useChatLive(trip, user?.id, canManageTrip, isOpen)
   const { chatOn, availability } = useChatAvailability(tripId)
   const actionsOff = availability?.actions === false
   /** The server said no (403 chat_off) even though the page thought chat was on. */
@@ -118,8 +89,6 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
   const [showInfo, setShowInfo] = useState(false)
   const [actionsEnabled, setActionsEnabled] = useState<boolean | null>(null)
   const [clearedLocally, setClearedLocally] = useState<string | null>(null)
-  const needsMoney = Object.values(known).some((a) => MONEY_KINDS.has(a.kind))
-  const live = useChatLive(trip, user?.id, canManageTrip, isOpen, needsMoney)
   const scrollRef = useRef<HTMLDivElement>(null)
   /** Aborts the request in flight when the sheet closes; the server finishes and stores the reply, so asking again replays it. */
   const abortRef = useRef<AbortController | null>(null)
@@ -174,7 +143,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
     const map = new Map<string, { name: string; avatar_url: unknown; avatar_data: unknown }>()
     for (const p of participants ?? []) {
       map.set(p.user_id, {
-        name: (p.user?.full_name || 'Someone').split(' ')[0],
+        name: (p.user?.full_name || p.user?.email || 'Someone').split(' ')[0],
         avatar_url: p.user?.avatar_url ?? null,
         avatar_data: p.user?.avatar_data ?? null,
       })
@@ -226,15 +195,6 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
   }, [messages, echo, revealed, statusLabel, isOpen, orphanProposals.length, known])
 
-  const toBottom = useCallback(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }), [])
-  const panelRef = useSheetAboveKeyboard(isOpen && !chatOff, toBottom)
-
-  // One filled button in the sheet: the newest suggestion still waiting for a tap. Older ones are outlined.
-  const openCards = Object.values(known)
-    .filter((a) => a.status === 'proposed' && a.kind !== 'open_screen' && a.requires !== 'link' && !(a.expires_at && Date.parse(a.expires_at) <= Date.now()))
-    .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
-  const newestOpenId = openCards[openCards.length - 1]?.id
-
   // ---- confirming -----------------------------------------------------------------------------------------------------
   const runtime = useMemo<ActionRuntime | null>(() => {
     if (!user) return null
@@ -276,7 +236,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
           />
         ) : null
       }
-      return runtime ? <ActionCard key={a.id} action={a} live={live} runtime={runtime} primary={a.id === newestOpenId} /> : null
+      return runtime ? <ActionCard key={a.id} action={a} live={live} runtime={runtime} /> : null
     })
 
   // ---- sending ------------------------------------------------------------------------------------------------------
@@ -336,7 +296,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
         setRefusedOff(tripId)
         void queryClient.invalidateQueries({ queryKey: queryKeys.chatAvailability(tripId) })
       } else if (err instanceof ChatQuotaError) {
-        setNotice(err.message) // raw-error-ok: ChatQuotaError carries the limit's sentence
+        setNotice(`⏳ ${err.message}`)
         if (err.code === 'spend_limit') failed = false // retrying cannot help until usage ages out
       } else setNotice(friendlyMessage(err))
     } finally {
@@ -390,29 +350,35 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
     const keptLinks = msg.role === 'assistant' && !liveHasLinks ? storedLinks(msg.metadata) : []
     return (
       <div key={msg.id}>
-        {isUser && mine ? (
-          <div className={mineBubble}>{msg.content}</div>
-        ) : isUser ? (
-          <div className="flex items-end gap-2">
-            <UserAvatar avatarData={sender ?? null} size="xs" alt={sender ? '' : undefined} />
-            <div className={`${bubble} bg-[var(--surface-sunken)] text-[var(--text-primary)]`}>
-              {sender && <span className="block text-meta font-semibold text-[var(--text-muted)]">{sender.name}</span>}
-              {msg.content}
-            </div>
+        <div className={`flex items-end gap-2 ${isUser && mine ? 'flex-row-reverse' : ''}`}>
+          {isUser ? (
+            <UserAvatar avatarData={sender ?? null} size="xs" />
+          ) : (
+            <span className="text-lg" aria-hidden="true">
+              ✨
+            </span>
+          )}
+          <div
+            className={`${bubble} ${
+              isUser && mine
+                ? 'bg-accent-600 text-white whitespace-pre-wrap'
+                : isUser
+                  ? 'bg-[var(--surface-sunken)] text-[var(--text-primary)] whitespace-pre-wrap'
+                  : 'border border-[var(--border-subtle)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
+            }`}
+          >
+            {isUser && !mine && sender && <span className="block text-xs font-semibold opacity-70">{sender.name}</span>}
+            {isUser ? msg.content : <ChatMarkdown>{msg.content}</ChatMarkdown>}
           </div>
-        ) : (
-          <div className={reply}>
-            <ChatMarkdown>{msg.content}</ChatMarkdown>
-          </div>
-        )}
+        </div>
         {!readOnly && inlineProposal && (
-          <div className="mt-2">
+          <div className="mt-2 pl-7">
             <ProposalReview proposal={inlineProposal} trip={trip} />
           </div>
         )}
-        {!readOnly && msg.role === 'assistant' && msg.turn_id && actionsByTurn.get(msg.turn_id) && <div className="mt-2 space-y-2">{renderActions(actionsByTurn.get(msg.turn_id))}</div>}
+        {!readOnly && msg.role === 'assistant' && msg.turn_id && actionsByTurn.get(msg.turn_id) && <div className="mt-2 space-y-2 pl-7">{renderActions(actionsByTurn.get(msg.turn_id))}</div>}
         {!readOnly && msg.role === 'assistant' && keptLinks.length > 0 && onOpenLink && (
-          <div className="mt-2 space-y-2">
+          <div className="mt-2 space-y-2 pl-7">
             {keptLinks.map((link) => (
               <LinkCard
                 key={link.openParam}
@@ -432,137 +398,132 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
   if (chatOff) {
     return (
       <Modal isOpen={isOpen} onClose={onClose} size="lg" title="Assistant">
-        <p className="py-6 text-center text-body text-[var(--text-secondary)]" role="status">
+        <p className="py-6 text-center text-sm text-[var(--text-secondary)]" role="status">
           {CHAT_OFF_MESSAGE}
         </p>
       </Modal>
     )
   }
 
-  const thinking = statusLine({ streaming, hasText: !!revealed, label: statusLabel })
-
   return (
-    <Modal
-      ref={panelRef}
-      isOpen={isOpen}
-      onClose={onClose}
-      size="lg"
-      title="Assistant"
-      className="h-[calc(100dvh-8px)] !max-h-[calc(100dvh-8px)] md:h-[80dvh] md:!max-h-[90dvh]"
-      footer={
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void send(input)
-          }}
-        >
-          <div className="min-w-0 flex-1">
-            <TextArea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              rows={1}
-              className="min-h-12 resize-none"
-              aria-label="Ask the assistant"
-              placeholder="Ask about the trip…"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  void send(input)
-                }
-              }}
-            />
-          </div>
-          <Button type="submit" variant="secondary" isLoading={sending} disabled={!input.trim()}>
-            Send
-          </Button>
-        </form>
-      }
-    >
-      <div className="flex h-full flex-col">
-        {/* At large text the buttons go under the line rather than off the sheet. */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-          <p className="min-w-[min(100%,8em)] flex-1 break-words text-meta text-[var(--text-muted)]">{threadsLive ? 'Only you see this chat' : 'Ask about plans, money and who is coming'}</p>
-          <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-            <IconButton icon="info" label="What can the assistant do?" aria-expanded={showInfo} onClick={() => setShowInfo((v) => !v)} />
+    <Modal isOpen={isOpen} onClose={onClose} size="lg" title={threadsLive ? 'Assistant' : `Ask about ${trip.name}`}>
+      <div className="flex h-[65vh] flex-col">
+        <div className="flex items-center justify-between gap-2 pb-2">
+          <p className="min-w-0 truncate text-xs text-[var(--text-muted)]">{threadsLive ? 'Only you see this chat' : 'Ask about plans, money and who is coming'}</p>
+          <div className="flex shrink-0 items-center gap-1">
+            <button type="button" aria-label="What can the assistant do?" aria-expanded={showInfo} onClick={() => setShowInfo((v) => !v)} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--text-muted)]">
+              ⓘ
+            </button>
             {threadsLive && (
-              <Button size="sm" variant="quiet" onClick={() => void onNewChat()} disabled={sending}>
+              <Button size="md" variant="ghost" onClick={() => void onNewChat()} disabled={sending}>
                 New chat
               </Button>
             )}
           </div>
         </div>
-        {showInfo && <p className="mb-2 rounded-control bg-[var(--surface-sunken)] px-3 py-2 text-body text-[var(--text-secondary)]">It can look things up and suggest changes. Nothing changes until you approve a suggestion.</p>}
+        {showInfo && <p className="mb-2 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-secondary)]">It can look things up and suggest changes. Nothing changes until you approve a suggestion.</p>}
 
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto pb-3 pr-1">
           {legacyRows.length > 0 && (
             <div>
-              <Button size="sm" variant="quiet" aria-expanded={showLegacy} onClick={() => setShowLegacy((v) => !v)}>
+              <button type="button" className="min-h-11 text-xs font-medium text-[var(--text-muted)] underline underline-offset-2" onClick={() => setShowLegacy((v) => !v)}>
                 {showLegacy ? 'Hide earlier group chat' : `Earlier group chat (${legacyRows.length})`}
-              </Button>
-              {showLegacy && <p className="mt-1 text-meta text-[var(--text-muted)]">Earlier group chat, visible to everyone on the trip.</p>}
-              {showLegacy && <div className="mt-2 space-y-4">{legacyRows.map((m) => renderMessage(m, true))}</div>}
+              </button>
+              {showLegacy && <p className="mt-1 text-xs text-[var(--text-muted)]">Earlier group chat, visible to everyone on the trip.</p>}
+              {showLegacy && <div className="mt-2 space-y-3 opacity-80">{legacyRows.map((m) => renderMessage(m, true))}</div>}
             </div>
           )}
 
           {isLoading ? (
-            <LaterSkeleton />
+            <Skeleton variant="list" lines={4} />
           ) : !hasThread ? (
-            <div className="space-y-1 py-4">
-              <p className="break-words text-body font-semibold text-[var(--text-primary)]">Ask anything about {trip.name}</p>
-              <p className="text-body text-[var(--text-secondary)]">Or ask me to do things: add a to-do, record your answer, log an expense. You confirm before anything changes.</p>
+            <div className="py-6 text-center">
+              <p className="text-3xl" aria-hidden="true">
+                ✨
+              </p>
+              <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">Ask anything about {trip.name}</p>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">Or ask me to do things: add a to-do, record your answer, log an expense. You confirm before anything changes.</p>
             </div>
           ) : (
             <>
               {myRows.map((m) => renderMessage(m))}
 
               {echo.filter((msg) => !storedUserTurns.has(msg.turnId)).map((msg) => (
-                <div key={msg.id} className={mineBubble}>
-                  {msg.content}
+                <div key={msg.id} className="flex flex-row-reverse items-end gap-2">
+                  <UserAvatar avatarData={usersById.get(user?.id ?? '') ?? null} size="xs" />
+                  <div className={`${bubble} bg-accent-600 text-white whitespace-pre-wrap`}>{msg.content}</div>
                 </div>
               ))}
             </>
           )}
 
           {streamText !== null && !currentTurnStored && (
-            <div className={reply} aria-live="polite">
-              {revealed ? <ChatMarkdown>{revealed}</ChatMarkdown> : <span className="text-[var(--text-muted)]">{thinking ?? ''}</span>}
-              {revealed && thinking && <span className="mt-1 block text-meta text-[var(--text-muted)]">{thinking}</span>}
+            <div className="flex items-end gap-2">
+              <span className="text-lg" aria-hidden="true">
+                ✨
+              </span>
+              <div className={`${bubble} border border-[var(--border-subtle)] bg-[var(--surface-raised)] text-[var(--text-primary)]`} aria-live="polite">
+                {revealed ? <ChatMarkdown>{revealed}</ChatMarkdown> : <span className="text-[var(--text-muted)]">{statusLine({ streaming, hasText: false, label: statusLabel }) ?? ''}</span>}
+                {revealed && statusLine({ streaming, hasText: true, label: statusLabel }) && <span className="mt-1 block text-xs text-[var(--text-muted)]">{statusLine({ streaming, hasText: true, label: statusLabel })}</span>}
+              </div>
             </div>
           )}
 
-          {currentTurn && actionsByTurn.get(currentTurn) && !currentTurnStored && <div className="space-y-2">{renderActions(actionsByTurn.get(currentTurn))}</div>}
-          {detached.length > 0 && <div className="space-y-2">{renderActions(detached)}</div>}
+          {currentTurn && actionsByTurn.get(currentTurn) && !currentTurnStored && <div className="space-y-2 pl-7">{renderActions(actionsByTurn.get(currentTurn))}</div>}
+          {detached.length > 0 && <div className="space-y-2 pl-7">{renderActions(detached)}</div>}
 
           {orphanProposals.map((proposal) => (
             <ProposalReview key={proposal.id} proposal={proposal} trip={trip} />
           ))}
 
           {notice && !(retry && turnsWithMessage.has(retry.turnId)) && (
-            <Banner
-              tone={retry ? 'danger' : 'warn'}
-              role="alert"
-              action={
-                retry && !sending && !turnsWithMessage.has(retry.turnId) ? (
-                  <Button size="md" variant="secondary" onClick={() => void send(retry.text, retry.turnId)}>
-                    Try again
-                  </Button>
-                ) : undefined
-              }
-            >
-              {notice}
-            </Banner>
+            <div className="rounded-[var(--radius-md)] bg-[var(--surface-warn-soft)] px-3 py-2 text-sm text-[var(--text-warn-on-soft)] dark:bg-warn-950 dark:text-warn-200" role="alert">
+              <p>{notice}</p>
+              {retry && !sending && !turnsWithMessage.has(retry.turnId) && (
+                <Button size="md" variant="secondary" className="mt-2" onClick={() => void send(retry.text, retry.turnId)}>
+                  Try again
+                </Button>
+              )}
+            </div>
           )}
+        </div>
 
+        <div className="border-t border-[var(--border-subtle)] pt-3">
           {!sending && (
-            <div className="flex flex-wrap gap-2">
+            <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
               {chips.map((chip) => (
-                <Chip key={chip.label} className="!h-auto min-h-11 max-w-full py-2 text-left" onClick={() => onChip(chip)}>
+                <Chip key={chip.label} size="sm" onClick={() => onChip(chip)}>
                   {chip.label}
                 </Chip>
               ))}
             </div>
           )}
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void send(input)
+            }}
+          >
+            <div className="flex-1">
+              <TextArea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                rows={1}
+                aria-label="Ask the assistant"
+                placeholder="Ask about the trip…"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    void send(input)
+                  }
+                }}
+              />
+            </div>
+            <Button type="submit" isLoading={sending} disabled={!input.trim()}>
+              Send
+            </Button>
+          </form>
         </div>
       </div>
     </Modal>

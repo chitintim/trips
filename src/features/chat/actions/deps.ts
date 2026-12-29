@@ -2,13 +2,7 @@ import { createTodo, toggleTodo, claimTodo } from '../../../lib/queries/useActio
 import { toggleChecklistItem, claimChecklistItem } from '../../../lib/queries/useChecklists'
 import { answerQuestion, addOptionToQuestion } from '../../../lib/queries/usePlanning'
 import { suggestOption } from '../../../lib/queries/useSuggestions'
-import { createExpenseWithSplits, saveMyReceiptClaims } from '../../../lib/queries/useExpenses'
-import { replyToReceipt } from '../../../lib/queries/useReceiptTable'
-import { saveConfirmation } from '../../../lib/queries/useConfirmations'
-import { readPaymentsNow, recordPaymentAndNotify, removeRecordedPayment } from '../../../lib/queries/useRecordPayment'
-import { confirmReceivedPayment } from '../../../lib/queries/useSettlements'
-import { updateTodo } from '../../../lib/queries/useActions'
-import { updateChecklistItem } from '../../../lib/queries/useChecklists'
+import { createExpenseWithSplits } from '../../../lib/queries/useExpenses'
 import { createHappening, createQuestionWithOptions } from '../../plan/lib/useAddToPlanSave'
 import { setMyTravel } from '../../people/lib/myTravel'
 import { saveMyPlanItem } from '../../plan/lib/myPlanItems'
@@ -32,15 +26,6 @@ export interface ChatDeps {
   setMyTravel: typeof setMyTravel
   saveMyPlanItem: typeof saveMyPlanItem
   createHappening: typeof createHappening
-  saveMyReceiptClaims: typeof saveMyReceiptClaims
-  replyToReceipt: typeof replyToReceipt
-  saveConfirmation: typeof saveConfirmation
-  recordPayment: typeof recordPaymentAndNotify
-  removeRecordedPayment: typeof removeRecordedPayment
-  confirmPayment: typeof confirmReceivedPayment
-  readPayments: typeof readPaymentsNow
-  updateTodo: typeof updateTodo
-  updateChecklistItem: typeof updateChecklistItem
   /** Undo of "add a to-do": remove the row I just created (RLS: creator / organiser). No shared function exists for it yet. */
   deleteTodo: (tripId: string, id: string) => Promise<void>
   /** Undo of "add to the plan for everyone": remove the plan row I just created (RLS: organisers). */
@@ -61,15 +46,6 @@ export const defaultDeps: ChatDeps = {
   setMyTravel,
   saveMyPlanItem,
   createHappening,
-  saveMyReceiptClaims,
-  replyToReceipt,
-  saveConfirmation,
-  recordPayment: recordPaymentAndNotify,
-  removeRecordedPayment,
-  confirmPayment: confirmReceivedPayment,
-  readPayments: readPaymentsNow,
-  updateTodo,
-  updateChecklistItem,
   async deleteTodo(tripId, id) {
     const { data, error } = await supabase.from('trip_actions').delete().eq('id', id).eq('trip_id', tripId).select('id')
     if (error) throw error

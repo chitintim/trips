@@ -1,7 +1,6 @@
-import { Card, Icon, Row } from '../../../../components/ui'
 import { INTENT_TILES, MEMBER_HAPPENING_HINT, type AddIntent } from '../../lib/addFlow'
 
-/** First screen (the "+" on a day): plainly worded choices, one row each. */
+/** First screen: three large, plainly worded choices. */
 export function IntentChooser({
   intents,
   onChoose,
@@ -9,20 +8,28 @@ export function IntentChooser({
 }: {
   intents: AddIntent[]
   onChoose: (intent: AddIntent) => void
-  /** A member (not an organiser): the happening row says it is their own plan. */
+  /** A member (not an organiser): the happening tile says it is their own plan. */
   memberHappening?: boolean
 }) {
   return (
-    <Card noPadding className="-mx-[16px] bg-transparent">
+    <div className="space-y-3">
+      <p className="text-sm text-[var(--text-secondary)]">What do you want to add?</p>
       {INTENT_TILES.filter((t) => intents.includes(t.intent)).map((tile) => (
-        <Row
+        <button
           key={tile.intent}
-          leading={<Icon name={tile.icon} />}
-          title={tile.title}
-          meta={memberHappening && tile.intent === 'happening' ? MEMBER_HAPPENING_HINT : tile.hint}
+          type="button"
           onClick={() => onChoose(tile.intent)}
-        />
+          className="flex min-h-[72px] w-full items-center gap-4 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-raised)] p-4 text-left transition-colors hover:bg-[var(--surface-sunken)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-600"
+        >
+          <span className="text-3xl" aria-hidden="true">
+            {tile.icon}
+          </span>
+          <span>
+            <span className="block text-base font-semibold text-[var(--text-primary)]">{tile.title}</span>
+            <span className="block text-sm text-[var(--text-muted)]">{memberHappening && tile.intent === 'happening' ? MEMBER_HAPPENING_HINT : tile.hint}</span>
+          </span>
+        </button>
       ))}
-    </Card>
+    </div>
   )
 }

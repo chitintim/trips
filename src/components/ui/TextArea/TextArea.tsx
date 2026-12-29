@@ -1,5 +1,4 @@
 import { TextareaHTMLAttributes, forwardRef, useId } from 'react'
-import { LABEL_CLASS } from '../labelClass'
 
 // ============================================================================
 // TYPES
@@ -75,21 +74,25 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     const baseStyles = `
       block
       w-full
-      rounded-control
+      rounded-[var(--radius-md)]
       border
       bg-[var(--surface-raised)]
-      text-body
       text-[var(--text-primary)]
-      px-3
+      px-3.5
       py-3
       transition-colors duration-150
       placeholder:text-[var(--text-muted)]
-      focus:outline-2 focus:-outline-offset-1 focus:outline-[var(--action)]
-      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)]
+      focus:outline-none focus:ring-2 focus:ring-offset-0
+      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-muted)]
       resize-y
+      text-base
     `
 
-    const stateStyles = hasError ? 'border-[var(--text-danger)]' : hasSuccess ? 'border-[var(--text-success)]' : 'border-[var(--border-control)]'
+    const stateStyles = hasError
+      ? 'border-danger-500 focus:border-danger-500 focus:ring-danger-500'
+      : hasSuccess
+      ? 'border-success-500 focus:border-success-500 focus:ring-success-500'
+      : 'border-[var(--border-default)] focus:border-accent-500 focus:ring-accent-500'
 
     const textareaClasses = `
       ${baseStyles}
@@ -102,7 +105,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
         {label && (
           <label
             htmlFor={textareaId}
-            className={`mb-1 block ${LABEL_CLASS}`}
+            className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5"
           >
             {label}
           </label>
@@ -117,18 +120,17 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           maxLength={maxLength}
           value={value}
           className={textareaClasses}
+          aria-invalid={hasError}
           aria-describedby={
             hasError ? errorId : helperText ? helperId : undefined
           }
           {...props}
-          // After the caller's own: an error on screen is always said.
-          aria-invalid={hasError || props['aria-invalid'] || false}
         />
 
         {shouldShowCount && (
-          <div className="mt-1 text-right">
+          <div className="mt-1.5 text-right">
             <span
-              className={`text-meta ${
+              className={`text-sm ${
                 maxLength && currentLength > maxLength * 0.9
                   ? 'text-[var(--text-warn)]'
                   : 'text-[var(--text-muted)]'
@@ -140,13 +142,13 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
         )}
 
         {hasError && (
-          <p id={errorId} className="mt-1 text-meta text-[var(--text-danger)]" role="alert">
+          <p id={errorId} className="mt-1.5 text-sm text-[var(--text-danger)]" role="alert">
             {error}
           </p>
         )}
 
         {!hasError && !shouldShowCount && helperText && (
-          <p id={helperId} className="mt-1 text-meta text-[var(--text-muted)]">
+          <p id={helperId} className="mt-1.5 text-sm text-[var(--text-muted)]">
             {helperText}
           </p>
         )}

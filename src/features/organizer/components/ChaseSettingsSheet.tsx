@@ -1,13 +1,12 @@
 import { useEffect } from 'react'
-import { Modal, Input, Select, SheetForm, useToast, ConfirmDiscardSheet, CheckRow, CheckGroup } from '../../../components/ui'
+import { Modal, Button, Input, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useUpdateTrip } from '../../../lib/queries/useTrip'
 import { useTripActivityLog } from '../lib/activity'
 import { parseChaseSettings, type ChaseSettings } from '../lib/chaseSettings'
 import { parseAiAutonomy, type AiAutonomy } from '../lib/aiAutonomy'
 import type { Trip } from '../../../types'
-import { buildChaseSettingsUpdate } from '../lib/chaseWrites'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import type { Json } from '../../../types/database.types'
 
 interface ChaseFormValues {
   enabled: boolean
@@ -79,21 +78,17 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
-  const wholeNumber = (text: string) => /^\s*\d+\s*$/.test(text)
-  // A part hour is cut off on saving, as it always was; only nothing, words or a negative number is refused.
-  const missing = !(values.delayHours.trim() !== '' && Number(values.delayHours) >= 0)
-    ? { text: 'Wait: a number of hours, 0 or more.', field: 'chase-delay' }
-    : !wholeNumber(values.maxReminders) || Number(values.maxReminders) < 1
-      ? { text: 'Reminders: a whole number, 1 or more.', field: 'chase-max' }
-      : // Only for a number typed now: a larger one already stored must not stop the other settings being saved.
-        Number(values.maxReminders) > 10 && values.maxReminders !== seed.maxReminders
-        ? { text: 'Use 10 reminders or fewer.', field: 'chase-max' }
-        : null
-
   const handleSave = async () => {
-    if (missing) return
     const delay = parseInt(values.delayHours, 10)
     const maxReminders = parseInt(values.maxReminders, 10)
+    if (Number.isNaN(delay) || delay < 0) {
+      showToast({ type: 'error', message: 'Delay hours must be a non-negative number' })
+      return
+    }
+    if (Number.isNaN(maxReminders) || maxReminders < 1) {
+      showToast({ type: 'error', message: 'Max reminders must be at least 1' })
+      return
+    }
     const settings: ChaseSettings = {
       enabled: values.enabled,
       paused: values.paused,
@@ -106,7 +101,20 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
       max_reminders: maxReminders,
     }
     try {
-      await updateTrip.mutateAsync(buildChaseSettingsUpdate(trip.chase_settings, settings, values.aiAutonomy))
+      // Merge over the raw jsonb rather than replacing it: chase_settings
+      // also carries keys owned by other flows (e.g. the creation wizard's
+      // dates_pending/dates_section_id) which must survive a save here.
+      const existing =
+        trip.chase_settings && typeof trip.chase_settings === 'object' && !Array.isArray(trip.chase_settings)
+          ? (trip.chase_settings as Record<string, Json>)
+          : {}
+      await updateTrip.mutateAsync({
+        chase_settings: {
+          ...existing,
+          ...(settings as unknown as Record<string, Json>),
+          ai_autonomy: values.aiAutonomy,
+        } as Json,
+      })
       logActivity({ verb: 'chase_settings_updated', metadata: { enabled: settings.enabled, paused: settings.paused, ai_autonomy: values.aiAutonomy } })
       showToast({
         type: 'success',
@@ -116,59 +124,97 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save settings", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't save settings", description: (err as Error).message })
     }
   }
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Reminder settings">
-      <SheetForm onSubmit={handleSave} submitLabel="Save settings" pending={updateTrip.isPending} missing={missing} autoFocusSingleField={false}>
-        <CheckRow
-          type="checkbox"
-          checked={values.paused}
-          onChange={(checked) => updateField('paused', checked)}
-          title={<span className="font-medium">Pause every reminder email for this trip</span>}
-          hint={<>Stops the daily email, the to-do deadline reminders and the receipt deadline reminders, whatever the settings below say. Still sent: receipts you send to the table, payment emails, the result of a receipt, and an offer of a place from the waitlist, because each of those answers something a person just did.</>}
-        />
+      <div className="space-y-5">
+        <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+          <input
+            type="checkbox"
+            checked={values.paused}
+            onChange={(e) => updateField('paused', e.target.checked)}
+            className="mt-1 w-5 h-5 accent-accent-600"
+          />
+          <span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">Pause every reminder email for this trip</span>
+            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+              Stops the daily email, the to-do deadline reminders and the receipt deadline reminders, whatever the settings below say.
+              Still sent: receipts you send to the table, payment emails, the result of a receipt, and an offer of a place from the waitlist,
+              because each of those answers something a person just did.
+            </span>
+          </span>
+        </label>
 
-        <CheckRow
-          type="checkbox"
-          checked={values.enabled}
-          onChange={(checked) => updateField('enabled', checked)}
-          title={<span className="font-medium">Remind people by email</span>}
-          hint={<>Each person gets at most one email a day, at about 8 am on their own clock, with a link to exactly what they still owe: unanswered questions, leftover receipt items, &quot;Are you coming?&quot;, unpaid payments and trip countdown reminders. On for new trips. People can switch these emails off themselves in their profile or from the link in the email. To-do deadline reminders are separate, see below.</>}
-        />
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={values.enabled}
+            onChange={(e) => updateField('enabled', e.target.checked)}
+            className="mt-1 w-5 h-5 accent-accent-600"
+          />
+          <span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">Remind people by email</span>
+            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+              Each person gets at most one email a day, at about 8 am on their own clock, with a link to exactly what they still owe:
+              unanswered questions, leftover receipt items, &quot;Are you coming?&quot;, unpaid payments and trip countdown reminders.
+              On for new trips. People can switch these emails off themselves in their profile or from the link in the email.
+              To-do deadline reminders are separate, see below.
+            </span>
+          </span>
+        </label>
 
-        <CheckRow
-          type="checkbox"
-          checked={values.actionReminders}
-          onChange={(checked) => updateField('actionReminders', checked)}
-          title={<span className="font-medium">To-do deadline reminders</span>}
-          hint={<>Any to-do with a deadline emails whoever it is assigned to (or the whole group) 7 days before, 1 day before, and once it is past its date. These go out even if &quot;Remind people by email&quot; is off, because giving a to-do a deadline is itself the request for a reminder. Turn this off to silence them.</>}
-        />
+        <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+          <input
+            type="checkbox"
+            checked={values.actionReminders}
+            onChange={(e) => updateField('actionReminders', e.target.checked)}
+            className="mt-1 w-5 h-5 accent-accent-600"
+          />
+          <span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">To-do deadline reminders</span>
+            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+              Any to-do with a deadline emails whoever it is assigned to (or the whole group) 7 days before, 1 day before, and once
+              it is overdue. These go out even if &quot;Remind people by email&quot; is off, because giving a to-do a deadline is itself the
+              request for a reminder. Turn this off to silence them.
+            </span>
+          </span>
+        </label>
 
-        <CheckRow
-          type="checkbox"
-          checked={values.autoDecide}
-          onChange={(checked) => updateField('autoDecide', checked)}
-          title={<span className="font-medium">Decide questions automatically at their deadline</span>}
-          hint={<>When a question's answer-by time passes and enough people have answered and one option is clearly ahead, it is decided for you and the group is emailed the result. This only happens while reminders above are on, so every automatic decision is announced. A tie, or too few answers, is left for you to decide. You can reopen any automatic decision. Turn this off to decide every question yourself.</>}
-        />
+        <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+          <input
+            type="checkbox"
+            checked={values.autoDecide}
+            onChange={(e) => updateField('autoDecide', e.target.checked)}
+            className="mt-1 w-5 h-5 accent-accent-600"
+          />
+          <span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">Decide questions automatically at their deadline</span>
+            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+              When a question's answer-by time passes and enough people have answered and one option is clearly
+              ahead, it is decided for you and the group is emailed the result. This only happens while reminders
+              above are on, so every automatic decision is announced. A tie, or too few answers, is left for you to
+              decide. You can reopen any automatic decision. Turn this off to decide every question yourself.
+            </span>
+          </span>
+        </label>
 
-        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <Input
-            id="chase-delay"
             label="Wait before the first reminder (hours)"
-            // Not type="number": the browser's own checks would block a save. `missing` checks what is typed.
-            inputMode="numeric"
+            type="number"
+            min={0}
             value={values.delayHours}
             onChange={(e) => updateField('delayHours', e.target.value)}
             helperText="How long an item stays open before chasing"
           />
           <Input
-            id="chase-max"
             label="Max reminders per item"
-            inputMode="numeric"
+            type="number"
+            min={1}
+            max={10}
             value={values.maxReminders}
             onChange={(e) => updateField('maxReminders', e.target.value)}
             helperText="Then it escalates to this board"
@@ -176,20 +222,23 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
         </div>
 
         <div className="space-y-2">
-          <CheckRow
-            type="checkbox"
-            checked={values.quietEnabled}
-            onChange={(checked) => updateField('quietEnabled', checked)}
-            title={<span className="font-medium">Quiet hours (no reminder emails)</span>}
-          />
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={values.quietEnabled}
+              onChange={(e) => updateField('quietEnabled', e.target.checked)}
+              className="w-5 h-5 accent-accent-600"
+            />
+            <span className="text-sm font-medium text-[var(--text-primary)]">Quiet hours (no reminder emails)</span>
+          </label>
           {values.quietEnabled && (
-            <p className="pl-8 text-meta text-[var(--text-muted)]">
+            <p className="pl-8 text-xs text-[var(--text-muted)]">
               These hours are on your friends&apos; local time: someone in Hong Kong is not emailed at 3 am just because it is
               evening in London.
             </p>
           )}
           {values.quietEnabled && (
-            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 pl-8">
+            <div className="grid grid-cols-2 gap-3 pl-8">
               <Select
                 label="From"
                 value={values.quietStart}
@@ -206,33 +255,58 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           )}
         </div>
 
-        <p className="rounded-control bg-[var(--surface-sunken)] px-3 py-2 text-meta text-[var(--text-muted)]">
+        <p className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-muted)]">
           Emails only go out once email is set up on the server. People who turned reminder emails off are never emailed. You can see
           what was sent, and what was not, in the Emails tab.
         </p>
 
-        <div className="inset-line pt-4">
-          <CheckGroup legend="What the assistant may do on its own">
-            <CheckRow
-              type="radio"
-              name="ai-autonomy"
-              checked={values.aiAutonomy === 'suggest'}
-              onChange={() => updateField('aiAutonomy', 'suggest')}
-              title={<span className="font-medium">Always ask first (default)</span>}
-              hint={<>Every suggested change — from paste/photo, chat, or a shared link — waits for someone to review and approve it.</>}
-            />
-            <CheckRow
-              type="radio"
-              name="ai-autonomy"
-              checked={values.aiAutonomy === 'auto_own_uploads'}
-              onChange={() => updateField('aiAutonomy', 'auto_own_uploads')}
-              title={<span className="font-medium">Auto-add my own uploads</span>}
-              hint={<>When YOU paste/photograph something and it parses cleanly with high confidence, it's added immediately — with an "Undo" for a few seconds after. Anything ambiguous, or shared by someone else, still waits for review. Edits and deletes never happen automatically, for anyone.</>}
-            />
-          </CheckGroup>
+        <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+          <span className="block text-sm font-medium text-[var(--text-primary)]">What the assistant may do on its own</span>
+          <div className="space-y-2">
+            <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+              <input
+                type="radio"
+                name="ai-autonomy"
+                checked={values.aiAutonomy === 'suggest'}
+                onChange={() => updateField('aiAutonomy', 'suggest')}
+                className="mt-1 w-4 h-4 accent-accent-600"
+              />
+              <span>
+                <span className="block text-sm font-medium text-[var(--text-primary)]">Always ask first (default)</span>
+                <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+                  Every suggested change — from paste/photo, chat, or a shared link — waits for someone to review and approve it.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+              <input
+                type="radio"
+                name="ai-autonomy"
+                checked={values.aiAutonomy === 'auto_own_uploads'}
+                onChange={() => updateField('aiAutonomy', 'auto_own_uploads')}
+                className="mt-1 w-4 h-4 accent-accent-600"
+              />
+              <span>
+                <span className="block text-sm font-medium text-[var(--text-primary)]">Auto-add my own uploads</span>
+                <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+                  When YOU paste/photograph something and it parses cleanly with high confidence, it's added
+                  immediately — with an "Undo" for a few seconds after. Anything ambiguous, or shared by someone
+                  else, still waits for review. Edits and deletes never happen automatically, for anyone.
+                </span>
+              </span>
+            </label>
+          </div>
         </div>
 
-      </SheetForm>
+        <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
+          <Button variant="ghost" onClick={handleClose} disabled={updateTrip.isPending}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} isLoading={updateTrip.isPending}>
+            Save settings
+          </Button>
+        </div>
+      </div>
 
       <ConfirmDiscardSheet
         isOpen={guardProps.showConfirm}

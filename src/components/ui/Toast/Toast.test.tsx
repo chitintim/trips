@@ -53,67 +53,21 @@ describe('ToastProvider', () => {
     expect(screen.getByRole('alert').textContent).not.toMatch(/Failed to fetch/)
   })
 
-  it('uses role=alert for errors, and one polite region for the rest', () => {
+  it('uses role=alert for errors and role=status for the rest', () => {
     mount()
-    act(() => show({ type: 'error', message: 'Bad' }))
+    act(() => { show({ type: 'error', message: 'Bad' }); show({ type: 'success', message: 'Saved' }); show({ type: 'info', message: 'FYI' }) })
     expect(screen.getAllByRole('alert')).toHaveLength(1)
-    const region = document.querySelector('[aria-live="polite"]')!
-    expect(region.textContent).not.toContain('Bad')
-    act(() => show({ type: 'success', message: 'Saved' }))
-    expect(region.textContent).toContain('Saved')
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByRole('status')).toBeNull()
-  })
-
-  it('shows one at a time: a new one replaces the old, and the same words again restart its time without stacking', () => {
-    mount()
-    act(() => show({ type: 'success', message: 'Saved' }))
-    act(() => { vi.advanceTimersByTime(4_000) })
-    act(() => show({ type: 'success', message: 'Saved' }))
-    expect(screen.getAllByText('Saved')).toHaveLength(1)
-    act(() => { vi.advanceTimersByTime(4_000) })
-    expect(screen.getAllByText('Saved')).toHaveLength(1)
-    act(() => show({ type: 'error', message: 'Bad' }))
-    expect(screen.queryByText('Saved')).toBeNull()
+    expect(screen.getAllByRole('status')).toHaveLength(2)
   })
 
   it('an error stays 10 s, a success 5 s', () => {
     mount()
-    act(() => show({ type: 'success', message: 'Saved' }))
+    act(() => { show({ type: 'error', message: 'Bad' }); show({ type: 'success', message: 'Saved' }) })
     act(() => { vi.advanceTimersByTime(5_001) })
     expect(screen.queryByText('Saved')).toBeNull()
-    act(() => show({ type: 'error', message: 'Bad' }))
-    act(() => { vi.advanceTimersByTime(5_001) })
     expect(screen.getByText('Bad')).toBeTruthy()
     act(() => { vi.advanceTimersByTime(5_000) })
     expect(screen.queryByText('Bad')).toBeNull()
-  })
-
-  it('a message that stays until read is not swept away by a passing one, which shows once it is closed', () => {
-    mount()
-    act(() => show({ type: 'warning', message: 'Check what people owe', duration: 0 }))
-    act(() => show({ type: 'success', message: 'Expense updated' }))
-    expect(screen.getByText('Check what people owe')).toBeTruthy()
-    expect(screen.queryByText('Expense updated')).toBeNull()
-    fireEvent.click(screen.getByLabelText('Dismiss notification'))
-    expect(screen.queryByText('Check what people owe')).toBeNull()
-    expect(screen.getByText('Expense updated')).toBeTruthy()
-    act(() => { vi.advanceTimersByTime(5_001) })
-    expect(screen.queryByText('Expense updated')).toBeNull()
-  })
-
-  it('one that offers something to do is not swept away by a passing one; a failure takes its place at once', () => {
-    mount()
-    act(() => show({ type: 'success', message: 'Deleted', action: { label: 'Tell the group', onClick: () => {} } }))
-    act(() => show({ type: 'info', message: 'That item was removed' }))
-    expect(screen.getByRole('button', { name: 'Tell the group' })).toBeTruthy()
-    expect(screen.queryByText('That item was removed')).toBeNull()
-    act(() => { vi.advanceTimersByTime(5_001) })
-    expect(screen.queryByText('Deleted')).toBeNull()
-    expect(screen.getByText('That item was removed')).toBeTruthy()
-    act(() => show({ type: 'success', message: 'Added', action: { label: 'View', onClick: () => {} } }))
-    act(() => show({ type: 'error', message: 'Bad' }))
-    expect(screen.queryByText('Added')).toBeNull()
   })
 
   it("an old toast's timer is not restarted when newer toasts arrive (UX-16)", () => {
@@ -127,12 +81,12 @@ describe('ToastProvider', () => {
     expect(screen.queryByText('First')).toBeNull()
   })
 
-  it('has a close button of at least 44 px (h-11 / w-11) that dismisses at once', () => {
+  it('has a close button of at least 44 px (min-h-11 / min-w-11) that dismisses at once', () => {
     mount()
     act(() => show({ type: 'error', message: 'Bad' }))
     const close = screen.getByLabelText('Dismiss notification')
-    expect(close.className).toMatch(/\bh-11\b/)
-    expect(close.className).toMatch(/\bw-11\b/)
+    expect(close.className).toMatch(/min-h-11/)
+    expect(close.className).toMatch(/min-w-11/)
     fireEvent.click(close)
     expect(screen.queryByText('Bad')).toBeNull()
   })

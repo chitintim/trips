@@ -9,7 +9,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -36,29 +35,9 @@ export const RULES = [
   [/\borganiser console\b|\borganizer console\b|\bconsole\b/i, 'Organiser tools', 'Things to do'],
   [/\bitinerary\b|\btimeline\b/i, 'plan', 'Plan and trip'],
   [/Tim's Trip Planner|\bTrip Planner\b/, 'Trips (emails only keep the long name)', 'App'],
-  [/\breset confirmations\b/i, 'Reset replies', 'Today, adding and the menu'],
   [/\bretrospective\b/i, 'Recap', 'Plan and trip'],
   [/\bsettlement\b/i, 'Settle up / payment', 'Money'],
-  [/\blog ?out\b|\bsign(ed)? off\b|\blogout\b/i, 'Sign out', 'Today, adding and the menu'],
-  [/\btrack(ed|ing)? (a )?bookings?\b|\bbooking tracked\b/i, 'Add a booking / Booking details', 'Plan and trip'],
-  [/\breply tracking\b|\bconfirmation tracking\b|\btracking replies\b/i, 'Replies and places / ask people if they are coming', 'Today, adding and the menu'],
-  [/\bfinali[sz]e[sd]? balances\b/i, 'Freeze balances', 'Money'],
-  [/\b(latest|all) announcements\b|\blatest announcement\b/i, 'Latest note / All notes', 'Plan and trip'],
 ]
-/** Words round 3 retired (review 141, 9.3). The owner's own uncommitted work is exempt from these. */
-export const LATE_RULES = [
-  [/\boverdue\b/i, 'Was due 5 Jan', 'Things to do'],
-  [/\bdays? late\b/i, 'Was due 5 Jan', 'Things to do'],
-  [/\bdeadline passed\b/i, 'Was due 5 Jan', 'Things to do'],
-  [/\bcarr(y|ied) ?over|\bcarryover/i, 'from {trip} / now on {trip}', 'Money'],
-  [/\bsuperlatives\b/i, 'name the thing itself', 'Plan and trip'],
-  [/\bclaim(s|ed|ing)?\b/i, 'pick / picked', 'Money'],
-  [/\bduplicate payments?\b/i, 'two payments that look the same', 'Money'],
-  [/\btransfers?\b/i, 'payment / who pays whom', 'Money'],
-  [/\bspots?\b/i, 'place', 'Things to do'],
-]
-const OWNERS_FILES = ['src/features/expenses/expenses-tab/ExpenseCard.tsx']
-
 // Title Case on two or more words in a button or heading, e.g. "Save Changes", "Add Participant" (known offenders only, to stay quiet).
 const TITLE_CASE = /\b(Save Changes|Add Participant|Select User|Add Option|Add Expense|Add Person)\b/
 
@@ -80,76 +59,12 @@ function stringsOnLine(line) {
   return out
 }
 
-// A caught error's `message` is the database's or a library's words, or a server's one-word answer (wording review 164, M15). It must not reach a
-// toast, a banner or the page: say it with friendlyMessage(err). Where the message is a sentence this app wrote, say so on the line:
-// // raw-error-ok: <why>
-const CAUGHT = /^(e|ex|err|error|caught|\w+Err|\w+Error)$/
-const SHOWS = /^(showToast|toast|set\w*(Error|Notice|Message|Failure|Refusal|Reason|Problem))$/
-const HANDLES = /^(friendly\w*|looksTechnical|writtenForPeople|plainOrFriendly|test|includes|match|reportError)$/
-
-function caughtMessage(n) {
-  if (!ts.isPropertyAccessExpression(n) || n.name.text !== 'message') return false
-  let b = n.expression
-  while (ts.isParenthesizedExpression(b) || ts.isAsExpression(b) || ts.isNonNullExpression(b)) b = b.expression
-  if (ts.isIdentifier(b)) return CAUGHT.test(b.text)
-  return ts.isPropertyAccessExpression(b) && b.name.text === 'error' // query.error.message
-}
-
-/** Where a value ends up: true = on screen, a string = kept in that variable, false = only looked at. */
-function destination(node) {
-  for (let n = node; n.parent; n = n.parent) {
-    const p = n.parent
-    if (ts.isBinaryExpression(p) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken].includes(p.operatorToken.kind)) return false
-    if ((ts.isConditionalExpression(p) && p.condition === n) || (ts.isIfStatement(p) && p.expression === n) || ts.isNewExpression(p)) return false
-    if (ts.isCallExpression(p) && p.arguments.includes(n)) {
-      const callee = ts.isPropertyAccessExpression(p.expression) ? p.expression.name.text : ts.isIdentifier(p.expression) ? p.expression.text : ''
-      if (SHOWS.test(callee)) return true
-      if (HANDLES.test(callee) || (ts.isPropertyAccessExpression(p.expression) && p.expression.expression.getText() === 'console')) return false
-    }
-    if (ts.isJsxExpression(p)) return true
-    if (ts.isVariableDeclaration(p) && p.initializer === n) return ts.isIdentifier(p.name) ? p.name.text : false
-  }
-  return false
-}
-
-function rawErrorHits(file, text) {
-  const out = []
-  const lines = text.split('\n')
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
-  /** Is a variable of this name, declared here, later put on screen in the same function? */
-  const laterShown = (from, name) => {
-    let scope = from
-    while (scope.parent && !ts.isFunctionLike(scope)) scope = scope.parent
-    let found = false
-    const look = (n) => {
-      if (!found && ts.isIdentifier(n) && n.text === name && !(n.parent && ts.isVariableDeclaration(n.parent) && n.parent.name === n) && destination(n) === true) found = true
-      if (!found) ts.forEachChild(n, look)
-    }
-    look(scope)
-    return found
-  }
-  const visit = (n) => {
-    if (caughtMessage(n)) {
-      const to = destination(n)
-      if (to === true || (typeof to === 'string' && laterShown(n, to))) {
-        const i = source.getLineAndCharacterOfPosition(n.getStart()).line
-        if (!/raw-error-ok:\s*\S/.test(lines[i])) out.push({ line: i + 1, text: lines[i].trim().slice(0, 90) })
-      }
-    }
-    ts.forEachChild(n, visit)
-  }
-  visit(source)
-  return out
-}
-
 const hits = []
 for (const d of dirs) {
   const base = path.resolve(root, d)
   if (!fs.existsSync(base)) { console.error(`no such folder: ${d}`); process.exit(2) }
   for (const file of walk(base)) {
-    const text = fs.readFileSync(file, 'utf8')
-    for (const h of rawErrorHits(file, text)) hits.push({ file: path.relative(root, file), ...h, use: 'friendlyMessage(err), never a caught message', section: 'Style rules' })
-    const lines = text.split('\n')
+    const lines = fs.readFileSync(file, 'utf8').split('\n')
     let inBlock = false
     lines.forEach((raw, i) => {
       const line = raw
@@ -165,11 +80,7 @@ for (const d of dirs) {
         if (/^\s*[(,]\s*\w+(:| &&)/.test(s)) continue // code that looked like JSX text
         if (!/[A-Za-z]/.test(s) || (/^[a-z0-9_:./#-]+$/.test(s))) continue // a single lower-case token: a key, enum value, class or route
         if (/^[\w-]+\s*(\|\s*[\w-]+\s*)*$/.test(s) && !/[A-Z]/.test(s.slice(1)) && !/\s/.test(s)) continue
-        // The late words are matched in what people read: not in a name in camelCase, a pattern, an import path or code that looked like text.
-        const read = !/^[a-z]+[A-Z]\w*$/.test(s) && !/\\\/|\|\||=>/.test(s) && !/^\.\.?\//.test(s)
-        const late = read && !OWNERS_FILES.includes(path.relative(root, file))
-        const rules = late ? [...RULES, ...LATE_RULES] : RULES
-        for (const [re, use, section] of rules) if (re.test(s)) hits.push({ file: path.relative(root, file), line: i + 1, text: s.trim().slice(0, 90), use, section })
+        for (const [re, use, section] of RULES) if (re.test(s)) hits.push({ file: path.relative(root, file), line: i + 1, text: s.trim().slice(0, 90), use, section })
         if (TITLE_CASE.test(s)) hits.push({ file: path.relative(root, file), line: i + 1, text: s.trim().slice(0, 90), use: 'sentence case', section: 'Style rules' })
       }
     })

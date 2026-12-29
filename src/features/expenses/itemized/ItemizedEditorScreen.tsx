@@ -1,21 +1,17 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Banner, Button, Icon, Modal, SegmentedControl, SheetFooter, useToast } from '../../../components/ui'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Button, Modal, Tabs, useToast } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
+import { useFormDraft } from '../../../lib/forms'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
-import { focusOn } from '../lib/focus'
-import { onTrip, nobodyChosen, NOBODY_CHOSEN } from '../editor/people'
 import { LineItemEditor } from './LineItemEditor'
 import { AdjustmentsPanel } from './AdjustmentsPanel'
-import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, adjustmentProblems, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
+import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
 import { diffReitemise, clearedClaimsWarningText } from './reitemizeDiff'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
-import { CANNOT_CHECK } from '../editor/freshReceipt'
-import { OwedList, type Owed } from '../editor/OwedList'
-import { owedTitle } from '../editor/owedWords'
-import { saveFailureWords } from '../editor/saveFailureWords'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export type { ItemizedSaveLine } from './itemizedState'
 
@@ -27,25 +23,20 @@ export interface ClearClaimsPreview {
   claimCount?: number
   all?: boolean
   leftoversCleared?: boolean
-  /** What else changes for other people: who, and by how much. */
-  /** Who owes what differently after this save. */
-  owed?: Owed | null
+  /** Items shared by the whole table would be split again (the people or the payer changed). */
+  tableResplit?: boolean
 }
 
 export interface ItemizedSaveParams {
   lineItems: ItemizedSaveLine[]
   totalMajor: number
   participantIds: string[]
-  /** The currency the line amounts are in, which is the one the screen showed them in. */
+  /** The currency the items were shown in. */
   currency: string
 }
 
 export interface ItemizedEditorScreenProps {
-  /** The items, in the form's currency. They are part of the form's draft: every change goes to `onChange`. */
-  items: ItemizedDraft
-  /** The items as they were read, for the words "as printed". */
-  printed: ItemizedDraft
-  onChange: (next: ItemizedDraft) => void
+  initialDraft: ItemizedDraft
   onBack: () => void
   onSave: (params: ItemizedSaveParams) => Promise<boolean>
   /** Asked at Save time on a receipt that already has items: whose claims would be cleared? Null/empty = none. Without it the editor works it out from `existingClaims` alone. */
@@ -53,19 +44,28 @@ export interface ItemizedEditorScreenProps {
   isSaving?: boolean
   /** True when a receipt WAS parsed but came back with zero line items -- the UI must say so rather than silently showing one blank row as if nothing had been attempted (Form & Flow Standard: no dead-empty states). */
   noItemsParsedNotice?: boolean
-  /** Something the form wants said at the top of this screen. */
-  notice?: ReactNode
+  /**
+   * Bridges edits made in here up to the parent wizard's own `isDirty`
+   * (audit finding #3a) -- without this, itemizing a receipt and then
+   * backing out or closing the modal never triggered the unsaved-changes
+   * guard because the wizard had no idea this screen's local draft state
+   * had changed.
+   */
+  onDirty?: (items?: ItemizedDraft) => void
+  /**
+   * sessionStorage draft-persistence key + enable flag, mirroring the outer
+   * wizard's useFormDraft usage (audit finding #3c) -- disabled in edit mode
+   * so re-editing an already-itemized expense always seeds from the saved
+   * line items, never a stale autosave (Form & Flow Standard point 2).
+   */
+  draftKey: string
+  draftEnabled?: boolean
   /** Storage path of the source receipt, if any -- lets the user double-check ambiguous fields against the original image without leaving this screen (audit finding #3d). */
   receiptPath?: string | null
-  /** Everyone who can be on the receipt (the trip's active participants). */
+  /** Everyone who can be on the receipt: the trip's active participants, plus (marked inactive) anyone already on it who has left. */
   participants: ParticipantWithUser[]
-  /** Who is ticked in "Who was at this meal?". Part of the form's state: every change goes to `onParticipants`. */
-  participantIds: string[]
-  onParticipants: (ids: string[]) => void
-  /** A person's name, for the dialog: those who have left included. */
-  nameOf?: (userId: string) => string
-  /** Said where somebody ticked has left the trip. */
-  leftNote?: ReactNode
+  /** Who is ticked in "Who was at this meal?" to start with. */
+  initialParticipantIds: string[]
   /** Saved line items of the expense being re-edited (edit mode); with `existingClaims` it drives the "claims will be cleared" warning. */
   existingLineItems?: Array<{ id: string; name_original: string; quantity: number; subtotal: number; total_amount: number }>
   /** Currency the saved expense is in (a change leaves no claim unchanged). */
@@ -86,70 +86,59 @@ export interface ItemizedEditorScreenProps {
  * save that would clear people's claims.
  */
 export function ItemizedEditorScreen({
-  items: draft,
-  printed,
-  onChange,
+  initialDraft,
   onBack,
   onSave,
   onPreviewClear,
   isSaving,
   noItemsParsedNotice,
-  notice,
+  onDirty,
+  draftKey,
+  draftEnabled = true,
   receiptPath,
   participants,
-  participantIds,
-  onParticipants,
-  leftNote,
-  nameOf: named,
+  initialParticipantIds,
   existingLineItems,
   existingCurrency,
   existingClaims,
   claimDeadlineSlot,
   headerProblems = [],
 }: ItemizedEditorScreenProps) {
+  const { values: draft, setValues: setDraft, clearDraft } = useFormDraft<ItemizedDraft>(draftKey, initialDraft, { enabled: draftEnabled })
   const { showToast } = useToast()
   const [tab, setTab] = useState<'items' | 'adjustments'>('items')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
+  const [participantIds, setParticipantIds] = useState<string[]>(initialParticipantIds)
   const [pendingClear, setPendingClear] = useState<ClearClaimsPreview | null>(null)
   const [checking, setChecking] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  const panelId = useId()
-  // Each step starts at its top, not where the last one was left.
-  useEffect(() => {
-    rootRef.current?.scrollIntoView?.({ block: 'start' })
-  }, [tab])
 
-  const toggleParticipant = (userId: string) => onParticipants(participantIds.includes(userId) ? participantIds.filter((id) => id !== userId) : [...participantIds, userId])
+  const handleDraftChange = (next: ItemizedDraft) => {
+    setDraft(next)
+    onDirty?.(next)
+  }
+
+  const toggleParticipant = (userId: string) => {
+    setParticipantIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]))
+    onDirty?.()
+  }
 
   const mismatch = useMemo(() => describeTotalsMismatch(draft), [draft])
-  // Only people still on the trip can be chosen: a list with none of them would be read as everyone.
-  const noOneChosen = participants.length === 0 || nobodyChosen(participantIds, participants.map((p) => p.user_id))
+  // Only people the chip row can show count. Someone ticked whom it cannot show must not keep Save on: an empty list means "everyone" to the
+  // database. With the people not loaded yet nobody counts.
+  const present = useMemo(() => {
+    const known = new Set(participants.map((p) => p.user_id))
+    return participantIds.filter((id) => known.has(id))
+  }, [participants, participantIds])
+  const noOneChosen = present.length === 0
   const noLines = draft.lineItems.length === 0
   const problems = useMemo(() => validateDraftLines(draft), [draft])
   const zeroTotal = draftTotalMinor(draft) <= 0
   const bigDiscount = discountProblem(draft)
-  const unreadable = adjustmentProblems(draft)
-  const hasProblems = problems.length > 0 || unreadable.length > 0 || headerProblems.length > 0 || zeroTotal || noLines
+  const hasProblems = problems.length > 0 || headerProblems.length > 0 || zeroTotal
   const hasClaimData = existingLineItems !== undefined && existingLineItems.length > 0
 
-  // Why it cannot be saved, in the words already on the screen. What can be put right here is `missing` (a tap goes to it); the rest is `blocked`.
-  const itemsProblem = noLines
-    ? 'Add at least one item before you save.'
-    : zeroTotal
-      ? (bigDiscount ?? ZERO_TOTAL_MESSAGE)
-      : problems.length > 0
-        ? 'Fix the items marked above to save.'
-        : (unreadable[0] ?? null)
-  const missing = participants.length === 0 ? null : noOneChosen ? { text: NOBODY_CHOSEN, field: 'itemized-who' } : itemsProblem ? { text: itemsProblem, field: panelId } : null
-  const elsewhere = participants.length === 0 ? NOBODY_CHOSEN : !missing ? (headerProblems[0] ?? null) : null
-  const cannotSave = missing?.text ?? elsewhere
-
-  /** The difference is taken up and its banner goes, with the button: the focus goes to the panel that now holds it. */
-  const closeGap = (next: ItemizedDraft) => {
-    focusOn(document.getElementById(panelId))
-    onChange(next)
-  }
   const goEditItems = () => {
     setTab('items')
     // Wait a tick so the items panel is mounted, then land on the first item.
@@ -158,19 +147,15 @@ export function ItemizedEditorScreen({
 
   const nameOf = (userId: string) => {
     const p = participants.find((x) => x.user_id === userId)
-    return named?.(userId) || p?.user.full_name || 'Someone'
+    return p?.user.full_name || p?.user.email || 'Someone'
   }
-  // Whether the dialog is about claims, about people asked to check again, or only about money moving.
-  const onlyMoneyMoves = !!pendingClear && !pendingClear.all && pendingClear.userIds.length === 0 && (!!pendingClear.owed?.money || !pendingClear.reconfirmUserIds?.length)
 
-  /** Nobody's money moves and no claim goes: something happened that is worth knowing before saving. */
-  const quiet = onlyMoneyMoves && !!pendingClear?.owed && !pendingClear.owed.money
+  // What the confirm dialog is about: claims, people asked to check again, or only the money moving.
+  const onlyMoneyMoves = !!pendingClear && !pendingClear.all && pendingClear.userIds.length === 0 && !pendingClear.reconfirmUserIds?.length
 
   const buildParams = (): ItemizedSaveParams => {
     const { lines, totalMinor } = buildSaveLines(draft)
-    // Only people still in the roster can be unticked, so drop ids the chip row cannot show.
-    const chosen = onTrip(participantIds, participants.map((p) => p.user_id))
-    return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: chosen, currency: draft.currency }
+    return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: present, currency: draft.currency }
   }
 
   // Every async step reports a failure on screen: nothing here may reject unseen.
@@ -179,35 +164,34 @@ export function ItemizedEditorScreen({
     try {
       await fn()
     } catch (err) {
-      setSaveError(saveFailureWords(err))
+      setSaveError(err instanceof Error && err.message ? friendlyMessage(err) : "We couldn't save this receipt. Try again.")
     }
   }
 
   const runSave = async () => {
-    // A failed save leaves the items as they are (audit #3c): the form clears its draft only once the save lands.
-    await onSave(buildParams())
+    // onSave reports success/failure explicitly (rather than throwing) so
+    // the draft is only cleared once the save actually lands -- a failed
+    // save must leave the in-progress itemization intact (audit #3c).
+    const ok = await onSave(buildParams())
+    if (ok) clearDraft()
   }
 
   const handleSaveClick = () =>
     guarded(async () => {
       if (noOneChosen || hasProblems) return
-      if (!hasClaimData && !onPreviewClear) return runSave()
+      if (!hasClaimData) return runSave()
       const params = buildParams()
       if (onPreviewClear) {
         setChecking(true)
         try {
           const preview = await onPreviewClear(params)
-          if (preview && (preview.userIds.length > 0 || (preview.reconfirmUserIds?.length ?? 0) > 0 || preview.owed)) {
+          if (preview && (preview.userIds.length > 0 || (preview.reconfirmUserIds?.length ?? 0) > 0 || preview.leftoversCleared || preview.tableResplit)) {
             setPendingClear(preview)
             return
           }
         } catch (err) {
           // The preview itself was refused (frozen, claims closed, a bad amount): say why instead of a Save tap that does nothing.
-          // The form has said it itself (somebody else changed the expense).
-          if ((err as { silent?: boolean }).silent) return
-          const plain = (err as { plain?: boolean }).plain || (err as Error).message === CANNOT_CHECK
-          showToast({ type: 'error', message: "Couldn't check this change", description: plain ? (err as Error).message : reitemizeErrorMessage(err as { hint?: string }), duration: 12000 }) // raw-error-ok: 'plain' marks our own sentence
-          setSaveError(plain ? (err as Error).message : null) // raw-error-ok: 'plain' marks our own sentence
+          showToast({ type: 'error', message: "Couldn't check this change", description: reitemizeErrorMessage(err as { hint?: string }) })
           return
         } finally {
           setChecking(false)
@@ -230,151 +214,146 @@ export function ItemizedEditorScreen({
 
   return (
     <div className="space-y-4" ref={rootRef}>
-      {notice}
       {noItemsParsedNotice && (
-        <Banner tone="warn">No line items were read from this receipt. Add them below, or go back and scan it again.</Banner>
+        <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300">
+          ⚠️ No line items were read from this receipt — add them manually below, or go back and re-scan.
+        </div>
       )}
 
       {draft.foldedSavingsMinor ? (
-        <Banner role="status">
+        <div role="status" className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-3 py-2.5 text-sm text-[var(--text-secondary)]">
           The receipt listed savings of {formatMoneyMinor(draft.foldedSavingsMinor, draft.currency)}. We took them off as a discount.
-        </Banner>
+        </div>
       ) : null}
 
       {receiptPath && (
         <div className="flex justify-end">
-          <Button variant="quiet" size="sm" onClick={() => setShowReceiptLightbox(true)} leftIcon={<Icon name="receipt" size={20} />}>
-            View receipt
+          <Button variant="ghost" size="sm" onClick={() => setShowReceiptLightbox(true)}>
+            📄 View receipt
           </Button>
         </div>
       )}
 
       {!noLines && mismatch.kind !== 'match' && (
-        <Banner tone="warn" role="status">
+        <div
+          role="status"
+          className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300"
+        >
           <p className="font-medium">{mismatch.message}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {mismatch.kind === 'short' && (
-              <Button size="sm" variant="secondary" onClick={() => closeGap(addGapAsService(draft))}>
+              <Button size="sm" variant="secondary" onClick={() => handleDraftChange(addGapAsService(draft))}>
                 Add {mismatch.deltaText} as service
               </Button>
             )}
             {mismatch.kind === 'over' && (
-              <Button size="sm" variant="secondary" onClick={() => closeGap(addGapAsDiscount(draft))}>
+              <Button size="sm" variant="secondary" onClick={() => handleDraftChange(addGapAsDiscount(draft))}>
                 Add {mismatch.deltaText} discount
               </Button>
             )}
-            <Button size="sm" variant="quiet" onClick={goEditItems}>
+            <Button size="sm" variant="ghost" onClick={goEditItems}>
               Edit items
             </Button>
           </div>
-        </Banner>
+        </div>
       )}
 
-      <SegmentedControl
-        options={[
-          { value: 'items', label: 'Line items', controls: panelId },
-          { value: 'adjustments', label: 'Tax & service', controls: panelId },
-        ]}
-        value={tab}
-        onChange={setTab}
-        fullWidth
-      />
-      <div id={panelId} role="tabpanel" aria-label={tab === 'items' ? 'Line items' : 'Tax & service'}>
-        {tab === 'items' ? <LineItemEditor draft={draft} printed={printed} onChange={onChange} /> : <AdjustmentsPanel draft={draft} onChange={onChange} />}
-      </div>
+      <Tabs value={tab} onChange={(v) => setTab(v as 'items' | 'adjustments')}>
+        <Tabs.List>
+          <Tabs.Tab value="items">Line items</Tabs.Tab>
+          <Tabs.Tab value="adjustments">Tax & service</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="items" className="pt-4">
+          <LineItemEditor draft={draft} onChange={handleDraftChange} />
+        </Tabs.Panel>
+        <Tabs.Panel value="adjustments" className="pt-4">
+          <AdjustmentsPanel draft={draft} onChange={handleDraftChange} />
+        </Tabs.Panel>
+      </Tabs>
 
-      <section aria-labelledby="itemized-who-heading" className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-        <h3 id="itemized-who-heading" className="text-heading text-[var(--text-primary)]">
+      <section
+        aria-labelledby="itemized-who-heading"
+        className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 space-y-2"
+      >
+        <h3 id="itemized-who-heading" className="text-sm font-medium text-[var(--text-primary)]">
           Who was at this meal?
         </h3>
-        <p className="text-meta text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
-        <div id="itemized-who" className="rounded-control">
-          <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
-        </div>
-        {leftNote}
+        <p className="text-xs text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
+        <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
+        {noOneChosen && (
+          <p id="itemized-who-error" role="alert" className="text-xs text-[var(--text-danger)]">
+            Choose at least one person.
+          </p>
+        )}
       </section>
 
       {claimDeadlineSlot != null && <div data-slot="claim-deadline">{claimDeadlineSlot}</div>}
 
-      {/* The first reason is written once, under the button; any others are listed here. */}
-      {[...unreadable, ...headerProblems]
-        .filter((m) => m !== cannotSave)
-        .map((m) => (
-          <p key={m} role="alert" className="text-meta text-[var(--text-danger)]">
-            {m}
-          </p>
-        ))}
+      {problems.length > 0 && (
+        <p role="alert" className="text-xs text-[var(--text-danger)]">
+          Fix the items marked above to save.
+        </p>
+      )}
+      {zeroTotal && (
+        <p role="alert" className="text-xs text-[var(--text-danger)]">
+          {noLines ? 'Add at least one item before you save.' : (bigDiscount ?? ZERO_TOTAL_MESSAGE)}
+        </p>
+      )}
+      {headerProblems.map((m) => (
+        <p key={m} role="alert" className="text-xs text-[var(--text-danger)]">
+          {m}
+        </p>
+      ))}
       {saveError && (
-        <p role="alert" className="text-body text-[var(--text-danger)]">
+        <p role="alert" className="text-sm text-[var(--text-danger)]">
           {saveError}
         </p>
       )}
 
-      <SheetFooter>
-        <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={onBack} disabled={isSaving}>
-            Back
-          </Button>
-          <div className="min-w-0 flex-1">
-            <Button
-              variant="primary"
-              fullWidth
-              write
-              onClick={() => void handleSaveClick()}
-              isLoading={isSaving || checking}
-              blocked={elsewhere ? { text: elsewhere } : null}
-              missing={missing}
-            >
-              Save, then who had what
-            </Button>
-          </div>
-        </div>
-      </SheetFooter>
+      <div className="flex items-center gap-3 pt-2">
+        <Button variant="secondary" onClick={onBack} disabled={isSaving}>
+          Back
+        </Button>
+        <Button
+          variant="primary"
+          fullWidth
+          onClick={() => void handleSaveClick()}
+          isLoading={isSaving || checking}
+          disabled={noOneChosen || hasProblems}
+          aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
+        >
+          Save, then who had what
+        </Button>
+      </div>
 
       {showReceiptLightbox && receiptPath && (
         <ReceiptLightbox path={receiptPath} title="Receipt" onClose={() => setShowReceiptLightbox(false)} />
       )}
 
-      <Modal
-        isOpen={pendingClear !== null}
-        onClose={() => setPendingClear(null)}
-        title={pendingClear?.all ? 'Ask everybody to pick again?' : onlyMoneyMoves ? owedTitle(pendingClear?.owed ?? { money: true }) : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Ask some people to pick again?'}
-        size="sm"
-        showCloseButton={false}
-        closeOnBackdropClick={false}
-        footer={
-          <div className="flex flex-col gap-2">
-            <Button
-              variant={quiet ? 'primary' : 'danger'}
-              fullWidth
-              write
-              onClick={() => {
-                setPendingClear(null)
-                void guarded(runSave)
-              }}
-            >
-              {pendingClear?.all ? 'Save, and they pick again' : quiet ? 'Save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Save, and they pick again'}
-            </Button>
-            <Button variant="ghost" fullWidth onClick={() => setPendingClear(null)}>
-              Keep editing
-            </Button>
-          </div>
-        }
-      >
-        {pendingClear && (
-          <OwedList summary={pendingClear.owed?.summary ?? []} rows={pendingClear.owed?.rows ?? []} notes={pendingClear.owed?.notes ?? []}>
-            {pendingClear.userIds.length > 0 || pendingClear.all || pendingClear.reconfirmUserIds?.length ? (
-              <p className="text-body text-[var(--text-secondary)]">
-                {clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
-                  all: pendingClear.all,
-                  claimCount: pendingClear.claimCount,
-                  leftoversCleared: pendingClear.leftoversCleared,
-                  reconfirmCount: pendingClear.reconfirmUserIds?.length,
-                })}
-              </p>
-            ) : null}
-          </OwedList>
-        )}
+      <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : onlyMoneyMoves ? 'Change what people owe?' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
+        <p className="text-sm text-[var(--text-secondary)]">{pendingClear
+            ? clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
+                all: pendingClear.all,
+                claimCount: pendingClear.claimCount,
+                leftoversCleared: pendingClear.leftoversCleared,
+                reconfirmCount: pendingClear.reconfirmUserIds?.length,
+                tableResplit: pendingClear.tableResplit,
+              })
+            : ''}</p>
+        <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          <Button variant="secondary" onClick={() => setPendingClear(null)}>
+            Keep editing
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setPendingClear(null)
+              void guarded(runSave)
+            }}
+          >
+            {pendingClear?.all ? 'Clear all claims and save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
+          </Button>
+        </div>
       </Modal>
     </div>
   )

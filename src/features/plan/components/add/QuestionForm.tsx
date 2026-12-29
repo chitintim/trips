@@ -1,5 +1,5 @@
 import { zoneTimeLabel } from '../../../../lib/time'
-import { Chip, Input, SegmentedControl, Select, TextArea, CheckRow } from '../../../../components/ui'
+import { Chip, Input, SegmentedControl, Select, TextArea } from '../../../../components/ui'
 import { FREQUENT_CURRENCIES } from '../../../../lib/money'
 import { PRICING_CHOICES } from '../../../decisions/lib/optionPricingForm'
 import { PRICE_BASIS_HELP } from '../../../../lib/cost/priceBasis'
@@ -35,10 +35,9 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
         </div>
       )}
 
-      <TitleField id="add-question" label="Question" value={values.title} onChange={(title) => onChange({ title })} placeholder="e.g. Where are we staying?" onPullLink={onPullLink} autoFocus />
+      <TitleField label="Question" value={values.title} onChange={(title) => onChange({ title })} placeholder="e.g. Where are we staying?" onPullLink={onPullLink} autoFocus />
 
       <TextArea
-        id="add-options"
         label="Options"
         value={values.optionsText}
         onChange={(e) => onChange({ optionsText: e.target.value })}
@@ -49,7 +48,7 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
 
       <MoreOptions>
         <div>
-          <span className="mb-2 block text-meta font-semibold text-[var(--text-primary)]">Who chooses</span>
+          <span className="mb-2 block text-sm font-medium text-[var(--text-primary)]">Who chooses</span>
           <SegmentedControl
             fullWidth
             size="sm"
@@ -60,14 +59,14 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
               { value: 'personal', label: 'Own choice' },
             ]}
           />
-          <p className="mt-2 text-meta text-[var(--text-muted)]">
+          <p className="mt-1.5 text-xs text-[var(--text-muted)]">
             {isGroup ? 'One answer for everyone. The group chooses between the options.' : 'Each person chooses for themselves, like rental gear or lessons.'}
           </p>
         </div>
 
         {isGroup && (
           <div>
-            <span className="mb-2 block text-meta font-semibold text-[var(--text-primary)]">How people answer</span>
+            <span className="mb-2 block text-sm font-medium text-[var(--text-primary)]">How people answer</span>
             <SegmentedControl
               fullWidth
               size="sm"
@@ -85,20 +84,20 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
         <Input label="Answer by (optional)" type="datetime-local" value={values.answerBy} onChange={(e) => onChange({ answerBy: e.target.value })} helperText={`On the trip's clock (${zoneTimeLabel(zone)}).`} />
 
         {isGroup && (
-          <CheckRow
-            type="checkbox"
-            checked={values.hideResults}
-            onChange={(hideResults) => onChange({ hideResults })}
-            title="Don’t show counts until it’s decided or the answer-by time passes"
-            hint="Off by default: people see how the group is leaning."
-          />
+          <label className="flex min-h-[44px] cursor-pointer items-start gap-3">
+            <input type="checkbox" checked={values.hideResults} onChange={(e) => onChange({ hideResults: e.target.checked })} className="mt-0.5 h-5 w-5 accent-accent-600" />
+            <span className="text-sm text-[var(--text-primary)]">
+              Don’t show counts until it’s decided
+              <span className="block text-xs text-[var(--text-muted)]">Off by default: people see how the group is leaning.</span>
+            </span>
+          </label>
         )}
 
         {options.length >= 2 && (
           <div className="space-y-3">
-            <span className="block text-meta font-semibold text-[var(--text-primary)]">Prices (optional)</span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">Prices (optional)</span>
             {isGroup && (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <Select
                   label="How is this priced?"
                   value={values.basis}
@@ -107,7 +106,7 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
                   helperText={PRICE_BASIS_HELP[values.basis]}
                 />
                 {values.basis === 'per_night' && (
-                  <Input id="add-nights" label="Nights (optional)" type="number" inputMode="numeric" min="1" value={values.nights} onChange={(e) => onChange({ nights: e.target.value })} helperText="Left empty, nights come from the trip dates." />
+                  <Input label="Nights (optional)" type="number" inputMode="numeric" min="1" value={values.nights} onChange={(e) => onChange({ nights: e.target.value })} helperText="Left empty, nights come from the trip dates." />
                 )}
               </div>
             )}
@@ -118,12 +117,11 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
               options={Array.from(new Set([values.currency, ...FREQUENT_CURRENCIES])).map((c) => ({ value: c, label: c }))}
             />
             {values.basis === 'by_group_size' && isGroup ? (
-              <p className="text-meta text-[var(--text-muted)]">Set the price for each group size later, from the option’s own editor.</p>
+              <p className="text-xs text-[var(--text-muted)]">Set the price for each group size later, from the option’s own editor.</p>
             ) : (
-              options.map((o, i) => (
+              options.map((o) => (
                 <Input
                   key={o.toLowerCase()}
-                  id={`add-price-${i}`}
                   label={o}
                   type="number"
                   inputMode="decimal"

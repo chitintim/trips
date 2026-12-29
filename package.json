@@ -7,13 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 116 && node scripts/check-copy.mjs --strict && node scripts/check-design.mjs --strict",
-    "lint:design": "node scripts/check-design.mjs --strict",
+    "lint:ci": "eslint . --max-warnings 116 && node scripts/check-copy.mjs --strict",
     "preview": "vite preview",
     "test": "TZ=UTC vitest run",
-    "test:editor-table": "TZ=UTC EDITOR_TABLE_DEPTH=4 vitest run src/features/expenses/editor/editorTable.test.ts",
-    "test:db": "node supabase/tests/pglite/run.mjs all && node src/features/expenses/editor/db/run.mjs",
-    "test:clock-shift": "node tools/clock-shift/run.mjs"
+    "test:db": "node supabase/tests/pglite/run.mjs all"
   },
   "dependencies": {
     "@supabase/supabase-js": "~2.101.1",
@@ -22,7 +19,6 @@
     "date-fns": "^4.1.0",
     "heic-to": "^1.4.2",
     "leaflet": "^1.9.4",
-    "lucide-react": "0.552.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-leaflet": "^4.2.1",

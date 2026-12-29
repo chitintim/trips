@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { readableTitle } from '../../../lib/readableTitle'
-import { Button, Disclosure, Input, Modal, SheetForm, useToast, CheckRow } from '../../../components/ui'
+import { Button, Input, Modal, SheetForm, useToast } from '../../../components/ui'
 import { AmountCurrencyInput } from '../../expenses/components/AmountCurrencyInput'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { useBookings, useMarkBooked, useUnmarkBooked } from '../../../lib/queries/useBookings'
@@ -8,7 +7,6 @@ import { formatMoney } from '../../../lib/money'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
 import { buildMarkBookedBooking, parsePaidAmount, shouldOfferExpense } from '../lib/decideSheetModel'
 import type { Trip } from '../../../types'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface MarkBookedSheetProps {
   isOpen: boolean
@@ -70,11 +68,10 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
     try {
       const result = await markBooked.mutateAsync({ optionId: option.id, booking: buildMarkBookedBooking(form) })
       showToast({ type: 'success', message: 'Marked booked' })
-      // Frozen balances take no new expense, so none is offered.
-      if (shouldOfferExpense(form, result.booking_id) && !trip.settlement_snapshot) setOfferBookingId(result.booking_id)
+      if (shouldOfferExpense(form, result.booking_id)) setOfferBookingId(result.booking_id)
       else onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't mark this booked", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't mark this booked", description: (err as Error).message })
     }
   }
 
@@ -88,7 +85,7 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
       })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't undo the booking", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't undo the booking", description: (err as Error).message })
     }
   }
 
@@ -99,25 +96,20 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
     const booking = (bookings ?? []).find((b) => b.id === offerBookingId) ?? null
     return (
       <>
-        <Modal
-          isOpen={isOpen && !editorOpen}
-          onClose={onClose}
-          size="sm"
-          title="Booked"
-          footer={
-            <div className="flex flex-wrap gap-2 [&>*]:flex-1">
-              <Button variant="quiet" onClick={onClose}>
+        <Modal isOpen={isOpen && !editorOpen} onClose={onClose} size="sm" title="Booked ✓">
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--text-secondary)]">
+              {paid != null ? `Log ${formatMoney(paid, currency.trim().toUpperCase() || baseCurrency, { mode: 'exact' })} as an expense so it counts in who owes what?` : 'Log it as an expense?'}
+            </p>
+            <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+              <Button variant="ghost" onClick={onClose}>
                 Not now
               </Button>
               <Button onClick={() => setEditorOpen(true)} disabled={!booking}>
                 Log expense
               </Button>
             </div>
-          }
-        >
-          <p className="text-body text-[var(--text-secondary)]">
-            {paid != null ? `Log ${formatMoney(paid, currency.trim().toUpperCase() || baseCurrency, { mode: 'exact' })} as an expense so it counts in who owes what?` : 'Log it as an expense?'}
-          </p>
+          </div>
         </Modal>
         <BookingEditorSheet
           isOpen={isOpen && editorOpen}
@@ -132,47 +124,52 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
 
   if (mode === 'unmark') {
     return (
-      <Modal
-        isOpen={isOpen}
-        onClose={onClose}
-        size="sm"
-        title="Not booked after all?"
-        footer={
-          <div className="flex flex-wrap gap-2 [&>*]:flex-1">
-            <Button variant="secondary" onClick={onClose} disabled={unmarkBooked.isPending}>
-              Keep it
+      <Modal isOpen={isOpen} onClose={onClose} size="sm" title={`Not booked after all: "${option.title}"`}>
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--text-secondary)]">
+            This cancels the booking record and takes away Booked. The to-do to book it comes back so someone can rebook. Anything already on the plan or in expenses stays until you remove it.
+          </p>
+          <label className="flex cursor-pointer items-start gap-3">
+            <input type="checkbox" checked={reopen} onChange={(e) => setReopen(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-accent-600" />
+            <span className="text-sm text-[var(--text-primary)]">
+              Also reopen the question
+              <span className="block text-xs text-[var(--text-muted)]">Use this if the group should choose again. Answers are kept.</span>
+            </span>
+          </label>
+          <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+            <Button variant="ghost" onClick={onClose} disabled={unmarkBooked.isPending}>
+              Cancel
             </Button>
             <Button variant="danger" onClick={handleUnmark} isLoading={unmarkBooked.isPending}>
               Not booked after all
             </Button>
           </div>
-        }
-      >
-        <div className="space-y-4">
-          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(option.title).text}</p>
-          <p className="text-body text-[var(--text-secondary)]">
-            This cancels the booking record and takes away Booked. The to-do to book it comes back so someone can rebook. Anything already on the plan or in expenses stays until you remove it.
-          </p>
-          <CheckRow type="checkbox" checked={reopen} onChange={setReopen} title="Also reopen the question" hint="Use this if the group should choose again. Answers are kept." />
         </div>
       </Modal>
     )
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="sm" title="Mark booked">
-      <SheetForm onSubmit={handleMark} submitLabel="Mark booked" pending={markBooked.isPending}>
-        <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(option.title).text}</p>
-        <p className="text-body text-[var(--text-secondary)]">Tell the group it is booked. The “Book: …” to-do is ticked off.</p>
-        <div className="-mx-[16px]">
-          <Disclosure title="Add booking details" open={showDetails} onOpenChange={setShowDetails}>
-            <div className="space-y-3 px-4">
-              <Input label="Booking reference (optional)" value={reference} onChange={(e) => setReference(e.target.value)} fullWidth />
-              <AmountCurrencyInput label="Cost paid (optional)" amount={amount} onAmountChange={setAmount} currency={currency} onCurrencyChange={setCurrency} />
-              <p className="text-meta text-[var(--text-muted)]">Entering a cost lets you log it as an expense next.</p>
-            </div>
-          </Disclosure>
-        </div>
+    <Modal isOpen={isOpen} onClose={onClose} size="sm" title={`Mark booked: "${option.title}"`}>
+      <SheetForm onSubmit={handleMark} submitLabel="Booked ✓" pending={markBooked.isPending} onCancel={onClose}>
+        <p className="text-sm text-[var(--text-secondary)]">Tell the group it is booked. The “Book: …” to-do is ticked off.</p>
+        {showDetails ? (
+          <div className="space-y-3">
+            <Input label="Booking reference (optional)" value={reference} onChange={(e) => setReference(e.target.value)} fullWidth />
+            <AmountCurrencyInput
+              label="Cost paid (optional)"
+              amount={amount}
+              onAmountChange={setAmount}
+              currency={currency}
+              onCurrencyChange={setCurrency}
+            />
+            <p className="text-xs text-[var(--text-muted)]">Entering a cost lets you log it as an expense next.</p>
+          </div>
+        ) : (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setShowDetails(true)}>
+            Add booking details
+          </Button>
+        )}
       </SheetForm>
     </Modal>
   )

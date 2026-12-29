@@ -1,7 +1,5 @@
-import { datesUndecided } from '../../../lib/tripDates'
 import { useEffect, useState } from 'react'
-import { offerable } from '../../../lib/deletedMember'
-import { Banner, Modal, Button, SheetForm, Icon, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet, CheckRow } from '../../../components/ui'
+import { Modal, Button, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -14,14 +12,10 @@ import { useAllParticipants, useParticipants } from '../../../lib/queries/useTri
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { PlacePicker, PlaceChip } from '../../places'
 import { formatMoney } from '../../../lib/money'
-import { EVENT_COST_BASES, costFormFromEvent, validateEventCost, type EventCostFormValues } from '../lib/eventCostForm'
+import { EVENT_COST_BASES, applyEventCost, costFormFromEvent, validateEventCost, type EventCostFormValues } from '../lib/eventCostForm'
 import { CATEGORY_OPTIONS } from '../lib/categoryConfig'
 import type { Trip, TimelineEvent, TimelineEventCategory } from '../../../types'
 import type { Tables } from '../../../types/database.types'
-import { buildEventFields } from '../lib/eventFields'
-import type { AnnounceChange } from '../../plan/components/useTellGroup'
-import { formatDay, formatTime } from '../../../lib/time/format'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface EventFormValues extends EventCostFormValues {
   title: string
@@ -87,15 +81,7 @@ export interface EventEditorSheetProps {
   defaultDate?: string
   /** When creating, pre-fill title/category/time (the companion-suggestions "accept" flow). Ignored when editing. */
   defaults?: EventEditorDefaults
-  /** An organiser moved or removed an entry: offers to tell the group, and says so itself. */
-  onChanged?: AnnounceChange
 }
-
-/** Everything of an entry that this form writes, to tell whether somebody else changed it. */
-const written = (e: TimelineEvent) =>
-  JSON.stringify([e.title, e.category, e.event_date, e.all_day ?? false, e.start_time, e.end_time, e.location, e.place_id, e.description, e.participant_ids, e.metadata])
-
-const momentOf = (e: TimelineEvent) => ({ date: e.event_date, startTime: e.start_time, endTime: e.end_time, allDay: e.all_day ?? false })
 
 /**
  * Create/edit/delete sheet for a timeline event. Organisers write the table directly; anyone else can only
@@ -104,7 +90,7 @@ const momentOf = (e: TimelineEvent) => ({ date: e.event_date, startTime: e.start
  * (disabled for edit, which always seeds from the record), dirty-close
  * guard, fresh state on every open.
  */
-export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, defaults, onChanged }: EventEditorSheetProps) {
+export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, defaults }: EventEditorSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const tripId = trip.id
@@ -145,10 +131,6 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   const [placePickerOpen, setPlacePickerOpen] = useState(false)
   const [pickedPlace, setPickedPlace] = useState<Tables<'places'> | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  /** The entry as this form was filled from it. */
-  const [opened, setOpened] = useState(event)
-  const [overtaken, setOvertaken] = useState<string | null>(null)
-  const [checking, setChecking] = useState(false)
 
   // Fresh-state guarantee: reset to a clean seed every time the sheet opens.
   useEffect(() => {
@@ -156,8 +138,6 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       setValues(fromEvent(event, defaultDate || trip.start_date, tripCurrency, defaults))
       setPickedPlace(null)
       setConfirmingDelete(false)
-      setOpened(event)
-      setOvertaken(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, event?.id, defaults?.title])
@@ -166,9 +146,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
-  const isSaving = createEvent.isPending || updateEvent.isPending || memberBusy || checking
-  // someone already on the entry stays on the list (and can be taken off); a deleted member is offered nowhere else
-  const activeParticipants = offerable(participants ?? [], event?.participant_ids ?? []).filter((p) => p.active !== false)
+  const isSaving = createEvent.isPending || updateEvent.isPending || memberBusy
+  const activeParticipants = (participants ?? []).filter((p) => p.active !== false)
   const allSelected = values.participantIds === null
   // Someone who has left the trip but is on this event stays on it, shown and ticked, unless unticked.
   const leftPeople = participants
@@ -185,7 +164,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         : `${formatMoney(costAmountNumber, values.costCurrency)} total, split between everyone going`
       : null
 
-  const dateHelp = values.eventDate && !datesUndecided(trip) ? dateNote(values.eventDate, trip.start_date, trip.end_date)?.text : undefined
+  const dateHelp = values.eventDate ? dateNote(values.eventDate, trip.start_date, trip.end_date)?.text : undefined
 
   const toggleParticipant = (userId: string) => {
     setValues((prev) => {
@@ -198,42 +177,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
     })
   }
 
-  // What still has to be filled in, in the order of the form: the button says it and goes there.
-  const costProblem = validateEventCost(values)
-  const missing = !values.title.trim()
-    ? { text: 'Add a title.', field: 'event-title' }
-    : !values.eventDate
-      ? { text: 'Pick a date.', field: 'event-date' }
-      : costProblem
-        ? { text: costProblem, field: 'event-cost' }
-        : null
-
-  /**
-   * Somebody else changed it while this was open: what was not touched here takes theirs, it is said, and nothing is written until Save is pressed
-   * again.
-   */
-  const changedMeanwhile = async () => {
-    if (!event || !opened) return false
-    setChecking(true)
-    await queryClient.refetchQueries({ queryKey: queryKeys.timeline(tripId) }).catch(() => undefined)
-    setChecking(false)
-    const theirs = queryClient.getQueryData<TimelineEvent[]>(queryKeys.timeline(tripId))?.find((e) => e.id === event.id) ?? event
-    if (written(theirs) === written(opened)) return false
-    const was = fromEvent(opened, opened.event_date, tripCurrency)
-    const now = fromEvent(theirs, theirs.event_date, tripCurrency)
-    setValues((mine) => {
-      const merged = { ...now, ...mine } as Record<keyof EventFormValues, unknown>
-      for (const k of Object.keys(now) as (keyof EventFormValues)[]) if (JSON.stringify(merged[k]) === JSON.stringify(was[k])) merged[k] = now[k]
-      return merged as unknown as EventFormValues
-    })
-    setPickedPlace(null)
-    setOpened(theirs)
-    setOvertaken(`${formatDay(theirs.event_date)}${!theirs.all_day && theirs.start_time ? `, ${formatTime(theirs.start_time)}` : ''}`)
-    return true
-  }
-
   const handleSave = async () => {
-    if (!user || permissionsLoading || checking) return
+    if (!user || permissionsLoading) return
     if (!values.title.trim()) {
       showToast({ type: 'error', message: 'Please enter a title' })
       return
@@ -243,6 +188,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       return
     }
 
+    const costProblem = validateEventCost(values)
     if (costProblem) {
       showToast({ type: 'error', message: costProblem })
       return
@@ -255,8 +201,6 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       showToast({ type: 'error', message: "Choose who it's for" })
       return
     }
-
-    if (isEditing && (await changedMeanwhile())) return
 
     if (memberMode) {
       if (!memberMayEdit) {
@@ -287,7 +231,19 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       return
     }
 
-    const fields = buildEventFields(values, opened?.metadata ?? event?.metadata)
+    const fields = {
+      title: values.title.trim(),
+      category: values.category,
+      event_date: values.eventDate,
+      all_day: values.allDay,
+      start_time: values.allDay ? null : values.startTime || null,
+      end_time: values.allDay ? null : values.endTime || null,
+      location: values.location.trim() || null,
+      place_id: values.placeId,
+      description: values.description.trim() || null,
+      participant_ids: values.participantIds,
+      metadata: applyEventCost(event?.metadata, values),
+    }
 
     try {
       if (isEditing) {
@@ -295,15 +251,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         const { participant_ids, ...others } = fields
         await updateEvent.mutateAsync({ id: event!.id, update: untouchedEmpty ? others : { ...others, participant_ids } })
         logActivity({ verb: 'event_updated', entity: { type: 'timeline_event', id: event!.id, label: fields.title } })
-        const before = opened ?? event!
-        const said = onChanged?.({
-          eventId: event!.id,
-          title: fields.title,
-          participantIds: fields.participant_ids ?? null,
-          before: momentOf(before),
-          after: momentOf({ ...before, ...fields } as TimelineEvent),
-        })
-        if (!said) showToast({ type: 'success', message: 'Event updated' })
+        showToast({ type: 'success', message: 'Event updated' })
       } else {
         await createEvent.mutateAsync({ ...fields, trip_id: tripId, created_by: user.id })
         logActivity({ verb: 'event_added', entity: { type: 'timeline_event', label: fields.title } })
@@ -312,7 +260,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save event", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't save event", description: (err as Error).message })
     }
   }
 
@@ -336,39 +284,18 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
     }
     try {
       await deleteEvent.mutateAsync(event.id)
-      const said = onChanged?.({ eventId: event.id, title: event.title, participantIds: event.participant_ids, before: momentOf(event), after: null })
-      if (!said) showToast({ type: 'success', message: 'Event deleted' })
+      showToast({ type: 'success', message: 'Event deleted' })
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete event", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't delete event", description: (err as Error).message })
     }
   }
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="lg" title={isEditing ? 'Edit event' : 'Add event'}>
-      <SheetForm
-        onSubmit={handleSave}
-        submitLabel={isEditing ? 'Save event' : 'Add event'}
-        pending={isSaving || permissionsLoading}
-        missing={missing}
-        autoFocusSingleField={false}
-        extraActions={
-          isEditing ? (
-            <Button type="button" variant="danger-quiet" onClick={() => setConfirmingDelete(true)} disabled={isSaving || deleteEvent.isPending}>
-              Delete
-            </Button>
-          ) : undefined
-        }
-      >
-        {overtaken && (
-          <Banner tone="warn" role="alert" title={`Someone else changed this while you were editing: it is now ${overtaken}.`}>
-            What you had not changed now shows theirs. Check it, then save again.
-          </Banner>
-        )}
-
+      <div className="space-y-4">
         <Input
-          id="event-title"
           label="Title"
           value={values.title}
           onChange={(e) => updateField('title', e.target.value)}
@@ -379,7 +306,6 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
 
         <div className="grid grid-cols-2 items-start gap-3 [&>*]:min-w-0">
           <Input
-            id="event-date"
             label="Date"
             type="date"
             value={values.eventDate}
@@ -394,7 +320,15 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           />
         </div>
 
-        <CheckRow type="checkbox" checked={values.allDay} onChange={(v) => updateField('allDay', v)} title="All day event" />
+        <label className="flex cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            checked={values.allDay}
+            onChange={(e) => updateField('allDay', e.target.checked)}
+            className="h-5 w-5 accent-accent-600"
+          />
+          <span className="text-sm text-[var(--text-primary)]">All day event</span>
+        </label>
 
         {!values.allDay && (
           <div className="grid grid-cols-2 gap-3">
@@ -411,24 +345,21 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         />
 
         <div>
-          <span className="block text-meta font-medium text-[var(--text-primary)]">Place</span>
+          <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Place</span>
           {pickedPlace || values.placeId ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               {pickedPlace ? (
                 <PlaceChip place={pickedPlace} compact />
               ) : (
-                <span className="inline-flex items-center gap-2 text-body text-[var(--text-primary)]">
-                  <Icon name="pin" size={20} />
-                  Linked place
-                </span>
+                <Chip icon={<span>📍</span>}>Linked place</Chip>
               )}
-              <Button type="button" variant="quiet" size="sm" onClick={() => { setPickedPlace(null); updateField('placeId', null) }}>
+              <Button variant="ghost" size="sm" onClick={() => { setPickedPlace(null); updateField('placeId', null) }}>
                 Remove
               </Button>
             </div>
           ) : (
-            <Button type="button" variant="secondary" size="sm" className="mt-1" onClick={() => setPlacePickerOpen(true)}>
-              Attach a place
+            <Button variant="secondary" size="sm" onClick={() => setPlacePickerOpen(true)}>
+              📍 Attach a place
             </Button>
           )}
         </div>
@@ -441,13 +372,12 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           rows={3}
         />
 
-        {memberMode && <p className="text-body text-[var(--text-muted)]">Just for you. Everyone can see it on the plan.</p>}
+        {memberMode && <p className="text-sm text-[var(--text-muted)]">Just for you. Everyone can see it on the plan.</p>}
 
         {!memberMode && (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
             <Input
-              id="event-cost"
               label="Cost (optional)"
               type="number"
               inputMode="decimal"
@@ -466,14 +396,14 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           </div>
           {values.costAmount.trim() !== '' && (
             <>
-              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Who pays this cost">
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Who pays this cost">
                 {EVENT_COST_BASES.map((b) => (
                   <Chip key={b.value} selected={values.costBasis === b.value} onClick={() => updateField('costBasis', b.value)}>
                     {b.label}
                   </Chip>
                 ))}
               </div>
-              {costPreview && <p className="text-meta text-[var(--text-muted)]">{costPreview}</p>}
+              {costPreview && <p className="text-xs text-[var(--text-muted)]">{costPreview}</p>}
             </>
           )}
         </div>
@@ -482,8 +412,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
 
         {!memberMode && (
         <div>
-          <span className="mb-2 block text-meta font-medium text-[var(--text-primary)]">Who's this for?</span>
-          <div className="flex flex-wrap gap-2">
+          <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Who's this for?</span>
+          <div className="flex flex-wrap gap-1.5">
             <Chip selected={allSelected} onClick={() => setValues((prev) => ({ ...prev, participantIds: null }))}>
               Everyone
             </Chip>
@@ -498,8 +428,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
             {activeParticipants.map((p) => {
               const selected = allSelected || (values.participantIds?.includes(p.user_id) ?? false)
               return (
-                <Chip mark key={p.user_id} selected={selected} onClick={() => toggleParticipant(p.user_id)}>
-                  {p.user?.full_name || 'Participant'}
+                <Chip key={p.user_id} selected={selected} onClick={() => toggleParticipant(p.user_id)}>
+                  {p.user?.full_name || p.user?.email || 'Participant'}
                 </Chip>
               )
             })}
@@ -511,7 +441,25 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           </div>
         </div>
         )}
-      </SheetForm>
+
+        <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
+          {isEditing ? (
+            <Button variant="danger" onClick={() => setConfirmingDelete(true)} disabled={isSaving || deleteEvent.isPending}>
+              Delete
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-3">
+            <Button variant="ghost" onClick={handleClose} disabled={isSaving}>
+              Cancel
+            </Button>
+            <Button onClick={handleSave} isLoading={isSaving || permissionsLoading}>
+              {isEditing ? 'Save event' : 'Add event'}
+            </Button>
+          </div>
+        </div>
+      </div>
 
       <PlacePicker
         isOpen={placePickerOpen}
@@ -538,12 +486,12 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       {confirmingDelete && (
         <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title="Delete this event?">
           <div className="space-y-4">
-            <p className="text-body text-[var(--text-secondary)]">
-              "{event?.title}" will be removed from the plan. This can't be undone.
+            <p className="text-sm text-[var(--text-secondary)]">
+              "{event?.title}" will be removed from the timeline. This can't be undone.
             </p>
-            <div className="flex flex-wrap justify-end gap-3">
-              <Button variant="secondary" onClick={() => setConfirmingDelete(false)}>
-                Keep it
+            <div className="flex justify-end gap-3">
+              <Button variant="ghost" onClick={() => setConfirmingDelete(false)}>
+                Cancel
               </Button>
               <Button variant="danger" onClick={handleDelete} isLoading={deleteEvent.isPending}>
                 Delete event

@@ -1,7 +1,6 @@
-import { CSSProperties, HTMLAttributes, ImgHTMLAttributes, forwardRef, useState } from 'react'
+import { HTMLAttributes, ImgHTMLAttributes, forwardRef, useState } from 'react'
 import type { AvatarData } from '../../../types'
 import { resolveAvatar } from './resolveAvatar'
-import { Icon as Glyph } from '../Icon'
 import { ICON_REGISTRY } from './icons/travelIcons'
 
 // ============================================================================
@@ -59,36 +58,18 @@ export interface AvatarProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, '
 // COMPONENT
 // ============================================================================
 
-// The five text sizes only: the emoji or letter grows with its disc.
 const sizeStyles = {
-  xs: 'w-6 h-6 text-label',
-  sm: 'w-8 h-8 text-body',
-  md: 'w-10 h-10 text-heading',
-  lg: 'w-12 h-12 text-heading',
-  xl: 'w-16 h-16 text-title !font-bold',
-  '2xl': 'w-20 h-20 text-title !font-bold',
+  xs: 'w-6 h-6 text-xs',
+  sm: 'w-8 h-8 text-sm',
+  md: 'w-10 h-10 text-base',
+  lg: 'w-12 h-12 text-lg',
+  xl: 'w-16 h-16 text-xl',
+  '2xl': 'w-20 h-20 text-2xl',
 }
-
-const initial = (name: string) => name.charAt(0).toLocaleUpperCase('en-GB') || '?'
-
-/** The name a person's row carries, if it is one. */
-function nameOnRow(row: unknown): string {
-  const r = (row ?? {}) as Record<string, unknown>
-  for (const key of ['full_name', 'first_name', 'name']) {
-    const value = r[key]
-    if (typeof value === 'string' && value.trim()) return value.trim()
-  }
-  return ''
-}
-
-/** A person's own colour, softened into the surface, so that no disc shouts and dark ink reads on it in both themes. */
-const softDisc = (colour: string) => ({ '--disc': colour }) as CSSProperties
-const DISC = 'bg-[color-mix(in_srgb,var(--disc)_var(--disc-mix),var(--surface-raised))]'
-const NO_COLOUR = 'bg-[var(--surface-sunken)]'
 
 const shapeStyles = {
   circle: 'rounded-full',
-  square: 'rounded-control',
+  square: 'rounded-[var(--radius-md)]',
 }
 
 export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
@@ -113,14 +94,11 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
       items-center
       justify-center
       overflow-hidden
-      text-[var(--text-primary)]
+      text-white
       font-semibold
       select-none
       shrink-0
     `
-
-    // `alt=""`: the name is written beside it, so the picture is decoration and says nothing.
-    const spoken = alt === '' ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt }
 
     const combinedClasses = `
       ${baseStyles}
@@ -136,9 +114,9 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
 
     if (!src && resolved.kind === 'photo') {
       return (
-        <div className={`${combinedClasses} ${NO_COLOUR}`}>
+        <div className={`${combinedClasses} bg-gradient-to-br from-accent-400 to-accent-600`}>
           {imageError ? (
-            <span>{initial(fallback || alt)}</span>
+            <span className="uppercase">{fallback || alt.charAt(0) || '?'}</span>
           ) : (
             <img
               ref={ref}
@@ -157,11 +135,12 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
       const Icon = ICON_REGISTRY[resolved.icon]
       return (
         <div
-          className={`${combinedClasses} ${DISC}`}
-          style={softDisc(resolved.bgColor)}
-          {...spoken}
+          className={`${combinedClasses} bg-accent-500`}
+          style={{ backgroundColor: resolved.bgColor }}
+          role="img"
+          aria-label={alt}
         >
-          <Icon className="w-[60%] h-[60%]" />
+          <Icon className="w-[60%] h-[60%] text-white" />
         </div>
       )
     }
@@ -169,12 +148,13 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
     if (!src && resolved.kind === 'emoji') {
       return (
         <div
-          className={`${combinedClasses} ${DISC} flex-col`}
-          style={softDisc(resolved.bgColor)}
-          {...spoken}
+          className={`${combinedClasses} flex-col bg-accent-500`}
+          style={{ backgroundColor: resolved.bgColor }}
+          role="img"
+          aria-label={alt}
         >
           {resolved.accessory && (
-            <span className="leading-none -mb-1" style={{ fontSize: '0.6em' }} aria-hidden="true">
+            <span className="text-[0.6em] leading-none -mb-1" aria-hidden="true">
               {resolved.accessory}
             </span>
           )}
@@ -186,9 +166,11 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
     const showFallback = !src || imageError
 
     return (
-      <div className={`${combinedClasses} ${NO_COLOUR}`} aria-hidden={alt === '' || undefined}>
+      <div className={`${combinedClasses} bg-gradient-to-br from-accent-400 to-accent-600`}>
         {showFallback ? (
-          <span>{initial(fallback || alt)}</span>
+          <span className="uppercase">
+            {fallback || alt.charAt(0) || '?'}
+          </span>
         ) : (
           <img
             ref={ref}
@@ -221,16 +203,13 @@ export interface UserAvatarProps extends HTMLAttributes<HTMLDivElement> {
   alt?: string
 }
 
-export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className = '', ...props }: UserAvatarProps) {
-  const alt = givenAlt ?? 'Avatar'
-  // `alt=""`: the name is written beside it, so the picture is decoration and says nothing.
-  const spoken = givenAlt === '' ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt }
+export function UserAvatar({ avatarData, size = 'md', alt = 'Avatar', className = '', ...props }: UserAvatarProps) {
   const resolved = resolveAvatar({ avatarData })
   const sizeAndShape = `${sizeStyles[size ?? 'md']} rounded-full flex shrink-0 ${className}`
 
   if (resolved.kind === 'photo') {
     return (
-      <div className={`${sizeAndShape} items-center justify-center overflow-hidden ${NO_COLOUR}`} {...props}>
+      <div className={`${sizeAndShape} items-center justify-center overflow-hidden bg-gradient-to-br from-accent-400 to-accent-600`} {...props}>
         <img src={resolved.url} alt={alt} className="w-full h-full object-cover" />
       </div>
     )
@@ -240,12 +219,13 @@ export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className =
     const Icon = ICON_REGISTRY[resolved.icon]
     return (
       <div
-        className={`${sizeAndShape} ${DISC} items-center justify-center text-[var(--text-primary)]`}
-        style={softDisc(resolved.bgColor)}
-        {...spoken}
+        className={`${sizeAndShape} items-center justify-center`}
+        style={{ backgroundColor: resolved.bgColor }}
+        role="img"
+        aria-label={alt}
         {...props}
       >
-        <Icon className="w-[60%] h-[60%]" />
+        <Icon className="w-[60%] h-[60%] text-white" />
       </div>
     )
   }
@@ -253,13 +233,14 @@ export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className =
   if (resolved.kind === 'emoji') {
     return (
       <div
-        className={`${sizeAndShape} ${DISC} flex-col items-center justify-center font-semibold text-[var(--text-primary)]`}
-        style={softDisc(resolved.bgColor)}
-        {...spoken}
+        className={`${sizeAndShape} flex-col items-center justify-center`}
+        style={{ backgroundColor: resolved.bgColor }}
+        role="img"
+        aria-label={alt}
         {...props}
       >
         {resolved.accessory && (
-          <span className="leading-none -mb-1" style={{ fontSize: '0.6em' }} aria-hidden="true">
+          <span className="text-[0.6em] leading-none -mb-1" aria-hidden="true">
             {resolved.accessory}
           </span>
         )}
@@ -268,15 +249,18 @@ export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className =
     )
   }
 
-  // No picture: the initial of the person's name, from their row, else from a real `alt` (never the default word). No name at all: a person.
-  const name = nameOnRow(avatarData) || (givenAlt ?? '').trim()
+  // resolved.kind === 'initials' -- same fallback rendering as `Avatar`'s
+  // initials branch (gradient background, uppercase first letter) so the
+  // two components never disagree on what a user with no avatar data looks
+  // like.
   return (
     <div
-      className={`${sizeAndShape} ${NO_COLOUR} items-center justify-center text-[var(--text-primary)] font-semibold select-none`}
-      {...spoken}
+      className={`${sizeAndShape} items-center justify-center bg-gradient-to-br from-accent-400 to-accent-600 text-white font-semibold select-none`}
+      role="img"
+      aria-label={alt}
       {...props}
     >
-      {name ? <span>{initial(name)}</span> : <Glyph name="person" size={size === 'xs' || size === 'sm' ? 20 : 24} />}
+      <span className="uppercase">{alt.charAt(0) || '?'}</span>
     </div>
   )
 }

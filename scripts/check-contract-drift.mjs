@@ -9,7 +9,6 @@
  *   - src/lib/money/{currencyExponent,minorUnits}.ts
  *                                   <-> supabase/functions/_shared/money/*
  *   - src/lib/time/*                <-> supabase/functions/_shared/time/*  (the time model; docs/TIME.md)
- *   - src/lib/share/{secrets,privateTitle}.ts <-> supabase/functions/_shared/share/*
  *   - the "Your to-dos" engine (src/lib/answers, src/lib/todos and the pure
  *     modules they import) <-> supabase/functions/_shared/{answers,todos}/*.
  *     Those files import across the src/ feature folders, so FILE_PAIRS
@@ -74,23 +73,6 @@ const FILE_PAIRS = [
     '../tripStatus': './deps/tripStatus',
   }],
   ['src/lib/todos/copy.ts', 'supabase/functions/_shared/todos/copy.ts', 'todos', {}],
-  // where a person stands (review 115 section 1): in the money mirror directory, but it reaches into src/features, so it is compared here
-  ['src/lib/money/position.ts', 'supabase/functions/_shared/money/position.ts', 'money-position', {
-    '../../features/expenses/lib/balances': './balances',
-    './minorUnits': './minorUnits',
-    '../queries/useExpenses': './balanceTypes',
-    '../queries/useSettlements': './balanceTypes',
-  }],
-  // the words about where a person stands (141 sections 1 and 2): the money formatter is spelled differently on the edge side
-  ['src/lib/money/positionWords.ts', 'supabase/functions/_shared/money/positionWords.ts', 'money-words', {
-    './format': '../paymentMoney',
-    './minorUnits': './minorUnits',
-  }],
-  // who is held back and so who is counted in an "of N" (behaviour review 159 M1)
-  ['src/lib/todos/counted.ts', 'supabase/functions/_shared/todos/counted.ts', 'todos', {
-    '../../features/people/lib/rsvpStanding': './deps/rsvpStanding',
-    '../tripStage': './deps/tripStage',
-  }],
   ['src/lib/todos/computeTodos.ts', 'supabase/functions/_shared/todos/computeTodos.ts', 'todos', {
     '../tripStage': './deps/tripStage',
     '../../features/people/lib/inScopePeople': './deps/inScopePeople',
@@ -134,22 +116,6 @@ const FILE_PAIRS = [
     '../../../types/database.types': './json',
   }],
 ]
-
-/** Which titles a message must not repeat (141 section 5.2), and the code guesses it uses: the app's messages and nudge-draft. */
-FILE_PAIRS.push(
-  ['src/lib/share/secrets.ts', 'supabase/functions/_shared/share/secrets.ts', 'share', {}],
-  ['src/lib/share/privateTitle.ts', 'supabase/functions/_shared/share/privateTitle.ts', 'share', {}],
-)
-
-/** The one "what is on the plan" derivation (the Plan screen and the assistant's get_plan). */
-FILE_PAIRS.push(['src/features/plan/lib/planList.ts', 'supabase/functions/_shared/plan/planList.ts', 'plan-list', {
-  '../../../types': '../todos/deps/timelineEvent',
-  '../../../types/database.types': '../todos/deps/json',
-  '../../decisions/lib/decisionShapes': '../todos/deps/decisionShapes',
-  '../../decisions/lib/resolveDecision': '../todos/deps/resolveDecision',
-  '../../people/lib/travelDetails': '../todos/deps/travelDetails',
-  '../../../lib/time/ymd': '../time/ymd',
-}])
 
 /**
  * Edge files that carry only some functions of a frontend file. The named
@@ -242,8 +208,7 @@ for (const [frontendRel, edgeRel, label] of MIRROR_PAIRS) {
     infoOnly.push(`[${label}] ${edgeRel}/${f} has no source in ${frontendRel}/ (edge-only file, or the frontend original was removed/renamed)`)
   }
 
-  // a file with its own entry in FILE_PAIRS (imports spelled differently) is compared there
-  const shared = [...frontendFiles].filter((f) => edgeFiles.has(f) && !FILE_PAIRS.some(([front]) => front === `${frontendRel}/${f}`))
+  const shared = [...frontendFiles].filter((f) => edgeFiles.has(f))
   for (const f of shared) {
     checkedCount++
     const frontendSrc = readFileSync(join(frontendDir, f), 'utf8')

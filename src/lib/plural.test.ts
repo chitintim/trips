@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { countOf } from './plural'
-import { invitedLine, placesCell } from '../features/people/lib/peopleWords'
+import { capacityLine, dashboardCapacityLabel, invitedOverCapacityNote } from './capacityText'
 
 describe('counts agree with their noun', () => {
   it('countOf', () => {
@@ -10,8 +10,8 @@ describe('counts agree with their noun', () => {
     expect(countOf(2, 'person', 'people')).toBe('2 people')
   })
   it('a trip with one place', () => {
-    expect(placesCell(1, 1)).toBe('Full · 1 of 1 place taken')
-    expect(invitedLine(3, 1)).toBe('3 invited for 1 place')
-    expect(placesCell(9, 8)).toBe('Full · 8 places for 9 going')
+    expect(capacityLine(1, 1)).toBe('1 of 1 place taken · Full')
+    expect(invitedOverCapacityNote(3, 1)).toBe('3 invited for 1 place')
+    expect(dashboardCapacityLabel(1, 1)).toBe('1 going · 1 place')
   })
 })

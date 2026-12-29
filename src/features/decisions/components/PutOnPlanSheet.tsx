@@ -1,6 +1,4 @@
-import { datesUndecided } from '../../../lib/tripDates'
 import { useEffect, useState } from 'react'
-import { readableTitle } from '../../../lib/readableTitle'
 import { Button, Modal, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useQueryClient } from '@tanstack/react-query'
@@ -13,10 +11,7 @@ import { useTripActivityLog } from '../../organizer/lib/activity'
 import { shortDate } from '../lib/decideSheetModel'
 import { PlanWhenFields } from './PlanWhenFields'
 import type { Trip } from '../../../types'
-import { buildPlanEvent } from '../lib/payloads'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
-// one-primary: the form and the "already on the plan" answer never show together.
 export interface PutOnPlanTarget {
   optionId: string
   title: string
@@ -97,7 +92,15 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
       const result = await putOnPlan({
         optionId: target.optionId,
         clientId: eventId,
-        event: buildPlanEvent(target, date, startTime),
+        event: {
+          title: target.title,
+          description: target.description ?? null,
+          category: target.category || 'other',
+          event_date: date,
+          all_day: !startTime,
+          start_time: startTime || null,
+          place_id: target.placeId ?? null,
+        },
       })
       void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(trip.id) })
       // Not created and not our own id: someone else's entry was there first. Show it instead of claiming a save.
@@ -106,11 +109,11 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
         return
       }
       if (result.created) logActivity({ verb: 'event_added', entity: { type: 'timeline_event', id: result.id, label: target.title } })
-      showToast({ type: 'success', message: `"${readableTitle(target.title).text}" is on the plan for ${shortDate(date)}` })
+      showToast({ type: 'success', message: `"${target.title}" is on the plan for ${shortDate(date)}` })
       onClose()
     } catch (err) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(trip.id) })
-      showToast({ type: 'error', message: "Couldn't put this on the plan", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't put this on the plan", description: (err as Error).message })
     } finally {
       setSaving(false)
     }
@@ -118,42 +121,34 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
 
   if (existingId) {
     return (
-      <Modal
-        isOpen={isOpen}
-        onClose={onClose}
-        size="sm"
-        title="Already on the plan"
-        footer={
-          <Button fullWidth onClick={viewOnPlan}>
-            View on the plan
-          </Button>
-        }
-      >
-        <div className="space-y-2">
-          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(target.title).text}</p>
-          <p className="text-body text-[var(--text-secondary)]">{entry ? `It's on ${shortDate(entry.event_date)}. ` : ''}Nothing was added twice.</p>
+      <Modal isOpen={isOpen} onClose={onClose} size="sm" title={`"${target.title}" is already on the plan`}>
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--text-secondary)]">
+            {entry ? `It's on ${shortDate(entry.event_date)}. ` : ''}Nothing was added twice.
+          </p>
+          <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+            <Button variant="ghost" onClick={onClose}>
+              Close
+            </Button>
+            <Button onClick={viewOnPlan}>View on the plan</Button>
+          </div>
         </div>
       </Modal>
     )
   }
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      size="sm"
-      title="Put it on the plan"
-      footer={
-        <Button fullWidth onClick={() => void guard.run(handleSave)} isLoading={saving} missing={date ? null : { text: 'Pick a day.', field: 'put-on-plan-when' }}>
-          Put it on the plan
-        </Button>
-      }
-    >
+    <Modal isOpen={isOpen} onClose={onClose} size="sm" title={`Put "${target.title}" on the plan`}>
       <div className="space-y-4">
-        <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(target.title).text}</p>
-        <p className="text-body text-[var(--text-secondary)]">Pick a day, and a time if it has one.</p>
-        <div id="put-on-plan-when">
-          <PlanWhenFields tripStart={datesUndecided(trip) ? undefined : trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={setDate} onStartTimeChange={setStartTime} />
+        <p className="text-sm text-[var(--text-secondary)]">Pick a day, and a time if it has one.</p>
+        <PlanWhenFields tripStart={trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={setDate} onStartTimeChange={setStartTime} />
+        <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+          <Button variant="ghost" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={() => void guard.run(handleSave)} isLoading={saving} disabled={!date}>
+            Put it on the plan
+          </Button>
         </div>
       </div>
     </Modal>

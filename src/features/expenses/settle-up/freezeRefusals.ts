@@ -5,7 +5,7 @@
 export const MISSING_RATES_HINT = 'missing_rates'
 export const STALE_LEDGER_HINT = 'stale_ledger'
 
-export const STALE_LEDGER_MESSAGE = 'Something changed while you had this open. Here are the new amounts. Check them, then freeze.'
+export const STALE_LEDGER_MESSAGE = 'Balances changed since you opened this. Refreshed. Check them and freeze again.'
 
 /** "1 expense has no exchange rate yet. Open it and add one" / "3 expenses have no exchange rate yet. Open them and add one". */
 export function missingRatesMessage(count: number): string {
@@ -51,15 +51,7 @@ export function carryoverSentence(viewerId: string | undefined, fromId: string, 
   return `${nameOf(fromId)} owes ${nameOf(toId)}`
 }
 
-/** One debt on another trip, about the viewer (net > 0 means the other person owes them), 141 M126. */
-export function carryoverCandidateLine(sourceTripName: string, netAmount: number, formattedAmount: string, name: string): string {
-  return netAmount >= 0 ? `${name} owes you ${formattedAmount} from ${sourceTripName}` : `You owe ${name} ${formattedAmount} from ${sourceTripName}`
-}
-
-/** Why a balance on another trip cannot be added by the person looking (carryRefusal). */
-export function carryoverRefusedLine(refused: 'source_archived' | 'account_deleted' | 'source_frozen' | 'source_list', tripName: string, name: string): string {
-  if (refused === 'source_frozen') return `Balances on ${tripName} are frozen, so only an organiser of both trips can add this.`
-  if (refused === 'source_list') return `Adding this would upset the payments listed on ${tripName}. An organiser there has to unfreeze it first.`
-  if (refused === 'source_archived') return `${tripName} is archived, so nothing can be added from it.`
-  return `${name} has deleted their account, so this can't be added.`
+/** The "Unsettled from other trips" line for a candidate (net > 0 means the other person owes the viewer). Always about the viewer: candidates are the viewer's own. */
+export function carryoverCandidateLine(sourceTripName: string, netAmount: number, formattedAmount: string): string {
+  return `Carried from ${sourceTripName}: ${netAmount >= 0 ? 'owed to you' : 'you owe'} ${formattedAmount}, not in this trip's balances yet`
 }

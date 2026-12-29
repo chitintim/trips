@@ -1,9 +1,7 @@
-import { datesUndecided } from '../../../lib/tripDates'
 import { tripZone } from '../../../lib/time'
-import { offerable } from '../../../lib/deletedMember'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Modal, Button, Icon, SheetForm, useToast, ConfirmDiscardSheet, type MissingField } from '../../../components/ui'
+import { Modal, Button, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
@@ -19,7 +17,6 @@ import {
   validateHappening,
   validateIdea,
   validateQuestion,
-  questionProblemField,
   viewLink,
   type AddIntent,
   type HappeningValues,
@@ -35,7 +32,6 @@ import { IdeaForm } from './add/IdeaForm'
 import type { Trip } from '../../../types'
 import type { Tables } from '../../../types/database.types'
 import type { OptionDraft } from '../../../shared/contracts'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface AddFormState {
   intent: AddIntent | null
@@ -64,8 +60,6 @@ export interface AddToPlanSheetProps {
    * `add-to-plan` deep link with `asQuestion`).
    */
   defaultIsVote?: boolean
-  /** Opened from the bottom bar's Add sheet, which already asked what: go straight to that form. */
-  initialIntent?: AddIntent
 }
 
 /**
@@ -73,7 +67,7 @@ export interface AddToPlanSheetProps {
  * fields to save and keeps everything else behind "More options". Organisers get all three; members who are
  * coming get their own "just me" plan and an idea. Nobody is shown a form the server will refuse.
  */
-export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVote = false, initialIntent }: AddToPlanSheetProps) {
+export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVote = false }: AddToPlanSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const navigate = useNavigate()
@@ -98,13 +92,12 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
   useEffect(() => {
     if (!isOpen) return
     setPickedPlace(null)
-    if (initialIntent) setValues((prev) => ({ ...prev, intent: initialIntent }))
     if (defaultIsVote) setValues((prev) => ({ ...prev, intent: 'question' }))
     // A day's "+" (or "Add something before the trip") must win over a restored draft's day, and it opens the chooser (what do you want to add to that
     // day?), not whatever form an earlier draft was left on, which used to be "A question for the group".
     if (defaultDate) setValues((prev) => ({ ...prev, intent: defaultIsVote ? 'question' : null, happening: { ...prev.happening, day: defaultDate } }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, defaultIsVote, defaultDate, initialIntent])
+  }, [isOpen, defaultIsVote, defaultDate])
 
   const isDirty = JSON.stringify({ ...values, intent: null }) !== JSON.stringify({ ...seed, intent: null })
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
@@ -116,9 +109,9 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
   const patch = <K extends 'happening' | 'question' | 'idea'>(key: K, p: Partial<AddFormState[K]>) =>
     setValues((prev) => ({ ...prev, [key]: { ...prev[key], ...p } }))
 
-  const attendees = offerable(participants || [])
+  const attendees = (participants || [])
     .filter((p) => p.active)
-    .map((p) => ({ id: p.user_id, name: p.user?.full_name || 'Someone' }))
+    .map((p) => ({ id: p.user_id, name: p.user?.full_name || p.user?.email || 'Someone' }))
 
   // ---- Paste a link: pull title / price, review, then drop into the current form -----------------
   const handleApprovedFromLink = (draft: OptionDraft) => {
@@ -190,34 +183,9 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
         finish('Idea added', { type: 'question', id: row.questionId })
       }
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save this", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't save this", description: (err as Error).message })
     }
   }
-
-  // What still has to be filled in: the pinned button says it and moves there.
-  const problem =
-    intent === 'happening'
-      ? validateHappening(values.happening)
-      : intent === 'question'
-        ? validateQuestion(values.question)
-        : intent === 'idea'
-          ? ideaOnly
-            ? validateSuggestion(values.idea)
-            : validateIdea(values.idea)
-          : null
-  const field =
-    intent === 'happening'
-      ? !values.happening.title.trim()
-        ? 'add-what'
-        : !values.happening.day
-          ? 'add-day'
-          : 'add-cost'
-      : intent === 'question'
-        ? (questionProblemField(values.question) ?? 'add-question')
-        : !values.idea.title.trim()
-          ? 'add-idea'
-          : 'add-idea-link'
-  const missing: MissingField | null = problem ? { text: problem, field } : null
 
   // Never render a form the server would reject.
   if (permsLoading || intents.length === 0) return null
@@ -225,45 +193,55 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
   return (
     <>
       <Modal isOpen={isOpen} onClose={handleClose} size="lg" title={tile ? tile.title : 'Add'}>
-        {!intent && <IntentChooser intents={intents} memberHappening={isMember} onChoose={(i) => setValues((prev) => ({ ...prev, intent: i }))} />}
+        <div className="space-y-4">
+          {!intent && <IntentChooser intents={intents} memberHappening={isMember} onChoose={(i) => setValues((prev) => ({ ...prev, intent: i }))} />}
 
-        {intent && (
-          <SheetForm onSubmit={handleSave} submitLabel={tile?.saveLabel ?? 'Save'} pending={save.isSaving} missing={missing} autoFocusSingleField={false}>
-            {!initialIntent && intents.length > 1 && (
-              <Button variant="quiet" size="sm" leftIcon={<Icon name="back" size={20} />} onClick={() => setValues((prev) => ({ ...prev, intent: null }))} disabled={save.isSaving}>
-                Back
+          {intent === 'happening' && (
+            <HappeningForm
+              values={values.happening}
+              onChange={(p) => patch('happening', p)}
+              pickedPlace={pickedPlace}
+              onPickPlace={() => setPlacePickerOpen(true)}
+              onClearPlace={() => {
+                setPickedPlace(null)
+                patch('happening', { placeId: null, placeName: null })
+              }}
+              attendees={attendees}
+              onPullLink={setPasteUrl}
+              tripStart={trip.start_date}
+              tripEnd={trip.end_date}
+              justMe={isMember}
+              selfId={isMember ? undefined : user?.id}
+            />
+          )}
+          {intent === 'question' && (
+            <QuestionForm
+              zone={tripZone(trip)}
+              values={values.question}
+              onChange={(p) => patch('question', p)}
+              onTemplate={(title) => setValues((prev) => ({ ...prev, question: applyTemplate(prev.question, title) }))}
+              onPullLink={setPasteUrl}
+            />
+          )}
+          {intent === 'idea' && <IdeaForm values={values.idea} onChange={(p) => patch('idea', p)} onPullLink={setPasteUrl} />}
+
+          {intent && (
+            <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
+              {intents.length > 1 ? (
+                <Button variant="ghost" onClick={() => setValues((prev) => ({ ...prev, intent: null }))} disabled={save.isSaving}>
+                  Back
+                </Button>
+              ) : (
+                <Button variant="ghost" onClick={handleClose} disabled={save.isSaving}>
+                  Cancel
+                </Button>
+              )}
+              <Button onClick={handleSave} isLoading={save.isSaving}>
+                {tile?.saveLabel}
               </Button>
-            )}
-            {intent === 'happening' && (
-              <HappeningForm
-                values={values.happening}
-                onChange={(p) => patch('happening', p)}
-                pickedPlace={pickedPlace}
-                onPickPlace={() => setPlacePickerOpen(true)}
-                onClearPlace={() => {
-                  setPickedPlace(null)
-                  patch('happening', { placeId: null, placeName: null })
-                }}
-                attendees={attendees}
-                onPullLink={setPasteUrl}
-                tripStart={datesUndecided(trip) ? '' : trip.start_date}
-                tripEnd={trip.end_date}
-                justMe={isMember}
-                selfId={isMember ? undefined : user?.id}
-              />
-            )}
-            {intent === 'question' && (
-              <QuestionForm
-                zone={tripZone(trip)}
-                values={values.question}
-                onChange={(p) => patch('question', p)}
-                onTemplate={(title) => setValues((prev) => ({ ...prev, question: applyTemplate(prev.question, title) }))}
-                onPullLink={setPasteUrl}
-              />
-            )}
-            {intent === 'idea' && <IdeaForm values={values.idea} onChange={(p) => patch('idea', p)} onPullLink={setPasteUrl} />}
-          </SheetForm>
-        )}
+            </div>
+          )}
+        </div>
 
         <PlacePicker
           isOpen={placePickerOpen}

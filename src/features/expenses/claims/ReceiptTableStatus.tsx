@@ -1,10 +1,8 @@
 import { useState } from 'react'
-import { Button, Chip, Input, Modal, useToast } from '../../../components/ui'
+import { Button, Card, Modal, useToast } from '../../../components/ui'
 import { useExtendDeadline, useReopenClaims, useSendToTable } from '../../../lib/queries/useReceiptTable'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Expense } from '../../../types'
-import { useTrip } from '../../../lib/queries/useTrip'
-import { tripZone } from '../../../lib/time/tripToday'
 import { DEADLINE_CHOICES, formatDeadline, formatDeadlineDay, pickDeadline, type DeadlineChoice } from '../../receipts/receiptFormat'
 import { ShareRestNowSheet } from './ShareRestNowSheet'
 import { describeSendReason, describeTableError, failedLine, REPLY_LABEL, sentLine, STATUS_COPY, type ReceiptColumns, type ReplySummary } from './receiptTable'
@@ -25,11 +23,8 @@ export interface ReceiptTableStatusProps {
  * The payer's status line once a receipt is sent to the table: "Sent · reply by Fri 20 Nov · 3 of 8 have replied", who has
  * replied, and Extend / Share the rest now / Tell people what changed. Once closed, claims are final until the payer or an organizer taps Reopen.
  */
-// one-primary: "Reopen" (closed receipt) and "Extend" (open one) are never shown together, and each is its own sheet
 export function ReceiptTableStatus({ expense, tripId, columns, replies, participants, leftoversText, frozen = false }: ReceiptTableStatusProps) {
   const { showToast } = useToast()
-  const { data: trip } = useTrip(tripId)
-  const tripClock = trip ? tripZone(trip) : null
   const extend = useExtendDeadline(tripId)
   const resend = useSendToTable(tripId)
   const reopen = useReopenClaims(tripId)
@@ -47,14 +42,31 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
     <>
       <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
         {DEADLINE_CHOICES.map((c) => (
-          <Chip key={c.value} role="radio" aria-pressed={undefined} aria-checked={choice === c.value} selected={choice === c.value} onClick={() => setChoice(c.value)} className="min-h-11">
+          <button
+            key={c.value}
+            type="button"
+            role="radio"
+            aria-checked={choice === c.value}
+            onClick={() => setChoice(c.value)}
+            className={`min-h-11 px-4 py-1.5 rounded-[var(--radius-full)] border text-sm font-medium ${
+              choice === c.value ? 'bg-accent-600 border-accent-600 text-white' : 'bg-[var(--surface-raised)] border-[var(--border-default)] text-[var(--text-secondary)]'
+            }`}
+          >
             {c.label}
-          </Chip>
+          </button>
         ))}
       </div>
-      {choice === 'custom' && <Input type="datetime-local" aria-label={`${label} date and time`} value={custom} onChange={(e) => setCustom(e.target.value)} />}
+      {choice === 'custom' && (
+        <input
+          type="datetime-local"
+          aria-label={`${label} date and time`}
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          className="min-h-11 w-full rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-raised)] px-3 text-sm text-[var(--text-primary)]"
+        />
+      )}
       {pickError && (
-        <p className="text-body text-[var(--text-danger)]" role="alert">
+        <p className="text-sm text-[var(--text-primary)]" role="alert">
           {pickError}
         </p>
       )}
@@ -76,24 +88,24 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
       }
     }
     return (
-      <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
-        <p className="text-body font-medium text-[var(--text-primary)]" role="status">
+      <Card noPadding className="p-3 space-y-2">
+        <p className="text-sm font-medium text-[var(--text-primary)]" role="status">
           {leftoversText ? STATUS_COPY.closedLeftovers(closedDay, leftoversText) : STATUS_COPY.closed(closedDay)}
         </p>
-        <p className="text-meta text-[var(--text-muted)]">What people picked is final. Reopen it to change anything.</p>
+        <p className="text-xs text-[var(--text-muted)]">Claims are final. Reopen it to change anything.</p>
         {!frozen && (
           <>
-            <Button variant="secondary" size="sm" onClick={() => setReopenOpen(true)}>
+            <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setReopenOpen(true)}>
               {STATUS_COPY.reopen}
             </Button>
             <Modal isOpen={reopenOpen} onClose={() => setReopenOpen(false)} title="Reopen this receipt?">
               <div className="space-y-3">
-                <p className="text-body text-[var(--text-secondary)]">
+                <p className="text-sm text-[var(--text-secondary)]">
                   The shared leftovers are taken back and people can change their items again. Everyone's answers are kept. Pick the new reply time.
                 </p>
                 {deadlineChooser('New reply time')}
-                <div className="flex flex-wrap gap-2 justify-end">
-                  <Button variant="quiet" onClick={() => setReopenOpen(false)}>
+                <div className="flex gap-2 justify-end">
+                  <Button variant="ghost" onClick={() => setReopenOpen(false)}>
                     Not now
                   </Button>
                   <Button variant="primary" onClick={doReopen} isLoading={reopen.isPending}>
@@ -104,7 +116,7 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
             </Modal>
           </>
         )}
-      </div>
+      </Card>
     )
   }
 
@@ -136,17 +148,17 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
   }
 
   return (
-    <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+    <Card noPadding className="p-3 space-y-2">
       <div>
-        <p className="text-body font-medium text-[var(--text-primary)]" role="status">
+        <p className="text-sm font-medium text-[var(--text-primary)]" role="status">
           {line}
         </p>
-        {deadline && <p className="text-meta text-[var(--text-muted)]">Reply by {formatDeadline(deadline, undefined, tripClock)}</p>}
+        {deadline && <p className="text-xs text-[var(--text-muted)]">Reply by {formatDeadline(deadline)}</p>}
       </div>
 
       {replies.rows.length > 0 && (
-        <details className="text-body">
-          <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-[var(--text-action)]">Who has replied</summary>
+        <details className="text-sm">
+          <summary className="min-h-11 flex items-center cursor-pointer text-accent-700 dark:text-accent-400 font-medium">Who has replied</summary>
           <ul className="space-y-1 pb-1">
             {replies.rows.map((r) => (
               <li key={r.userId} className="flex items-baseline justify-between gap-2">
@@ -160,13 +172,13 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
 
       {canAct && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setExtendOpen(true)}>
+          <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setExtendOpen(true)}>
             {STATUS_COPY.extend}
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => setShareOpen(true)}>
+          <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setShareOpen(true)}>
             {STATUS_COPY.shareNow}
           </Button>
-          <Button variant="quiet" size="sm" onClick={doResend} isLoading={resend.isPending}>
+          <Button variant="ghost" size="sm" className="min-h-11" onClick={doResend} isLoading={resend.isPending}>
             {STATUS_COPY.resend}
           </Button>
         </div>
@@ -175,8 +187,8 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
       <Modal isOpen={extendOpen} onClose={() => setExtendOpen(false)} title={movesEarlier ? "Move the reply time earlier" : "Extend the reply time"}>
         <div className="space-y-3">
           {deadlineChooser('New reply time')}
-          <div className="flex flex-wrap gap-2 justify-end">
-            <Button variant="quiet" onClick={() => setExtendOpen(false)}>
+          <div className="flex gap-2 justify-end">
+            <Button variant="ghost" onClick={() => setExtendOpen(false)}>
               Not now
             </Button>
             <Button variant="primary" onClick={doExtend} isLoading={extend.isPending}>
@@ -187,6 +199,6 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
       </Modal>
 
       <ShareRestNowSheet isOpen={shareOpen} onClose={() => setShareOpen(false)} expense={expense} participants={participants} tripId={tripId} />
-    </div>
+    </Card>
   )
 }

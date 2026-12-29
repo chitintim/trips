@@ -3,7 +3,7 @@ import { formatDateFull, replyByInstant, tripZone, type TripZoneSource } from '.
 
 /**
  * The instant the reply-by deadline ends: the END of its calendar day on the TRIP's clock (docs/TIME.md rule 5), so the
- * chip turns to passed at the same moment for every viewer.
+ * chip says "Deadline passed" at the same moment for every viewer.
  */
 export function replyByEnd(deadline: string | null | undefined, trip?: TripZoneSource | null): string | null {
   const zone = tripZone(trip)
@@ -19,4 +19,4 @@ export function formatReplyByDate(deadline: string | null | undefined, trip?: Tr
 
 /** The Answer the "I'd still like to come" / "I'm out" buttons preselect. */
 export const STILL_COMING_LABEL = "I'd still like to come"
-export const OUT_LABEL = "Can't make it"
+export const OUT_LABEL = "I'm out"

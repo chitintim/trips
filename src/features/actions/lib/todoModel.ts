@@ -19,8 +19,6 @@
  * historical meaning (no assignee = Everyone).
  */
 import { daysUntil } from '../../../lib/dates'
-import { formatDayMonth } from '../../../lib/todos/copy'
-import { countedPeople, type HoldTrip } from '../../../lib/todos/counted'
 import { checklistAssigneeFor, checklistWhoMode } from '../../checklists/lib/checklistWho'
 import { countsTowardActions, groupCompletedUserIds, isActionCompleteForUser, isOverdue, resolveDueDate } from './actionStatus'
 import type { ActionWithCompletions, SectionVoterIds, TripForActionStatus } from './actionStatus'
@@ -103,8 +101,7 @@ export interface BuildViewsInput {
   checklists: ReadonlyArray<ChecklistRow>
   participants: ReadonlyArray<TodoParticipant>
   userId: string | undefined
-  trip: (TripForActionStatus & Partial<HoldTrip>) | null | undefined
-  now?: Date
+  trip: TripForActionStatus | null | undefined
   /** section_id -> user ids who ANSWERED (vote, selection or pass), widened for closed questions. */
   sectionVoters: SectionVoterIds
   closedSectionIds: ReadonlySet<string>
@@ -114,11 +111,7 @@ export interface BuildViewsInput {
 
 export function buildTodoViews(input: BuildViewsInput): TodoView[] {
   const { actions, checklists, participants, userId, trip, sectionVoters, closedSectionIds, finished } = input
-  // The same people the board counts (lib/todos/counted): a held-back person's tick shows as theirs and is in neither half of the count.
-  const people = trip?.status && trip.start_date && trip.end_date
-    ? countedPeople('everyone', trip as HoldTrip, participants as ReadonlyArray<TodoParticipant & { user_id: string }>, input.now)
-    : participants.filter(countsTowardActions)
-  const inScope = people.map((p) => p.user_id)
+  const inScope = participants.filter(countsTowardActions).map((p) => p.user_id)
   const views: TodoView[] = []
 
   for (const a of actions) {
@@ -229,9 +222,7 @@ function byUrgency(a: TodoView, b: TodoView): number {
 export function groupTodos(views: ReadonlyArray<TodoView>, opts: { userId: string | undefined; finished: boolean; viewerInScope: boolean }): TodoGroups {
   const groups: TodoGroups = { yours: [], everyone: [], others: [], upForGrabs: [], leftOpen: [], done: [] }
   for (const v of views) {
-    // Everybody counted has done it, but somebody held back has not: in their own list it is still theirs.
-    const heldAndOpen = v.mode === 'everyone' && opts.viewerInScope && !v.doneForViewer && !opts.finished
-    if (v.done && !heldAndOpen) groups.done.push(v)
+    if (v.done) groups.done.push(v)
     else if (opts.finished) groups.leftOpen.push(v)
     else if (v.mode === 'everyone') (opts.viewerInScope && !v.doneForViewer ? groups.yours : groups.everyone).push(v)
     else if (v.mode === 'anyone' && !v.assigneeId) groups.upForGrabs.push(v)
@@ -242,23 +233,7 @@ export function groupTodos(views: ReadonlyArray<TodoView>, opts: { userId: strin
 }
 
 // ---------------------------------------------------------------------------
-// Who is left (an Everyone to-do's second line)
-// ---------------------------------------------------------------------------
-
-/** With this many or fewer still to tick, everybody is told who they are. */
-export const NAME_WHO_IS_LEFT_UP_TO = 3
-
-/**
- * Who still has to do an Everyone to-do, as long as it is open. Nobody while the viewer's own to-dos wait for their reply. Whether they are named
- * or only counted is leftLabel's part (organisers see names).
- */
-export function whoIsLeft(view: Pick<TodoView, 'mode' | 'done' | 'leftIds'>, holding: boolean): string[] {
-  if (holding || view.done || view.mode !== 'everyone') return []
-  return view.leftIds
-}
-
-// ---------------------------------------------------------------------------
-// Due chip (only a date that has truly passed is red; finished trips show none)
+// Due chip (calm: overdue is amber, never red; finished trips show none)
 // ---------------------------------------------------------------------------
 
 export interface DueChip {
@@ -266,32 +241,16 @@ export interface DueChip {
   tone: 'overdue' | 'soon' | 'plain'
 }
 
-/**
- * Whether this to-do is one of the viewer's own that wait for their reply (the "After you reply" group). The wait is only ever the viewer's: somebody
- * else's to-do, and one nobody has taken, is overdue whoever is looking.
- */
-export function isHeldForViewer(view: Pick<TodoView, 'mode' | 'assigneeId' | 'doneForViewer'>, viewer: Pick<Viewer, 'userId'>, holding: boolean | 'everyone'): boolean {
-  if (!holding) return false
-  // On the waitlist or not sure: only the to-dos for everyone wait.
-  if (holding === 'everyone') return view.mode === 'everyone' && !view.doneForViewer
-  return view.mode === 'everyone' ? !view.doneForViewer : !!viewer.userId && view.assigneeId === viewer.userId
-}
-
-/**
- * "3 days left" / "Due today" / "Overdue by 2 days" / "Before trip"; null when there is no due date. On a to-do the viewer's reply is holding (`held`)
- * a date that has passed is only named ("Was due 3 Dec"): nothing is called overdue to somebody who has not said they are coming.
- */
-export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | 'overdue'>, finished: boolean, today?: string, held = false): DueChip | null {
+/** "3 days left" / "Due today" / "Overdue by 2 days" / "Before trip"; null when there is no due date. */
+export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | 'overdue'>, finished: boolean, today?: string): DueChip | null {
   if (finished || view.done) return null
   const before = view.deadlineKind === 'before_trip'
   if (!view.due) return before ? { label: 'Before trip', tone: 'plain' } : null
   const days = daysUntil(view.due, today)
   const prefix = before ? 'Before trip · ' : ''
   if (days === 0) return { label: `${prefix}Due today`, tone: 'soon' }
-  if (days < 0 && held) return { label: before ? 'Before trip' : `Was due ${formatDayMonth(view.due)}`, tone: 'plain' }
-  // A no-break space: the number and its unit stay on one line.
-  if (days < 0) return { label: `${prefix}Was due ${formatDayMonth(view.due)}`, tone: 'overdue' }
-  return { label: `${prefix}${days}\u00a0day${days === 1 ? '' : 's'} left`, tone: days <= 2 ? 'soon' : 'plain' }
+  if (days < 0) return { label: `${prefix}Overdue by ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`, tone: 'overdue' }
+  return { label: `${prefix}${days} day${days === 1 ? '' : 's'} left`, tone: days <= 2 ? 'soon' : 'plain' }
 }
 
 // ---------------------------------------------------------------------------

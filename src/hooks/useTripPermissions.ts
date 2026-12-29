@@ -9,8 +9,6 @@ export interface TripPermissionInput {
   participantRole: 'organizer' | 'participant' | null | undefined
   /** users.role === 'admin' */
   isSiteAdmin: boolean
-  /** An archived trip is read-only: nobody "manages" it (unarchiving has its own menu entry). */
-  archived?: boolean
 }
 
 export interface TripPermissions {
@@ -31,7 +29,7 @@ export function computeTripPermissions(input: TripPermissionInput): TripPermissi
   const isSiteAdmin = input.isSiteAdmin
   const isTripOrganizer = input.participantRole === 'organizer'
   const isTripCreator = !!input.userId && !!input.tripCreatedBy && input.userId === input.tripCreatedBy
-  return { isSiteAdmin, isTripOrganizer, isTripCreator, canManageTrip: !input.archived && (isSiteAdmin || isTripOrganizer || isTripCreator) }
+  return { isSiteAdmin, isTripOrganizer, isTripCreator, canManageTrip: isSiteAdmin || isTripOrganizer || isTripCreator }
 }
 
 /**
@@ -59,7 +57,6 @@ export function useTripPermissions(
       tripCreatedBy: trip?.created_by,
       participantRole: mine?.role,
       isSiteAdmin: currentUserRow?.role === 'admin',
-      archived: !!(trip as { archived_at?: string | null } | null | undefined)?.archived_at,
     }),
     /** True until the data an admin/organiser check depends on has loaded -- avoid flashing "not allowed". */
     isLoading: participantsLoading || userRowLoading,

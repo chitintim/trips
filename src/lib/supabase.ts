@@ -3,7 +3,6 @@ import { Database } from '../types/database.types'
 import { CLIENT_INFO } from './appVersion'
 import { createTimeoutFetch } from './errors/fetchTimeout'
 import { markSessionEnded } from './auth/sessionEnded'
-import { guardAnonymousRequests } from './auth/guardAnonymous'
 
 // Re-export Database type for convenience
 export type { Database }
@@ -48,11 +47,11 @@ export const supabase: SupabaseClient<Database> = createClient<Database>(
   {
     global: {
       headers: { 'X-Client-Info': CLIENT_INFO },
-      fetch: guardAnonymousRequests(supabaseAnonKey, createTimeoutFetch({
+      fetch: createTimeoutFetch({
         refreshToken: renewAccessToken,
         onSessionEnded: () => { if (hadSessionOnLastRenewal) markSessionEnded() },
         onRefreshRejected: () => markSessionEnded(),
-      })),
+      }),
     },
   }
 )

@@ -1,5 +1,4 @@
 import { toMinorUnits, toMinorExact, fromMinorUnits } from '../../../lib/money'
-import { lookAlikeLead } from '../../../lib/money/lookAlikeLead'
 import type { Transaction } from '../../../lib/debtMinimization'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import { withinDuplicateWindow } from './settleUpLogic'
@@ -75,15 +74,15 @@ export function paymentsChangedSince(settlements: Settlement[], known: string[])
   return settlements.some((s) => s.status !== 'suggested' && s.status !== 'confirmed' && !set.has(s.id))
 }
 
-export const freezeBlockedByLookAlikes = (count: number) => `${lookAlikeLead(count)} look the same. Sort that out first, then freeze.`
+export const FREEZE_BLOCKED_BY_DUPLICATES = 'Sort out the payments recorded twice first (see the notice below), then freeze.'
 /** Unfreezing is paused too: after an unfreeze nobody could freeze again until the twins are sorted out. */
-export const unfreezeBlockedByLookAlikes = (count: number) => `${lookAlikeLead(count)} look the same. Sort that out first, then you can unfreeze.`
+export const UNFREEZE_BLOCKED_BY_DUPLICATES = "Sort out the payments recorded twice first (see the notice below). Unfreezing is paused too, because balances couldn't be frozen again until they are resolved."
 
 export function canRemoveAsDuplicate(target: Settlement, all: Settlement[], baseCurrency: string): boolean {
   return findProvingDuplicate(target, all, baseCurrency) !== null
 }
 
-export const PREVIOUS_FREEZE_LABEL = "The list from last time is out of date, so it isn't shown. Freeze again for a new one."
+export const PREVIOUS_FREEZE_LABEL = 'From the last freeze — will be recalculated'
 
 /**
  * Settlement rows to present as CURRENT. Unfreezing clears the snapshot but leaves the `suggested` rows (the next freeze replaces

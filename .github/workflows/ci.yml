@@ -21,9 +21,7 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    # Half as much again as the slowest run seen (20 m 17 s on 25 December 2026, nearly all of it the unit and database suites; the same steps
-    # took a quarter less on a faster runner the same day).
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,42 +65,6 @@ jobs:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder
 
-  # The expense editor's state table one event deeper than in the unit run (four, millions of sequences and 60,000 long random ones). Only for a change to the editor, the
-  # money rules or what they read; anything else finishes here in seconds. With nothing to compare against (a new branch), it runs.
-  editor-table:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # A twelfth of the work each (editorTable.test.ts shares the starting states out by how long they take): in one job it would not finish.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if git cat-file -e "$BASE^{commit}" 2>/dev/null && git diff --quiet "$BASE" HEAD -- src/features/expenses src/lib/money src/lib/fx src/lib/receiptParsing.ts src/lib/queries/useExpenses.ts src/shared; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/setup-node@v4
-        if: steps.changed.outputs.run == 'true'
-        with:
-          node-version: 20
-          cache: npm
-      - if: steps.changed.outputs.run == 'true'
-        run: npm ci
-      - name: Editor state table (depth 4, part ${{ matrix.shard }} of 12)
-        if: steps.changed.outputs.run == 'true'
-        run: npm run test:editor-table
-        env:
-          EDITOR_TABLE_SHARD: ${{ matrix.shard }}/12
-
   # The unit tests again in two far-away time zones (one a day ahead of London, one half a day behind). A test that reads
   # "today" or prints a date in the local zone and was only ever run in UTC fails here.
   unit-time-zones:
@@ -135,13 +97,13 @@ jobs:
       - id: read
         run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
 
-  # Playwright smoke and browser pass. Slower and less steady than the rest, so deploy.yml does not wait for them; they are here so a red test
-  # is seen on every push to master as well as on pull requests.
+  # Playwright smoke. Slower and less steady than the rest, so deploy.yml does not wait for it; it is here so a red smoke test is seen
+  # on every push to master as well as on pull requests.
   #
-  # They run in Playwright's own image, which already holds the browsers and the Linux libraries they need, so nothing is installed
+  # It runs in Playwright's own image, which already holds the browsers and the Linux libraries they need, so nothing is installed
   # on the day. (`playwright install --with-deps` fetches some 70 packages from the Ubuntu mirror; on 2026-12-22 the mirror was so
   # slow that the job's 20 minutes ran out before a single test.)
-  e2e-smoke:
+  e2e:
     needs: playwright-version
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -160,110 +122,14 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder
+      # The built app (built once, by this config's web server), signed in against a mocked backend (no real server is contacted).
+      - name: E2E browser pass
+        if: ${{ !cancelled() }}
+        run: npx playwright test -c playwright.browser.config.ts
       - name: Keep the Playwright report when it fails
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-smoke
+          name: playwright-report
           path: playwright-report/
           retention-days: 7
-
-  # The built app, signed in against a mocked backend (no real server is contacted). In sixteen parts, each building the app once by the
-  # config's web server. Parts follow the file order, so some hold only the iPhone WebKit project, the slowest here (about 4 s a test on
-  # two workers): in four parts such a one did not finish in 20 minutes, and in twelve the slowest took 16.
-  e2e:
-    needs: playwright-version
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    container:
-      image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
-      options: --user 1001 --ipc=host
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - name: E2E browser pass (part ${{ matrix.shard }} of 16)
-        run: npx playwright test -c playwright.browser.config.ts --shard=${{ matrix.shard }}/16 --reporter=list,html
-        env:
-          PLAYWRIGHT_HTML_OPEN: never
-      - name: Keep the Playwright report when it fails
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-shard-${{ matrix.shard }}
-          path: playwright-report/
-          retention-days: 7
-      # A test that passed on its retry leaves the job green, and with it no report: what the page showed at the failed try is kept by itself.
-      - name: Keep what a failed try saw
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: failed-tries-shard-${{ matrix.shard }}
-          path: test-results/browser/**/error-context.md
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # The app with no signal, behind its real service worker, in WebKit and Chromium (e2e/offline: it makes its own builds and serves a
-  # local stand-in for Supabase, so no settings are needed). Like the other browser passes, deploy.yml does not wait for it.
-  e2e-offline:
-    needs: playwright-version
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # One engine a job: each runs its tests one at a time and many wait out a real minute, so both together took 30 minutes.
-    strategy:
-      fail-fast: false
-      matrix:
-        project: [webkit-iphone, chromium-phone]
-    container:
-      image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
-      options: --user 1001 --ipc=host
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - name: E2E offline pass (${{ matrix.project }})
-        run: npx playwright test -c e2e/offline/playwright.config.ts --project=${{ matrix.project }}
-      # No retries here (a retry could hide a real fault with no signal), so what the failed page showed and did is kept.
-      - name: Keep what a failed test saw
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: failed-offline-${{ matrix.project }}
-          path: |
-            test-results/offline/**/capture.txt
-            test-results/offline/**/error-context.md
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # Every screen at 390 and 320, measured: crowded targets, stranded dots, long small text and targets under 44px (playwright.gate.config.ts).
-  # deploy.yml does not wait for it.
-  e2e-gate:
-    needs: playwright-version
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    container:
-      image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
-      options: --user 1001 --ipc=host
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - name: Screen gate (part ${{ matrix.shard }} of 4)
-        run: npx playwright test -c playwright.gate.config.ts --shard=${{ matrix.shard }}/4

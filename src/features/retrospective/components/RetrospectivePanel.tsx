@@ -1,9 +1,6 @@
-import { DATES_UNDECIDED, datesUndecided } from '../../../lib/tripDates'
-import { loadView } from '../../../lib/queries/loadView'
-import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Card, EmptyState, Icon, Money, Row, Section, Skeleton, UserAvatar, useToast } from '../../../components/ui'
-import { formatDay } from '../../../lib/time/format'
+import { Button, Card, EmptyState, ProgressBar, Skeleton, StatCard, UserAvatar, useToast } from '../../../components/ui'
+import { RetroHeader } from '../../../components/ui/illustrations'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { usePlaces } from '../../../lib/queries/usePlaces'
@@ -15,7 +12,7 @@ import { getReceiptUrl } from '../../../lib/receiptUpload'
 // it here directly keeps leaflet out of the main bundle (WSH perf pass).
 import { PlaceMapThumb } from '../../places/components/PlaceMapThumb'
 import { streamChatMessage, ChatQuotaError, CHAT_QUOTA_MESSAGE } from '../../chat'
-import { computeTripStats, categoryMeta, buildSummaryText } from '../lib/tripStats'
+import { computeTripStats, formatMinor, categoryMeta, buildSummaryText } from '../lib/tripStats'
 
 export interface RetrospectivePanelProps {
   tripId: string
@@ -35,8 +32,7 @@ const RECAP_PROMPT =
 export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   const { showToast } = useToast()
   const { data: trip, isLoading: tripLoading, refetch: refetchTrip } = useTrip(tripId)
-  const expensesQuery = useExpenses(tripId)
-  const { data: expensesData, isLoading: expensesLoading, refetch: refetchExpenses } = expensesQuery
+  const { data: expensesData, isLoading: expensesLoading } = useExpenses(tripId)
   const { data: participants } = useParticipants(tripId)
   const { data: places } = usePlaces(tripId)
 
@@ -49,7 +45,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   const namesById = useMemo(() => {
     const map = new Map<string, string>()
     for (const p of participants ?? []) {
-      map.set(p.user_id, (p.user?.full_name || 'Someone').split(' ')[0])
+      map.set(p.user_id, (p.user?.full_name || p.user?.email || 'Someone').split(' ')[0])
     }
     return map
   }, [participants])
@@ -140,14 +136,21 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   }
 
   if (tripLoading || expensesLoading) {
-    return <Skeleton variant="list" lines={6} />
+    return (
+      <div className="space-y-4">
+        <Skeleton variant="card" height={90} />
+        <Skeleton variant="card" height={160} />
+      </div>
+    )
   }
   if (!trip) {
     return (
       <EmptyState
-        title="Couldn't load this trip's recap."
+        icon="❌"
+        title="Couldn't load this trip's recap"
+        description="Couldn't load this trip. Try again, or check back later."
         action={
-          <Button variant="secondary" onClick={() => refetchTrip()}>
+          <Button variant="primary" size="sm" onClick={() => refetchTrip()}>
             Try again
           </Button>
         }
@@ -161,154 +164,172 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   const maxDay = Math.max(1, ...stats.byDay.map((d) => d.amountMinor))
   const maxCategory = Math.max(1, ...stats.byCategory.map((c) => c.amountMinor))
   const s = stats.superlatives
-  const money = (minor: number) => <Money minor={minor} currency={baseCurrency} />
-  const nameOf = (userId: string) => namesById.get(userId) ?? 'Someone'
-  const when = datesUndecided(trip)
-    ? DATES_UNDECIDED
-    : [trip.start_date, trip.end_date]
-        .filter(Boolean)
-        .map((d) => formatDay(d, { year: true }))
-        .join(' to ')
 
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <h2 className="break-words text-heading text-[var(--text-primary)]">{trip.name}</h2>
-        <p className="break-words text-meta text-[var(--text-muted)]">{[when, trip.location].filter(Boolean).join(' · ')}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <RetroHeader className="w-16 h-12 shrink-0 text-accent-500" />
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold text-[var(--text-primary)] truncate">{trip.name} — the recap</h2>
+            <p className="text-sm text-[var(--text-secondary)]">
+              {trip.start_date} → {trip.end_date} · {trip.location}
+            </p>
+          </div>
+        </div>
+        <Button variant="secondary" size="sm" onClick={handleCopySummary}>
+          📋 Copy summary text
+        </Button>
       </div>
 
       {/* ---- AI recap ---------------------------------------------------- */}
-      {(recap || !tripWriteState(trip).readOnly) && (
-        <Card>
+      <Card variant="flat">
+        <Card.Content>
           {recap ? (
-            <p className="whitespace-pre-wrap break-words text-body text-[var(--text-primary)]">{recap}</p>
+            <p className="text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">✨ {recap}</p>
           ) : (
-            <div className="space-y-3">
-              <p className="text-body text-[var(--text-secondary)]">Want a five-line story of the trip, written from the plan and receipts?</p>
-              <Button onClick={generateRecap} isLoading={recapLoading}>
-                Write the recap
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-[var(--text-secondary)]">Want a five-line story of the trip, written from the plan and receipts?</p>
+              <Button size="sm" onClick={generateRecap} isLoading={recapLoading}>
+                ✨ Write the recap
               </Button>
             </div>
           )}
-          {recapNote && <p className="mt-2 text-meta text-[var(--text-muted)]">{recapNote}</p>}
-        </Card>
-      )}
+          {recapNote && <p className="mt-2 text-xs text-[var(--text-muted)]">{recapNote}</p>}
+        </Card.Content>
+      </Card>
 
       {/* ---- Trip in numbers --------------------------------------------- */}
-      {loadView(expensesQuery) === 'failed' ? (
-        <EmptyState
-          title="Couldn't load the expenses."
-          action={
-            <Button variant="secondary" onClick={() => void refetchExpenses()}>
-              Try again
-            </Button>
-          }
-        />
-      ) : stats.expenseCount === 0 ? (
-        <EmptyState title="No expenses recorded." description="Numbers show up here once the trip has some spending history." compact />
+      {stats.expenseCount === 0 ? (
+        <EmptyState icon="🧾" title="No expenses recorded" description="Numbers show up here once the trip has some spending history." compact />
       ) : (
         <>
-          <Section title="In numbers">
-            <Card noPadding>
-              <Row title="Total spent" trailing={money(stats.totalMinor)} />
-              <Row title="Average per person going" trailing={money(perHead)} />
-              <Row title="Expenses" trailing={String(stats.expenseCount)} />
-              <Row title="Days with spending" trailing={String(stats.byDay.length)} />
-            </Card>
-            {stats.skippedCount > 0 && (
-              <p className="mt-2 text-meta text-[var(--text-muted)]">
-                {stats.skippedCount} expense{stats.skippedCount === 1 ? ' has' : 's have'} no exchange rate yet and {stats.skippedCount === 1 ? 'is' : 'are'} left out of these totals.
-              </p>
-            )}
-          </Section>
-
-          {(s.mostExpensiveMeal || s.cheapestDay || s.biggestPayer) && (
-            <Section title="Highlights">
-              <Card noPadding>
-                {s.mostExpensiveMeal && <Row leading={<Icon name="food" />} title="Most expensive meal" meta={s.mostExpensiveMeal.description} trailing={money(s.mostExpensiveMeal.amountMinor)} />}
-                {s.cheapestDay && <Row leading={<Icon name="coins" />} title="Cheapest day" meta={formatDay(s.cheapestDay.date)} trailing={money(s.cheapestDay.amountMinor)} />}
-                {s.biggestPayer && <Row leading={<Icon name="trophy" />} title="Biggest payer" meta={nameOf(s.biggestPayer.userId)} trailing={money(s.biggestPayer.amountMinor)} />}
-              </Card>
-            </Section>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <StatCard label="Total spent" value={formatMinor(stats.totalMinor, baseCurrency)} icon={<span>💷</span>} />
+            <StatCard label="Average per person going" value={formatMinor(perHead, baseCurrency)} icon={<span>👤</span>} />
+            <StatCard label="Expenses" value={String(stats.expenseCount)} icon={<span>🧾</span>} />
+            <StatCard label="Days with spending" value={String(stats.byDay.length)} icon={<span>📅</span>} />
+          </div>
+          {stats.skippedCount > 0 && (
+            <p className="text-xs text-[var(--text-muted)]">
+              {stats.skippedCount} expense{stats.skippedCount === 1 ? ' has' : 's have'} no exchange rate yet and {stats.skippedCount === 1 ? 'is' : 'are'} left out of these totals.
+            </p>
           )}
 
-          <Section title="By category">
-            <Card noPadding>
-              {stats.byCategory.map((c) => {
-                const meta = categoryMeta(c.category)
-                return <Row key={c.category} leading={<Icon name={meta.icon} />} title={<span className="flex flex-wrap justify-between gap-x-3"><span className="min-w-0 break-words">{meta.label}</span><span className="tabular-nums">{money(c.amountMinor)}</span></span>} meta={<Bar value={c.amountMinor} max={maxCategory} />} />
-              })}
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card>
+              <Card.Content>
+                <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">By category</h3>
+                <div className="space-y-2.5">
+                  {stats.byCategory.map((c) => {
+                    const meta = categoryMeta(c.category)
+                    return (
+                      <div key={c.category}>
+                        <div className="mb-1 flex items-center justify-between text-sm">
+                          <span className="text-[var(--text-primary)]">
+                            {meta.icon} {meta.label}
+                          </span>
+                          <span className="font-medium text-[var(--text-secondary)]">{formatMinor(c.amountMinor, baseCurrency)}</span>
+                        </div>
+                        <ProgressBar value={c.amountMinor} max={maxCategory} size="sm" variant="accent" />
+                      </div>
+                    )
+                  })}
+                </div>
+              </Card.Content>
             </Card>
-          </Section>
 
-          <Section title="Who paid">
-            <Card noPadding>
-              {stats.byPerson.map((p) => (
-                <Row key={p.userId} leading={<UserAvatar avatarData={avatarsById.get(p.userId)} size="sm" alt="" />} title={nameOf(p.userId)} trailing={money(p.amountMinor)} />
-              ))}
+            <Card>
+              <Card.Content>
+                <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">Who paid</h3>
+                <ul className="space-y-2">
+                  {stats.byPerson.map((p) => (
+                    <li key={p.userId} className="flex items-center gap-2.5">
+                      <UserAvatar avatarData={avatarsById.get(p.userId)} size="sm" />
+                      <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]">
+                        {namesById.get(p.userId) ?? 'Someone'}
+                      </span>
+                      <span className="text-sm font-medium text-[var(--text-secondary)]">{formatMinor(p.amountMinor, baseCurrency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card.Content>
             </Card>
-          </Section>
+          </div>
 
           {stats.byDay.length > 1 && (
-            <Section title="Spend per day">
-              <Card noPadding>
-                {stats.byDay.map((d) => (
-                  <Row key={d.date} title={formatDay(d.date)} meta={<Bar value={d.amountMinor} max={maxDay} />} trailing={money(d.amountMinor)} />
-                ))}
-              </Card>
-            </Section>
+            <Card>
+              <Card.Content>
+                <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">Spend per day</h3>
+                <div className="flex items-end gap-1.5 overflow-x-auto pb-1" style={{ height: 96 }}>
+                  {stats.byDay.map((d) => (
+                    <div key={d.date} className="flex min-w-8 flex-1 flex-col items-center justify-end gap-1 self-stretch" title={`${d.date}: ${formatMinor(d.amountMinor, baseCurrency)}`}>
+                      <div
+                        className="w-full rounded-t bg-accent-500"
+                        style={{ height: `${Math.max(4, Math.round((d.amountMinor / maxDay) * 70))}px` }}
+                      />
+                      <span className="text-[0.625rem] text-[var(--text-muted)]">{d.date.slice(8, 10)}</span>
+                    </div>
+                  ))}
+                </div>
+              </Card.Content>
+            </Card>
           )}
+
+          {/* ---- Superlatives ---------------------------------------------- */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {s.mostExpensiveMeal && (
+              <StatCard label="Most expensive meal" value={formatMinor(s.mostExpensiveMeal.amountMinor, baseCurrency)} delta={s.mostExpensiveMeal.description} icon={<span>🍽️</span>} />
+            )}
+            {s.cheapestDay && (
+              <StatCard label="Cheapest day" value={formatMinor(s.cheapestDay.amountMinor, baseCurrency)} delta={s.cheapestDay.date} icon={<span>🪙</span>} />
+            )}
+            {s.biggestPayer && (
+              <StatCard
+                label="Biggest payer"
+                value={namesById.get(s.biggestPayer.userId) ?? 'Someone'}
+                delta={formatMinor(s.biggestPayer.amountMinor, baseCurrency)}
+                icon={<span>🏆</span>}
+              />
+            )}
+          </div>
         </>
       )}
 
       {/* ---- Places visited ---------------------------------------------- */}
       {pinnedPlaces.length > 0 && (
-        <Section title="Everywhere you went">
-          <Card>
-            <div className="flex gap-3 overflow-x-auto">
+        <Card>
+          <Card.Content>
+            <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">Everywhere you went</h3>
+            <div className="flex gap-3 overflow-x-auto pb-1">
               {pinnedPlaces.map((place) => (
                 <div key={place.id} className="w-40 shrink-0">
                   <PlaceMapThumb lat={place.lat as number} lng={place.lng as number} height={96} />
-                  <p className="mt-1 flex items-start gap-1 text-meta text-[var(--text-secondary)]">
-                    <Icon name="pin" size={20} />
-                    <span className="min-w-0 break-words">{place.name}</span>
+                  <p className="mt-1 truncate text-xs text-[var(--text-secondary)]" title={place.name}>
+                    📍 {place.name}
                   </p>
                 </div>
               ))}
             </div>
-          </Card>
-        </Section>
+          </Card.Content>
+        </Card>
       )}
 
       {/* ---- Receipts gallery --------------------------------------------- */}
       {receiptUrls.length > 0 && (
-        <Section title="Receipts">
-          <Card>
+        <Card>
+          <Card.Content>
+            <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">Receipts gallery</h3>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
               {receiptUrls.map((r) => (
-                <a key={r.id} href={r.url} target="_blank" rel="noopener noreferrer" title={r.label} className="block overflow-hidden rounded-control border border-[var(--border-subtle)]">
-                  <img src={r.url} alt={`Receipt: ${r.label}`} className="h-24 w-full object-cover" loading="lazy" />
+                <a key={r.id} href={r.url} target="_blank" rel="noopener noreferrer" title={r.label} className="block overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+                  <img src={r.url} alt={`Receipt: ${r.label}`} className="h-24 w-full object-cover transition-transform hover:scale-105" loading="lazy" />
                 </a>
               ))}
             </div>
-          </Card>
-        </Section>
+          </Card.Content>
+        </Card>
       )}
-
-      <div className="flex justify-center">
-        <Button variant="quiet" size="sm" onClick={handleCopySummary}>
-          Copy summary text
-        </Button>
-      </div>
     </div>
-  )
-}
-
-/** A value beside its bar (the amount is on the row). Spans: a row's second line cannot hold a div. */
-function Bar({ value, max }: { value: number; max: number }) {
-  return (
-    <span aria-hidden="true" className="mt-1 block h-2 overflow-hidden rounded-full bg-[var(--surface-sunken)]">
-      <span className="block h-full rounded-full bg-[var(--action)]" style={{ width: `${Math.max(2, Math.round((value / max) * 100))}%` }} />
-    </span>
   )
 }

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ARCHIVED_REFUSAL, tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, Icon, useToast } from '../../../components/ui'
+import { Badge, Button, Card, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useSections } from '../../../lib/queries/usePlanning'
@@ -213,23 +212,19 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
   })
 
   const editingEntry = editingKey ? entries.find((e) => e.key === editingKey) : null
-  // An archived trip is read-only: the suggestions stay readable, with the reason instead of buttons.
-  const readOnly = tripWriteState(trip).archived
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="min-w-0 flex-1 text-meta font-semibold text-[var(--text-muted)]">
-          Suggested changes ({entries.length}). Nothing is applied until you approve it.
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          ✨ Proposed changes ({entries.length}) — nothing is applied until you approve it
         </p>
-        {!readOnly && bulkable.length > 1 && (
+        {bulkable.length > 1 && (
           <Button size="sm" variant="secondary" onClick={handleApproveAll} isLoading={bulkApplying}>
             Approve all ({bulkable.length})
           </Button>
         )}
       </div>
-
-      {readOnly && <p className="text-body text-[var(--text-secondary)]">{ARCHIVED_REFUSAL}</p>}
 
       {entries.map((entry) => {
         const action = effectiveAction(entry)
@@ -238,69 +233,91 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
         const isArmed = armedDeleteKey === entry.key
 
         return (
-          <div key={entry.key} className={`rounded-card border p-4 ${desc?.isDelete ? 'border-[var(--text-danger)]' : 'border-[var(--border-default)]'}`}>
-            <div className="flex items-start gap-3">
-              <Icon name={desc?.icon ?? 'warning'} />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-body font-semibold text-[var(--text-primary)]">{desc?.title ?? 'Invalid suggestion'}</span>
-                  {status === 'applied' && <Badge variant="success">Applied</Badge>}
-                  {status === 'discarded' && <Badge variant="neutral">Discarded</Badge>}
-                  {status === 'error' && <Badge variant="error">Failed</Badge>}
-                </div>
-                {desc && <p className="text-meta text-[var(--text-muted)]">{desc.target}</p>}
-                <p className="mt-1 break-words text-body text-[var(--text-secondary)]">
-                  {desc?.summary ?? "This suggested change can't be read. Edit it into shape or discard it."}
-                </p>
-                {status === 'error' && errors[entry.key] && (
-                  <p className="mt-1 text-meta text-[var(--text-danger)]">{errors[entry.key]}</p>
-                )}
+          <Card key={entry.key} variant="flat" className={desc?.isDelete ? 'border border-danger-300' : ''}>
+            <Card.Content>
+              <div className="flex items-start gap-3">
+                <span className="text-xl" aria-hidden="true">
+                  {desc?.icon ?? '⚠️'}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-[var(--text-primary)]">
+                      {desc?.title ?? 'Invalid suggestion'}
+                    </span>
+                    {desc && (
+                      <Badge variant={desc.isDelete ? 'error' : 'neutral'} size="sm">
+                        {desc.target}
+                      </Badge>
+                    )}
+                    {status === 'applied' && (
+                      <Badge variant="success" size="sm">
+                        Applied
+                      </Badge>
+                    )}
+                    {status === 'discarded' && (
+                      <Badge variant="neutral" size="sm">
+                        Discarded
+                      </Badge>
+                    )}
+                    {status === 'error' && (
+                      <Badge variant="error" size="sm">
+                        Failed
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-sm text-[var(--text-secondary)] break-words">
+                    {desc?.summary ?? `This suggested change can't be read (${entry.error}). Edit it into shape or discard it.`}
+                  </p>
+                  {status === 'error' && errors[entry.key] && (
+                    <p className="mt-1 text-xs text-[var(--text-danger)]">{errors[entry.key]}</p>
+                  )}
 
-                {!readOnly && status === 'pending' && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    {desc?.isDelete ? (
-                      isArmed ? (
-                        <>
-                          <Button size="sm" variant="danger" onClick={() => handleApprove(entry)}>
-                            Yes, delete it
+                  {status === 'pending' && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {desc?.isDelete ? (
+                        isArmed ? (
+                          <>
+                            <Button size="sm" variant="danger" onClick={() => handleApprove(entry)}>
+                              Yes, delete it
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setArmedDeleteKey(null)}>
+                              Keep it
+                            </Button>
+                          </>
+                        ) : (
+                          <Button size="sm" variant="danger" onClick={() => setArmedDeleteKey(entry.key)}>
+                            Delete…
                           </Button>
-                          <Button size="sm" variant="quiet" onClick={() => setArmedDeleteKey(null)}>
-                            Keep it
-                          </Button>
-                        </>
+                        )
                       ) : (
-                        <Button size="sm" variant="danger-quiet" onClick={() => setArmedDeleteKey(entry.key)}>
-                          Delete
+                        action && (
+                          <Button size="sm" onClick={() => handleApprove(entry)}>
+                            Approve
+                          </Button>
+                        )
+                      )}
+                      {!desc?.isDelete && (
+                        <Button size="sm" variant="ghost" onClick={() => setEditingKey(entry.key)}>
+                          Edit
                         </Button>
-                      )
-                    ) : (
-                      action && (
-                        <Button size="sm" variant="secondary" onClick={() => handleApprove(entry)}>
-                          Approve
-                        </Button>
-                      )
-                    )}
-                    {!desc?.isDelete && (
-                      <Button size="sm" variant="quiet" onClick={() => setEditingKey(entry.key)}>
-                        Edit
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => handleDiscard(entry)}>
+                        Discard
                       </Button>
-                    )}
-                    <Button size="sm" variant="quiet" onClick={() => handleDiscard(entry)}>
-                      Discard
-                    </Button>
-                  </div>
-                )}
-                {!readOnly && status === 'error' && action && (
-                  <div className="mt-2">
-                    <Button size="sm" variant="secondary" onClick={() => handleApprove(entry)}>
-                      Try again
-                    </Button>
-                  </div>
-                )}
-                {status === 'applying' && <p className="mt-2 text-meta text-[var(--text-muted)]">Applying…</p>}
+                    </div>
+                  )}
+                  {status === 'error' && action && (
+                    <div className="mt-2">
+                      <Button size="sm" variant="secondary" onClick={() => handleApprove(entry)}>
+                        Try again
+                      </Button>
+                    </div>
+                  )}
+                  {status === 'applying' && <p className="mt-2 text-xs text-[var(--text-muted)]">Applying…</p>}
+                </div>
               </div>
-            </div>
-          </div>
+            </Card.Content>
+          </Card>
         )
       })}
 

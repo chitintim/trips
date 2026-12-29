@@ -1,6 +1,5 @@
-import { Button, Icon } from '../../../components/ui'
+import { Button } from '../../../components/ui'
 import type { CompanionSuggestion } from '../lib/companions'
-import { readableTitle } from '../../../lib/readableTitle'
 
 export interface CompanionSuggestionCardProps {
   suggestion: CompanionSuggestion
@@ -8,26 +7,34 @@ export interface CompanionSuggestionCardProps {
   onDismiss: (suggestion: CompanionSuggestion) => void
 }
 
+const KIND_EMOJI: Record<CompanionSuggestion['kind'], string> = {
+  suggest_transfer: '🚐',
+  suggest_checkin: '🏨',
+  suggest_checkout: '🧳',
+}
+
 /**
- * Something the bookings suggest is missing (a transfer, a check-in, a check-out), as one row of the "needs placing" card. "Add it" opens the event
- * form filled in; "Dismiss" puts the suggestion away for good on this device (companions.ts).
+ * Companion suggestion card (UX_REDESIGN.md Part 3 "Ambient AI" #3): a
+ * dismissible, rule-derived nudge distinct from DerivedMilestoneRow — this
+ * is an opinion ("you might want this"), not a fact about the trip's
+ * dates, so it gets a distinct dismissible-card treatment rather than the
+ * muted system-row style. Accept opens EventEditorSheet prefilled;
+ * dismiss persists to localStorage per trip+key (see companions.ts).
  */
 export function CompanionSuggestionCard({ suggestion, onAccept, onDismiss }: CompanionSuggestionCardProps) {
-  const title = readableTitle(suggestion.title).text
   return (
-    <div data-row="" className="row-line flex items-start gap-3 px-4 pb-1 pt-3">
-      <span className="flex shrink-0 items-center text-[var(--text-muted)]">
-        <Icon name={suggestion.kind === 'suggest_transfer' ? 'bus' : 'bed'} />
+    <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-dashed border-[var(--border-accent-soft)] bg-accent-50/50 dark:bg-accent-950/20 px-3 py-2.5">
+      <span aria-hidden="true" className="text-lg">
+        {KIND_EMOJI[suggestion.kind]}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="break-words text-body font-medium text-[var(--text-primary)]">{title}</p>
-        <p className="break-words text-pretty text-meta text-[var(--text-muted)]">{suggestion.description}</p>
-        {/* Pulled left by a button's padding, so the words start level with the title. */}
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button write variant="secondary" size="sm" aria-label={`Add it: ${title}`} aria-haspopup="dialog" onClick={() => onAccept(suggestion)}>
+        <p className="text-sm font-medium text-[var(--text-primary)]">{suggestion.title}</p>
+        <p className="text-xs text-[var(--text-secondary)] mt-0.5">{suggestion.description}</p>
+        <div className="mt-2 flex gap-2">
+          <Button size="sm" onClick={() => onAccept(suggestion)}>
             Add it
           </Button>
-          <Button variant="quiet" size="sm" aria-label={`Dismiss: ${title}`} onClick={() => onDismiss(suggestion)}>
+          <Button size="sm" variant="ghost" onClick={() => onDismiss(suggestion)}>
             Dismiss
           </Button>
         </div>

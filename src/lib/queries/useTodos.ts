@@ -7,16 +7,13 @@ import { useActions } from './useActions'
 import { useChecklists } from './useChecklists'
 import { useExpenses } from './useExpenses'
 import { useClaimResponses, withClaimResponses } from './useClaimResponses'
-import { useSettlements } from './useSettlements'
-import { useCarriedBalances } from './useCarriedBalances'
+import { useSettlements, useSettlementCarryovers } from './useSettlements'
 import { useTimeline } from './useTimeline'
 import { useBookings } from './useBookings'
-import { positions, type PositionInput } from '../money/position'
-import { payGates, type PayGate } from '../money/payGate'
+import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { fromMinorUnits } from '../money'
 import { isTripFinished } from '../answers/answers'
 import { computeWaitingOn } from '../todos/computeTodos'
-import { everyoneTodoIds, holdReason, splitHeldTodos } from '../todos/heldTodos'
 import { todoSurfaceCore } from './todoSurfaces'
 import type { Todo, TodoInfo, TripSnapshot, WaitingOn } from '../todos/types'
 
@@ -40,40 +37,14 @@ export interface TripSnapshotResult {
 type Loaded<T> = { [K in keyof T]: T[K] | undefined | null }
 
 /**
- * The money the to-do engine takes as given, read while balances are frozen or the trip is finished: what each person may be asked to pay (`payGate`)
- * and, on a finished trip, each person's position in base-currency major units (negative = owes; waiting payments counted).
- */
-export function moneyForTodos(
-  trip: Parameters<typeof isTripFinished>[0] & { base_currency: string; settlement_snapshot?: unknown },
-  participantIds: string[],
-  expenses: PositionInput['expenses'],
-  settlements: PositionInput['settlements'],
-  carryovers: PositionInput['carryovers'],
-  now: Date = new Date()
-): { balances?: Record<string, number>; asks?: Record<string, PayGate> } {
-  const finished = isTripFinished(trip, now)
-  const frozen = trip.settlement_snapshot != null
-  if (!finished && !frozen) return {}
-  const base = trip.base_currency
-  const input = { expenses, settlements, participantIds, baseCurrency: base, carryovers, frozen }
-  const asks = payGates(input)
-  if (!finished) return { asks }
-  return { asks, balances: Object.fromEntries([...positions(input)].map(([id, minor]) => [id, fromMinorUnits(minor, base)])) }
-}
-
-/** Whether the engine reads who is held, and so money: while balances are frozen or the trip is finished (`moneyForTodos`). */
-export const todosReadMoney = (trip: Parameters<typeof isTripFinished>[0] & { settlement_snapshot?: unknown }, now: Date = new Date()): boolean =>
-  trip.settlement_snapshot != null || isTripFinished(trip, now)
-
-/**
  * All-or-nothing: returns null unless EVERY input the engine needs is present
- * (a snapshot built from partial data would show a wrong count). `money` is what `moneyForTodos` answered: empty where the engine reads none,
- * and missing while it cannot be told, which is never "nobody is held" (review 171 M1).
+ * (a snapshot built from partial data would show a wrong count). `balances` is
+ * legitimately absent except on Finished trips.
  */
-export function assembleSnapshot(inputs: Loaded<Required<Omit<TripSnapshot, 'passes' | 'passesAvailable' | 'balances' | 'asks'>>> & { money: ReturnType<typeof moneyForTodos> | undefined; passes?: TripSnapshot['passes']; passesAvailable?: boolean }): TripSnapshot | null {
-  const { trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, travelEvents, bookings, money, passes, passesAvailable } = inputs
-  if (!trip || !participants || !allParticipants || !sections || !votes || !actions || !checklists || !expenses || !settlements || !travelEvents || !bookings || !money) return null
-  return { trip, participants, allParticipants, sections, votes, passes, passesAvailable, actions, checklists, expenses, settlements, ...money, travelEvents, bookings }
+export function assembleSnapshot(inputs: Loaded<Required<Omit<TripSnapshot, 'passes' | 'passesAvailable' | 'balances'>>> & { balances?: TripSnapshot['balances']; passes?: TripSnapshot['passes']; passesAvailable?: boolean }): TripSnapshot | null {
+  const { trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, travelEvents, bookings, balances, passes, passesAvailable } = inputs
+  if (!trip || !participants || !allParticipants || !sections || !votes || !actions || !checklists || !expenses || !settlements || !travelEvents || !bookings) return null
+  return { trip, participants, allParticipants, sections, votes, passes, passesAvailable, actions, checklists, expenses, settlements, balances, travelEvents, bookings }
 }
 
 /** Assemble the engine's snapshot from the TanStack cache. */
@@ -93,15 +64,12 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
   // Replies to receipts sent to the table. Fails soft like the passes: table missing = no `responses`, the old claim rules.
   const claimResponses = useClaimResponses(tripId)
   const settlements = useSettlements(tripId)
-  const carried = useCarriedBalances(tripId)
+  const carryovers = useSettlementCarryovers(tripId)
   const timeline = useTimeline(tripId)
   const bookings = useBookings(tripId)
 
-  // the carried balances matter only where the engine reads money: their failing takes nothing else down
-  const asksMoney = !!trip.data && todosReadMoney(trip.data)
-  const queries = [trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, ...(asksMoney ? [carried.query] : []), timeline, bookings]
-  // failed stays failed while it is asked again, as in `useMoneyRead`
-  const isError = queries.some((q) => q.data === undefined && (q.isError || q.errorUpdatedAt > 0))
+  const queries = [trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, carryovers, timeline, bookings]
+  const isError = queries.some((q) => q.isError && q.data === undefined)
 
   const tripData = trip.data
   const participantData = participants.data
@@ -119,15 +87,27 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
     [rawExpenseList, claimRows, claimResponsesAvailable]
   )
   const settlementList = settlements.data
-  const carryoverData = carried.query.data
+  const carryoverData = carryovers.data
   const timelineData = timeline.data
   const bookingData = bookings.data
 
-  // What the engine needs to know about money, worked out only where it reads it.
-  const money = useMemo(() => {
-    if (!tripData || !participantData || !rawExpenseList || !settlementList) return undefined
-    if (!todosReadMoney(tripData)) return {}
-    return carryoverData ? moneyForTodos(tripData, participantData.map((p) => p.user_id), rawExpenseList, settlementList, carryoverData) : undefined
+  // Net balances (base-currency major units, negative = owes) are only read on
+  // Finished trips, so only pay for the maths there.
+  const balances = useMemo(() => {
+    if (!tripData || !participantData || !rawExpenseList || !settlementList || !carryoverData) return undefined
+    if (!isTripFinished(tripData)) return undefined
+    const base = tripData.base_currency
+    const ids = withMoneyParticipants(
+      participantData.map((p) => p.user_id),
+      rawExpenseList,
+      settlementList,
+      base,
+      carryoverData
+    )
+    const { balances: raw } = computeBalances(rawExpenseList, settlementList, ids, base, carryoverData)
+    // Frozen trip: a few pence of old rounding is "settled", never "you owe £0.02" (see settleFrozenDrift).
+    const result = tripData.settlement_snapshot != null ? settleFrozenDrift(raw, rawExpenseList, settlementList, base) : raw
+    return Object.fromEntries(result.map((b) => [b.userId, fromMinorUnits(b.netBalanceMinor, base)]))
   }, [tripData, participantData, rawExpenseList, settlementList, carryoverData])
 
   const passesPending = questionPasses.isPending || claimResponses.isPending
@@ -149,11 +129,11 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
         checklists: checklistData,
         expenses: expenseList,
         settlements: settlementList,
-        money,
+        balances,
         travelEvents: timelineData,
         bookings: bookingData,
       }),
-    [passesPending, passList, passesAvailable, tripData, participantData, allParticipantData, sectionData, voteData, actionData, checklistData, expenseList, settlementList, money, timelineData, bookingData]
+    [passesPending, passList, passesAvailable, tripData, participantData, allParticipantData, sectionData, voteData, actionData, checklistData, expenseList, settlementList, balances, timelineData, bookingData]
   )
 
   return { snapshot, isLoading: !snapshot && !isError && !!tripId, isError }
@@ -181,14 +161,6 @@ function useTodoClock(snapshot: TripSnapshot | null): string {
 export interface UseTodosResult {
   /** Ordered to-dos for the signed-in user (personal group first, then "For you as organiser"). Empty while loading. */
   todos: Todo[]
-  /** True while to-dos wait for the reply to "Are you coming?" (lib/todos/heldTodos). */
-  holding: boolean
-  /** Why to-dos for everyone wait although they have replied: on the waitlist, or not sure. */
-  waitingFor?: 'place' | 'decide'
-  /** The to-dos that wait. Not in `todos`, `count` or `hasOverdue`. */
-  held: Todo[]
-  /** The engine's whole list, for deep links only (an emailed link must open whatever it names). */
-  allTodos: Todo[]
   /** Informational lines outside the count (e.g. "You'll be able to settle up once..."). */
   info: TodoInfo[]
   /** `todos.length`, or `undefined` while loading / failed: never 0 and never a partial number. */
@@ -208,7 +180,7 @@ export function useTodos(tripId: string | undefined): UseTodosResult {
   const { snapshot, isLoading, isError } = useTripSnapshot(tripId)
   const clock = useTodoClock(snapshot)
   return useMemo(() => {
-    if (!snapshot) return { todos: [], holding: false, held: [], allTodos: [], info: [], count: undefined, hasOverdue: false, isLoading, isError, snapshot: null }
+    if (!snapshot) return { todos: [], info: [], count: undefined, hasOverdue: false, isLoading, isError, snapshot: null }
     const core = todoSurfaceCore(snapshot, user?.id)
     return { ...core, isLoading, isError, snapshot }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -222,40 +194,12 @@ export interface UseWaitingOnResult {
   isError: boolean
 }
 
-/**
- * The engine's list as each person's own screen shows it (review 141, 5.4): what waits for their reply, a place or a decision is not listed
- * against them (`lib/todos/heldTodos`, the same split their screens use). The engine's `computeWaitingOn` is unchanged: the emails read it.
- */
-export function shownWaitingOn(snapshot: TripSnapshot, now: Date = new Date()): WaitingOn {
-  const all = computeWaitingOn(snapshot, now)
-  const everyone = everyoneTodoIds(snapshot.actions)
-  const byUser = new Map<string, Todo[]>()
-  for (const [userId, todos] of all.byUser) {
-    const { shown } = splitHeldTodos(todos, holdReason(snapshot, userId, now), everyone)
-    if (shown.length > 0) byUser.set(userId, shown)
-  }
-  const byPerson = all.byPerson
-    .flatMap((p) => {
-      const todos = byUser.get(p.userId)
-      return todos ? [{ ...p, todos, count: todos.length, overdueCount: todos.filter((t) => t.overdue).length }] : []
-    })
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-  const byItem = all.byItem.flatMap((item) => {
-    const userIds = item.userIds.filter((userId) => byUser.get(userId)?.some((t) => t.id === item.todoIds[userId]))
-    if (userIds.length === 0) return []
-    // A count beside a list is a count of that list: whoever is held back is neither named nor counted.
-    const total = item.done === undefined ? {} : { total: item.done + userIds.length }
-    return [{ ...item, userIds, ...total }]
-  })
-  return { byPerson, byItem, byUser, totalPeople: byPerson.length, totalTodos: byPerson.reduce((n, p) => n + p.count, 0) }
-}
-
 /** The organiser's mirror: who owes what, by person and by item. */
 export function useWaitingOn(tripId: string | undefined): UseWaitingOnResult {
   const { snapshot, isLoading, isError } = useTripSnapshot(tripId)
   const clock = useTodoClock(snapshot)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => ({ waitingOn: snapshot ? shownWaitingOn(snapshot) : null, isLoading, isError }), [snapshot, isLoading, isError, clock])
+  return useMemo(() => ({ waitingOn: snapshot ? computeWaitingOn(snapshot) : null, isLoading, isError }), [snapshot, isLoading, isError, clock])
 }
 
 export interface TodoCountsByTrip {

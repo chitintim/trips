@@ -5,7 +5,6 @@
  * TanStack Query results fit without conversion, and so the module can be
  * mirrored into the auto-chase edge function.
  */
-import type { PayGate } from '../money/payGateTypes'
 import type { Json } from '../../types/database.types'
 import type { TripStatus } from '../tripStatus'
 import type { AnswerPass } from '../answers/answers'
@@ -198,14 +197,9 @@ export interface TripSnapshot {
   settlements: ReadonlyArray<SnapshotSettlement>
   /**
    * Net balance per user in base-currency MAJOR units (negative = owes money).
-   * Each person's position (`positions`, lib/money/position.ts: waiting payments counted); only read on Finished trips.
+   * Computed by the caller with `computeBalances`; only read on Finished trips.
    */
   balances?: Readonly<Record<string, number>>
-  /**
-   * What each person may be asked to pay (`payGate`, lib/money/payGate.ts). Read while balances are frozen or the trip is finished. Somebody with no
-   * entry is asked for nothing: where it cannot be told, nobody is asked.
-   */
-  asks?: Readonly<Record<string, PayGate>>
   /** Timeline events (travel-details events are recognised by metadata). */
   travelEvents: ReadonlyArray<SnapshotTravelEvent>
   /** Live and cancelled bookings (used to decide whether a decided winner still needs booking). */
@@ -267,8 +261,6 @@ export interface Todo {
   progress?: { done: number; total: number }
   /** For the organiser's freeze to-do: how many people it unblocks. */
   unblocks?: number
-  /** Of those, how many owe only because of money not yet confirmed: said apart (`unblocksLabel`). */
-  unblocksHeld?: number
   /** Organiser decide / tie / close-answers: the title without the "(deadline passed, 7 of 9 answered)" reason, for one-line summaries. */
   shortTitle?: string
   /** For `confirm_payment`: the person who paid (the other party). For `respond_payment`: the receiver who says it hasn't arrived. */
@@ -310,7 +302,7 @@ export interface WaitingOnItem {
   userIds: string[]
   /** userId -> that person's `Todo.id` for this item (an item can group different to-do ids). */
   todoIds: Record<string, string>
-  /** Optional secondary line ("6 people still owe money", "4 payments to confirm"). */
+  /** Optional secondary line ("6 people can't settle until then", "4 payments to confirm"). */
   detail?: string
   /** For the organiser's freeze item: how many people it unblocks (the number behind `detail`). */
   unblocks?: number

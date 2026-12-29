@@ -5,8 +5,6 @@ import { queryKeys } from './queryKeys'
 import { useOptimisticMutation } from './makeOptimisticMutation'
 import { deleteChecked, insertIdempotent } from './insertIdempotent'
 import { newClientId } from '../submitGuard'
-import { USER_PUBLIC_COLUMNS } from './userColumns'
-import { fillMissingPeople } from './tripPeople'
 
 /** Trip notes + author, matching TripNotesSection.tsx's select shape. */
 export function useNotes(tripId: string | undefined) {
@@ -15,13 +13,22 @@ export function useNotes(tripId: string | undefined) {
     queryFn: async (): Promise<TripNoteWithUser[]> => {
       const { data, error } = await supabase
         .from('trip_notes')
-        .select(`*, user:user_id (${USER_PUBLIC_COLUMNS})`)
+        .select(
+          `
+          *,
+          user:user_id (
+            id,
+            full_name,
+            email,
+            avatar_url,
+            avatar_data
+          )
+        `
+        )
         .eq('trip_id', tripId as string)
         .order('created_at', { ascending: false })
       if (error) throw error
-      const notes = (data as unknown as TripNoteWithUser[]) || []
-      await fillMissingPeople(tripId as string, notes.map((n) => [n, 'user', n.user_id]))
-      return notes
+      return (data as unknown as TripNoteWithUser[]) || []
     },
     enabled: !!tripId,
   })

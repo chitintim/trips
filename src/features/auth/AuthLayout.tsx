@@ -1,34 +1,33 @@
-import { ReactNode, useId } from 'react'
-import { PublicShell } from './PublicShell'
-import { useStepTitle } from './useStepTitle'
+import { ReactNode } from 'react'
 
 interface AuthLayoutProps {
   title: string
   subtitle?: string
-  /** Names a step that has replaced the screen: its title takes the focus, and is described by its sentence. */
-  step?: string
-  /** The id of the step's sentence, when it is not the subtitle. */
-  describedBy?: string
   children: ReactNode
 }
 
-/** Shared shell for every auth screen (sign in, sign up, forgot and reset password): the bar, the headline, the form. */
-export function AuthLayout({ title, subtitle, step, describedBy, children }: AuthLayoutProps) {
-  const heading = useStepTitle(step)
-  const id = useId()
+/**
+ * Shared shell for every auth screen (login, signup, forgot/reset password).
+ * Mobile-first, warm-neutral, single accent — matches the v2 design
+ * language (src/index.css tokens) rather than the legacy sky/orange
+ * gradient.
+ */
+export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
   return (
-    <PublicShell>
-      <div>
-        <h1 ref={heading} tabIndex={step === undefined ? undefined : -1} aria-describedby={describedBy ?? (step !== undefined && subtitle ? id : undefined)} className="break-words text-title text-[var(--text-primary)] outline-none">
-          {title}
-        </h1>
-        {subtitle && (
-          <p id={id} className="mt-1 break-words text-body text-[var(--text-secondary)]">
-            {subtitle}
-          </p>
-        )}
+    <div className="min-h-screen bg-[var(--surface-page)] flex flex-col items-center justify-center px-4 py-10">
+      <div className="w-full max-w-sm">
+        <div className="text-center mb-8">
+          <div
+            className="inline-flex items-center justify-center w-14 h-14 rounded-[var(--radius-lg)] bg-accent-600 text-2xl mb-4"
+            aria-hidden="true"
+          >
+            🧳
+          </div>
+          <h1 className="text-2xl font-semibold text-[var(--text-primary)]">{title}</h1>
+          {subtitle && <p className="text-sm text-[var(--text-secondary)] mt-1.5">{subtitle}</p>}
+        </div>
+        {children}
       </div>
-      {children}
-    </PublicShell>
+    </div>
   )
 }

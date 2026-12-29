@@ -29,7 +29,7 @@ describe('one-screen form', () => {
   })
 
   it('button states the outcome', () => {
-    expect(primaryButtonLabel({ ...blank(), amount: '60' }, false)).toBe('Add £60 · £6.66 or £6.67 each')
+    expect(primaryButtonLabel({ ...blank(), amount: '60' }, false)).toBe('Add £60 · £6.67 each')
     expect(primaryButtonLabel({ ...blank(), amount: '' }, false)).toBe('Add expense')
     expect(primaryButtonLabel({ ...blank(3), amount: '60', splitMode: 'custom' }, false)).toBe('Add £60')
     expect(primaryButtonLabel({ ...blank(3), amount: '60' }, true)).toBe('Save changes · £60')
@@ -44,11 +44,11 @@ describe('one-screen form', () => {
     expect(validateForm({ ...ok, participantIds: [] }, none).errors.people).toBeTruthy()
     const bad = { ...ok, splitMode: 'percentage' as const, splitEntries: [{ userId: 'u1', value: '50' }] }
     expect(validateForm(bad, none).canSubmit).toBe(false)
-    expect(validateForm(bad, none).errors.split).toBe('50% still to share out')
+    expect(validateForm(bad, none).errors.split).toContain('100%')
   })
 
   it('summaries and toggling', () => {
-    expect(splitSummary(blank())).toBe('Split equally between 9 people')
+    expect(splitSummary(blank())).toBe('Split equally between 9 going')
     expect(dateSummary('2026-11-17', '2026-11-17')).toBe('Today')
     expect(toggleLine(null, 'payer')).toBe('payer')
     expect(toggleLine('payer', 'payer')).toBeNull()
@@ -133,7 +133,7 @@ describe('amounts typed with a comma, or not readable (the amount that was meant
     // "10.123" could be 10,123 or 10.12: Save stays off until the person taps one of the two readings
     const ambiguous = validateForm({ ...ok, amount: '10.123', currency: 'GBP' }, none)
     expect(ambiguous.canSubmit).toBe(false)
-    expect(ambiguous.errors.amount).toBe('Choose which amount you meant.')
+    expect(ambiguous.errors.amount).toMatch(/Did you mean £10,123\.00 or £10\.12\?/)
     expect(validateForm({ ...ok, amount: '10123.00', currency: 'GBP' }, none).canSubmit).toBe(true)
     expect(validateForm({ ...ok, amount: '10.12', currency: 'GBP' }, none).canSubmit).toBe(true)
     expect(validateForm({ ...ok, amount: '10.1234', currency: 'GBP' }, none).errors.amount).toBe('GBP has 2 decimal places.')
@@ -141,7 +141,7 @@ describe('amounts typed with a comma, or not readable (the amount that was meant
   it('a custom split typed with commas adds up in minor units', () => {
     const d = { ...blank(2), description: 'Dinner', amount: '10,00', splitMode: 'custom' as const, splitEntries: [{ userId: 'u1', value: '6,50' }, { userId: 'u2', value: '3,5' }] }
     expect(validateForm(d, none).canSubmit).toBe(true)
-    expect(validateForm({ ...d, splitEntries: [{ userId: 'u1', value: '6,50' }, { userId: 'u2', value: '3,4' }] }, none).errors.split).toBe('£0.10 still to share out')
+    expect(validateForm({ ...d, splitEntries: [{ userId: 'u1', value: '6,50' }, { userId: 'u2', value: '3,4' }] }, none).errors.split).toMatch(/add up to £9\.90/)
   })
   it('an unreadable custom amount blocks the save rather than counting as 0', () => {
     const d = { ...blank(2), description: 'Dinner', amount: '10', splitMode: 'custom' as const, splitEntries: [{ userId: 'u1', value: '10' }, { userId: 'u2', value: '1.2.3' }] }

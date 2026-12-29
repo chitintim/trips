@@ -1,9 +1,7 @@
 import { useState } from 'react'
-import { Button, Chip, Input, Modal } from '../../../components/ui'
+import { Button, Modal } from '../../../components/ui'
 import { useSendToTable, useSetReceiptNotices } from '../../../lib/queries/useReceiptTable'
 import type { Expense } from '../../../types'
-import { useTrip } from '../../../lib/queries/useTrip'
-import { tripZone } from '../../../lib/time/tripToday'
 import { DEADLINE_CHOICES, formatDeadline, pickDeadline, type DeadlineChoice } from '../../receipts/receiptFormat'
 import { describeSendReason, failedLine, sentLine, toTellLine, type SendOutcome } from './receiptTable'
 
@@ -24,10 +22,7 @@ export interface SendToTableSheetProps {
  * "Done — send to the table": pick the reply-by time, see how many people will be told, send.
  * After sending it says how many were reached, were already told and were skipped, never which people.
  */
-// one-primary: "Done" (sent) and "Send to the table" (not yet) are two different views of this sheet
 export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, noticesEnabled, canManageTrip }: SendToTableSheetProps) {
-  const { data: trip } = useTrip(tripId)
-  const tripClock = trip ? tripZone(trip) : null
   const send = useSendToTable(tripId)
   const setNotices = useSetReceiptNotices(tripId)
   const [choice, setChoice] = useState<DeadlineChoice>('three_days')
@@ -58,15 +53,15 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
       <div className="space-y-4">
         {reached && outcome ? (
           <>
-            <p className="text-body font-medium text-[var(--text-primary)]" role="status">
+            <p className="text-sm font-medium text-[var(--text-primary)]" role="status">
               {emailsOff ? "Sent. Emails are off for this trip, so nobody was emailed — they'll see it in the app." : sentLine(outcome)}
             </p>
             {outcome.failed > 0 && (
-              <p className="text-body text-[var(--text-secondary)]" role="alert">
+              <p className="text-sm text-[var(--text-secondary)]" role="alert">
                 {failedLine(outcome.failed)}
               </p>
             )}
-            <div className="flex flex-wrap gap-2 justify-end">
+            <div className="flex gap-2 justify-end">
               {outcome.failed > 0 && (
                 <Button variant="secondary" onClick={submit} isLoading={send.isPending}>
                   Try again
@@ -79,31 +74,48 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
           </>
         ) : (
           <>
-            <p className="text-body text-[var(--text-secondary)]">
+            <p className="text-sm text-[var(--text-secondary)]">
               Everyone on {expense.vendor_name || expense.description} gets to check what they had and say "That's everything".
             </p>
 
             <div role="radiogroup" aria-label="Reply by" className="space-y-2">
-              <p className="text-body font-medium text-[var(--text-primary)]">Reply by</p>
+              <p className="text-sm font-medium text-[var(--text-primary)]">Reply by</p>
               <div className="flex flex-wrap gap-2">
                 {DEADLINE_CHOICES.map((c) => (
-                  <Chip key={c.value} role="radio" aria-pressed={undefined} aria-checked={choice === c.value} selected={choice === c.value} onClick={() => setChoice(c.value)} className="min-h-11">
+                  <button
+                    key={c.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={choice === c.value}
+                    onClick={() => setChoice(c.value)}
+                    className={`min-h-11 px-4 py-1.5 rounded-[var(--radius-full)] border text-sm font-medium ${
+                      choice === c.value ? 'bg-accent-600 border-accent-600 text-white' : 'bg-[var(--surface-raised)] border-[var(--border-default)] text-[var(--text-secondary)]'
+                    }`}
+                  >
                     {c.label}
-                  </Chip>
+                  </button>
                 ))}
               </div>
-              {choice === 'custom' && <Input type="datetime-local" aria-label="Reply by date and time" value={custom} onChange={(e) => setCustom(e.target.value)} />}
-              <p className="text-meta text-[var(--text-muted)]">{picked.ok ? `Reply by ${formatDeadline(picked.iso, undefined, tripClock)}` : picked.error}</p>
+              {choice === 'custom' && (
+                <input
+                  type="datetime-local"
+                  aria-label="Reply by date and time"
+                  value={custom}
+                  onChange={(e) => setCustom(e.target.value)}
+                  className="min-h-11 w-full rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-raised)] px-3 text-sm text-[var(--text-primary)]"
+                />
+              )}
+              <p className="text-xs text-[var(--text-muted)]">{picked.ok ? `Reply by ${formatDeadline(picked.iso)}` : picked.error}</p>
             </div>
 
-            <div className="space-y-2 rounded-control border border-[var(--border-subtle)] p-3">
+            <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 space-y-2">
               {emailsOff ? (
-                <p className="text-body text-[var(--text-primary)]">Emails are off for this trip. Nobody will be emailed; people see it in the app.</p>
+                <p className="text-sm text-[var(--text-primary)]">Emails are off for this trip. Nobody will be emailed; people see it in the app.</p>
               ) : (
-                <p className="text-body text-[var(--text-primary)]">{toTellLine(toTell)}</p>
+                <p className="text-sm text-[var(--text-primary)]">{toTellLine(toTell)}</p>
               )}
               {noticesEnabled !== null && canManageTrip && (
-                <label className="flex items-center justify-between gap-3 text-body text-[var(--text-secondary)]">
+                <label className="flex items-center justify-between gap-3 text-sm text-[var(--text-secondary)]">
                   <span>Email people about receipts</span>
                   <button
                     type="button"
@@ -111,8 +123,8 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
                     aria-checked={!emailsOff}
                     disabled={setNotices.isPending}
                     onClick={() => setNotices.mutate(emailsOff, { onError: () => setError("Couldn't change the email setting. Try again.") })}
-                    className={`min-h-11 min-w-16 rounded-full border px-3 text-body font-semibold ${
-                      !emailsOff ? 'border-[var(--action)] bg-[var(--action-soft)] text-[var(--text-action)]' : 'border-[var(--border-control)] text-[var(--text-primary)]'
+                    className={`min-h-11 min-w-16 px-3 rounded-[var(--radius-full)] border text-sm font-medium ${
+                      !emailsOff ? 'bg-accent-600 border-accent-600 text-white' : 'bg-[var(--surface-raised)] border-[var(--border-default)]'
                     }`}
                   >
                     {emailsOff ? 'Off' : 'On'}
@@ -122,18 +134,18 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
             </div>
 
             {outcome && !outcome.ok && (
-              <p className="text-body text-[var(--text-primary)]" role="alert">
+              <p className="text-sm text-[var(--text-primary)]" role="alert">
                 {describeSendReason(outcome.reason)}
               </p>
             )}
             {error && (
-              <p className="text-body text-[var(--text-primary)]" role="alert">
+              <p className="text-sm text-[var(--text-primary)]" role="alert">
                 {error}
               </p>
             )}
 
-            <div className="flex flex-wrap gap-2 justify-end">
-              <Button variant="quiet" onClick={close}>
+            <div className="flex gap-2 justify-end">
+              <Button variant="ghost" onClick={close}>
                 Not now
               </Button>
               <Button variant="primary" onClick={submit} isLoading={send.isPending} disabled={!picked.ok}>

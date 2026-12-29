@@ -58,8 +58,6 @@ export interface ChatTrip {
   time_zone?: string | null
   capacity_limit?: number | null
   settlement_snapshot: Json | null
-  /** `dates_pending` in here: the stored dates are a placeholder while the group is still choosing. */
-  chase_settings?: Json | null
   hide_votes_until_close?: boolean | null
 }
 
@@ -88,8 +86,6 @@ export interface ToolCtx {
   me: ChatViewer
   /** The one per-request decision (chatSettings.ts: site switch, trip switch, env ceiling; falls back to TRIP_CHAT_ACTIONS via flags.ts when the settings are unreadable). When false every propose tool answers "not switched on" and writes nothing. */
   actionsEnabled: boolean
-  /** false = TRIP_CHAT_MORE_ACTIONS is off: the newer actions are not offered or mentioned. Unset = on. */
-  moreActions?: boolean
   /** Today as YYYY-MM-DD in the trip's world (UTC date; the digest says so). */
   today: string
   now: Date

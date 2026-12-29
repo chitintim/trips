@@ -244,7 +244,7 @@
   // a name on none of the migration's lists is fine only if a later migration made it and granted it itself: it exists in the database and has the grant it needs (nothing else can be checked here)
   const existsFn = async (name, role) => (await owner(`select bool_and(has_function_privilege($2, p.oid, 'EXECUTE')) x, count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=$1`, [name, role]))[0]
   // (names that a LATER wave-1 migration creates do not exist yet when this part runs, because this part runs first, in live order; 98zzz6_combined_grants.mjs checks them once all five are applied)
-  const LATER_WAVE1 = ['calendar_link_create', 'calendar_link_revoke', 'calendar_links_list', 'calendar_feed', 'save_expense', 'set_my_time_zone', 'ai_budget_reserve', 'ai_budget_settle', 'ai_budget_expire_stale', 'apply_fx_rate', 'trip_ledger_minor', 'my_dashboard',
+  const LATER_WAVE1 = ['save_expense', 'set_my_time_zone', 'ai_budget_reserve', 'ai_budget_settle', 'ai_budget_expire_stale', 'apply_fx_rate', 'trip_ledger_minor', 'my_dashboard',
     // W2-E (20261222090000_atomic_creates.sql): created after all of wave 1; 98zzz5_1_atomic_creates.mjs tests them and 98zzz6_combined_grants.mjs checks their grants
     'redeem_invitation', 'create_trip_v2', 'save_booking', 'save_question', 'put_on_plan',
     // W3-B (20261222120000_plan_apply.sql)
@@ -253,23 +253,15 @@
     'add_trip_participant', 'create_trip_invitation', 'join_trip_via_link', 'lapse_expired_waitlist_offers', 'list_addable_people', 'list_trip_invitations', 'offer_waitlist_place', 'revoke_invitation', 'set_participant_role', 'withdraw_waitlist_offer',
     // W5-B (20261222180000_money_ux.sql)
     'record_payment', 'delete_recorded_payment', 'restore_expense',
-    // T7 (20261223150000_money_rpcs.sql): 98zzz7_7_money_lockdown.mjs
-    'create_itemised_expense', 'ensure_claim_link', '_expense_may_change_payer', 'convert_to_plain_expense', 'delete_expense', 'set_payment_status', 'dispute_payment', 'add_settlement_carryover',
     // W2-F (20261222100000_admin_health.sql)
-    'admin_health',
-    // T3 (20261223110000_trip_lifecycle.sql)
-    'set_trip_archived', 'set_trip_hidden', 'trip_leave_check', 'leave_trip', 'trip_delete_check', 'delete_trip', 'set_user_test_flag', 'my_past_trips',
-    // T4 (20261223120000_data_rights.sql)
-    'account_deletion_check', 'delete_account', 'begin_account_deletion', 'note_account_deletion',
-    // T5 (20261223130000_payment_handles.sql)
-    'set_payment_handles']
+    'admin_health']
   const missingSrc = []
-  for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if ((!f.n && !FOURTH_NEW.has(r)) || (f.n && !f.x)) missingSrc.push(r) }
+  for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])
   const EDGE_CALLER_SIGN_IN = ['consume_rate_limit', 'is_trip_participant', 'is_trip_organizer', 'is_admin', 'send_receipt_to_table']
   eq('every RPC an edge function calls with the person\'s own sign-in is granted to signed-in people', EDGE_CALLER_SIGN_IN.filter(r => !L.auth.includes(r) || !rpcs.functions.includes(r)), [])
   const missingEdge = []
-  for (const r of rpcs.functions) if (![...L.anon, ...L.auth, ...L.svc, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'service_role'); if ((!f.n && !FOURTH_NEW.has(r)) || (f.n && !f.x)) missingEdge.push(r) }
+  for (const r of rpcs.functions) if (![...L.anon, ...L.auth, ...L.svc, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'service_role'); if (!f.n || !f.x) missingEdge.push(r) }
   eq('every other RPC an edge function calls is at least granted to the service role', missingEdge, [])
   const live = await owner(`select p.proname, p.oid::regprocedure::text sig, has_function_privilege('anon', p.oid, 'EXECUTE') a, has_function_privilege('authenticated', p.oid, 'EXECUTE') u, has_function_privilege('service_role', p.oid, 'EXECUTE') s,
       exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where x.grantee = 0) pub from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f'
@@ -347,7 +339,7 @@
   eq('a removed organiser is no longer an organiser', (await isp(TA, 1)).o, false)
   await owner(`update trip_participants set active=true where trip_id=$1 and user_id=$2`, [TA, U(1)])
   // visibility of other people's profiles (users policy -> shares_trip_with)
-  const seen = async u => (await rows(u, `select id::text i from users where id = any ($1::uuid[]) order by id::text collate "C"`, [[U(2), U(3), U(201), U(9)]])).map(r => r.i)
+  const seen = async u => (await rows(u, `select id::text i from users where id = any ($1::uuid[]) order by 1`, [[U(2), U(3), U(201), U(9)]])).map(r => r.i)
   eq('a member sees the people they share a trip with, INCLUDING someone removed since (their name stays in the money history), not strangers', await seen(2), [U(2), U(3), U(201)].sort())
   eq('a removed person sees only themselves', await seen(201), [U(201)])
   eq('a stranger (shares no trip) does not see the removed person either', (await seen(9)).includes(U(201)), false)

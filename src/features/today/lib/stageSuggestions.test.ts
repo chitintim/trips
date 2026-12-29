@@ -34,8 +34,10 @@ const base: StageSuggestionInput = {
 }
 
 describe('computeStageSuggestion', () => {
-  it('offers no move between the two words for "Who\'s coming", which nobody could see', () => {
-    expect(computeStageSuggestion({ ...base, confirmationEnabled: true })).toBeNull()
+  it('suggests confirming_participants once RSVPs are enabled', () => {
+    const s = computeStageSuggestion({ ...base, confirmationEnabled: true })
+    expect(s?.to).toBe('confirming_participants')
+    expect(s?.kind).toBe('advance')
   })
 
   it('stays quiet while gathering without confirmations', () => {
@@ -155,8 +157,8 @@ describe('computeStageSuggestion', () => {
     })
     expect(s?.to).toBe('trip_completed')
     expect(s?.kind).toBe('sync')
-    expect(s?.title).toBe("Mark the trip finished")
-    expect(s?.detail).toMatch(/already shows as finished/)
+    expect(s?.title).toMatch(/^Tidy up/)
+    expect(s?.detail).toMatch(/already shown as finished/)
   })
 
   it('is silent when stored status already matches the effective stage endgame', () => {

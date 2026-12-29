@@ -1,12 +1,10 @@
-import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
-import { Icon, Row } from '../../../components/ui'
+import { Button, Card, CapacityProgressBar, Deadline } from '../../../components/ui'
 import { rsvpButtonLabel } from '../../people/lib/rsvpButtonLabel'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
 import { standingReplacesAnswerButton, stillInvitedCount } from '../../people/lib/peopleSummary'
-import { invitedLine, placesLine, replyByLine } from '../../people/lib/peopleWords'
-import { tripPlaces } from '../../people/lib/rsvpStanding'
+import { replyByEnd } from '../../people/lib/replyBy'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
-import { useNow } from '../../../lib/time'
+import { RsvpStandingNotice } from '../../people/components/RsvpStandingNotice'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
 
@@ -15,38 +13,44 @@ export interface CapacityCardProps {
   participants: ParticipantWithUser[]
   myParticipant: ParticipantWithUser | null
   confirmedCount: number
-  /** Organisers are also told when more are invited than there are places. */
-  isOrganizer?: boolean
-  /** The question higher up the page already says how many places are taken. */
-  placesSaidAbove?: boolean
   /** Opens the RSVP sheet; the optional answer is preselected. */
   onOpenStatusModal: (answer?: RsvpAnswer) => void
 }
 
 /**
- * Rows for the "Who's coming" card: places, the reply-by date and, once you have replied, a way to change your answer. Answering for the first time is
- * the card at the top of Today. With reply tracking off the trip keeps its old capacity and reply-by date (so switching back on restores them); they are
- * not shown.
+ * Capacity, RSVP deadline and a way to review/change your reply. Answering
+ * "Are you coming?" for the first time is a to-do in Your to-dos, so this card
+ * only offers the button once you have replied.
  */
-export function CapacityCard({ trip, participants, myParticipant, isOrganizer = false, placesSaidAbove = false, onOpenStatusModal }: CapacityCardProps) {
+export function CapacityCard({ trip, participants, myParticipant, confirmedCount, onOpenStatusModal }: CapacityCardProps) {
   const standing = useMyRsvpStanding(trip, participants, myParticipant?.user_id)
   const replied = !!myParticipant?.confirmation_status && myParticipant.confirmation_status !== 'pending'
-  const now = useNow()
+  // With reply tracking off the trip keeps its old capacity and reply-by date (so switching back on restores them); they are not shown.
   if (trip.confirmation_enabled !== true) return null
-  const replyBy = replyByLine(trip.confirmation_deadline, trip, now)
-  const readOnly = !!tripWriteState(trip).readOnly
-  const places = tripPlaces(trip, participants)
-  // The one sentence about places, the same as on People.
-  const line = placesSaidAbove ? '' : placesLine(places)
-  const invited = isOrganizer ? invitedLine(stillInvitedCount(participants), places.capacity) : ''
-
   return (
-    <>
-      {(line || invited) && <Row title={line || invited} meta={(line && invited) || undefined} />}
-      {replyBy && <Row title={<span className={replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : undefined}>{replyBy.text}</span>} />}
-      {!readOnly && replied && !(standing && standingReplacesAnswerButton(standing)) && (
-        <Row leading={<Icon name="edit" />} title={rsvpButtonLabel(myParticipant?.confirmation_status)} onClick={() => onOpenStatusModal()} />
-      )}
-    </>
+    <Card>
+      <Card.Content className="space-y-3">
+        <CapacityProgressBar
+          confirmedCount={confirmedCount}
+          capacityLimit={trip.capacity_limit}
+          invitedCount={stillInvitedCount(participants)}
+          waitlistCount={participants.filter((p) => p.confirmation_status === 'waitlist').length}
+        />
+        {trip.confirmation_deadline && (
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-[var(--text-secondary)]">Reply by</span>
+            <Deadline date={replyByEnd(trip.confirmation_deadline, trip) ?? trip.confirmation_deadline} kind="deadline" size="sm" />
+          </div>
+        )}
+        {standing && (
+          <RsvpStandingNotice standing={standing} tripName={trip.name} onAnswer={(a) => onOpenStatusModal(a)} />
+        )}
+        {replied && !(standing && standingReplacesAnswerButton(standing)) && (
+          <Button variant="secondary" fullWidth onClick={() => onOpenStatusModal()}>
+            {rsvpButtonLabel(myParticipant?.confirmation_status)}
+          </Button>
+        )}
+      </Card.Content>
+    </Card>
   )
 }

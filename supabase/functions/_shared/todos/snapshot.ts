@@ -35,8 +35,7 @@ import type {
 import type { AnswerPass } from '../answers/answers.ts'
 import { isTripFinished } from '../answers/answers.ts'
 import type { ExpenseWithDetails, Settlement, SettlementCarryover } from '../money/balanceTypes.ts'
-import { positions, type PositionInput } from '../money/position.ts'
-import { payGate, payGates, type PayGate } from '../money/payGate.ts'
+import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../money/balances.ts'
 import { fromMinorUnits } from '../money/minorUnits.ts'
 import { readAll, readAllIn, withRange } from './pagedReads.ts'
 
@@ -128,27 +127,12 @@ async function soft(p: PromiseLike<Res>, label: string): Promise<{ rows: Row[]; 
 }
 
 /**
- * Balances carried OUT of this trip into another: owed there now, so here each counts as dealt with, which is the same line the other way round. The rule of trip_ledger_minor
- * (20261224140000): only where the other trip counts it (its currency is this one's), and only between people of this trip. A trip the caller cannot see is taken to match.
- */
-async function carriedOut(client: SupabaseClient, trip: SnapshotTrip & { id: string }, people: Row[], rows: SettlementCarryover[]): Promise<SettlementCarryover[]> {
-  const base = trip.base_currency || 'GBP'
-  const here = new Set(people.map((p) => p.user_id as string))
-  const mine = rows.filter((c) => c.trip_id !== trip.id && c.currency === base && here.has(c.from_user_id) && here.has(c.to_user_id))
-  if (mine.length === 0) return []
-  const res = await client.from('trips').select('id, base_currency').in('id', [...new Set(mine.map((c) => c.trip_id))])
-  if (res.error) throw new Error(`trips: ${res.error.message}`)
-  const other = new Map(((res.data ?? []) as Array<{ id: string; base_currency: string | null }>).map((t) => [t.id, t.base_currency || 'GBP']))
-  return mine.filter((c) => (other.get(c.trip_id) ?? base) === base).map((c) => ({ ...c, from_user_id: c.to_user_id, to_user_id: c.from_user_id }))
-}
-
-/**
  * Fetch every input. Returns null when any REQUIRED read fails or the trip is
  * not visible to the caller (never a partial snapshot).
  */
 export async function fetchSnapshotData(client: SupabaseClient, tripId: string): Promise<SnapshotData | null> {
   try {
-    const [tripRes, partRes, sectionRes, actionRes, completionRes, checklistRes, expenseRes, settlementRes, carryoverRes, timelineRes, bookingRes, carriedOutRes] = await Promise.all([
+    const [tripRes, partRes, sectionRes, actionRes, completionRes, checklistRes, expenseRes, settlementRes, carryoverRes, timelineRes, bookingRes] = await Promise.all([
       client.from('trips').select('*').eq('id', tripId).maybeSingle(),
       readAll((f, t) => withRange(client.from('trip_participants').select('*').eq('trip_id', tripId).order('user_id'), f, t)),
       readAll((f, t) => withRange(client.from('planning_sections').select('*').eq('trip_id', tripId).order('order_index', { ascending: true }).order('id'), f, t)),
@@ -160,7 +144,6 @@ export async function fetchSnapshotData(client: SupabaseClient, tripId: string):
       readAll((f, t) => withRange(client.from('settlement_carryovers').select('*').eq('trip_id', tripId).order('created_at').order('id'), f, t)),
       readAll((f, t) => withRange(client.from('trip_timeline_events').select('*').eq('trip_id', tripId).order('event_date').order('start_time').order('sort_order').order('id'), f, t)),
       readAll((f, t) => withRange(client.from('bookings').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }).order('id'), f, t)),
-      readAll((f, t) => withRange(client.from('settlement_carryovers').select('*').eq('source_trip_id', tripId).order('created_at').order('id'), f, t)),
     ])
 
     if (tripRes.error || !tripRes.data) return null
@@ -172,10 +155,7 @@ export async function fetchSnapshotData(client: SupabaseClient, tripId: string):
     const checklistRows = must<Row>(checklistRes, 'trip_checklists')
     const expenseRows = must<Row>(expenseRes, 'expenses')
     const settlementRows = must<Settlement>(settlementRes, 'settlements')
-    const carryoverRows = [
-      ...must<SettlementCarryover>(carryoverRes, 'settlement_carryovers'),
-      ...(await carriedOut(client, trip, allParticipantRows, must<SettlementCarryover>(carriedOutRes, 'settlement_carryovers'))),
-    ]
+    const carryoverRows = must<SettlementCarryover>(carryoverRes, 'settlement_carryovers')
     const timelineRows = must<Row>(timelineRes, 'trip_timeline_events')
     const bookingRows = must<Row>(bookingRes, 'bookings')
 
@@ -277,19 +257,21 @@ export function withClaimResponses(expenses: ExpenseWithDetails[], rows: Snapsho
   return expenses.map((e) => ({ ...e, responses: byExpense.get(e.id) ?? [] }))
 }
 
-const moneyInput = (data: SnapshotData): PositionInput => ({
-  expenses: data.expenses, settlements: data.settlements, participantIds: data.participants.map((p) => p.user_id), baseCurrency: data.trip.base_currency, carryovers: data.carryovers, frozen: data.trip.settlement_snapshot != null,
-})
-
-/** What may this person be asked to pay (`payGate`)? The to-dos, the emails, the reminders and the assistant all ask here. */
-export const snapshotGate = (data: SnapshotData, userId: string): PayGate => payGate(moneyInput(data), userId)
-
-/** Each person's position in base-currency major units (negative = owes), only on Finished trips, like the client. */
+/** Net balances in base-currency major units (negative = owes), only on Finished trips, like the client. */
 export function snapshotBalances(data: SnapshotData, now: Date): Record<string, number> | undefined {
   if (!isTripFinished(data.trip, now)) return undefined
   const base = data.trip.base_currency
-  const at = positions(moneyInput(data))
-  return Object.fromEntries([...at].map(([id, minor]) => [id, fromMinorUnits(minor, base)]))
+  const ids = withMoneyParticipants(
+    data.participants.map((p) => p.user_id),
+    data.expenses,
+    data.settlements,
+    base,
+    data.carryovers
+  )
+  const raw = computeBalances(data.expenses, data.settlements, ids, base, data.carryovers).balances
+  // Frozen trip: a few pence of old rounding is "settled", never "you owe £0.02" (see settleFrozenDrift).
+  const balances = data.trip.settlement_snapshot != null ? settleFrozenDrift(raw, data.expenses, data.settlements, base) : raw
+  return Object.fromEntries(balances.map((b) => [b.userId, fromMinorUnits(b.netBalanceMinor, base)]))
 }
 
 /** Assemble the engine's snapshot from the fetched rows (client: assembleSnapshot + useTripSnapshot). */
@@ -308,7 +290,6 @@ export function assembleTripSnapshot(data: SnapshotData, now: Date = new Date())
     expenses: expenses as unknown as TripSnapshot['expenses'],
     settlements: data.settlements as unknown as SnapshotSettlement[],
     balances: snapshotBalances(data, now),
-    asks: data.trip.settlement_snapshot != null || isTripFinished(data.trip, now) ? payGates(moneyInput(data)) : undefined,
     travelEvents: data.timeline,
     bookings: data.bookings,
   }

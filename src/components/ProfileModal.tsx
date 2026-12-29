@@ -1,25 +1,15 @@
-import { saveProfile } from '../features/account/lib/profileWrites'
-import { useEffect, useState, FormEvent } from 'react'
-import { useLocation } from 'react-router-dom'
-import { WhatOthersSee } from '../features/account/components/WhatOthersSee'
-import { Modal, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar, Banner, Card, Icon, Row } from './ui'
+import { useState, FormEvent } from 'react'
+import { Modal, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar } from './ui'
 import { AvatarBuilder } from './AvatarBuilder'
 import { HomeScreenHelp } from './HomeScreenHelp'
 import { AvatarIconPicker } from './AvatarIconPicker'
 import { AvatarPhotoPicker } from './AvatarPhotoPicker'
+import { supabase } from '../lib/supabase'
 import { useUnsavedChangesGuard } from '../lib/forms'
 import { processAndUploadAvatar } from '../lib/avatarUpload'
 import { resolveAvatar, type AvatarIconName } from './ui/Avatar'
-import { AvatarData, AVATAR_BG_COLORS, User } from '../types'
-import { buildProfileUpdate } from '../features/account/lib/profileUpdate'
+import { AvatarData, User, UserUpdate } from '../types'
 import { friendlyMessage } from '../lib/errors/friendlyError'
-import { EmailAddressSheet } from '../features/account/components/EmailAddressSheet'
-import { MyDataSection } from '../features/account/components/MyDataSection'
-import { EmailText } from '../features/account/components/EmailText'
-import { ProfileSettings } from '../features/account/components/ProfileSettings'
-import { SignOutRow } from '../features/account/components/SignOutRow'
-import { CalendarLinkSheet } from '../features/calendar/CalendarLinkPanel'
-import { PaymentDetailsSheet } from '../features/expenses/settle-up/PaymentDetailsSheet'
 
 interface ProfileModalProps {
   isOpen: boolean
@@ -30,8 +20,8 @@ interface ProfileModalProps {
 
 type AvatarTab = 'photo' | 'icons' | 'emoji'
 
-const DEFAULT_EMOJI: AvatarData = { emoji: '😊', accessory: null, bgColor: AVATAR_BG_COLORS[0].value } // design-ok: the saved default avatar
-const DEFAULT_ICON: { icon: AvatarIconName; bgColor: string } = { icon: 'mountain', bgColor: AVATAR_BG_COLORS[0].value }
+const DEFAULT_EMOJI: AvatarData = { emoji: '😊', accessory: null, bgColor: '#0ea5e9' }
+const DEFAULT_ICON: { icon: AvatarIconName; bgColor: string } = { icon: 'mountain', bgColor: '#0ea5e9' }
 
 /** localStorage key for the one-time "give your avatar a refresh" hint. */
 const REFRESH_HINT_DISMISSED_KEY = 'trips:avatar-refresh-hint-dismissed'
@@ -43,9 +33,6 @@ function initialTabFor(user: User): AvatarTab {
   return 'emoji'
 }
 
-/** The visit (history entry) whose `?profile=emails` has already opened the sheet: closing it must not bring it back. */
-let emailsOpenedFor: string | null = null
-
 /** True only for the legacy pre-v2 shape: an emoji avatar with no photo. */
 function isLegacyEmojiOnly(user: User): boolean {
   const resolved = resolveAvatar({ avatarUrl: user.avatar_url, avatarData: user.avatar_data })
@@ -53,19 +40,24 @@ function isLegacyEmojiOnly(user: User): boolean {
 }
 
 export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalProps) {
-  // Each of these opens as its own sheet, on top of the profile.
-  const [sheet, setSheet] = useState<'email' | 'emails' | 'payment' | 'calendar' | 'seen' | null>(null)
-  const closeSheet = () => setSheet(null)
-  const [pictureOpen, setPictureOpen] = useState(false)
-  // `/?profile=emails` (the link in the emails): Profile opens straight onto Emails and reminders.
-  const { key: visit, search } = useLocation()
-  useEffect(() => {
-    if (!isOpen || emailsOpenedFor === visit || new URLSearchParams(search).get('profile') !== 'emails') return
-    emailsOpenedFor = visit
-    setSheet('emails')
-  }, [isOpen, visit, search])
   const [firstName, setFirstName] = useState(user.first_name || '')
   const [lastName, setLastName] = useState(user.last_name || '')
+  const [emailNotificationsEnabled, setEmailNotificationsEnabled] = useState(
+    user.email_notifications_enabled ?? true
+  )
+
+  // Email change is handled entirely separately from the name/avatar/
+  // notifications form below -- it goes through supabase.auth.updateUser(),
+  // which only sends a confirmation link and does NOT touch auth.users.email
+  // (let alone public.users.email) until the user clicks it. Bundling it
+  // into the main Save would wrongly imply an immediate change, and a failed
+  // name/avatar save should never block or retry an email confirmation that
+  // already went out. public.users.email catches up on its own once the
+  // change is confirmed (DB trigger, see 20260726051224_sync_user_email_on_change.sql).
+  const [newEmail, setNewEmail] = useState('')
+  const [emailChangeLoading, setEmailChangeLoading] = useState(false)
+  const [emailChangeError, setEmailChangeError] = useState<string | null>(null)
+  const [emailChangeSentTo, setEmailChangeSentTo] = useState<string | null>(null)
 
   const [avatarTab, setAvatarTab] = useState<AvatarTab>(() => initialTabFor(user))
 
@@ -107,30 +99,45 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
       pendingPhotoFile !== null ||
       (avatarTab === 'icons' && (iconChoice.icon !== initialIcon.icon || iconChoice.bgColor !== initialIcon.bgColor)) ||
       (avatarTab === 'emoji' && JSON.stringify(avatarData) !== JSON.stringify(user.avatar_data ?? DEFAULT_EMOJI)) ||
-      (avatarTab !== initialTabFor(user)))
+      (avatarTab !== initialTabFor(user)) ||
+      emailNotificationsEnabled !== (user.email_notifications_enabled ?? true))
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
-  const missing = !firstName.trim()
-    ? { text: 'Add your first name.', field: 'profile-first-name' }
-    : !lastName.trim()
-      ? { text: 'Add your last name.', field: 'profile-last-name' }
-      : null
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (missing) return
     setError(null)
     setSuccess(false)
     setLoading(true)
 
     try {
-      // Upload happens on Save, not on file pick -- keeps a failed/slow upload from silently leaving the modal in a half-saved state.
-      const photoUrl = avatarTab === 'photo' && pendingPhotoFile ? await processAndUploadAvatar(pendingPhotoFile, user.id) : null
-      // The e-mail switch has its own sheet here, so this save leaves it alone.
-      const update = buildProfileUpdate({ firstName, lastName, avatarTab, iconChoice, avatarData, photoUrl })
+      const update: UserUpdate = {
+        first_name: firstName,
+        last_name: lastName,
+        full_name: `${firstName} ${lastName}`,
+        email_notifications_enabled: emailNotificationsEnabled,
+      }
 
-      const { error: updateError } = await saveProfile(user.id, update)
+      if (avatarTab === 'photo' && pendingPhotoFile) {
+        // Upload happens on Save, not on file pick -- keeps a failed/slow
+        // upload from silently leaving the modal in a half-saved state.
+        const publicUrl = await processAndUploadAvatar(pendingPhotoFile, user.id)
+        update.avatar_url = publicUrl
+        // Photo keeps whatever avatar_data was already there as a fallback
+        // (per spec: "saving photo keeps avatar_data as fallback") -- don't
+        // touch it.
+      } else if (avatarTab === 'icons') {
+        update.avatar_data = { type: 'icon', icon: iconChoice.icon, bgColor: iconChoice.bgColor } as unknown as UserUpdate['avatar_data']
+        update.avatar_url = null // icon/emoji saves clear avatar_url (spec)
+      } else if (avatarTab === 'emoji') {
+        update.avatar_data = avatarData as unknown as UserUpdate['avatar_data']
+        update.avatar_url = null
+      }
+
+      const { error: updateError } = await supabase
+        .from('users')
+        .update(update)
+        .eq('id', user.id)
 
       if (updateError) {
         setError(friendlyMessage(updateError))
@@ -152,102 +159,251 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
     }
   }
 
+  const handleEmailChange = async () => {
+    const trimmed = newEmail.trim()
+    setEmailChangeError(null)
+    setEmailChangeSentTo(null)
+
+    if (!trimmed) {
+      setEmailChangeError('Enter a new email address')
+      return
+    }
+    if (trimmed.toLowerCase() === (user.email || '').toLowerCase()) {
+      setEmailChangeError("That's already your email address")
+      return
+    }
+
+    setEmailChangeLoading(true)
+    try {
+      // Sends a confirmation link to `trimmed` -- auth.users.email (and thus
+      // public.users.email, via the DB trigger) is untouched until it's
+      // clicked. Surface the server's own error text (e.g.
+      // "email_address_invalid") rather than a generic message.
+      const { error } = await supabase.auth.updateUser({ email: trimmed })
+      if (error) {
+        setEmailChangeError(friendlyMessage(error))
+        return
+      }
+      setEmailChangeSentTo(trimmed)
+      setNewEmail('')
+    } catch (err) {
+      setEmailChangeError(friendlyMessage(err))
+    } finally {
+      setEmailChangeLoading(false)
+    }
+  }
+
   const showRefreshHint = !hintDismissed && isLegacyEmojiOnly(user) && avatarTab === 'emoji'
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Profile">
-      <div className="space-y-6">
-        {/* Name and picture save together; everything below opens its own sheet. */}
-        <form id="profile-form" noValidate onSubmit={handleSubmit} className="space-y-4">
-          {error && <Banner tone="danger" role="alert">{error}</Banner>}
-          {success && <Banner tone="success" role="status">Profile updated</Banner>}
+    <Modal isOpen={isOpen} onClose={handleClose} title="Edit profile">
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {error && (
+          <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+            {error}
+          </div>
+        )}
 
-          {/* At large text the words take a line of their own rather than a column beside the cross. */}
-          {showRefreshHint && (
-            <Banner onDismiss={dismissHint} className="flex-wrap [&>div]:basis-[8em]">
-              Add a photo or pick a travel icon.
-            </Banner>
+        {success && (
+          <div className="bg-[var(--surface-success-soft)] border border-[var(--border-success-soft)] text-[var(--text-success-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+            Profile updated
+          </div>
+        )}
+
+        {/* First Name */}
+        <Input
+          label="First name"
+          type="text"
+          value={firstName}
+          onChange={(e) => setFirstName(e.target.value)}
+          placeholder="Tim"
+          required
+          disabled={loading}
+        />
+
+        {/* Last Name */}
+        <Input
+          label="Last name"
+          type="text"
+          value={lastName}
+          onChange={(e) => setLastName(e.target.value)}
+          placeholder="Lam"
+          required
+          disabled={loading}
+        />
+
+        {/* Email address -- deliberately its own mini-form, separate from
+            Save changes below: it goes through Supabase Auth (a confirmation
+            link, not an immediate write), so it needs its own pending/error
+            state and must never be retried by an unrelated name/avatar save. */}
+        <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+          <label className="block text-sm font-medium text-[var(--text-secondary)]">Email address</label>
+          <p className="text-sm text-[var(--text-primary)]">
+            Signed in as <strong>{user.email}</strong>
+          </p>
+
+          {emailChangeError && (
+            <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+              {emailChangeError}
+            </div>
           )}
 
-          {pictureOpen ? (
-            <div className="space-y-4">
-              <SegmentedControl
-                fullWidth
-                aria-label="Your avatar"
-                value={avatarTab}
-                onChange={setAvatarTab}
-                options={[
-                  { value: 'photo', label: 'Photo' },
-                  { value: 'icons', label: 'Icons' },
-                  { value: 'emoji', label: 'Emoji' },
-                ]}
+          {emailChangeSentTo && (
+            <div className="bg-[var(--surface-success-soft)] border border-[var(--border-success-soft)] text-[var(--text-success-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+              We've sent a confirmation link to <strong>{emailChangeSentTo}</strong>. Your sign-in email stays{' '}
+              <strong>{user.email}</strong> until you click it — if this project also requires confirming from your
+              current inbox, check that one too.
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2 sm:items-start">
+            <div className="flex-1">
+              <Input
+                type="email"
+                value={newEmail}
+                onChange={(e) => {
+                  setNewEmail(e.target.value)
+                  setEmailChangeError(null)
+                  setEmailChangeSentTo(null)
+                }}
+                onKeyDown={(e) => {
+                  // Prevent Enter from bubbling up to the outer form and
+                  // triggering the unrelated "Save Changes" submit instead.
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    handleEmailChange()
+                  }
+                }}
+                placeholder="new-email@example.com"
+                disabled={emailChangeLoading}
+                aria-label="New email address"
               />
-              {avatarTab === 'photo' && (
-                <AvatarPhotoPicker currentUrl={user.avatar_url} onFileReady={setPendingPhotoFile} disabled={loading} />
-              )}
-              {avatarTab === 'icons' && (
-                <AvatarIconPicker icon={iconChoice.icon} bgColor={iconChoice.bgColor} onChange={setIconChoice} disabled={loading} />
-              )}
-              {avatarTab === 'emoji' && <AvatarBuilder value={avatarData} onChange={setAvatarData} disabled={loading} />}
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-4">
-              <Avatar size="2xl" alt={user.full_name || user.email || 'You'} avatarUrl={user.avatar_url} avatarData={user.avatar_data} />
-              <Button type="button" variant="secondary" size="sm" className="max-w-full whitespace-normal" onClick={() => setPictureOpen(true)}>
-                Change photo
-              </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleEmailChange}
+              isLoading={emailChangeLoading}
+              disabled={!newEmail.trim()}
+            >
+              Send confirmation
+            </Button>
+          </div>
+        </div>
+
+        {/* Avatar editor */}
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <label className="block text-sm font-medium text-[var(--text-secondary)]">Your avatar</label>
+            <SegmentedControl
+              size="sm"
+              value={avatarTab}
+              onChange={setAvatarTab}
+              options={[
+                { value: 'photo', label: 'Photo' },
+                { value: 'icons', label: 'Icons' },
+                { value: 'emoji', label: 'Emoji' },
+              ]}
+            />
+          </div>
+
+          {showRefreshHint && (
+            <div className="mb-3 flex items-start gap-2 rounded-[var(--radius-md)] border border-accent-200 bg-accent-50 p-3 text-sm text-accent-900 dark:border-accent-800 dark:bg-accent-950 dark:text-accent-200">
+              <span aria-hidden="true">✨</span>
+              <p className="flex-1">Give your avatar a refresh — try a photo or one of our new travel icons.</p>
+              <button
+                type="button"
+                onClick={dismissHint}
+                className="shrink-0 text-accent-700 hover:text-accent-900 dark:text-accent-300"
+                aria-label="Dismiss"
+              >
+                ×
+              </button>
             </div>
           )}
 
-          <Input
-            id="profile-first-name"
-            label="First name"
-            type="text"
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-            placeholder="Tim"
-            required
+          {avatarTab === 'photo' && (
+            <AvatarPhotoPicker
+              currentUrl={user.avatar_url}
+              onFileReady={setPendingPhotoFile}
+              disabled={loading}
+            />
+          )}
+
+          {avatarTab === 'icons' && (
+            <AvatarIconPicker
+              icon={iconChoice.icon}
+              bgColor={iconChoice.bgColor}
+              onChange={setIconChoice}
+              disabled={loading}
+            />
+          )}
+
+          {avatarTab === 'emoji' && (
+            <AvatarBuilder value={avatarData} onChange={setAvatarData} disabled={loading} />
+          )}
+        </div>
+
+        {/* Live preview of what will actually render app-wide -- the Photo
+            tab already shows its own crop preview above, so this is only
+            needed for Icons/Emoji. */}
+        {avatarTab !== 'photo' && (
+          <div className="flex items-center justify-center gap-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3">
+            <Avatar
+              size="lg"
+              alt="Preview"
+              avatarData={avatarTab === 'icons' ? { type: 'icon', icon: iconChoice.icon, bgColor: iconChoice.bgColor } : avatarData}
+            />
+            <span className="text-sm text-[var(--text-muted)]">This is how you'll appear to others</span>
+          </div>
+        )}
+
+        {/* Notifications -- a single opt-out toggle (rather than separate
+            switches per email kind): trips.chase_settings already lets an
+            organizer split "bundled reminders" from "action reminders" per trip,
+            but at the account level one clear switch is enough. Saved
+            together with name/avatar below; enforced server-side in
+            auto-chase (users.email_notifications_enabled), never affects
+            auth emails (confirmation / password reset), which don't go
+            through auto-chase at all. */}
+        <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+          <input
+            type="checkbox"
+            checked={emailNotificationsEnabled}
+            onChange={(e) => setEmailNotificationsEnabled(e.target.checked)}
             disabled={loading}
+            className="mt-1 w-5 h-5 accent-accent-600"
           />
-          <Input
-            id="profile-last-name"
-            label="Last name"
-            type="text"
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-            placeholder="Lam"
-            required
+          <span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">Email notifications</span>
+            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+              Trip reminders and to-do deadline reminders by email. Turning this off stops all of them at once —
+              account emails like sign-in confirmation and password reset are unaffected and always send.
+            </span>
+          </span>
+        </label>
+
+        <HomeScreenHelp />
+
+        {/* Buttons */}
+        <div className="flex gap-3 justify-end pt-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleClose}
             disabled={loading}
-          />
-          <Button type="submit" variant="primary" fullWidth isLoading={loading} missing={missing}>
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            isLoading={loading}
+          >
             Save changes
           </Button>
-        </form>
-
-        <Card noPadding>
-          <Row leading={<Icon name="mail" />} title="Email address" meta={user.email && <EmailText email={user.email} />} aria-haspopup="dialog" onClick={() => setSheet('email')} />
-          <Row leading={<Icon name="bell" />} title="Emails and reminders" meta="Reminders for each trip, and your time zone" aria-haspopup="dialog" onClick={() => setSheet('emails')} />
-          <Row leading={<Icon name="cash" />} title="How you'd like to be paid" meta="Edit payment details: Monzo, PayPal, bank and more" aria-haspopup="dialog" onClick={() => setSheet('payment')} />
-          {/* One private calendar link for every trip (each trip also has its own, in the trip menu) */}
-          <Row leading={<Icon name="plan" />} title="Calendar link for all your trips" aria-haspopup="dialog" onClick={() => setSheet('calendar')} />
-          <Row leading={<Icon name="people" />} title="What others can see" aria-haspopup="dialog" onClick={() => setSheet('seen')} />
-          <HomeScreenHelp />
-        </Card>
-
-        <MyDataSection userId={user.id} />
-        <SignOutRow />
-      </div>
-
-      {/* Outside the profile's form: a submit inside a sheet must not reach it. */}
-      {sheet === 'email' && <EmailAddressSheet email={user.email || ''} onClose={closeSheet} />}
-      {sheet === 'emails' && (
-        <Modal isOpen onClose={closeSheet} title="Emails and reminders">
-          <ProfileSettings userId={user.id} emailsOn={user.email_notifications_enabled ?? undefined} onChanged={onUpdate} onDone={closeSheet} />
-        </Modal>
-      )}
-      {sheet === 'seen' && <WhatOthersSee onClose={closeSheet} />}
-      <PaymentDetailsSheet isOpen={sheet === 'payment'} onClose={closeSheet} />
-      <CalendarLinkSheet tripId={null} isOpen={sheet === 'calendar'} onClose={closeSheet} />
+        </div>
+      </form>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

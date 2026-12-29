@@ -4,15 +4,8 @@
  */
 import type { Locator } from '@playwright/test'
 import { test, expect, signIn, ID, day } from '../support/test'
-import { pressTab } from '../support/keyboard'
 
 const T = `/${ID.tripPlan}`
-
-/** The bar's (or sidebar's) Add slot, then one row of its sheet. */
-async function openAdd(page: import('@playwright/test').Page, what: string) {
-  await page.locator('nav, aside').getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).click()
-  await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: new RegExp(`^${what}`) }).click()
-}
 
 /** The control is wholly on screen and a tap at its centre reaches it (nothing lies over it). */
 async function expectTappable(target: Locator) {
@@ -33,13 +26,17 @@ async function expectTappable(target: Locator) {
 
 const box = async (l: Locator) => (await l.boundingBox())!
 
-test('the note composer opens with Post above the bottom bar', async ({ page, mock }) => {
+test('the note composer opens with Post and Cancel above the bottom bar', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(T)
-  await openAdd(page, 'Note')
+  await page.getByRole('button', { name: /^\+ Post$|Share an update/ }).first().click()
   const sheet = page.getByRole('dialog')
   await expectTappable(sheet.getByRole('button', { name: 'Post', exact: true }))
-  await expectTappable(sheet.getByRole('button', { name: 'Close', exact: true }))
+  await expectTappable(sheet.getByRole('button', { name: 'Cancel' }))
+  await sheet.getByRole('button', { name: 'Cancel' }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '+ Post' })).toBeFocused()
+  await page.getByRole('button', { name: '+ Post' }).click()
   await expect(sheet.getByRole('textbox', { name: /Message/ })).toBeFocused()
   await sheet.getByRole('textbox', { name: /Message/ }).fill('Boots are booked')
   await sheet.getByRole('button', { name: 'Post', exact: true }).click()
@@ -52,7 +49,7 @@ test('the Plan view control and the day headings stay below the header', async (
   await signIn(page, mock)
   await page.goto(`${T}/plan`)
   await page.getByRole('button', { name: /^Days/ }).or(page.getByRole('tab', { name: /^Days/ })).or(page.getByRole('radio', { name: /^Days/ })).first().click()
-  await expect(page.getByText('Outing 0', { exact: true })).toBeVisible()
+  await expect(page.getByText('Outing 0')).toBeVisible()
 
   const header = page.locator('[data-trip-header]')
   const bar = page.locator('[data-plan-lens-bar]')
@@ -81,8 +78,7 @@ for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 700 })
     await signIn(page, mock)
     await page.goto(`${T}/plan`)
-    await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
-    const trigger = page.getByRole('button', { name: /^Who chose / }).first()
+    const trigger = page.getByRole('button', { name: 'View all selections' }).first()
     await trigger.scrollIntoViewIfNeeded()
     const size = await box(trigger)
     expect(size.width).toBeGreaterThanOrEqual(43.5)
@@ -106,8 +102,7 @@ for (const width of [390, 320]) {
     await expect(popup).toHaveCount(0)
     await open()
     await expect(popup.getByRole('button', { name: 'Close' })).toBeFocused()
-    // Tab out of the pop-up: it closes and the focus is back where it was opened, not on the page.
-    await pressTab(page)
+    await page.keyboard.press('Tab')
     await expect(popup).toHaveCount(0)
     await expect(trigger).toBeFocused()
     await open()

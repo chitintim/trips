@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
 import { act, render } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
 
 vi.mock('../supabase', async () => (await import('../../test/supabaseMock')).supabaseModule())
-vi.mock('../offline/forget', () => ({ forgetSavedCopies: vi.fn(async () => {}), forgetKeptApp: vi.fn(async () => {}), APP_CACHE_PREFIX: 'trips-app-', savedGeneration: () => 0 }))
 vi.mock('../time/myTimeZone', () => ({ reportMyTimeZone: vi.fn(async () => true) }))
 
 import { supabaseMock } from '../../test/supabaseMock'
@@ -15,8 +14,6 @@ import { AuthProvider } from '../../hooks/AuthProvider'
 import { __resetAuthStoreForTests, handleAuthEvent, nextAuthState } from './authStore'
 import { clearSessionEnded, markSessionEnded } from './sessionEnded'
 import { networkStatus } from '../errors/networkStatus'
-import { markUnsaved } from '../unfinishedWork'
-import { forgetSavedCopies } from '../offline/forget'
 
 const session = (id: string, token = 't1', updated = 'u1'): Session =>
   ({ access_token: token, refresh_token: 'r', expires_in: 3600, token_type: 'bearer', user: { id, updated_at: updated, email: `${id}@example.invalid` } }) as unknown as Session
@@ -35,8 +32,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   supabaseMock.auth.getSession.mockResolvedValue({ data: { session: null }, error: null } as never)
   supabaseMock.auth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } } as never)
-  supabaseMock.rpc.mockReset()
-  supabaseMock.rpc.mockResolvedValue({ data: [], error: null })
+  supabaseMock.from.mockReturnValue({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { time_zone: null }, error: null }) }) }) })
 })
 afterEach(() => vi.useRealTimers())
 
@@ -102,8 +98,6 @@ describe('query cache', () => {
 
 describe('the sign-in running out underneath someone', () => {
   it('keeps the person and the cache, shows the banner state, and recovers when they sign in again', () => {
-    const done = markUnsaved()
-    onTestFinished(done)
     const clear = vi.spyOn(queryClient, 'clear').mockImplementation(() => {})
     handleAuthEvent('SIGNED_IN', session('u-1'))
     markSessionEnded()
@@ -117,26 +111,6 @@ describe('the sign-in running out underneath someone', () => {
       expect(networkStatus.getSnapshot().sessionEnded).toBe(false)
       clear.mockRestore()
     })
-  })
-
-  it('with nothing half written, their trip does not stay on screen: the sign-in page says why, and the cache is empty', async () => {
-    const { authStore } = await import('./authStore')
-    handleAuthEvent('SIGNED_IN', session('u-1'))
-    queryClient.setQueryData(['trips'], [1])
-    markSessionEnded()
-    handleAuthEvent('SIGNED_OUT', null)
-    expect(authStore.getSnapshot().user).toBeNull()
-    expect(queryClient.getQueryData(['trips'])).toBeUndefined()
-    expect(forgetSavedCopies).toHaveBeenCalled()
-  })
-
-  it('every sign-out takes the saved trips off the phone, also with the screen kept', () => {
-    const done = markUnsaved()
-    onTestFinished(done)
-    handleAuthEvent('SIGNED_IN', session('u-1'))
-    markSessionEnded()
-    handleAuthEvent('SIGNED_OUT', null)
-    expect(forgetSavedCopies).toHaveBeenCalled()
   })
 
   it('a deliberate sign-out with no expiry noticed signs out for real', async () => {
@@ -160,39 +134,11 @@ describe('time zone', () => {
     expect(reportMyTimeZone).toHaveBeenCalledTimes(1)
     expect(reportMyTimeZone).toHaveBeenCalledWith(null)
   })
-  it('compares with the zone on your own row, read through get_my_profile', async () => {
+  it('does nothing harmful when the column does not exist yet', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] })
-    supabaseMock.rpc.mockResolvedValue({ data: [{ id: 'u-4', time_zone: 'Asia/Tokyo' }], error: null })
-    handleAuthEvent('SIGNED_IN', session('u-4'))
-    await vi.advanceTimersByTimeAsync(5)
-    expect(reportMyTimeZone).toHaveBeenCalledWith('Asia/Tokyo')
-    expect(supabaseMock.from).not.toHaveBeenCalled()
-  })
-  it('writes nothing where the stored zone cannot be read (a database without the function, or a failed read)', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
-    supabaseMock.from.mockReturnValue({ select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'u-3' }, error: null }) }) }) })
-    supabaseMock.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'missing' } })
+    supabaseMock.from.mockReturnValue({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: '42703', message: 'column does not exist' } }) }) }) })
     handleAuthEvent('SIGNED_IN', session('u-3'))
     await vi.advanceTimersByTimeAsync(5)
-    supabaseMock.rpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'timed out' } })
-    handleAuthEvent('SIGNED_IN', session('u-5'))
-    await vi.advanceTimersByTimeAsync(5)
     expect(reportMyTimeZone).not.toHaveBeenCalled()
-  })
-})
-
-describe('a stored sign-in that is refused before anybody was shown (an old session, then an invite link)', () => {
-  it('leaves what a public page has asked for in place: emptying the cache here left it loading for ever', async () => {
-    handleAuthEvent('SIGNED_OUT', null)
-    queryClient.setQueryData(['invitationPreview', 'ABCD1234'], { trip_name: 'Alpine' })
-    handleAuthEvent('SIGNED_OUT', null)
-    expect(queryClient.getQueryData(['invitationPreview', 'ABCD1234'])).toEqual({ trip_name: 'Alpine' })
-  })
-
-  it('still empties it when somebody was signed in', () => {
-    handleAuthEvent('SIGNED_IN', session('u-1'))
-    queryClient.setQueryData(['trips'], [1])
-    handleAuthEvent('SIGNED_OUT', null)
-    expect(queryClient.getQueryData(['trips'])).toBeUndefined()
   })
 })

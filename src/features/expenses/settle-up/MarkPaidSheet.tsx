@@ -1,18 +1,10 @@
+import { deviceZone, wallTimeToInstant } from '../../../lib/time'
 import { useEffect, useRef, useState } from 'react'
-import { Button, Modal, SheetForm, Input, Select, Skeleton, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
+import { Modal, Button, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useUpdateSettlementStatus, type Settlement } from '../../../lib/queries/useSettlements'
 import { todayLocal } from '../../../lib/localDate'
 import { useTripActivityLog } from '../../organizer/lib/activity'
-import { buildMarkPaidDetails } from './paymentPayloads'
-import { usePayGate } from '../../../lib/queries/useHeld'
-import type { PayPermit } from '../../../lib/money/payGate'
-import { holdWords } from '../../../lib/money/positionWords'
-import { useAllParticipants } from '../../../lib/queries/useTrip'
-import { firstNames } from './firstNames'
-import { MoneyUnread } from '../components/MoneyUnread'
-import { HELD_CONFIRM_ALONE, HELD_DISPUTED_ALONE } from '../lib/heldWords'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface MarkPaidSheetProps {
   isOpen: boolean
@@ -24,7 +16,7 @@ export interface MarkPaidSheetProps {
 }
 
 const PAYMENT_METHOD_OPTIONS = [
-  { value: 'Bank transfer', label: 'Bank transfer' }, // copy-ok: the name of a way to pay
+  { value: 'Bank transfer', label: 'Bank transfer' },
   { value: 'Cash', label: 'Cash' },
   { value: 'PayPal', label: 'PayPal' },
   { value: 'Other', label: 'Other' },
@@ -48,11 +40,8 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   const { showToast } = useToast()
   const updateStatus = useUpdateSettlementStatus(tripId)
   const logTypedActivity = useTripActivityLog(tripId)
-  const gate = usePayGate(tripId, settlement?.from_user_id)
-  const { data: allParticipants } = useAllParticipants(tripId)
-  const shortNames = firstNames(allParticipants ?? [], [])
 
-  const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }) // copy-ok: the name of a way to pay
+  const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' })
   const [method, setMethod] = useState(initial.current.method)
   const [customMethod, setCustomMethod] = useState(initial.current.customMethod)
   const [date, setDate] = useState(initial.current.date)
@@ -69,7 +58,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   useEffect(() => {
     if (isOpen && !wasOpen.current) {
       submitting.current = false
-      const seeded = { method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' } // copy-ok: the name of a way to pay
+      const seeded = { method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }
       initial.current = seeded
       setMethod(seeded.method)
       setCustomMethod(seeded.customMethod)
@@ -89,66 +78,36 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
 
   if (!settlement) return null
 
+  const resolvedMethod = method === 'Other' ? customMethod.trim() : method
+
   // The row this sheet targets is the thing that transitions (never a new
   // insert); if it is no longer 'suggested' (already marked paid, e.g. from
   // another tab) there is nothing left to submit.
   const alreadyMarked = settlement.status !== 'suggested'
 
-  /** The sheet that says why there is nothing to press. */
-  const notNow = (title: string, words: string) => (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} size="sm">
-      <div className="space-y-4">
-        <p className="text-body text-[var(--text-primary)]">{words}</p>
-        <Button variant="secondary" fullWidth onClick={onClose}>
-          Close
-        </Button>
-      </div>
-    </Modal>
-  )
-
-  // Not known yet whether they may be asked to pay: nothing here can be pressed that says they have.
-  if (!alreadyMarked && gate.kind === 'unknown') {
-    return (
-      <Modal isOpen={isOpen} onClose={onClose} title="Settle up" size="sm">
-        {gate.pending ? <Skeleton variant="list" lines={3} /> : <MoneyUnread carriedFailed={gate.carriedFailed} onRetry={gate.retry} />}
-      </Modal>
-    )
-  }
-  // They owe only because of money not yet confirmed: there is nothing to mark as paid, whatever opened this.
-  // (This sheet says nothing else about the money, so "it" would point at nothing.)
-  if (!alreadyMarked && gate.kind === 'held') return notNow('Nothing to pay yet', gate.disputed ? HELD_DISPUTED_ALONE : HELD_CONFIRM_ALONE)
-  if (!alreadyMarked && gate.kind === 'onHold') return notNow('Hold off for now', holdWords(gate.hold, settlement.from_user_id, settlement.from_user_id, (id) => shortNames[id] ?? 'Someone'))
-  const permit = gate.kind === 'pay' && gate.rows.some((r) => r.listedId === settlement.id) ? gate : null
-  // the list has changed under the sheet: there is no such amount to pay any more
-  if (!alreadyMarked && !permit) return notNow('Nothing to pay yet', 'This payment is no longer on the list.')
-
-  const resolvedMethod = method === 'Other' ? customMethod.trim() : method
-
-  // The picker greys out later days, but a typed one gets through: you cannot have paid on a day that has not happened.
-  const inFuture = date > todayIso()
-
-  const handleSave = (may: PayPermit | null) => {
-    if (submitting.current || alreadyMarked || !may || inFuture) return
+  const handleSave = () => {
+    if (submitting.current || alreadyMarked) return
     submitting.current = true
     updateStatus.mutate(
       {
         settlementId: settlement.id,
         status: 'marked_paid',
-        permit: may,
-        ...buildMarkPaidDetails(resolvedMethod, note, date),
+        payment_method: resolvedMethod || null,
+        notes: note.trim() || null,
+        settled_at: wallTimeToInstant(date, '12:00', deviceZone())?.toISOString(),
       },
       {
         onSuccess: () => {
           logTypedActivity({
             verb: 'settlement_marked_paid',
-            entity: { type: 'settlement', id: settlement.id, label: `You → ${toName}` }, // design-ok: the activity log's wording
+            entity: { type: 'settlement', id: settlement.id, label: `You → ${toName}` },
           })
-          showToast({ type: 'success', message: `Recorded, not confirmed yet. ${toName} is asked to confirm it.` })
+          showToast({ type: 'success', message: `Marked as paid — waiting for ${toName} to confirm.` })
           onClose()
         },
         onError: (err) => {
           submitting.current = false
-          showToast({ type: 'error', message: "Couldn't mark as paid", description: friendlyMessage(err) })
+          showToast({ type: 'error', message: "Couldn't mark as paid", description: err instanceof Error ? err.message : undefined })
         },
       }
     )
@@ -156,28 +115,37 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Mark as paid" size="sm">
-      <SheetForm
-        onSubmit={() => handleSave(permit)}
-        submitLabel="Mark as paid"
-        pending={updateStatus.isPending}
-        blocked={alreadyMarked ? { text: 'This payment is already recorded.' } : null}
-        missing={
-          method === 'Other' && !customMethod.trim()
-            ? { text: 'Name the method.', field: 'mark-paid-method' }
-            : inFuture
-              ? { text: 'Pick today or an earlier day.', field: 'mark-paid-date' }
-              : null
-        }
-      >
-        <p className="text-body text-[var(--text-secondary)]">
+      <div className="space-y-4">
+        <p className="text-sm text-[var(--text-secondary)]">
           How and when did you pay {toName}? This is kept as your record — {toName} will see it when confirming.
         </p>
 
-        <Select label="Payment method" options={PAYMENT_METHOD_OPTIONS} value={method} onChange={(e) => setMethod(e.target.value)} />
+        <Select label="Payment method" options={PAYMENT_METHOD_OPTIONS} value={method} onChange={(e) => setMethod(e.target.value)} size="sm" />
 
-        {method === 'Other' && <Input id="mark-paid-method" label="Method name" value={customMethod} maxLength={100} placeholder="e.g. Wise" onChange={(e) => setCustomMethod(e.target.value)} />}
+        {method === 'Other' && (
+          <div>
+            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5">Method name</label>
+            <input
+              type="text"
+              value={customMethod}
+              onChange={(e) => setCustomMethod(e.target.value)}
+              maxLength={100}
+              placeholder="e.g. Wise"
+              className="block w-full h-9 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+            />
+          </div>
+        )}
 
-        <Input id="mark-paid-date" label="Date paid" type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
+        <div>
+          <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5">Date paid</label>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            max={todayIso()}
+            className="block w-full h-9 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+          />
+        </div>
 
         <TextArea
           label="Note (optional)"
@@ -186,7 +154,12 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
           maxLength={500}
           placeholder="e.g. Sent via Revolut, ref 'Sicily trip'"
         />
-      </SheetForm>
+
+        <Button variant="primary" fullWidth onClick={handleSave} isLoading={updateStatus.isPending} disabled={updateStatus.isPending || alreadyMarked || (method === 'Other' && !customMethod.trim())}>
+          Mark as paid
+        </Button>
+        {alreadyMarked && <p className="text-xs text-[var(--text-muted)]">This payment is already marked as paid.</p>}
+      </div>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

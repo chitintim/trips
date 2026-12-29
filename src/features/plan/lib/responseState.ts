@@ -11,7 +11,7 @@
  *    inactive people are not counted);
  *  - a Finished trip never says "Needs your answer".
  *
- * Chip words: "Needs your answer" / "Answered" / "Decided" /
+ * Chip words: "Needs your answer" / "Answered ✓" / "Decided" /
  * "Closed — no decision". Pure (no React/Supabase).
  */
 import { TODO_EMPTY_STATE } from '../../../lib/todos/copy'
@@ -26,7 +26,6 @@ import {
   type AnswerVote,
   type QuestionAnswerState,
 } from '../../../lib/answers/answers'
-import { countedPeople } from '../../../lib/todos/counted'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import type { TripStatus } from '../../../lib/tripStatus'
 
@@ -51,7 +50,7 @@ export interface QuestionState {
 }
 
 export const CHIP_NEEDS_ANSWER = 'Needs your answer'
-export const CHIP_ANSWERED = 'Answered'
+export const CHIP_ANSWERED = 'Answered ✓'
 export const CHIP_DECIDED = 'Decided'
 export const CHIP_CLOSED_NO_DECISION = 'Closed with no answer'
 
@@ -72,7 +71,7 @@ export interface QuestionStateInput {
   sections: ReadonlyArray<AnswerSection>
   votes: ReadonlyArray<AnswerVote>
   userId: string | null
-  trip: { status: TripStatus; start_date: string; end_date: string; confirmation_enabled: boolean | null; time_zone?: string | null; confirmation_deadline?: string | null; capacity_limit?: number | null }
+  trip: { status: TripStatus; start_date: string; end_date: string; confirmation_enabled: boolean | null }
   participants: ReadonlyArray<InScopeCandidate>
   now?: Date | string
 }
@@ -88,11 +87,10 @@ export function computeQuestionStates(input: QuestionStateInput): Map<string, Qu
     !userId ||
     (!!me && (me.active === false || me.confirmation_status === 'declined' || me.confirmation_status === 'cancelled'))
 
-  const asked = countedPeople('question', trip, participants, now ? new Date(now) : new Date())
   const result = new Map<string, QuestionState>()
   for (const section of sections) {
     const state = questionAnswerState(section, userId ?? '', { index, tripFinished, viewerOut })
-    const { answered, total } = answerCounts(section.id, index, asked, confirmationEnabled)
+    const { answered, total } = answerCounts(section.id, index, participants, confirmationEnabled)
     result.set(section.id, {
       sectionId: section.id,
       shape: isOwnChoice(section) ? 'own' : 'group',

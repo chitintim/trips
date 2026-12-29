@@ -1,10 +1,9 @@
-// one-primary: the two failure cards never show together
 import { Component, ErrorInfo, ReactNode, useEffect, useState } from 'react'
-import { Button, Card, EmptyState, Icon } from './ui'
+import { Button, Card, EmptyState } from './ui'
+import { ErrorState } from './ui/illustrations'
 import { reportError } from '../lib/reportError'
 import { friendlyError } from '../lib/errors/friendlyError'
 import { isSiteReachable } from '../lib/chunkRecovery'
-import { hasUnsavedChanges } from '../lib/unfinishedWork'
 
 export interface ErrorBoundaryProps {
   /**
@@ -70,7 +69,7 @@ function ChunkErrorCard() {
 
   useEffect(() => {
     if (!offline) return
-    const back = () => { void isSiteReachable().then((ok) => { if (ok && !hasUnsavedChanges()) window.location.reload() }) }
+    const back = () => { void isSiteReachable().then((ok) => { if (ok) window.location.reload() }) }
     window.addEventListener('online', back)
     return () => window.removeEventListener('online', back)
   }, [offline])
@@ -82,9 +81,9 @@ function ChunkErrorCard() {
 
   return (
     <Card className="max-w-lg mx-auto">
-      <Card.Content>
+      <Card.Content className="py-10">
         <EmptyState
-          icon={<Icon name="error" />}
+          icon={<ErrorState className="w-24 h-24 text-danger-500" />}
           title={offline ? "You're offline" : "A new version of Trips was deployed"}
           description={offline ? "This screen hasn't been downloaded yet. It will load when you're back online." : 'Reload the page to pick up the update.'}
           action={
@@ -144,9 +143,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         : friendly.message
     return (
       <Card className="max-w-lg mx-auto">
-        <Card.Content>
+        <Card.Content className="py-10">
           <EmptyState
-            icon={<Icon name="error" />}
+            icon={<ErrorState className="w-24 h-24 text-danger-500" />}
             title={`Couldn't show ${label}`}
             description={description}
             action={

@@ -27,9 +27,7 @@ describe('validateRecordPayment', () => {
   })
   it('uses the zero-decimal and three-decimal currencies exactly', () => {
     expect(validateRecordPayment(form({ amountText: '5000' }), 'JPY', TODAY)).toMatchObject({ ok: true, amountMinor: 5000 })
-    // 143 item 9: the money columns hold two decimal places, so a third is refused in a currency that has three too
-    expect(validateRecordPayment(form({ amountText: '1.234' }), 'KWD', TODAY)).toMatchObject({ ok: false, field: 'amount', reason: 'KWD amounts can be saved with at most 2 decimal places.' })
-    expect(validateRecordPayment(form({ amountText: '1.230' }), 'KWD', TODAY)).toMatchObject({ ok: true, amountMinor: 1230 })
+    expect(validateRecordPayment(form({ amountText: '1.234' }), 'KWD', TODAY)).toMatchObject({ ok: true, amountMinor: 1234 })
     expect(validateRecordPayment(form({ amountText: '5.5' }), 'JPY', TODAY)).toMatchObject({ ok: false, field: 'amount' })
   })
   it('stays quiet about a blank field but says what is wrong with a typed one', () => {
@@ -58,7 +56,7 @@ describe('wording', () => {
   it('says what happens next for each side', () => {
     expect(recordHint('i_paid', 'Sam')).toContain("We'll email Sam")
     expect(recordHint('they_paid', 'Sam')).toContain('straight away')
-    expect(recordedToast('marked_paid', 'i_paid', 'Sam', false).description).toBe('Not confirmed yet. Sam is asked to confirm it.')
+    expect(recordedToast('marked_paid', 'i_paid', 'Sam', false).description).toBe('Waiting for Sam to confirm they received it.')
     expect(recordedToast('confirmed', 'they_paid', 'Sam', false).description).toContain('counted')
     expect(recordedToast('marked_paid', 'i_paid', 'Sam', true).description).toBe('It was already saved.')
   })

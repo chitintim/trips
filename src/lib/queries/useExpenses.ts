@@ -1,19 +1,17 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
-import { Expense, ExpenseSplit, ExpenseInsert, User } from '../../types'
-import { Tables } from '../../types/database.types'
+import { Expense, ExpenseSplit, ExpenseInsert, ExpenseUpdate, User } from '../../types'
+import { Tables, TablesInsert } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
 import { fetchAll, type PageResult } from './fetchAll'
 import { sharedRead } from './sharedRead'
 import { USER_PUBLIC_COLUMNS } from './userColumns'
-import { fillMissingPeople } from './tripPeople'
 import { fetchSettlements } from './readSettlements'
-import { moneyRpc } from './moneyRpc'
+import { assertRowsAffected } from './assertRowsAffected'
 import { toMinorUnits } from '../money'
 import { refreshAfterRefusal } from '../writeRefusals'
 import { resolveExpenseFxFields, FxLookupError } from '../fx/resolveExpenseFxFields'
 import { buildSplitRows, buildExpensePayload } from '../../features/expenses/editor/expenseSavePayload'
-import { buildConvertWrite, buildExpenseEditWrite, buildNewItemisedWrite, type ExpenseEdit, type ItemisedInput, type PlainEditInput } from '../../features/expenses/editor/editorWrites'
 import { parseDecimalInput } from '../money/parseMoneyInput'
 import { newExpenseClientId } from '../../features/expenses/editor/clientId'
 
@@ -95,15 +93,6 @@ export function useExpenses(tripId: string | undefined) {
         allocation_link: allocation_links?.[0] ?? null,
         expected_participants: expense.option_id ? (option_selections?.selections ?? []).map((s) => s.user_id) : [],
       }))
-
-      await fillMissingPeople(
-        tripId as string,
-        expenses.flatMap((e) => [
-          [e, 'payer', e.paid_by] as const,
-          ...(e.splits ?? []).map((s) => [s, 'user', s.user_id] as const),
-          ...e.claims.map((c) => [c, 'user', c.user_id] as const),
-        ])
-      )
 
       return { expenses, settlements: settlementsData }
     },
@@ -188,8 +177,6 @@ export interface CreateExpenseFormValues {
   baseCurrency: string
   /** The id this expense will have. Keep it across a retry (the form keeps it in its draft) so one tap, retried, is one expense. */
   clientId?: string
-  /** Today on the trip's calendar, for the exchange rate. */
-  today?: string
 }
 
 /**
@@ -207,7 +194,6 @@ export async function createExpenseWithSplits(tripId: string, values: CreateExpe
     baseCurrency,
     paymentDate: draft.paymentDate,
     manualRate: manual.ok && manual.value > 0 ? manual.value : null,
-    today: values.today,
   })
   if (fx.lookupFailed) throw new FxLookupError()
   const splits = buildSplitRows(draft, amountMajor, fx, baseCurrency)
@@ -244,77 +230,158 @@ export function useCreateExpense(tripId: string) {
 }
 
 /**
- * Edit an expense (and, for a plain split, replace its splits) in one all-or-nothing call. The hook takes what the person entered and builds the write itself
- * (`editorWrites`). `expectedUpdatedAt` is the stamp the form was opened with: if someone else saved in between, the database refuses with `stale` and nothing
- * is written. An edit that does not touch the exchange rate sends no rate fields and the stored rate stays.
+ * Edit an expense (and, unless `skipSplits`, replace its splits) in one all-or-nothing call. `expectedUpdatedAt` is the stamp the form was opened with: if
+ * someone else saved in between, the database refuses with `stale` and nothing is written. Only the keys in `expense` are written, so an edit that does not
+ * touch the exchange rate sends no rate fields and the stored rate stays. The splits are the WHOLE new split: people left out are removed.
  */
 export function useUpdateExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (edit: ExpenseEdit) => {
-      if (!edit.expectedUpdatedAt) throw new Error("This expense couldn't be checked against the saved copy. Reload the page and try again.")
-      const { expenseId, expense, splits, expectedUpdatedAt } = buildExpenseEditWrite(edit)
-      return saveExpense({ clientId: expenseId, expense, splits, expectedUpdatedAt })
+    mutationFn: async ({
+      expenseId,
+      expense,
+      splits,
+      expectedUpdatedAt,
+      skipSplits,
+    }: {
+      expenseId: string
+      expense: Record<string, unknown>
+      splits?: SplitRow[]
+      expectedUpdatedAt: string
+      /** true for itemized expenses and details-only edits, where the splits are not sent */
+      skipSplits?: boolean
+    }) => {
+      if (!expectedUpdatedAt) throw new Error("This expense couldn't be checked against the saved copy. Reload the page and try again.")
+      return saveExpense({ clientId: expenseId, expense, splits: skipSplits ? null : splits ?? null, expectedUpdatedAt })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
     onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
   })
 }
 
-/** The one way an expense is deleted (the database function; no table write). `restore_expense` puts it back. */
-export async function deleteExpense(expenseId: string): Promise<void> {
-  await moneyRpc('delete_expense', { p_expense_id: expenseId })
-}
-
-/** Pending-state (non-optimistic) delete. `delete_expense` keeps the whole expense, so it can be put back (`restore_expense`). */
+/** Pending-state (non-optimistic) delete. */
 export function useDeleteExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: deleteExpense,
+    mutationFn: async (expenseId: string) => {
+      const { data, error } = await supabase.from('expenses').delete().eq('id', expenseId).select('id')
+      if (error) throw error
+      assertRowsAffected(data, "You don't have permission to delete this expense, or it no longer exists.")
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
     onError: (err) => refreshAfterRefusal(queryClient, tripId, err),
   })
 }
 
 /**
- * Create an itemised (AI-parsed receipt) expense: the expense, its items and its claim link in one all-or-nothing call. The database adds up the
- * total from the items. Pass the same `clientId` on a retry: the second call answers with the first expense and writes nothing.
+ * Create an itemized (AI-parsed receipt) expense: expense row (status
+ * 'unallocated', ai_parsed true) + line items + a shareable allocation
+ * link, with cleanup-on-failure mirroring ItemizedSplitWizard's try/catch
+ * rollback (orphaned expense/line-items/link deleted if any step fails).
  */
 export function useCreateItemizedExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ allocationCode, clientId, ...input }: ItemisedInput & { allocationCode: string; clientId?: string }) => {
-      const { expense, lineItems } = buildNewItemisedWrite(input)
-      return moneyRpc<{ id: string; code: string; description: string; replayed: boolean }>('create_itemised_expense', {
-        p_expense: { ...expense, trip_id: tripId },
-        p_lines: lineItems,
-        p_code: allocationCode,
-        p_client_id: clientId ?? newExpenseClientId(),
-      })
+    mutationFn: async ({
+      expense,
+      lineItems,
+      allocationCode,
+      createdBy,
+    }: {
+      expense: Omit<ExpenseInsert, 'trip_id'>
+      lineItems: Omit<TablesInsert<'expense_line_items'>, 'expense_id'>[]
+      allocationCode: string
+      createdBy: string
+    }) => {
+      const { data: expenseData, error: expenseError } = await supabase
+        .from('expenses')
+        .insert({ trip_id: tripId, ...expense })
+        .select()
+        .single()
+      if (expenseError) throw expenseError
+
+      try {
+        const rows: TablesInsert<'expense_line_items'>[] = lineItems.map((item) => ({
+          expense_id: expenseData.id,
+          ...item,
+        }))
+        const { error: lineItemsError } = await supabase.from('expense_line_items').insert(rows)
+        if (lineItemsError) throw lineItemsError
+
+        const { error: linkError } = await supabase.from('expense_allocation_links').insert({
+          expense_id: expenseData.id,
+          trip_id: tripId,
+          code: allocationCode,
+          expires_at: null,
+          created_by: createdBy,
+        })
+        if (linkError) throw linkError
+      } catch (innerError) {
+        await supabase.from('expense_allocation_links').delete().eq('expense_id', expenseData.id)
+        await supabase.from('expense_line_items').delete().eq('expense_id', expenseData.id)
+        await supabase.from('expenses').delete().eq('id', expenseData.id)
+        throw innerError
+      }
+
+      return expenseData
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
-    onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
+    onError: (err) => refreshAfterRefusal(queryClient, tripId, err),
   })
 }
 
 /**
- * Convert an itemised expense back to a plain split, in one call. The database refuses once anybody has claimed an item (silently discarding people's
- * claims would be a correctness bug) and when someone else changed the expense since the form was opened.
+ * Convert an itemized expense BACK to a regular
+ * equal/custom/percentage/shares split. Refuses (throws, so the caller's
+ * toast surfaces it) if any items have already been claimed -- silently
+ * discarding people's claims would be a correctness bug. The UI is
+ * expected to gate this earlier (SplitStep's mode-change guard) so this is
+ * the defensive last line, e.g. against a claim landing via the public
+ * claim-link page in the moment between the guard check and save.
  */
 export function useConvertFromItemizedExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: PlainEditInput) => {
-      const { expenseId, expense, splits, expectedUpdatedAt } = buildConvertWrite(input)
-      await moneyRpc('convert_to_plain_expense', {
-        p_expense_id: expenseId,
-        p_expense: Object.fromEntries(Object.entries(expense).filter(([, v]) => v !== undefined)),
-        p_splits: splits,
-        p_expected_updated_at: expectedUpdatedAt,
-      })
+    mutationFn: async ({
+      expenseId,
+      expense,
+      splits,
+    }: {
+      expenseId: string
+      expense: ExpenseUpdate
+      splits: SplitRow[]
+    }) => {
+      const { data: existingClaims, error: claimsCheckError } = await supabase
+        .from('expense_item_claims')
+        .select('id')
+        .eq('expense_id', expenseId)
+        .limit(1)
+      if (claimsCheckError) throw claimsCheckError
+      if (existingClaims && existingClaims.length > 0) {
+        throw new Error('Items on this expense have already been claimed — remove those claims before switching off itemised split.')
+      }
+
+      const { data: updateRows, error: updateError } = await supabase
+        .from('expenses')
+        .update(expense)
+        .eq('id', expenseId)
+        .select('id')
+      if (updateError) throw updateError
+      assertRowsAffected(updateRows, "You don't have permission to edit this expense, or it no longer exists.")
+
+      const { error: linkDelError } = await supabase.from('expense_allocation_links').delete().eq('expense_id', expenseId)
+      if (linkDelError) throw linkDelError
+      const { error: lineItemsDelError } = await supabase.from('expense_line_items').delete().eq('expense_id', expenseId)
+      if (lineItemsDelError) throw lineItemsDelError
+
+      if (splits.length > 0) {
+        const rows: TablesInsert<'expense_splits'>[] = splits.map((s) => ({ expense_id: expenseId, ...s }))
+        const { error: splitsError } = await supabase.from('expense_splits').upsert(rows, { onConflict: 'expense_id,user_id' })
+        if (splitsError) throw splitsError
+      }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
-    onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
+    onError: (err) => refreshAfterRefusal(queryClient, tripId, err),
   })
 }
 
@@ -358,7 +425,7 @@ export function rpcError(error: RpcError): Error & { hint?: string; code?: strin
   return Object.assign(new Error(error.message), { hint: error.hint, code: error.code })
 }
 
-export function invalidateReceiptQueries(queryClient: ReturnType<typeof useQueryClient>, expenseId: string) {
+function invalidateReceiptQueries(queryClient: ReturnType<typeof useQueryClient>, expenseId: string) {
   queryClient.invalidateQueries({ queryKey: ['expenseClaims', expenseId] })
   queryClient.invalidateQueries({ queryKey: ['expense', expenseId] })
   // ClaimPage reads from useClaimLink's ['claimLink', code] cache (we don't
@@ -528,15 +595,6 @@ type SaveItemClaimsVars = {
   claims: Array<{ line_item_id: string; quantity_claimed: number }>
 }
 
-/** The claim page's save, also made by the trip assistant. */
-export async function saveMyReceiptClaims(vars: SaveItemClaimsVars): Promise<unknown> {
-  const lines = buildOwnClaimLines(vars.claims, vars.lineItemIds)
-  if (lines.length === 0) return null
-  const { data, error } = await callRpc('set_my_receipt_claims', { p_expense_id: vars.expenseId, p_lines: lines })
-  if (error) throw rpcError(error)
-  return data
-}
-
 /**
  * Save a person's OWN whole-unit claims (the steppers on the claim page). Only the lines in `lineItemIds` are replaced.
  *
@@ -549,7 +607,13 @@ export async function saveMyReceiptClaims(vars: SaveItemClaimsVars): Promise<unk
 export function useSetMyReceiptClaims() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: saveMyReceiptClaims,
+    mutationFn: async (vars: SaveItemClaimsVars) => {
+      const lines = buildOwnClaimLines(vars.claims, vars.lineItemIds)
+      if (lines.length === 0) return null
+      const { data, error } = await callRpc('set_my_receipt_claims', { p_expense_id: vars.expenseId, p_lines: lines })
+      if (error) throw rpcError(error)
+      return data
+    },
     onSettled: (_data, err, vars) => refreshAfterClaimWrite(queryClient, vars.expenseId, err),
   })
 }

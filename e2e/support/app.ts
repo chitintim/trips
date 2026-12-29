@@ -2,14 +2,21 @@
 import type { Page } from '@playwright/test'
 import { expect } from './test'
 
-/** The Money list shows its days open: wait for the first one. */
+/** The Money list groups expenses by day, some of them folded away: open them all. */
 export async function openDayGroups(page: Page) {
-  await expect(page.getByRole('heading', { level: 3, name: /(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d/ }).first()).toBeVisible()
+  const headers = page.getByRole('button', { name: /(expense|payment)s?( ·|$)/ })
+  await expect(headers.first()).toBeVisible()
+  // Payments and expenses load separately; a group that arrives late would otherwise stay folded.
+  await page.waitForLoadState('networkidle')
+  await expect(async () => {
+    for (const h of await headers.all()) if ((await h.getAttribute('aria-expanded')) === 'false') await h.click()
+    await expect(page.getByRole('button', { name: /(expense|payment)s?( ·|$)/, expanded: false })).toHaveCount(0, { timeout: 500 })
+  }).toPass()
 }
 
 /** The space buttons: the bottom bar on a phone, the sidebar on a desktop (the other one is hidden). */
 export function tab(page: Page, name: 'Today' | 'Plan' | 'Money' | 'People') {
-  return page.getByRole('navigation').getByRole('button', { name, exact: true }).filter({ visible: true }).first()
+  return page.locator('nav, [data-bottom-nav]').getByRole('button', { name, exact: true }).or(page.getByRole('tab', { name, exact: true })).filter({ visible: true }).first()
 }
 
 /** The path and query of the current address. */
@@ -33,19 +40,6 @@ export async function sheetSettled(page: Page) {
 
 export async function openAddExpense(page: Page) {
   await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
+  await page.getByRole('button', { name: /Enter it yourself/ }).click()
   await expect(page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
-}
-
-/** Opens the trip menu (a sheet) and taps an entry. */
-export async function openTripMenuItem(page: Page, name: string | RegExp) {
-  await page.getByRole('button', { name: 'Trip menu' }).filter({ visible: true }).first().click()
-  await tripMenuItem(page, name).click()
-}
-export const tripMenuItem = (page: Page, name: string | RegExp) => page.getByRole('dialog', { name: 'Trip menu' }).getByRole('button', { name }).first()
-
-export type AddKind = 'Expense' | 'Something that’s happening' | 'A question for the group' | 'An idea' | 'To-do' | 'Note'
-/** The bottom bar's Add slot (the sidebar button on a desktop), then one thing to add. */
-export async function openAdd(page: Page, what: AddKind) {
-  await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
-  await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: new RegExp(`^${what}`) }).click()
 }

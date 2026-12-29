@@ -601,7 +601,7 @@
               "kind": "owed",
               "amount": 20,
               "text": "You're owed £20.00",
-              "note": "That's the £50.00 you were owed, less £30.00 Cara says they sent you. If it arrived, £20.00 is left to come. If it didn't, you're owed £50.00 again once Cara takes it back."
+              "note": "Cara says they've paid you £30.00 — confirm receipt"
             },
             "paid": 90,
             "share": 30,
@@ -1039,7 +1039,7 @@
               "kind": "owed",
               "amount": 30,
               "text": "You're owed £30.00",
-              "note": "That's the £60.00 you were owed, less £30.00 Bob says they sent you. If it arrived, £30.00 is left to come. If it didn't, you're owed £60.00 again once Bob takes it back."
+              "note": "Bob says they've paid you £30.00 — confirm receipt"
             },
             "paid": 90,
             "share": 30,
@@ -1063,8 +1063,8 @@
             "headline": {
               "kind": "sent_waiting",
               "amount": 30,
-              "text": "£30.00 sent to Alice, not confirmed yet",
-              "note": "That's everything you owed."
+              "text": "£30.00 sent — waiting for Alice to confirm",
+              "note": null
             },
             "paid": 0,
             "share": 30,
@@ -1187,7 +1187,7 @@
               "kind": "owed",
               "amount": 47.5,
               "text": "You're owed £47.50",
-              "note": "That's the £60.00 you were owed, less £12.50 Bob says they sent you. If it arrived, £47.50 is left to come. If it didn't, you're owed £60.00 again once Bob takes it back."
+              "note": "Bob says they've paid you £12.50 — confirm receipt"
             },
             "paid": 90,
             "share": 30,
@@ -1212,7 +1212,7 @@
               "kind": "owe",
               "amount": 17.5,
               "text": "You owe £17.50",
-              "note": "That's the £30.00 you owed, less £12.50 you sent Alice. Alice hasn't confirmed the £12.50 yet. £17.50 is what's left once they do."
+              "note": "£12.50 sent — waiting for Alice to confirm"
             },
             "paid": 0,
             "share": 30,
@@ -1335,8 +1335,8 @@
             "headline": {
               "kind": "sent_waiting",
               "amount": 30,
-              "text": "£30.00 sent to Alice, not confirmed yet",
-              "note": "That's everything you owed."
+              "text": "£30.00 sent — waiting for Alice to confirm",
+              "note": null
             },
             "paid": 0,
             "share": 30,
@@ -1471,16 +1471,16 @@
           {
             "viewer": "bob",
             "headline": {
-              "kind": "sent_waiting",
+              "kind": "overpaid",
               "amount": 30,
-              "text": "£30.00 sent to Alice, not confirmed yet",
-              "note": "That's everything you owed. Two payments of £30.00 look the same, so only one is counted until that's sorted out."
+              "text": "You've sent £30.00 more than you owe",
+              "note": "£60.00 sent, waiting for Alice to confirm but you only owe £30.00"
             },
             "paid": 0,
             "share": 30,
             "sentConfirmed": 0,
             "receivedConfirmed": 0,
-            "sentWaiting": 30,
+            "sentWaiting": 60,
             "receivedWaiting": 0,
             "pairwise": [
               {

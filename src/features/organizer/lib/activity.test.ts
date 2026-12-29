@@ -3,7 +3,7 @@ import { describeNotificationKind, renderActivity } from './activity'
 
 describe('describeNotificationKind', () => {
   it('returns known labels/icons for auto-chase kinds', () => {
-    expect(describeNotificationKind('overdue_action')).toEqual({ icon: 'warning', label: 'To-do past its date' })
+    expect(describeNotificationKind('overdue_action')).toEqual({ icon: '🚨', label: 'Overdue to-do' })
     expect(describeNotificationKind('action_due_7d').label).toBe('To-do due in 7 days')
     expect(describeNotificationKind('action_due_1d').label).toBe('To-do due tomorrow')
   })
@@ -23,8 +23,8 @@ describe('describeNotificationKind', () => {
     expect(renderActivity({ verb: 'brand_new_thing', entity: null, actor: null } as never, 'Sam').text).toBe('Something changed on the trip')
   })
 
-  it('calls an unknown kind "Reminder": it is listed, never by its stored key', () => {
-    expect(describeNotificationKind('some_future_kind')).toEqual({ icon: 'mail', label: 'Reminder' })
+  it('falls back to a humanized label for unknown kinds instead of disappearing', () => {
+    expect(describeNotificationKind('some_future_kind')).toEqual({ icon: '✉️', label: 'some future kind' })
   })
 
   it('says who was added when someone else adds a person to the trip', () => {
@@ -39,28 +39,6 @@ describe('describeNotificationKind', () => {
   it('has wording for re-ask and retract', () => {
     const e = (verb: string) => ({ verb, entity: { label: 'A → B' }, actor: null }) as never
     expect(renderActivity(e('settlement_re_asked'), 'Sam').text).toContain('checked again')
-    expect(renderActivity(e('settlement_retracted'), 'Sam').text).toContain('took back a sent payment')
-  })
-})
-
-describe('a reply an organiser wrote for somebody (set_reply_for)', () => {
-  const row = (label: string) => ({ verb: 'rsvp_changed', entity: { type: 'confirmation', id: 'u2', label }, metadata: { for: 'u2' }, actor: 'u1' }) as never
-  const names: Record<string, string> = { u2: 'Salim' }
-  const text = (label: string) => renderActivity(row(label), 'Tim', (id) => names[id]).text
-
-  it('says who was put down, and as what', () => {
-    expect(text('confirmed')).toBe('Tim put Salim down as going')
-    expect(text('interested')).toBe('Tim put Salim down as not sure')
-    expect(text('declined')).toBe('Tim put Salim down as not going')
-    expect(text('waitlist')).toBe('Tim put Salim down for the waitlist')
-    expect(renderActivity(row('confirmed'), 'Tim').text).toBe('Tim put someone down as going')
-  })
-
-  it('a person’s own reply keeps its words', () => {
-    expect(renderActivity({ verb: 'rsvp_changed', entity: { label: 'confirmed' }, actor: 'u1' } as never, 'Tim').text).toBe('Tim updated their reply to Are you coming?: confirmed')
-  })
-
-  it('names the message an organiser sent the group in the email list', () => {
-    expect(describeNotificationKind('group_update').label).toBe('Message from an organiser')
+    expect(renderActivity(e('settlement_retracted'), 'Sam').text).toContain('marked as paid')
   })
 })

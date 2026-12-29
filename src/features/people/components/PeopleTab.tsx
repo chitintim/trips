@@ -1,45 +1,29 @@
-import { MetaText } from '../../../components/ui/MetaText'
+import { rsvpButtonLabel } from '../lib/rsvpButtonLabel'
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
-import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
-import { Button, ButtonStack, Card, EmptyState, Icon, Modal, ProgressBar, Row, Skeleton, type IconName } from '../../../components/ui'
+import { Card, Button, CapacityProgressBar, Deadline, Tabs, Skeleton, EmptyState } from '../../../components/ui'
+import { ErrorState } from '../../../components/ui/illustrations'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
-import { loadView } from '../../../lib/queries/loadView'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { ParticipantList } from './ParticipantList'
-import { useTripEmails, useUnplacedPeople } from '../../../lib/queries/useTripContacts'
-import { NO_ADDRESSES, addressesBeside } from '../lib/contacts'
-import { firstNameOf, personName } from '../lib/personName'
 import { DependencyGraph } from './DependencyGraph'
 import { WaitlistPanel } from './WaitlistPanel'
 import { StatusModal } from './StatusModal'
-import { PersonSheet } from './PersonSheet'
-import { ArrivalsSheet } from './ArrivalsSheet'
 import { ConfirmationSettingsSheet } from './ConfirmationSettingsSheet'
+import { ManageParticipantSheet } from './ManageParticipantSheet'
 import { AddParticipantModal } from '../../../components/AddParticipantModal'
 import { isOwnTravelRow } from '../lib/myTravel'
-import { getMyTravelEvents, getMyExtraTravelLegs, travelEventAirportCode } from '../lib/travelDetails'
-import { travelLine } from '../lib/travelLine'
-import { sameDayLine } from '../lib/arrivals'
-import { travelPeople } from '../lib/travelPeople'
-import { useNotifications } from '../../../lib/queries/useNotifications'
-import { lastRemindedByUser } from '../../organizer/lib/blockers'
-import { lateReplyNote } from '../lib/rsvpTerms'
-import { tripToday } from '../../../lib/time'
+import { getMyTravelEvents, getMyExtraTravelLegs, travelEventFlightRef, travelEventAirportCode, travelLegSummary } from '../lib/travelDetails'
+import { formatTime } from '../../timeline'
+import { formatDateShort } from '../../../lib/time'
 import { RsvpStandingNotice } from './RsvpStandingNotice'
-import { ReminderEmailsCard, type ReminderRow } from './ReminderEmailsCard'
 import { useRsvpStandings } from '../lib/useRsvpStanding'
-import { standingReplacesAnswerButton, stillInvitedCount } from '../lib/peopleSummary'
-import { tripPlaces } from '../lib/rsvpStanding'
-import { getWaitlistQueue, type QueueParticipant } from '../lib/waitlist'
-import { RSVP_BUTTON_LABELS, RSVP_PROMPT, rsvpChipFor, type RsvpChip } from '../lib/rsvpLabels'
-import { invitedLine, offerEndsSoon, offerEndsWords, placesLine, replyByLine } from '../lib/peopleWords'
+import { replyByEnd } from '../lib/replyBy'
+import { notSureSummary, standingReplacesAnswerButton, stillInvitedCount } from '../lib/peopleSummary'
 import type { RsvpAnswer } from '../lib/rsvpAnswers'
-import { rsvpButtonLabel } from '../lib/rsvpButtonLabel'
 
 interface PeopleTabProps {
   tripId: string
@@ -47,40 +31,37 @@ interface PeopleTabProps {
   onOpenTravel: () => void
 }
 
-/** The "your reply" row for someone who has answered. */
-const MY_REPLY: Record<Exclude<RsvpChip, 'no-reply'>, { title: string; icon: IconName }> = {
-  going: { title: "You're going", icon: 'check' },
-  'not-sure': { title: "You're not sure yet", icon: 'question' },
-  waitlist: { title: "You're on the waitlist", icon: 'clock' },
-  'not-going': { title: "You're not going", icon: 'close' },
-}
-
 /**
- * The People tab: who's going, in one list, with your own reply and travel at the top. The waitlist is a group in that list; tapping a name opens
- * the person. "Arrivals and departures", "Coming if somebody else is" (when somebody is waiting) and "Replies and places" (organisers; also in
- * the trip menu) open in sheets.
+ * Trip "People" tab: rebuilt participant list (status-grouped), capacity +
+ * deadline, dependency graph, waitlist lifecycle, and the organizer
+ * confirmation-settings sheet. This is the Component exported from
+ * src/features/people/index.ts for the coordinator to wire into
+ * TripDetail's tab config.
  *
- * Everything about replies is gated on trip.confirmation_enabled (via isConfirmationEnabled): without it this is a plain list of people and your travel.
+ * Every RSVP/confirmation-status affordance below is gated on
+ * trip.confirmation_enabled (via isConfirmationEnabled) -- when a trip
+ * doesn't use confirmation tracking, this tab still needs to be fully
+ * useful: a plain participant list, the self-service travel-details card,
+ * and the Checklist tab all stay regardless.
  */
-// one-primary: the filled "Invite someone" shows only once you have replied; the "Are you coming?" card only before.
 export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const { user } = useAuth()
-  const tripQuery = useTrip(tripId)
-  const participantsQuery = useParticipants(tripId)
-  const { data: trip, refetch: refetchTrip } = tripQuery
-  const { data: participants, refetch: refetchParticipants } = participantsQuery
-  // An error only when there is nothing to show: a saved copy stays up when a refresh fails.
-  const view = loadView(tripQuery, participantsQuery)
+  const { data: trip, isLoading: tripLoading, isError: tripError, refetch: refetchTrip } = useTrip(tripId)
+  const {
+    data: participants,
+    isLoading: participantsLoading,
+    isError: participantsError,
+    refetch: refetchParticipants,
+  } = useParticipants(tripId)
 
   const { data: timelineEvents = [] } = useTimeline(tripId)
 
   const [statusModalParticipant, setStatusModalParticipant] = useState<ParticipantWithUser | null>(null)
   const [statusPreset, setStatusPreset] = useState<RsvpAnswer | undefined>(undefined)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [addParticipantOpen, setAddParticipantOpen] = useState(false)
-  const [personId, setPersonId] = useState<string | null>(null)
-  const [arrivalsOpen, setArrivalsOpen] = useState(false)
-  const [waitingOpen, setWaitingOpen] = useState(false)
-  const [trackingOpen, setTrackingOpen] = useState(false)
+  const [manageParticipant, setManageParticipant] = useState<ParticipantWithUser | null>(null)
+  const [view, setView] = useState<'list' | 'graph' | 'waitlist'>('list')
 
   const myTravel = useMemo(() => getMyTravelEvents(timelineEvents, user?.id), [timelineEvents, user?.id])
   const myExtraCount = useMemo(() => {
@@ -90,23 +71,13 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const sharedTravel = !!user?.id && [myTravel.arrival, myTravel.departure].some((e) => e && !isOwnTravelRow(e, user.id))
   const hasAnyTravel = !!(myTravel.arrival || myTravel.departure) || myExtraCount > 0
 
-  const people = useMemo(() => (participants ?? []).filter((p) => p.active !== false), [participants])
-  const me = useMemo(() => people.find((p) => p.user_id === user?.id) ?? null, [people, user?.id])
+  const myParticipant = useMemo(
+    () => participants?.find((p) => p.user_id === user?.id) ?? null,
+    [participants, user?.id]
+  )
   // One rule for "can run this trip" (organiser / creator / site admin).
   const { canManageTrip: isOrganizer } = useTripPermissions(trip)
   const confirmationEnabled = isConfirmationEnabled(trip)
-  const { data: notices } = useNotifications(isOrganizer ? tripId : undefined)
-  const reminded = useMemo(() => lastRemindedByUser(notices ?? []), [notices])
-  const readOnly = !!tripWriteState(trip).readOnly
-  // Asked only for organisers: a member never requests an address.
-  const emails = useTripEmails(isOrganizer ? tripId : undefined)
-  const unplaced = useUnplacedPeople(isOrganizer ? tripId : undefined)
-  const notJoined = useMemo(
-    () => new Set(emails.available ? people.filter((p) => !emails.hasJoined(p.user_id)).map((p) => p.user_id) : []),
-    [emails, people]
-  )
-  const addresses = useMemo(() => (emails.available ? addressesBeside(people, emails.emailOf) : NO_ADDRESSES), [emails, people])
-  const waitingForPlace = isOrganizer && unplaced.available ? people.filter((p) => unplaced.ids.includes(p.user_id)) : []
   const standings = useRsvpStandings(trip, participants)
   const myStanding = user?.id ? (standings.get(user.id) ?? null) : null
   const openStatus = (p: ParticipantWithUser, answer?: RsvpAnswer) => {
@@ -114,35 +85,44 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
     setStatusModalParticipant(p)
   }
 
-  // A link about the waitlist lands here and scrolls to the group, once it is drawn.
-  const { hash } = useLocation()
-  const ready = view === 'ready' && !!trip
-  useEffect(() => {
-    if (ready && hash === '#waitlist') document.getElementById('waitlist')?.scrollIntoView?.()
-  }, [ready, hash])
+  const counts = useMemo(() => {
+    const list = participants || []
+    return {
+      confirmed: list.filter((p) => p.confirmation_status === 'confirmed').length,
+      conditional: list.filter((p) => p.confirmation_status === 'conditional').length,
+      interested: list.filter((p) => p.confirmation_status === 'interested').length,
+      waitlist: list.filter((p) => p.confirmation_status === 'waitlist').length,
+    }
+  }, [participants])
 
-  if (view === 'loading') {
+  // The Dependencies / Waitlist tabs exist only while reply tracking is on, and only for people who can use them (PLN-19): organisers always; everyone else only when there is
+  // something to see (someone waiting on someone else; a waitlist to be on).
+  const showGraphTab = confirmationEnabled && (isOrganizer || counts.conditional > 0)
+  const showWaitlistTab = confirmationEnabled && (isOrganizer || counts.waitlist > 0)
+  // If a tab goes away while someone has it open, fall back to the always-available List tab rather than stranding them.
+  useEffect(() => {
+    if ((view === 'graph' && !showGraphTab) || (view === 'waitlist' && !showWaitlistTab)) setView('list')
+  }, [showGraphTab, showWaitlistTab, view])
+
+  if (tripLoading || participantsLoading) {
     return (
-      <div className="space-y-6">
-        <Skeleton variant="text" lines={2} />
-        <Card>
-          <Skeleton variant="list" lines={2} />
-        </Card>
-        <Card>
-          <Skeleton variant="list" lines={5} />
-        </Card>
+      <div className="p-4 space-y-4">
+        <Skeleton variant="card" height={120} />
+        <Skeleton variant="list" lines={5} />
       </div>
     )
   }
 
-  if (view === 'failed' || !trip) {
+  if (tripError || participantsError || !trip) {
     return (
-      <div>
+      <div className="p-4">
         <EmptyState
-          title="Couldn't load this trip's people."
+          icon={<ErrorState className="w-20 h-20 text-danger-500" />}
+          title="Couldn't load this trip's people"
+          description="Couldn't load the roster. Check your connection and try again."
           action={
             <Button
-              variant="secondary"
+              variant="primary"
               onClick={() => {
                 refetchTrip()
                 refetchParticipants()
@@ -156,187 +136,188 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
     )
   }
 
-  const places = tripPlaces(trip, people)
-  const headline = confirmationEnabled ? `${places.going} going` : `${people.length} ${people.length === 1 ? 'person' : 'people'}`
-  const summary = confirmationEnabled ? placesLine(places) : ''
-  const limit = confirmationEnabled ? places.capacity : null
-  const invited = confirmationEnabled && isOrganizer ? invitedLine(stillInvitedCount(people), places.capacity) : ''
-  const replyBy = confirmationEnabled ? replyByLine(trip.confirmation_deadline, trip) : null
-  const alone = people.length === 1 && people[0].user_id === user?.id
-
-  const chip = me && confirmationEnabled ? rsvpChipFor(me.confirmation_status) : null
-  const standingTakesOver = !!myStanding && standingReplacesAnswerButton(myStanding)
-  const notReplied = !!me && chip === 'no-reply'
-  const askNow = notReplied && !readOnly && !standingTakesOver
-  const myOffer =
-    chip === 'waitlist' ? getWaitlistQueue(people as QueueParticipant[]).find((e) => e.participant.user_id === me?.user_id && e.hasActiveOffer) : undefined
-  const reply = chip && chip !== 'no-reply' && !standingTakesOver ? MY_REPLY[chip] : null
-
-  const waitingCount = confirmationEnabled
-    ? people.filter((p) => p.confirmation_status === 'conditional' && (p.conditional_type === 'users' || p.conditional_type === 'both')).length
-    : 0
-  const showWaiting = waitingCount > 0
-  const showWaitlist = confirmationEnabled && (places.waitlisted > 0 || (isOrganizer && places.capacity !== null))
-  const canInvite = isOrganizer && !readOnly
-  // Alone on the trip, inviting is the thing to do: a filled button, unless the reply is still to be given (one filled button on a screen).
-  const inviteButton = canInvite && alone && !notReplied
-  const select = (p: ParticipantWithUser) => setPersonId(p.user_id)
-  // The newest copy, so the sheet follows what others change while it is open.
-  const person = people.find((p) => p.user_id === personId) ?? null
-  const sameDay =
-    user?.id && myTravel.arrival ? sameDayLine(timelineEvents, travelPeople(people, confirmationEnabled, true), user.id, myTravel.arrival.event_date, travelEventAirportCode(myTravel.arrival) ?? '') : null
-  const travelMeta = hasAnyTravel ? (
-    <>
-      {myTravel.arrival && <span className="block"><MetaText text={travelLine('Arrive', myTravel.arrival)} /></span>}
-      {myTravel.departure && <span className="block"><MetaText text={travelLine('Leave', myTravel.departure)} /></span>}
-      {sameDay && <span className="block">{sameDay}</span>}
-      {myExtraCount > 0 && (
-        <span className="block">
-          {myExtraCount} more {myExtraCount === 1 ? 'journey' : 'journeys'}
-        </span>
-      )}
-      {sharedTravel && <span className="block">Added by an organiser for more than one person.</span>}
-    </>
-  ) : readOnly ? (
-    'No travel was added.'
-  ) : (
-    'Add when you arrive and leave'
-  )
-
-  const canTrack = isOrganizer && !readOnly
-  const hasRows = !!me || canInvite || showWaiting || !alone
-  const offerExpires = myOffer?.participant.waitlist_offer_expires_at
-  const lateNote = replyBy?.text.startsWith('Reply by') && !myOffer ? lateReplyNote({ confirmed: me?.confirmation_status === 'confirmed', organiser: isOrganizer, free: places.free }) : null
-
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-title text-[var(--text-primary)]">{headline}</h2>
-        {/* The line under it says the same in words, so the bar is for the eye. */}
-        {limit !== null && (
-          <div className="py-1" data-testid="places-bar" aria-hidden="true">
-            <ProgressBar size="sm" value={places.going} max={limit} />
-          </div>
-        )}
-        {(summary || invited || replyBy || alone) && (
-          <p className="text-meta text-[var(--text-secondary)]">
-            {summary && <span className="block">{summary}</span>}
-            {invited && <span className="block">{invited}</span>}
-            {replyBy && <span className={`block ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : ''}`}>{replyBy.text}</span>}
-            {lateNote && <span className="block">{lateNote}</span>}
-            {alone && <span className="block">Nobody else is on this trip yet.{inviteButton ? ' You send a link; they join the trip and say if they’re coming.' : ''}</span>}
-          </p>
-        )}
-        {inviteButton && (
-          <div className="pt-2">
-            <Button fullWidth onClick={() => setAddParticipantOpen(true)}>
-              Invite someone
-            </Button>
-          </div>
-        )}
-      </div>
+    <div className="p-4 space-y-5 max-w-2xl mx-auto">
+      {confirmationEnabled ? (
+        <Card>
+          <Card.Content className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Who's coming</h2>
+                <p className="text-sm text-[var(--text-secondary)] mt-0.5">
+                  {counts.confirmed} going
+                  {counts.interested + counts.conditional > 0 && ` · ${notSureSummary(counts.interested + counts.conditional, standings)}`}
+                  {counts.waitlist > 0 && ` · ${counts.waitlist} on the waitlist`}
+                </p>
+              </div>
+              {isOrganizer && (
+                <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
+                  <Button variant="outline" size="sm" onClick={() => setAddParticipantOpen(true)}>
+                    Invite
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+                    Settings
+                  </Button>
+                </div>
+              )}
+            </div>
 
-      {askNow && me && (
-        <Card className="space-y-3" data-testid="people-reply">
-          <h3 className="text-heading text-[var(--text-primary)]">{RSVP_PROMPT}</h3>
-          <ButtonStack>
-            <Button fullWidth onClick={() => openStatus(me, 'in')}>
-              {RSVP_BUTTON_LABELS.in}
-            </Button>
-            <Button fullWidth variant="secondary" onClick={() => openStatus(me, 'cant-say-yet')}>
-              {RSVP_BUTTON_LABELS['cant-say-yet']}
-            </Button>
-            <Button fullWidth variant="secondary" onClick={() => openStatus(me, 'out')}>
-              {RSVP_BUTTON_LABELS.out}
-            </Button>
-          </ButtonStack>
-        </Card>
-      )}
-
-      {!readOnly && confirmationEnabled && me && myStanding && (
-        <RsvpStandingNotice standing={myStanding} tripName={trip.name} onAnswer={(a) => openStatus(me, a)} primary={notReplied} />
-      )}
-
-      {hasRows && (
-        <Card noPadding>
-          {me && reply && (
-            <Row
-              leading={<Icon name={myOffer ? 'ticket' : reply.icon} />}
-              // What the tap does, with your answer beneath. On an archived trip there is nothing to tap, so the answer is the title.
-              title={myOffer ? 'A place is offered to you' : readOnly ? reply.title : rsvpButtonLabel(me.confirmation_status)}
-              meta={readOnly ? undefined : offerExpires ? `Answer now: ${offerEndsWords(offerExpires)}` : reply.title}
-              metaTone={!readOnly && offerExpires && offerEndsSoon(offerExpires) ? 'warn' : undefined}
-              onClick={readOnly ? undefined : () => openStatus(me)}
-            />
-          )}
-          {me && <Row leading={<Icon name="plane" />} title="Your travel" meta={travelMeta} onClick={readOnly ? undefined : onOpenTravel} />}
-          {me && !readOnly && <ReminderEmailsCard tripId={tripId} me={me as unknown as ReminderRow} />}
-          {!alone && <Row leading={<Icon name="arrive" />} title="Arrivals and departures" meta="Who gets there when" onClick={() => setArrivalsOpen(true)} aria-haspopup="dialog" />}
-          {canInvite && !inviteButton && (
-            <Row leading={<Icon name="person-add" />} title="Invite someone" meta="Send them a link to this trip" onClick={() => setAddParticipantOpen(true)} />
-          )}
-          {canTrack && (
-            <Row
-              leading={<Icon name="settings" />}
-              title="Replies and places"
-              meta="Asking people, places and the reply-by date"
-              onClick={() => setTrackingOpen(true)}
-              aria-haspopup="dialog"
-            />
-          )}
-          {showWaiting && (
-            <Row
-              leading={<Icon name="people" />}
-              title="Coming if somebody else is"
-              meta={waitingCount === 1 ? '1 person' : `${waitingCount} people`}
-              onClick={() => setWaitingOpen(true)}
-              aria-haspopup="dialog"
-            />
-          )}
-        </Card>
-      )}
-
-      {waitingForPlace.length > 0 && (
-        <Card noPadding>
-          {waitingForPlace.map((p) => (
-            <Row
-              key={p.user_id}
-              leading={<Icon name="ticket" />}
-              title={`${firstNameOf(p.user) || personName(p.user)} said yes after replies closed`}
-              onClick={() => select(p)}
-              aria-haspopup="dialog"
-            />
-          ))}
-        </Card>
-      )}
-
-      <ParticipantList
-        notJoined={notJoined}
-        addresses={addresses}
-        // With reply tracking on, the waitlist is its own group below, so those people are left out here: everybody appears once.
-        participants={showWaitlist ? people.filter((p) => p.confirmation_status !== 'waitlist') : people}
-        currentUserId={user?.id}
-        standings={isOrganizer ? standings : undefined}
-        groupByStatus={confirmationEnabled}
-        today={tripToday(trip)}
-        onSelect={select}
-        reminded={isOrganizer && !readOnly ? reminded : undefined}
-        waitlist={
-          showWaitlist ? (
-            <WaitlistPanel
-              tripId={tripId}
-              participants={people}
-              isOrganizer={isOrganizer && !readOnly}
+            <CapacityProgressBar
+              confirmedCount={counts.confirmed}
               capacityLimit={trip.capacity_limit}
-              trackingOn={confirmationEnabled}
-              currentUserId={user?.id}
-              onSelect={select}
-              notJoined={notJoined}
-              addresses={addresses}
+              interestedCount={counts.interested}
+              conditionalCount={counts.conditional}
+              waitlistCount={counts.waitlist}
+              invitedCount={stillInvitedCount(participants ?? [])}
             />
-          ) : undefined
-        }
-      />
+
+            {trip.confirmation_deadline && (
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-[var(--text-secondary)]">Reply by</span>
+                <Deadline date={replyByEnd(trip.confirmation_deadline, trip) ?? trip.confirmation_deadline} kind="deadline" size="sm" />
+              </div>
+            )}
+
+            {myParticipant && myStanding && (
+              <RsvpStandingNotice standing={myStanding} tripName={trip.name} onAnswer={(a) => openStatus(myParticipant, a)} />
+            )}
+
+            {myParticipant && !(myStanding && standingReplacesAnswerButton(myStanding)) && (
+              <Button fullWidth onClick={() => openStatus(myParticipant)}>
+                {rsvpButtonLabel(myParticipant.confirmation_status)}
+              </Button>
+            )}
+          </Card.Content>
+        </Card>
+      ) : (
+        isOrganizer && (
+          <Card>
+            <Card.Content className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Participants</h2>
+                <p className="text-sm text-[var(--text-secondary)] mt-0.5">
+                  {(participants || []).length} {(participants || []).length === 1 ? 'person' : 'people'} on this trip
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
+                <Button variant="outline" size="sm" onClick={() => setAddParticipantOpen(true)}>
+                  Invite
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+                  Settings
+                </Button>
+              </div>
+            </Card.Content>
+          </Card>
+        )
+      )}
+
+      {/* Travel details (UX_REDESIGN Part 2 "People additions"): self-service
+          arrival/departure — the events land on the Plan board automatically. */}
+      {myParticipant && (
+        <Card>
+          <Card.Content className="space-y-2">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 break-words">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">Your travel</h3>
+                {hasAnyTravel ? (
+                  <div className="text-sm text-[var(--text-secondary)] mt-1 space-y-0.5">
+                    {myTravel.arrival && (
+                      <p>
+                        ✈️ Arrive {formatDateShort(myTravel.arrival.event_date)}
+                        {myTravel.arrival.start_time ? ` · ${formatTime(myTravel.arrival.start_time)} local` : ''}
+                        {travelEventFlightRef(myTravel.arrival) ? ` · ${travelEventFlightRef(myTravel.arrival)}` : ''}
+                        {travelEventAirportCode(myTravel.arrival) ? ` · ${travelEventAirportCode(myTravel.arrival)}` : ''}
+                        {travelLegSummary(myTravel.arrival) && (
+                          <span className="block text-xs text-[var(--text-muted)]">{travelLegSummary(myTravel.arrival)}</span>
+                        )}
+                      </p>
+                    )}
+                    {myTravel.departure && (
+                      <p>
+                        🧳 Depart {formatDateShort(myTravel.departure.event_date)}
+                        {myTravel.departure.start_time ? ` · ${formatTime(myTravel.departure.start_time)} local` : ''}
+                        {travelEventFlightRef(myTravel.departure) ? ` · ${travelEventFlightRef(myTravel.departure)}` : ''}
+                        {travelEventAirportCode(myTravel.departure) ? ` · ${travelEventAirportCode(myTravel.departure)}` : ''}
+                        {travelLegSummary(myTravel.departure) && (
+                          <span className="block text-xs text-[var(--text-muted)]">{travelLegSummary(myTravel.departure)}</span>
+                        )}
+                      </p>
+                    )}
+                    {sharedTravel && (
+                      <p className="text-xs text-[var(--text-muted)]">Added by an organiser for more than one person.</p>
+                    )}
+                    {myExtraCount > 0 && (
+                      <p className="text-xs text-[var(--text-muted)]">
+                        +{myExtraCount} more {myExtraCount === 1 ? 'journey' : 'journeys'}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-sm text-[var(--text-muted)] mt-1">
+                    When do you arrive and leave? It helps with pickups and fair cost splits.
+                  </p>
+                )}
+              </div>
+              <Button variant="outline" size="sm" onClick={onOpenTravel}>
+                {hasAnyTravel ? 'Edit' : 'Add'}
+              </Button>
+            </div>
+          </Card.Content>
+        </Card>
+      )}
+
+      {confirmationEnabled ? (
+        <Tabs value={view} onChange={(v) => setView(v as typeof view)}>
+          <Tabs.List>
+            <Tabs.Tab value="list">List</Tabs.Tab>
+            {showGraphTab && <Tabs.Tab value="graph">Dependencies</Tabs.Tab>}
+            {showWaitlistTab && <Tabs.Tab value="waitlist">Waitlist{counts.waitlist > 0 ? ` (${counts.waitlist})` : ''}</Tabs.Tab>}
+          </Tabs.List>
+
+          <div className="mt-4">
+            <Tabs.Panel value="list">
+              <ParticipantList
+                participants={participants || []}
+                currentUserId={user?.id}
+                standings={isOrganizer ? standings : undefined}
+                groupByStatus
+                onSelect={(p) => {
+                  // Only the current user can edit their own status --
+                  // ParticipantList only renders a self row as a tappable
+                  // button (grouped view) or nothing at all (flat view when
+                  // confirmation tracking is off), so onSelect is only ever
+                  // invoked for `user`'s own row.
+                  openStatus(p)
+                }}
+                canManage={isOrganizer}
+                onManage={(p) => setManageParticipant(p)}
+              />
+            </Tabs.Panel>
+            {showGraphTab && (
+              <Tabs.Panel value="graph">
+                <DependencyGraph participants={participants || []} />
+              </Tabs.Panel>
+            )}
+            {showWaitlistTab && (
+              <Tabs.Panel value="waitlist">
+                <WaitlistPanel tripId={tripId} participants={participants || []} isOrganizer={isOrganizer} capacityLimit={trip.capacity_limit} trackingOn={confirmationEnabled} />
+              </Tabs.Panel>
+            )}
+          </div>
+        </Tabs>
+      ) : (
+        // Confirmation tracking off → only the roster view exists, so a
+        // one-tab "List" strip is pure chrome; render the list directly.
+        <ParticipantList
+          participants={participants || []}
+          currentUserId={user?.id}
+          groupByStatus={false}
+          onSelect={(p) => openStatus(p)}
+          canManage={isOrganizer}
+          onManage={(p) => setManageParticipant(p)}
+        />
+      )}
 
       {confirmationEnabled && (
         <StatusModal
@@ -346,16 +327,18 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
           participant={statusModalParticipant}
           participants={participants || []}
           capacityLimit={trip.capacity_limit}
-          confirmedCount={places.going}
+          confirmedCount={counts.confirmed}
           initialAnswer={statusPreset}
         />
       )}
 
-      <Modal isOpen={waitingOpen} onClose={() => setWaitingOpen(false)} title="Coming if somebody else is" size="md">
-        <DependencyGraph participants={people} />
-      </Modal>
+      <ConfirmationSettingsSheet
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        tripId={tripId}
+        isOrganizer={isOrganizer}
+      />
 
-      {isOrganizer && <ConfirmationSettingsSheet isOpen={trackingOpen} onClose={() => setTrackingOpen(false)} tripId={tripId} isOrganizer />}
 
       {isOrganizer && (
         <AddParticipantModal
@@ -367,30 +350,19 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         />
       )}
 
-      {arrivalsOpen && <ArrivalsSheet onClose={() => setArrivalsOpen(false)} tripId={tripId} tripName={trip.name} participants={people} trackingOn={confirmationEnabled} />}
-
-      {/* Conditionally mounted so the organiser's lookups inside only fire while a name is open. */}
-      {person && (
-        <PersonSheet
+      {/* Conditionally mounted (rather than always-mounted + isOpen) so the
+          balance lookup inside only fires while an organizer/admin actually
+          has it open. */}
+      {manageParticipant && (
+        <ManageParticipantSheet
           tripId={tripId}
-          participant={person}
-          onClose={() => setPersonId(null)}
+          participant={manageParticipant}
+          onClose={() => setManageParticipant(null)}
           participants={participants || []}
           baseCurrency={trip.base_currency}
           frozen={trip.settlement_snapshot != null}
           confirmationEnabled={confirmationEnabled}
           currentUserId={user?.id}
-          isOrganizer={isOrganizer}
-          readOnly={readOnly}
-          reminded={reminded.get(person.user_id)}
-          onOpenReply={() => {
-            setPersonId(null)
-            openStatus(person)
-          }}
-          onOpenTravel={() => {
-            setPersonId(null)
-            onOpenTravel()
-          }}
         />
       )}
     </div>

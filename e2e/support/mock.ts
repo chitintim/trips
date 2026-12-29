@@ -4,7 +4,6 @@
  * the embeds the app asks for), database functions, auth, storage and the edge functions. Nothing here reaches a network.
  * Every write is recorded in `writes`; anything asked for that has no answer is recorded in `unhandled`.
  */
-import { deflateSync } from 'node:zlib'
 import type { BrowserContext, Request, Route } from '@playwright/test'
 import { SUPABASE_URL } from './env'
 import { ID, makeDb, type Db, type Row } from './fixtures'
@@ -36,85 +35,11 @@ const CORS = {
 }
 
 export const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
-/** A one-page receipt with printed lines, so that a picture of it is never blank. */
-export const PDF_BYTES = receiptPdf()
-/** The same as a photo: dark lines on white paper, 240 x 360. */
-export const RECEIPT_PNG = receiptPng(240, 360)
-
-/** The printed lines, as shares of the page: [left, top, width, height]. */
-function receiptLines(): Array<[number, number, number, number]> {
-  const rows: Array<[number, number, number, number]> = [[0.2, 0.06, 0.6, 0.05]]
-  for (let i = 0; i < 9; i++) rows.push([0.1, 0.2 + i * 0.065, 0.35 + ((i * 7) % 5) * 0.05, 0.025], [0.72, 0.2 + i * 0.065, 0.18, 0.025])
-  rows.push([0.1, 0.81, 0.8, 0.008], [0.1, 0.85, 0.3, 0.04], [0.62, 0.85, 0.28, 0.04])
-  return rows
-}
-
-function receiptPdf(): Buffer {
-  const content = `0.15 g\n${receiptLines().map(([x, y, w, h]) => `${(x * 200).toFixed(1)} ${((1 - y - h) * 300).toFixed(1)} ${(w * 200).toFixed(1)} ${(h * 300).toFixed(1)} re f`).join('\n')}\n`
-  const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R>>', `<</Length ${content.length}>>\nstream\n${content}endstream`]
-  let out = '%PDF-1.4\n'
-  const offsets = objects.map((body, i) => {
-    const at = out.length
-    out += `${i + 1} 0 obj\n${body}\nendobj\n`
-    return at
-  })
-  const xref = out.length
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((at) => `${String(at).padStart(10, '0')} 00000 n \n`).join('')}`
-  return Buffer.from(`${out}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`)
-}
-
-function receiptPng(width: number, height: number): Buffer {
-  // 8-bit greyscale, each row led by its filter byte.
-  const raw = Buffer.alloc((width + 1) * height, 0xff)
-  for (let y = 0; y < height; y++) raw[y * (width + 1)] = 0
-  for (const [x, y, w, h] of receiptLines()) {
-    for (let row = Math.round(y * height); row < Math.round((y + h) * height) || row === Math.round(y * height); row++) {
-      raw.fill(0x28, row * (width + 1) + 1 + Math.round(x * width), row * (width + 1) + 1 + Math.round((x + w) * width))
-    }
-  }
-  const crc = (bytes: Buffer) => {
-    let c = 0xffffffff
-    for (const b of bytes) {
-      c ^= b
-      for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
-    }
-    return (c ^ 0xffffffff) >>> 0
-  }
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type), data])
-    const out = Buffer.alloc(body.length + 8)
-    out.writeUInt32BE(data.length, 0)
-    body.copy(out, 4)
-    out.writeUInt32BE(crc(body), body.length + 4)
-    return out
-  }
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(width, 0)
-  header.writeUInt32BE(height, 4)
-  header[8] = 8
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
-}
+export const PDF_BYTES = Buffer.from(
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n'
+)
 
 let seq = 9000
-/**
- * One map tile as a drawing: land, water and a few roads, all worked out from the tile's own place in the grid, so the same tile is always the same
- * picture and neighbours differ. No tile server is ever asked.
- */
-export function mapTileSvg(z: number, x: number, y: number): string {
-  let seed = (Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.imul(z + 1, 83492791)) >>> 0
-  const next = (max: number) => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return (seed >>> 8) % max
-  }
-  const lake = `<ellipse cx="${40 + next(176)}" cy="${40 + next(176)}" rx="${24 + next(48)}" ry="${18 + next(36)}" fill="#aad3df"/>`
-  const river = `<path d="M0 ${next(256)} C 80 ${next(256)} 170 ${next(256)} 256 ${next(256)}" fill="none" stroke="#aad3df" stroke-width="${6 + next(8)}"/>`
-  const wood = `<rect x="${next(180)}" y="${next(180)}" width="${40 + next(60)}" height="${30 + next(60)}" rx="12" fill="#add19e"/>`
-  const road = (colour: string, width: number) =>
-    `<path d="M${next(256)} 0 L${next(256)} ${80 + next(96)} L${next(256)} 256" fill="none" stroke="${colour}" stroke-width="${width}"/>`
-  const lane = `<path d="M0 ${next(256)} L256 ${next(256)}" fill="none" stroke="#ffffff" stroke-width="5"/>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect width="256" height="256" fill="#f2efe9"/>${wood}${lake}${river}${lane}${road('#ffffff', 7)}${road('#f9d27a', 9)}</svg>`
-}
-
 export const newId = () => `00000000-0000-4000-9000-${String(++seq).padStart(12, '0')}`
 const now = () => new Date().toISOString()
 
@@ -158,8 +83,6 @@ const RELATIONS: Record<string, { table: string; from: string; to: string; many:
   'expense_splits.user': { table: 'users', from: 'user_id', to: 'id', many: false },
   'expense_item_claims.user': { table: 'users', from: 'user_id', to: 'id', many: false },
   'question_passes.planning_sections': { table: 'planning_sections', from: 'section_id', to: 'id', many: false },
-  'trip_actions.trip_action_completions': { table: 'trip_action_completions', from: 'id', to: 'action_id', many: true },
-  'trip_notes.user': { table: 'users', from: 'user_id', to: 'id', many: false },
   'activity_feed.user': { table: 'users', from: 'actor', to: 'id', many: false },
 }
 
@@ -281,18 +204,6 @@ export class MockBackend {
   /** Which person the bearer token belongs to. */
   currentUserId: string = ID.olive
   log: string[] = []
-  /** Set when a test pins the browser clock, so new sessions are still valid by it. */
-  clock?: string
-  /** Requests being answered now (anything the mock answers; the app's own files are not the mock's), and when one last arrived or was answered. */
-  openRequests = 0
-  lastRequestAt = 0
-  private open = new Map<number, string>()
-  private opened = 0
-
-  /** What is still waiting for an answer, as "GET rest/trips". */
-  pending(): string[] {
-    return [...this.open.values()]
-  }
 
   user(id = this.currentUserId): Row {
     return this.db.users.find((u) => u.id === id)!
@@ -315,24 +226,7 @@ export class MockBackend {
     const request = route.request()
     const url = new URL(request.url())
     if (url.hostname === 'localhost' || url.protocol === 'blob:' || url.protocol === 'data:') return route.fallback()
-    const n = ++this.opened
-    this.open.set(n, `${request.method()} ${url.hostname}${url.pathname}`)
-    this.openRequests = this.open.size
-    this.lastRequestAt = Date.now()
-    try {
-      await this.answer(route, request, url)
-    } finally {
-      this.open.delete(n)
-      this.openRequests = this.open.size
-      this.lastRequestAt = Date.now()
-    }
-  }
-
-  private async answer(route: Route, request: Request, url: URL) {
-    if (/^[abc]\.tile\.openstreetmap\.org$/.test(url.hostname)) {
-      const [z, x, y] = url.pathname.split('/').slice(1).map((part) => parseInt(part, 10) || 0)
-      return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: mapTileSvg(z, x, y), headers: CORS })
-    }
+    if (/^[abc]\.tile\.openstreetmap\.org$/.test(url.hostname)) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX, headers: CORS })
     if (url.hostname === 'nominatim.openstreetmap.org') return this.json(route, [])
     if (url.hostname === 'api.frankfurter.app') return this.json(route, { amount: 1, base: url.searchParams.get('from') ?? 'GBP', date: url.pathname.slice(1), rates: { GBP: 0.005, EUR: 1.2, JPY: 190, USD: 1.3 } })
     if (url.hostname === 'open.er-api.com') return this.json(route, { result: 'success', rates: { GBP: 0.005, EUR: 1.2, JPY: 190, USD: 1.3 } })
@@ -385,7 +279,7 @@ export class MockBackend {
       }
       if (override.status !== undefined || override.body !== undefined) {
         if (method !== 'GET' && method !== 'HEAD') this.writes.push({ method, target, body })
-        return this.json(route, override.body === undefined ? {} : override.body, override.status ?? 200)
+        return this.json(route, override.body ?? {}, override.status ?? 200)
       }
     }
 
@@ -406,9 +300,7 @@ export class MockBackend {
       if (url.searchParams.get('grant_type') === 'refresh_token') this.refreshCount++
       const who = url.searchParams.get('grant_type') === 'password' ? (this.db.users.find((u) => u.email === body?.email) ?? this.user()) : this.user()
       this.currentUserId = who.id
-      const session = sessionFor(who, 100 + this.refreshCount)
-      if (this.clock) session.expires_at = Math.floor(Date.parse(this.clock) / 1000) + 86_400
-      return this.json(route, session)
+      return this.json(route, sessionFor(who, 100 + this.refreshCount))
     }
     if (path === 'user') return this.json(route, authUser(this.user()))
     if (path === 'logout') {
@@ -425,14 +317,14 @@ export class MockBackend {
     if (path.startsWith('object/sign/')) {
       if (method === 'POST') return this.json(route, { signedURL: `/${path}?token=fake-signed` })
       const isPdf = path.endsWith('.pdf')
-      return route.fulfill({ status: 200, contentType: isPdf ? 'application/pdf' : 'image/png', body: isPdf ? PDF_BYTES : RECEIPT_PNG, headers: CORS })
+      return route.fulfill({ status: 200, contentType: isPdf ? 'application/pdf' : 'image/png', body: isPdf ? PDF_BYTES : PNG_1PX, headers: CORS })
     }
     if (method === 'POST' || method === 'PUT') {
       this.writes.push({ method, target: `storage/${path}`, body: null })
       return this.json(route, { Key: path.replace(/^object\//, ''), Id: newId() })
     }
     if (method === 'DELETE') return this.json(route, [])
-    return route.fulfill({ status: 200, contentType: 'image/png', body: RECEIPT_PNG, headers: CORS })
+    return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX, headers: CORS })
   }
 
   private fn(route: Route, name: string, body: any) {
@@ -516,9 +408,7 @@ export class MockBackend {
       result = filterRows(rows, url.searchParams)
       this.db[table] = rows.filter((r) => !result.includes(r))
     }
-    // `count: 'exact'` on a write: supabase-js reads how many rows changed from content-range.
-    const counted: Record<string, string> = prefer.includes('count') ? { 'content-range': `*/${result.length}` } : {}
-    if (!prefer.includes('return=representation')) return route.fulfill({ status: method === 'POST' ? 201 : 204, headers: { ...CORS, ...counted } })
+    if (!prefer.includes('return=representation')) return route.fulfill({ status: method === 'POST' ? 201 : 204, headers: CORS })
     return this.respond(route, table, result, embeds, wantsObject, method === 'POST' ? 201 : 200)
   }
 
@@ -535,8 +425,6 @@ export class MockBackend {
     const write = () => this.writes.push({ method: 'POST', target: `rpc/${name}`, body: args })
     const ok = (body: unknown) => this.json(route, body)
     switch (name) {
-      case 'get_trip_essentials':
-        return ok(null)
       case 'my_dashboard':
         return ok(
           db.trips
@@ -570,7 +458,7 @@ export class MockBackend {
       case 'admin_ai_usage_summary':
         return ok([])
       case 'get_invitation_preview':
-        return ok([{ trip_name: 'Alpine Planning', location: 'Niseko', start_date: db.trips[0].start_date, end_date: db.trips[0].end_date, accent_seed: ID.tripPlan, estimated_cost: 500, cost_currency: 'GBP', confirmed_count: 3, organizer_first_name: 'Olive', dates_pending: (db.trips[0].chase_settings as { dates_pending?: boolean } | null)?.dates_pending === true }])
+        return ok([{ trip_name: 'Alpine Planning', location: 'Niseko', start_date: db.trips[0].start_date, end_date: db.trips[0].end_date, accent_seed: ID.tripPlan, estimated_cost: 500, cost_currency: 'GBP', confirmed_count: 3, organizer_first_name: 'Olive' }])
       case 'log_client_error':
         return ok(null)
       case 'set_my_time_zone':
@@ -594,8 +482,6 @@ export class MockBackend {
       }
       case 'list_addable_people':
         return ok([])
-      case 'get_invitation_admin_details':
-        return ok([])
       case 'offer_waitlist_place': {
         write()
         const p = db.trip_participants.find((x) => x.trip_id === args.p_trip_id && x.user_id === args.p_user_id)!
@@ -613,7 +499,6 @@ export class MockBackend {
         const existing = db.expenses.find((e) => e.id === args.p_client_id)
         const stamp = now()
         if (existing && !args.p_expected_updated_at) return ok({ id: existing.id, created: false, replayed: true, updated_at: existing.updated_at })
-        if (existing && args.p_expected_updated_at !== existing.updated_at) return this.stale(route)
         if (existing) Object.assign(existing, args.p_expense, { updated_at: stamp })
         else db.expenses.push({ status: null, receipt_url: null, option_id: null, currency: 'GBP', category: 'other', ...args.p_expense, id: args.p_client_id, created_at: stamp, updated_at: stamp })
         if (args.p_splits) {
@@ -621,84 +506,6 @@ export class MockBackend {
           db.expense_splits.push(...args.p_splits.map((s: Row) => ({ id: newId(), expense_id: args.p_client_id, created_at: stamp, ...s })))
         }
         return ok({ id: args.p_client_id, created: !existing, replayed: false, updated_at: stamp })
-      }
-      case 'create_itemised_expense': {
-        write()
-        // As the database does: the total is the sum of the items, whatever the header says.
-        const id = args.p_client_id
-        const replayed = db.expenses.some((e) => e.id === id)
-        const stamp = now()
-        if (!replayed) {
-          const amount = args.p_lines.reduce((sum: number, l: Row) => sum + Number(l.total_amount), 0)
-          db.expenses.push({ receipt_url: null, option_id: null, category: 'other', ...args.p_expense, id, amount, status: 'unallocated', ai_parsed: true, created_at: stamp, updated_at: stamp })
-          db.expense_line_items.push(...args.p_lines.map((l: Row, i: number) => ({ ...l, id: newId(), expense_id: id, line_number: i + 1, created_at: stamp })))
-          db.expense_allocation_links.push({ id: newId(), expense_id: id, trip_id: args.p_expense.trip_id, code: args.p_code, expires_at: null, created_by: me, created_at: stamp })
-        }
-        return ok({ id, code: args.p_code, description: args.p_expense.description, created: !replayed, replayed, updated_at: stamp })
-      }
-      // The writes that move an expense's version (`updated_at`), and the two that refuse an old one, as the database does.
-      case 'set_my_receipt_claims': {
-        write()
-        for (const l of args.p_lines as Row[]) {
-          db.expense_item_claims = db.expense_item_claims.filter((c) => !(c.line_item_id === l.line_item_id && c.user_id === me))
-          const item = db.expense_line_items.find((x) => x.id === l.line_item_id)!
-          if (l.quantity > 0) db.expense_item_claims.push({ id: newId(), expense_id: args.p_expense_id, line_item_id: l.line_item_id, user_id: me, quantity_claimed: l.quantity, amount_owed: (item.total_amount / item.quantity) * l.quantity, leftover_quantity: 0, leftover_amount: 0, source: 'self', created_by: me, claimed_at: now() })
-        }
-        this.touch(args.p_expense_id)
-        return ok({ expense_id: args.p_expense_id })
-      }
-      case 'respond_to_receipt': {
-        write()
-        db.expense_claim_responses = db.expense_claim_responses.filter((r) => !(r.expense_id === args.p_expense_id && r.user_id === me))
-        if (args.p_response !== 'undo') db.expense_claim_responses.push({ expense_id: args.p_expense_id, user_id: me, response: args.p_response, responded_at: now() })
-        this.touch(args.p_expense_id)
-        return ok({ expense_id: args.p_expense_id, response: args.p_response })
-      }
-      case 'share_receipt_leftovers': {
-        if (!args.p_preview) {
-          write()
-          Object.assign(db.expenses.find((e) => e.id === args.p_expense_id)!, { leftover_mode: args.p_mode })
-          this.touch(args.p_expense_id)
-        }
-        return ok({ expense_id: args.p_expense_id, unclaimed_total: 40, even_share: 20, people: [] })
-      }
-      case 'reitemize_expense': {
-        const e = db.expenses.find((x) => x.id === args.p_expense_id)!
-        if (args.p_expected_updated_at && args.p_expected_updated_at !== e.updated_at) return this.stale(route)
-        const out = { expense_id: e.id, cleared_user_ids: [], reconfirm_user_ids: [], cleared_claims: 0, kept_claims: 0, leftovers_cleared: false, needs_link: false }
-        if (args.p_preview) return ok(out)
-        write()
-        this.touch(e.id)
-        return ok({ ...out, updated_at: e.updated_at })
-      }
-      case 'convert_to_plain_expense': {
-        const e = db.expenses.find((x) => x.id === args.p_expense_id)!
-        if (args.p_expected_updated_at !== e.updated_at) return this.stale(route)
-        // As `save_expense`, which it hands the header to: a key it does not save is refused.
-        const unknown = ['status', 'ai_parsed'].find((k) => k in args.p_expense)
-        if (unknown) return this.json(route, { code: '22023', hint: 'bad_expense', message: `That expense has a field this version cannot save (${unknown}). Reload the page and try again.`, details: null }, 400)
-        write()
-        db.expense_line_items = db.expense_line_items.filter((l) => l.expense_id !== e.id)
-        Object.assign(e, args.p_expense)
-        this.touch(e.id)
-        return ok({ id: e.id, updated_at: e.updated_at })
-      }
-      case 'ensure_claim_link':
-        return ok({ code: db.expense_allocation_links.find((l) => l.expense_id === args.p_expense_id)?.code ?? args.p_code, created: false })
-      case 'delete_expense': {
-        write()
-        const had = db.expenses.some((e) => e.id === args.p_expense_id)
-        db.expenses = db.expenses.filter((e) => e.id !== args.p_expense_id)
-        db.expense_splits = db.expense_splits.filter((x) => x.expense_id !== args.p_expense_id)
-        return ok({ deleted: had, already: !had })
-      }
-      case 'set_payment_status':
-      case 'dispute_payment': {
-        write()
-        const s = db.settlements.find((x) => x.id === args.p_settlement_id)!
-        if (name === 'dispute_payment') Object.assign(s, { receipt_disputed_at: now() })
-        else Object.assign(s, args.p_details, { status: args.p_to })
-        return ok({ payment: s, changed: true })
       }
       case 'restore_expense': {
         write()
@@ -733,93 +540,13 @@ export class MockBackend {
         if (!replayed) db.bookings.push({ status: 'booked', currency: 'GBP', ...args.p_booking, id, created_at: now(), updated_at: now() })
         return ok({ id, booking_id: id, created: !replayed, replayed, updated_at: now() })
       }
-      // What Profile, the trip menu and their sheets ask on opening; a test that cares overrides these.
-      case 'calendar_links_list':
-        return ok([])
-      case 'account_deletion_check':
-        return ok({ deleted: false, blockers: [] })
-      case 'trip_leave_check':
-        return ok({ can_leave: true, blockers: [] })
-      case 'trip_delete_check': {
-        // As the database does (_trip_delete_rule): a trip with money that other people have been part of is not deleted.
-        const on = (rows: Row[] | undefined) => (rows ?? []).filter((r) => r.trip_id === args.p_trip_id)
-        const people = on(db.trip_participants)
-        const counts = { people: people.filter((p) => p.active !== false).length, expenses: on(db.expenses).length, payments: on(db.settlements).length }
-        const creator = db.trips.find((t) => t.id === args.p_trip_id)?.created_by
-        const reason = counts.expenses + counts.payments > 0 && people.some((p) => p.user_id !== creator) ? 'has_money' : null
-        return ok({ can_delete: !reason, reason, override_available: false, counts })
-      }
       case 'claim_todo':
         write()
         return ok(null)
-      // Group messages do not go out (with 200, as the real database says it): no "put it in the next email" is offered.
-      case 'group_updates_go_out':
-        return ok(false)
-      // Functions of the fourth batch: "not available", as a database without them answers. A test that needs one says so with an override.
-      // The five that read people (names, addresses, payment details) always answer: the app reads people through nothing else.
-      case 'tell_group':
-      case 'set_reply_for':
-      case 'set_email_choices':
-      case 'save_trip_essential':
-      case 'delete_trip_essential':
-      case 'grant_trip_place':
-        return this.missingFunction(route, name)
-      case 'get_my_profile':
-        return ok(db.users.filter((u) => u.id === me))
-      case 'list_users_for_admin':
-        return this.isAdmin(me) ? ok(db.users) : this.json(route, { code: '42501', hint: 'not_admin', message: 'Only a site admin can see this list.' }, 403)
-      case 'get_trip_people':
-        return ok(this.onTrip(args.p_trip_id).map(({ row, user }) => ({ user_id: user.id, full_name: user.full_name, first_name: user.first_name, last_name: user.last_name, avatar_url: user.avatar_url, avatar_data: user.avatar_data, on_trip: row.active })))
-      case 'get_trip_emails':
-        return this.isAdmin(me) || this.onTrip(args.p_trip_id).some(({ row }) => row.user_id === me && row.active && row.role === 'organizer')
-          ? ok(this.onTrip(args.p_trip_id).filter(({ row }) => row.active && !this.notJoined.has(row.user_id)).map(({ user }) => ({ user_id: user.id, email: user.email })))
-          : this.json(route, { code: '42501', hint: 'not_organizer', message: 'Only an organiser can see email addresses.' }, 403)
-      case 'get_payees':
-        return ok(
-          db.users
-            .filter((u) => args.p_ids.includes(u.id) && !this.hiddenPayees.has(u.id))
-            .map((u) => {
-              const own = ((db as Record<string, Row[]>).payment_handles ?? []).find((h) => h.user_id === u.id)
-              return { user_id: u.id, handles: own?.handles ?? null, payment_details: u.payment_details, added_at: own?.added_at ?? null, changed_at: own?.changed_at ?? null }
-            })
-        )
-      case 'get_unplaced_people':
-        return ok([...this.unplaced].map((user_id) => ({ user_id })))
       default:
         this.unhandled.push(`rpc ${name}`)
-        return this.missingFunction(route, name)
+        return this.json(route, { code: 'PGRST202', message: `Could not find the function public.${name}(args) in the schema cache` }, 404)
     }
-  }
-
-  /** People put on a trip by somebody who never used the link or said they may come (`get_trip_emails` leaves them out). */
-  notJoined = new Set<string>()
-  /** People whose payment details the viewer may not see (`get_payees` leaves them out). */
-  hiddenPayees = new Set<string>()
-  /** Going, but without a place given by an organiser (`get_unplaced_people`). */
-  unplaced = new Set<string>()
-
-  private isAdmin(userId: string) {
-    return this.db.users.find((u) => u.id === userId)?.role === 'admin'
-  }
-
-  private onTrip(tripId: string) {
-    return this.db.trip_participants.flatMap((row) => {
-      const user = this.db.users.find((u) => u.id === row.user_id)
-      return row.trip_id === tripId && user ? [{ row, user }] : []
-    })
-  }
-
-  private missingFunction(route: Route, name: string) {
-    return this.json(route, { code: 'PGRST202', message: `Could not find the function public.${name}(args) in the schema cache` }, 404)
-  }
-
-  private touch(expenseId: string) {
-    const e = this.db.expenses.find((x) => x.id === expenseId)!
-    e.updated_at = new Date(Math.max(Date.now(), Date.parse(e.updated_at) + 1)).toISOString()
-  }
-
-  private stale(route: Route) {
-    return this.json(route, { code: 'P0001', hint: 'stale', message: 'Someone else changed this expense while you were editing it. Reload it and make your change again.', details: null }, 400)
   }
 
   /** Rows of deleted expenses, so `restore_expense` can put them back. */

@@ -12,8 +12,6 @@ const MIG4 = M + '20261128100000_own_claims_rpc.sql'
 const MIG5 = M + '20261129090000_chat_actions.sql'
 const MIG6 = M + '20261129100000_chat_private_threads.sql'
 const MIG7 = M + '20261129110000_admin_ai_usage.sql'
-// A date written out goes stale: trips here are still to come whenever the suite runs (and May keeps London on summer time).
-const NEXT_YEAR = new Date().getUTCFullYear() + 1
 const db = await openDb()
 let pass = 0, fail = 0
 const ok = (label, cond, extra) => { if (cond) { pass++ } else { fail++; console.log('FAIL', label, extra !== undefined ? JSON.stringify(extra) : '') } }
@@ -55,11 +53,3 @@ await bootstrapBase(db)
   eq('old freeze md5: file text == pg prosrc', jsMd5(extractBody(fsrc(oldFreeze))), cur.m)
 }
 const MIG8 = M + '20261130090000_chat_settings.sql'
-// Functions FIRST made by the fourth batch (20261224…): they do not exist where the older grant checks run. A name that an earlier migration or the baseline
-// already made stays checked there, although a fourth-batch file replaces it. 98zzz9_17_fourth_batch.mjs holds every name to its grant with all four applied.
-const fnNames = dir => fs.readdirSync(dir).filter(f => f.endsWith('.sql')).map(f => [f, [...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/^\s*CREATE (?:OR REPLACE )?FUNCTION\s+(?:"?public"?\.)?"?(\w+)"?/gim)].map(x => x[1])])
-const FOURTH_NEW = (() => {
-  const all = fnNames(M)
-  const older = new Set([...all.filter(([f]) => f < '20261224'), ...fnNames(path.join(ROOT, 'supabase/baseline'))].flatMap(([, n]) => n))
-  return new Set(all.filter(([f]) => f >= '20261224').flatMap(([, n]) => n).filter(n => !older.has(n)))
-})()

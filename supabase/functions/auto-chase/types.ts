@@ -81,8 +81,6 @@ export interface ChaseItem {
   dedupeKey?: string
   /** One plain sentence for the email and for the log. */
   description: string
-  /** Said after the sentence of the first such item of a trip in one person's email, and nowhere twice. */
-  footnote?: string
   /** What the organiser's log shows (short, no deep detail). Defaults to `description`. */
   title?: string
   deepLink: string
@@ -90,8 +88,6 @@ export interface ChaseItem {
   maxReminders: number
   /** The trip's own settings (quiet hours). */
   settings: ChaseSettings
-  /** The calendar day the item is about (YYYY-MM-DD), for the subject: reply-by, answer-by, due day. */
-  day?: string
   /** True when the sentence carries a clock time (the email then says which zone the times are in). */
   hasTime?: boolean
   decision?: { headline: string; details: string[] }
@@ -112,7 +108,7 @@ export type Counts = Record<string, number>
 
 export interface PlannedEmail {
   user_id: string
-  kind: 'digest' | 'waitlist_offer' | 'receipt_reminder'
+  kind: 'digest' | 'waitlist_offer'
   trip_ids: string[]
   kinds: string[]
   items: number

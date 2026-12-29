@@ -77,7 +77,6 @@ function fakeAdmin(
   const client = {
     from: (n: string) => builder(n),
     rpc: (fn: string, args: unknown) => {
-      if (fn === 'emails_held_back') return Promise.resolve({ data: [], error: null }) // everybody joined (joinedByOwnAction.test.ts covers the rest)
       calls.rpc.push({ fn, args })
       const data = typeof rpcResult === 'function' ? (rpcResult as (f: string, a: unknown) => unknown)(fn, args as Record<string, unknown>) : rpcResult
       if (data && typeof data === 'object' && '__error' in (data as object)) return Promise.resolve({ data: null, error: { message: 'rpc failed' } })
@@ -127,7 +126,7 @@ Deno.test('paid notice: sends once to the receiver with a token link, writes ded
   assertEquals(r, { sent: true, reason: null })
   assertEquals(sent.length, 1)
   assertEquals(sent[0].toEmail, 'r@x.co')
-  assertEquals(sent[0].subject, 'Did £105.11 from Salim arrive? (Japow)')
+  assertEquals(sent[0].subject, 'Salim paid you £105.11 — Japow')
   assert(/confirm-payment#t=[A-Za-z0-9_-]{43}&a=yes/.test(sent[0].text))
   assert(/confirm-payment#t=[A-Za-z0-9_-]{43}&a=no/.test(sent[0].text))
   assert(sent[0].html!.includes('Bank &lt;transfer&gt;'))
@@ -159,7 +158,7 @@ Deno.test('paid notice: recorded by an organiser says so', async () => {
   const { client } = fakeAdmin(base())
   const { sender, sent } = fakeSender()
   await sendPaidNotice(client, sender, { ...OPTS, actorId: 'org' })
-  assert(sent[0].text.includes('Olive wrote down that Salim sent you £105.11 for Japow.'))
+  assert(sent[0].text.includes('Olive recorded that Salim paid you £105.11 for Japow.'))
 })
 
 Deno.test('paid notice: gates send nothing and leave no dedupe row', async () => {
@@ -324,7 +323,7 @@ Deno.test('disputed notice: payer is told once, only while the payment is still 
   const r = await sendDisputedNotice(a.client, s.sender, OPTS)
   assertEquals(r, { sent: true, reason: null })
   assertEquals(s.sent[0].toEmail, 'p@x.co')
-  assertEquals(s.sent[0].subject, "Your £105.11 hasn't reached Tim yet")
+  assertEquals(s.sent[0].subject, "Tim says they haven't received your £105.11 yet")
   assertEquals(a.tables.notifications[0].dedupe_key, 'notice:disputed:s1:payer:1')
   assertEquals(a.tables.notifications[0].kind, 'payment_disputed_notice')
   assertEquals((await sendDisputedNotice(a.client, s.sender, OPTS)).reason, 'already_sent')
@@ -416,7 +415,7 @@ Deno.test('retracted notice: needs suggested + an earlier paid notice, one per r
   assertEquals(r, { sent: true, reason: null })
   const mail = s.sent.at(-1)!
   assertEquals(mail.toEmail, 'r@x.co')
-  assertEquals(mail.subject, "Salim hasn't sent the £105.11 yet — Japow")
+  assertEquals(mail.subject, "Salim hasn't paid the £105.11 yet — Japow")
   assert(a.tables.notifications.some((n) => n.dedupe_key === 'notice:retracted:s1:recv:1' && n.kind === 'payment_retracted_notice'))
   assertEquals(a.tables.activity_feed.filter((x) => x.verb === 'settlement_retracted').length, 1)
   // a repeated call (double tap) sends nothing and writes nothing more
@@ -493,7 +492,7 @@ Deno.test('re-ask: only while marked paid AND disputed; new token; two buttons; 
   assertEquals(r, { sent: true, reason: null })
   const mail = s.sent.at(-1)!
   assertEquals(mail.toEmail, 'r@x.co')
-  assertEquals(mail.subject, "Salim says they did send £105.11. Could you check again?")
+  assertEquals(mail.subject, "Salim says they've sent £105.11 — can you check again?")
   assert(/a=yes/.test(mail.text) && /a=no/.test(mail.text))
   const key = a.tables.notifications.find((n) => n.kind === 'payment_reask_notice')!
   assertEquals(key.dedupe_key, 'notice:paid:s1:recv:2')
@@ -644,22 +643,4 @@ Deno.test('disputed notice (token path, no flag check): unchanged behaviour plus
   assert((await sendDisputedNotice(a.client, s.sender, OPTS)).sent)
   assertEquals((await sendDisputedNotice(a.client, s.sender, OPTS)).reason, 'already_sent')
   assertEquals(kinds(a.tables), ['notice:disputed:s1:payer:1'])
-})
-
-Deno.test('two switches: reminders off still gets the payment email, with the personal stop link and the header; the second switch off, or a deleted account, gets none', async () => {
-  const links = { secret: 'u'.repeat(32), functionsBaseUrl: 'https://proj.example/functions/v1' }
-  const run = async (receiver: Row) => {
-    const d = base()
-    Object.assign(d.users[1], receiver)
-    const { sender, sent } = fakeSender()
-    const r = await sendPaidNotice(fakeAdmin(d).client, sender, { ...OPTS, actorId: 'payer', links })
-    return { r, sent }
-  }
-  const on = await run({ email_notifications_enabled: false, personal_emails_enabled: true })
-  assertEquals([on.r.sent, on.sent.length], [true, 1])
-  assert(on.sent[0].unsubscribeUrl?.startsWith('https://proj.example/functions/v1/email-unsubscribe?t='))
-  assert(on.sent[0].text.includes('Stop emails about my money and my place: https://trips.fontem.ai/unsubscribe#t='))
-  assert(on.sent[0].text.includes('Change this in your profile: https://trips.fontem.ai/?profile=emails'))
-  assertEquals((await run({ email_notifications_enabled: true, personal_emails_enabled: false })).r.reason, 'opt_out')
-  assertEquals((await run({ personal_emails_enabled: true, deleted_at: '2026-12-01T00:00:00Z' })).r.reason, 'opt_out')
 })

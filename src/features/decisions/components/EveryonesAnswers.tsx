@@ -1,21 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Button, useToast } from '../../../components/ui'
+import { Badge, Button, useToast } from '../../../components/ui'
 import type { OptionVoteWithUser, QuestionPass, SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
-import type { Trip } from '../../../types'
 import { areResultsVisible } from '../lib/answerModel'
 import { sectionHasMatrixLayout } from '../lib/optionMetadata'
 import { formatMoney } from '../../../lib/money'
-import { formatDay } from '../../../lib/time/format'
-import { readableTitle } from '../../../lib/readableTitle'
 import { ordinal, RESULTS_HIDDEN } from '../lib/answerCopy'
 import { buildAnswersText, buildEveryonesAnswers, groupTotalText, linePriceText, type PersonAnswerRow } from '../lib/everyonesAnswers'
 import { MatrixView } from './MatrixView'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface EveryonesAnswersProps {
-  /** For who is counted (lib/todos/counted). */
-  trip: Trip
   section: SectionWithOptions
   participants: ParticipantWithUser[]
   votes: OptionVoteWithUser[]
@@ -32,12 +26,12 @@ export interface EveryonesAnswersProps {
 
 function lineDates(start: string | null, end: string | null): string {
   if (!start && !end) return ''
-  if (!start || !end || start === end) return formatDay(start ?? end)
-  return `${formatDay(start)} – ${formatDay(end)}`
+  if (!end || start === end) return start ?? ''
+  return `${start} – ${end}`
 }
 
 function NameList({ names }: { names: string[] }) {
-  return <span className="min-w-0 break-words text-body text-[var(--text-secondary)]">{names.join(', ')}</span>
+  return <span className="min-w-0 break-words text-sm text-[var(--text-secondary)]">{names.join(', ')}</span>
 }
 
 /**
@@ -47,7 +41,7 @@ function NameList({ names }: { names: string[] }) {
  * ski rental) also get the grid. Read-only. Shown to organisers regardless of
  * the "hide results" setting, and says so.
  */
-export function EveryonesAnswers({ trip, section, participants, votes, passes, fallbackCurrency, participantView = false }: EveryonesAnswersProps) {
+export function EveryonesAnswers({ section, participants, votes, passes, fallbackCurrency, participantView = false }: EveryonesAnswersProps) {
   const { showToast } = useToast()
   const [copied, setCopied] = useState(false)
   const data = useMemo(
@@ -58,11 +52,10 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
         passes,
         participants,
         fallbackCurrency,
-        trip,
       }),
-    [section, votes, passes, participants, fallbackCurrency, trip]
+    [section, votes, passes, participants, fallbackCurrency]
   )
-  const total = data.total
+  const total = data.people.length
   const done = data.answeredCount + data.passedCount
   const hidden = section.status !== 'completed' && !areResultsVisible(section)
   const lockedForViewer = participantView && hidden
@@ -80,7 +73,7 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
       showToast({
         type: 'error',
         message: "Couldn't copy to clipboard",
-        description: friendlyMessage(err),
+        description: (err as Error).message,
       })
     }
   }
@@ -89,12 +82,12 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
 
   return (
     <div className="min-w-0 space-y-4">
-      <p className="text-body text-[var(--text-secondary)]">
+      <p className="text-sm text-[var(--text-secondary)]">
         {done} of {total} {data.shape === 'own' ? 'done' : 'answered'}
         {data.passedCount > 0 ? ` (${data.passedCount} with ${data.shape === 'own' ? 'None for me' : 'No preference'})` : ''}
       </p>
       {hidden && (
-        <p className="text-meta text-[var(--text-muted)]">
+        <p className="text-xs text-[var(--text-muted)]">
           {RESULTS_HIDDEN}
           {participantView ? '' : ' Only organisers can see this until then.'}
         </p>
@@ -104,7 +97,7 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
           {hasGrid && !participantView && <MatrixView options={activeOptions} currency={fallbackCurrency} />}
 
           {data.shape === 'group' && (
-            <ul aria-label="Answers by option">
+            <ul className="space-y-2" aria-label="Answers by option">
               {data.perOption
                 .filter((o) => !o.cancelled || o.count > 0)
                 .map((o) => {
@@ -114,10 +107,12 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
                         .map((p) => `${nameOf(p.userId)} (${ordinal(p.ranks[o.optionId] ?? p.optionIds.indexOf(o.optionId) + 1)})`)
                     : o.userIds.map(nameOf)
                   return (
-                    <li key={o.optionId} className="min-w-0 border-t border-[var(--border-subtle)] py-2 first:border-t-0">
-                      <div className="flex items-start justify-between gap-3">
-                        <span className="min-w-0 break-words text-body font-medium text-[var(--text-primary)]">{readableTitle(o.title).text}</span>
-                        <span className="shrink-0 text-meta text-[var(--text-muted)]">{o.count === 1 ? '1 person' : `${o.count} people`}</span>
+                    <li key={o.optionId} className="min-w-0 rounded-[var(--radius-lg)] border border-[var(--border-default)] p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="min-w-0 break-words text-sm font-medium text-[var(--text-primary)]">{o.title}</span>
+                        <Badge variant={o.count > 0 ? 'info' : 'neutral'} size="sm">
+                          {o.count === 1 ? '1 person' : `${o.count} people`}
+                        </Badge>
                       </div>
                       {names.length > 0 && (
                         <div className="mt-1">
@@ -133,7 +128,7 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
           {data.shape === 'own' && (
             <>
               {data.people.some((p) => p.state !== 'waiting') && (
-                <ul aria-label="Answers by person">
+                <ul className="space-y-2" aria-label="Answers by person">
                   {data.people
                     .filter((p) => p.state !== 'waiting')
                     .map((p) => (
@@ -143,30 +138,30 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
               )}
               {!participantView && (
                 <>
-                  <div className="space-y-2 rounded-card bg-[var(--surface-sunken)] p-3">
-                    <p className="text-meta font-semibold text-[var(--text-primary)]">Totals</p>
+                  <div className="space-y-1.5 rounded-[var(--radius-lg)] bg-[var(--surface-sunken)] p-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Totals</p>
                     {data.itemTotals.length === 0 ? (
-                      <p className="text-body text-[var(--text-muted)]">No answers yet.</p>
+                      <p className="text-sm text-[var(--text-muted)]">No answers yet.</p>
                     ) : (
                       data.itemTotals.map((t) => (
-                        <div key={t.optionId} className="flex items-center justify-between gap-3 text-body">
+                        <div key={t.optionId} className="flex items-center justify-between gap-3 text-sm">
                           <span className="min-w-0 break-words text-[var(--text-secondary)]">
-                            {readableTitle(t.title).text} ({t.quantity})
+                            {t.title} ({t.quantity})
                           </span>
                           <span className="shrink-0 font-medium text-[var(--text-primary)]">{t.priced ? formatMoney(t.total, t.currency) : 'No price set'}</span>
                         </div>
                       ))
                     )}
                     {totalsText && (
-                      <div className="flex items-center justify-between gap-3 border-t border-[var(--border-default)] pt-2 text-body">
+                      <div className="flex items-center justify-between gap-3 border-t border-[var(--border-default)] pt-1.5 text-sm">
                         <span className="font-semibold text-[var(--text-primary)]">Group total</span>
                         <span className="font-semibold text-[var(--text-primary)]">{totalsText}</span>
                       </div>
                     )}
                   </div>
                   <div className="flex justify-end">
-                    <Button variant="secondary" size="sm" onClick={handleCopy}>
-                      {copied ? 'Copied' : 'Copy answers'}
+                    <Button variant="outline" size="sm" onClick={handleCopy}>
+                      {copied ? '✓ Copied' : 'Copy answers'}
                     </Button>
                   </div>
                 </>
@@ -176,15 +171,15 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
 
           {data.shape === 'group' && data.passedCount > 0 && (
             <div className="min-w-0">
-              <p className="text-meta font-semibold text-[var(--text-primary)]">No preference</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">No preference</p>
               <NameList names={data.people.filter((p) => p.state === 'passed').map((p) => p.name)} />
             </div>
           )}
 
           <div className="min-w-0">
-            <p className="text-meta font-semibold text-[var(--text-primary)]">Not answered yet ({data.waiting.length})</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Not answered yet ({data.waiting.length})</p>
             {data.waiting.length === 0 ? (
-              <p className="text-body text-[var(--text-secondary)]">Everyone has answered.</p>
+              <p className="text-sm text-[var(--text-secondary)]">Everyone has answered.</p>
             ) : (
               <NameList names={data.waiting.map((w) => w.name)} />
             )}
@@ -197,16 +192,16 @@ export function EveryonesAnswers({ trip, section, participants, votes, passes, f
 
 function PersonLines({ person, showMoney = true }: { person: PersonAnswerRow; showMoney?: boolean }) {
   return (
-    <li className="min-w-0 border-t border-[var(--border-subtle)] py-2 first:border-t-0">
-      <p className="break-words text-body font-medium text-[var(--text-primary)]">{person.name}</p>
+    <li className="min-w-0 rounded-[var(--radius-lg)] border border-[var(--border-default)] p-3">
+      <p className="break-words text-sm font-medium text-[var(--text-primary)]">{person.name}</p>
       {person.state === 'passed' ? (
-        <p className="text-body text-[var(--text-secondary)]">{person.passLabel}</p>
+        <p className="text-sm text-[var(--text-secondary)]">{person.passLabel}</p>
       ) : (
-        <ul className="space-y-1">
+        <ul className="mt-0.5 space-y-0.5">
           {person.lines.map((l, i) => (
-            <li key={`${l.optionId}-${i}`} className="flex items-start justify-between gap-3 text-body text-[var(--text-secondary)]">
+            <li key={`${l.optionId}-${i}`} className="flex items-start justify-between gap-3 text-sm text-[var(--text-secondary)]">
               <span className="min-w-0 break-words">
-                {readableTitle(l.optionTitle).text}
+                {l.optionTitle}
                 {l.variant ? ` (${l.variant})` : ''}
                 {l.quantity > 1 ? ` x${l.quantity}` : ''}
                 {lineDates(l.startDate, l.endDate) ? ` · ${lineDates(l.startDate, l.endDate)}` : ''}

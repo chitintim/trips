@@ -12,13 +12,8 @@ const ENT = 'eeeeeeee-0000-4000-8000-000000000001'
 type Settlement = NonNullable<Awaited<ReturnType<NudgeReader['settlement']>>>
 const st = (over: Partial<Settlement>): Settlement => ({ trip_id: TRIP, from_user_id: ANA, to_user_id: ME, amount: 12.5, currency: 'EUR', status: 'suggested', receipt_disputed_at: null, ...over })
 
-/** The gate's yes for the listed payment the cases name. */
-const ASKABLE = { kind: 'pay', rows: [{ to: ME, minor: 1250, currency: 'EUR', listedId: ENT }] } as unknown as Awaited<ReturnType<NudgeReader['gate']>>
-
 function reader(over: Partial<NudgeReader> = {}): NudgeReader {
   return {
-    gate: () => Promise.resolve(ASKABLE),
-    secrets: () => Promise.resolve([]),
     participant: (_t, u) => Promise.resolve(u === ANA ? { active: true, confirmation_status: 'pending' } : u === 'gone' ? { active: false, confirmation_status: null } : null),
     settlement: () => Promise.resolve(st({})),
     expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: 'Dinner', amount: 80, currency: 'EUR', status: 'unallocated' }),
@@ -115,23 +110,4 @@ Deno.test('every blocker type has a rule: accepted when the thing is waiting on 
     await refuses(ask(t, table[t].no))
     assertEquals((await ask(t, table[t].ok, null)).detail.length >= 0, true, `${t} without an id`)
   }
-})
-
-Deno.test('a private title is not sent to the model: a question or a receipt about a personal detail', async () => {
-  for (const title of ['Send me your passport number', 'Gate code 4471', 'Wi-Fi password']) {
-    const poll = await ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: TRIP, title, status: 'in_progress', vote_deadline: '2026-12-05' }) }))
-    const receipt = await ask('unclaimed_items', reader({ expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: title, amount: 80, currency: 'EUR', status: 'unallocated' }) }))
-    for (const d of [poll, receipt]) assertEquals(d.detail, 'They have something left on their list.')
-  }
-})
-
-
-Deno.test('a title holding a booking reference of the trip is not sent to the model; nor when the references cannot be read', async () => {
-  const section = () => Promise.resolve({ trip_id: TRIP, title: 'Is Blue Heron the right one?', status: 'in_progress', vote_deadline: null })
-  const expense = () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: 'Blue Heron dinner', amount: 80, currency: 'EUR', status: 'unallocated' })
-  for (const saved of [['Blue Heron'], null]) {
-    const r = reader({ section, expense, secrets: () => Promise.resolve(saved) })
-    for (const type of ['unvoted_poll', 'unclaimed_items'] as const) assertEquals((await ask(type, r)).detail, 'They have something left on their list.')
-  }
-  assertEquals((await ask('unvoted_poll', reader({ section }))).detail, 'Question "Is Blue Heron the right one?" needs their answer.')
 })

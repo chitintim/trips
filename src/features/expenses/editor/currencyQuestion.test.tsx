@@ -15,7 +15,6 @@ import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { Trip } from '../../../types'
-import { updateWrite, convertWrite, newItemisedWrite, reitemiseWrite } from './testWrites'
 
 const writes = vi.hoisted(() => ({ plain: vi.fn(), itemised: vi.fn(), update: vi.fn(), convert: vi.fn(), reitemise: vi.fn() }))
 
@@ -31,12 +30,12 @@ vi.mock('../../../lib/queries/useExpenses', () => ({
   createExpenseWithSplits: writes.plain,
   invalidateAfterCreateExpense: vi.fn(),
   refreshAfterCreateExpenseError: vi.fn(),
-  useUpdateExpense: () => ({ mutateAsync: async (i: never) => writes.update(updateWrite(i)) }),
-  useCreateItemizedExpense: () => ({ mutateAsync: async (i: never) => writes.itemised(newItemisedWrite(i)) }),
-  useConvertFromItemizedExpense: () => ({ mutateAsync: async (i: never) => writes.convert(convertWrite(i)) }),
+  useUpdateExpense: () => ({ mutateAsync: writes.update }),
+  useCreateItemizedExpense: () => ({ mutateAsync: writes.itemised }),
+  useConvertFromItemizedExpense: () => ({ mutateAsync: writes.convert }),
   useDeleteExpense: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
-vi.mock('./useReitemizeExpense', () => ({ useReitemizeExpense: () => ({ mutateAsync: async (i: never) => writes.reitemise(reitemiseWrite(i)) }), previewReitemizeExpense: vi.fn() }))
+vi.mock('./useReitemizeExpense', () => ({ useReitemizeExpense: () => ({ mutateAsync: writes.reitemise }), previewReitemizeExpense: vi.fn() }))
 vi.mock('../../../lib/queries/useReceiptTable', () => ({ useSendToTable: () => ({ mutateAsync: vi.fn() }) }))
 vi.mock('../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
 vi.mock('../../../lib/receiptUpload', async (original) => ({
@@ -88,32 +87,23 @@ const submit = async () => {
   await settle()
 }
 const pickCurrency = async (from: string, to: string) => {
-  await click(new RegExp(`^Currency: ${from}`))
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search currency' }), { target: { value: to } })
+  fireEvent.click(currencyButton(from)!)
   await settle()
-  const found = screen.getAllByRole('button', { name: new RegExp(`^${to}`) })
-  fireEvent.click(found[found.length - 1])
-  await settle()
+  await click(to)
 }
-const currencyButton = (code: string) => screen.queryByRole('button', { name: new RegExp(`^Currency: ${code}`) })
-/** The split row opens in place; "Itemised" is one of its choices. */
-const chooseItemised = async () => {
-  if (!screen.queryByText('Itemised')) await click(/^(Split|Itemised between)/)
-  fireEvent.click(screen.getByText('Itemised'))
-  await settle()
-}
+/** The currency picker sits in the amount field's add-on, found by its text. */
+const currencyButton = (code: string) => screen.queryByText((_, el) => el?.tagName === 'BUTTON' && el.textContent === `${code} ▾`)
 const onItemsScreen = () => screen.queryByRole('button', { name: 'Save, then who had what' }) !== null
 const nothingWritten = () => {
   for (const w of Object.values(writes)) expect(w).not.toHaveBeenCalled()
 }
 const QUESTION = 'The receipt was read as ¥2,000. You chose pounds.'
-const KEEP_NUMBERS = /^Use £.*Choose this if the receipt is in pounds/
-const KEEP_YEN = /^Use ¥.*The currency changes back to yen/
+const KEEP_NUMBERS = 'The receipt is in pounds: keep the numbers'
+const KEEP_YEN = 'Keep it in yen'
 
 async function scanThenChoosePounds() {
   ui(<QuickCaptureSheet isOpen onClose={() => {}} trip={trip} participants={participants} allExpenses={[]} />)
-  await settle()
-  fireEvent.click(screen.getByText('Scan or attach a receipt'))
+  await click(/Scan a receipt/)
   const input = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1]
   fireEvent.change(input, { target: { files: [new File(['%PDF'], 'r.pdf', { type: 'application/pdf' })] } })
   await settle()
@@ -143,7 +133,7 @@ describe('a scanned receipt whose currency is then changed', () => {
     expect(screen.getByText(QUESTION)).toBeTruthy()
     await click(/Itemise · 1 item read/)
     expect(onItemsScreen()).toBe(false)
-    expect(screen.getByRole('alert').textContent).toContain('Answer the question above first.')
+    expect(screen.getByText('Choose one of these before you save or itemise.')).toBeTruthy()
     await submit()
     nothingWritten()
   })
@@ -159,13 +149,12 @@ describe('a scanned receipt whose currency is then changed', () => {
     expect(savedItemised().lineItems.map((l: { total_amount: number }) => l.total_amount)).toEqual([2000])
   })
 
-  it('"keep it in yen" puts the currency and the yen amount back', async () => {
+  it('"keep it in yen" puts the currency back', async () => {
     await scanThenChoosePounds()
     await click(KEEP_YEN)
     expect(currencyButton('JPY')).toBeTruthy()
-    // The 10 was typed as pounds: it does not stay as yen.
-    expect(amountBox().value.replace(',', '')).toBe('2000')
-    await click('Split the total equally')
+    fireEvent.change(amountBox(), { target: { value: '2000' } })
+    await settle()
     await submit()
     expect(writes.plain.mock.calls[0][1].draft.currency).toBe('JPY')
     expect(writes.plain.mock.calls[0][1].amountMajor).toBe(2000)
@@ -197,14 +186,17 @@ describe('items entered in one currency', () => {
     saveDraft(`${KEY}:itemized`, items)
     ui(<ExpenseEditorWizard isOpen onClose={() => {}} trip={trip} participants={participants} allExpenses={[]} draftOwnerId="u1" />)
     await settle()
-    await chooseItemised()
+    await click(/Split equally/)
+    fireEvent.click(screen.getByText('Itemized'))
+    await settle()
     expect(onItemsScreen()).toBe(false)
     expect(screen.getByText('The items were entered as ¥12. You chose pounds.')).toBeTruthy()
     await submit()
     nothingWritten()
 
-    await click(/^Use £.*Choose this if the items are in pounds/)
-    await chooseItemised()
+    await click('The items are in pounds: keep the numbers')
+    fireEvent.click(screen.getByText('Itemized'))
+    await settle()
     await click('Save, then who had what')
     expect(savedItemised().expense).toMatchObject({ amount: 12, currency: 'GBP' })
   })
@@ -218,12 +210,13 @@ describe('items entered in one currency', () => {
     ui(<ExpenseEditorWizard isOpen onClose={() => {}} trip={trip} participants={participants} allExpenses={[saved]} draftOwnerId="u1" editingExpense={saved} />)
     // the editor opens on the items; go back to the form and leave the itemised split to unlock the currency
     await click('Back')
-    await click(/^Itemised/)
+    await click(/Itemised between/)
     fireEvent.click(screen.getByText('Equal'))
     await settle()
     await pickCurrency('JPY', 'GBP')
     expect(screen.getByText('The items were entered as ¥2,000. You chose pounds.')).toBeTruthy()
-    await chooseItemised()
+    fireEvent.click(screen.getByText('Itemized'))
+    await settle()
     expect(onItemsScreen()).toBe(false)
     await submit()
     nothingWritten()

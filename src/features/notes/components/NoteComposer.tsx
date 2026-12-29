@@ -1,62 +1,52 @@
-import { useNavigate } from 'react-router-dom'
-import { Modal, SheetForm, TextArea, useToast, ConfirmDiscardSheet, CheckRow, Note } from '../../../components/ui'
+import { Modal, SheetForm, TextArea, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
-import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useCreateNote } from '../../../lib/queries/useNotes'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
-import { useTrip } from '../../../lib/queries/useTrip'
-import { tripLink } from '../../../lib/share/tripLinks'
-import { holdsSecret, looksLikeCode } from '../../../lib/share/secrets'
-import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
-import { NOTE_CONTENT_MAX_LENGTH } from '../lib/noteSorting'
-import { setGroupMessage } from '../lib/tellGroup'
+import { NOTE_TYPE_CONFIG, NOTE_CONTENT_MAX_LENGTH } from '../lib/noteSorting'
 import type { NoteType } from '../../../types'
-import { buildNoteInput } from '../lib/noteInput'
+
+/** The sheet's title for the chosen type. Inside a trip these are all notes; "announcement" is only the site-wide one (docs/GLOSSARY.md). */
+const SHEET_TITLE: Record<NoteType, string> = {
+  announcement: 'New note',
+  note: 'New note',
+  reminder: 'New reminder',
+  question: 'New discussion',
+  info: 'New note',
+}
 
 interface NoteFormValues {
+  noteType: NoteType
   content: string
-  pinned: boolean
 }
 
 export interface NoteComposerProps {
   tripId: string
-  /** Opens as a sheet; caller controls whether the composer is shown (e.g. behind a "Post a note" button). */
+  /** Opens as a sheet; caller controls whether the composer is shown (e.g. behind a "+ Add note" toggle). */
   onPosted?: () => void
   onCancel?: () => void
-  /** 'announcement' opens with "Keep at the top" ticked. */
+  /** Type pre-selected on open, e.g. "announcement" when launched from the Announcements section's "+ Post". Defaults to "note". */
   defaultType?: NoteType
 }
 
-/** The note composer: one message and whether to keep it at the top. A pinned note is saved as an `announcement`, any other as a `note`. */
+/**
+ * Note/announcement composer (Form & Flow Standard compliant): type
+ * selector, 1000-char-counted content via TextArea's showCount, draft
+ * persistence, dirty-close guard.
+ */
 export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' }: NoteComposerProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
-  const navigate = useNavigate()
   const createNote = useCreateNote(tripId)
-  const { data: trip } = useTrip(tripId)
-  const { canManageTrip } = useTripPermissions(trip)
 
-  const pinnedByDefault = defaultType === 'announcement'
   const draftKey = `note-composer:${tripId}`
-  const emptyValues: NoteFormValues = { content: '', pinned: pinnedByDefault }
+  const emptyValues: NoteFormValues = { noteType: defaultType, content: '' }
   const { values, updateField, clearDraft } = useFormDraft<NoteFormValues>(draftKey, emptyValues)
-  // A draft kept from before "Keep at the top" has no answer to it.
-  const pinned = values.pinned ?? pinnedByDefault
 
-  const isDirty = values.content.trim().length > 0 || pinned !== pinnedByDefault
+  const isDirty = values.content.trim().length > 0 || values.noteType !== defaultType
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isDirty)
-
-  // A note is read by everyone on the trip: say so when it looks as if it holds a code. A warning only, never a stop.
-  const secrets = useTripSecrets(tripId)
-  const saved = holdsSecret(values.content, secrets)
-  const warn = saved || looksLikeCode(values.content)
 
   const trimmedLength = values.content.trim().length
   const canPost = trimmedLength > 0 && trimmedLength <= NOTE_CONTENT_MAX_LENGTH
-  const missing = canPost
-    ? null
-    : { text: trimmedLength === 0 ? 'Write a message first.' : `Keep it to ${NOTE_CONTENT_MAX_LENGTH} characters.`, field: 'note-message' }
 
   // While a post is in flight it cannot be called back, so nothing closes the sheet: "Discard" would still post it.
   const handleCancel = () => {
@@ -66,29 +56,36 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   const handleSubmit = async () => {
     if (!user || !canPost) return
     try {
-      const content = values.content.trim()
-      await createNote.mutateAsync(buildNoteInput(user.id, { noteType: (pinned ? 'announcement' : 'note') as NoteType, content }))
+      await createNote.mutateAsync({
+        user_id: user.id,
+        note_type: values.noteType,
+        content: values.content.trim(),
+      })
       clearDraft()
-      const tell = () => {
-        // A message leaves the trip: a note with a saved code or reference is pointed to, not copied.
-        setGroupMessage({ tripId, message: saved ? `I've put a new note on ${trip?.name ?? 'the trip'}. It's in the app:\n${tripLink(tripId)}` : `${content}\n\n${tripLink(tripId)}` })
-        // Today draws the sheet.
-        if (window.location.pathname.replace(/\/$/, '').split('/').pop() !== tripId) navigate(`/${tripId}`)
-      }
-      showToast({ type: 'success', message: 'Note posted', ...(canManageTrip ? { action: { label: 'Tell the group', onClick: tell }, duration: 10_000 } : {}) })
+      showToast({ type: 'success', message: 'Note posted' })
       onPosted?.()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't post note", description: friendlyMessage(err) })
+      showToast({ type: 'error', message: "Couldn't post note", description: (err as Error).message })
     }
   }
 
   // A sheet, not an inline card: its buttons stay pinned above the phone's bottom bar and keyboard.
   return (
     <>
-      <Modal isOpen onClose={handleCancel} closeDisabled={createNote.isPending} title="New note">
-        <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} missing={missing} onCancel={handleCancel}>
+      <Modal isOpen onClose={handleCancel} closeDisabled={createNote.isPending} title={SHEET_TITLE[values.noteType]}>
+        <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} submitDisabled={!canPost} onCancel={handleCancel}>
+          <div>
+            <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Type</span>
+            <div className="flex flex-wrap gap-1.5">
+              {(Object.keys(NOTE_TYPE_CONFIG) as NoteType[]).map((type) => (
+                <Chip key={type} selected={values.noteType === type} onClick={() => updateField('noteType', type)}>
+                  {NOTE_TYPE_CONFIG[type].icon} {NOTE_TYPE_CONFIG[type].label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+
           <TextArea
-            id="note-message"
             label="Message"
             value={values.content}
             onChange={(e) => updateField('content', e.target.value)}
@@ -97,15 +94,7 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
             maxLength={NOTE_CONTENT_MAX_LENGTH}
             showCount
             autoFocus
-            aria-describedby={warn ? 'note-warning' : undefined}
           />
-          {/* Always here, so that it is read out when it appears; the field names it while it shows. */}
-          <div id="note-warning" role="status" className={warn ? '' : 'sr-only'}>
-            {warn && (
-              <Note tone="warn">{`This looks like a code or a password. Everyone on the trip can read a note, whether or not they're coming.${canManageTrip ? ' Codes are safer under Good to have.' : ''}`}</Note>
-            )}
-          </div>
-          <CheckRow type="checkbox" checked={pinned} onChange={(v) => updateField('pinned', v)} title="Keep at the top" />
         </SheetForm>
       </Modal>
 

@@ -1,6 +1,4 @@
-import { MetaText } from '../MetaText'
 import { HTMLAttributes } from 'react'
-import { Icon } from '../Icon'
 
 // ============================================================================
 // TYPES
@@ -26,11 +24,13 @@ export interface StepperProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onCl
 
 /**
  * Horizontal step-dots + labels for multi-step flows (Form & Flow Standard,
- * UPGRADE_MASTER_PLAN.md §5.3). Completed steps are filled and
+ * UPGRADE_MASTER_PLAN.md §5.3). Completed steps are accent-filled and
  * tappable when `onStepClick` is given (so users can go back without losing
  * data); the current step is emphasized; upcoming steps are muted.
  *
- * Below `sm:` the current step is named under the dots ("Step 1 of 3 · Invitation"); from `sm:` up every label stands under its dot.
+ * Mobile-first: labels collapse to "current step only" below `sm:` so the
+ * rail stays compact on narrow phones, and expand to all labels at `sm:` and
+ * up.
  */
 export function Stepper({
   steps,
@@ -43,57 +43,91 @@ export function Stepper({
   const currentIndex =
     typeof current === 'number' ? current : steps.findIndex((s) => s.key === current)
 
-  const shown = steps[currentIndex]
+  const dotSize = size === 'sm' ? 'w-6 h-6 text-[0.6875rem]' : 'w-8 h-8 text-xs'
+  const labelSize = size === 'sm' ? 'text-[0.6875rem]' : 'text-xs'
 
   return (
-    <div role="group" aria-label="Progress" className={`w-full ${className}`.trim()} {...props}>
-      {/* A phone: dots with equal lines between them, the words under, on the left. From sm: equal columns, each label under its dot. */}
-      <div className="flex items-start">
-        {steps.map((step, index) => {
-          const isCompleted = index < currentIndex
-          const isCurrent = index === currentIndex
-          const isTappable = !!onStepClick && (isCompleted || isCurrent)
-          const isLast = index === steps.length - 1
+    <div
+      role="group"
+      aria-label="Progress"
+      className={`flex items-start w-full ${className}`.trim()}
+      {...props}
+    >
+      {steps.map((step, index) => {
+        const isCompleted = index < currentIndex
+        const isCurrent = index === currentIndex
+        const isUpcoming = index > currentIndex
+        const isTappable = !!onStepClick && (isCompleted || isCurrent)
+        const isLast = index === steps.length - 1
 
-          // The dot is drawn inside a 44px box, which is the target when the step can be tapped.
-          const dotClasses = `flex shrink-0 items-center justify-center rounded-full text-label font-semibold ${size === 'sm' ? 'h-6 w-6' : 'h-8 w-8'} ${
-            isCompleted || isCurrent ? 'bg-[var(--action)] text-[var(--on-action)]' : 'bg-[var(--surface-sunken)] text-[var(--text-muted)]'
-          } ${isCurrent ? 'ring-2 ring-offset-2 ring-offset-[var(--surface-sheet)] ring-[var(--action)]' : ''}`
+        const dotClasses = `
+          flex items-center justify-center shrink-0 rounded-full font-semibold
+          transition-colors duration-150
+          ${dotSize}
+          ${isCompleted ? 'bg-accent-600 text-white' : ''}
+          ${isCurrent ? 'bg-accent-600 text-white ring-2 ring-offset-2 ring-offset-[var(--surface-raised)] ring-accent-300' : ''}
+          ${isUpcoming ? 'bg-[var(--surface-sunken)] text-[var(--text-muted)]' : ''}
+        `.trim().replace(/\s+/g, ' ')
 
-          const StepButtonOrDiv = isTappable ? 'button' : 'div'
+        const StepButtonOrDiv = isTappable ? 'button' : 'div'
 
-          return (
-            <div key={step.key} className={`relative flex min-w-0 items-start ${isLast ? '' : 'flex-1'} sm:flex-1 sm:basis-0 sm:flex-col sm:items-center`}>
+        return (
+          // min-w-0 overrides the flex item's default `min-width: auto`,
+          // which otherwise floors shrinking at the dot+label's content
+          // size (the classic flexbox-overflow footgun) — without it, a
+          // step whose current label is wide enough (or whose font is
+          // scaled up by OS text-size settings) can't compress and can
+          // push the row past the container width on narrow phones.
+          <div key={step.key} className={`flex items-center min-w-0 ${isLast ? '' : 'flex-1'}`}>
+            <div className="flex flex-col items-center gap-1.5">
               <StepButtonOrDiv
                 type={isTappable ? 'button' : undefined}
                 onClick={isTappable ? () => onStepClick(index) : undefined}
+                disabled={StepButtonOrDiv === 'button' ? !isTappable : undefined}
                 aria-current={isCurrent ? 'step' : undefined}
                 aria-label={`${step.label}${isCompleted ? ' (completed)' : isCurrent ? ' (current)' : ''}`}
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[var(--action)] ${isTappable ? 'cursor-pointer' : 'cursor-default'}`}
+                className={`${dotClasses} ${isTappable ? 'cursor-pointer hover:brightness-110 active:brightness-95' : 'cursor-default'}`}
               >
-                <span className={dotClasses}>{isCompleted ? <Icon name="check" size={20} /> : index + 1}</span>
+                {isCompleted ? (
+                  <svg
+                    className="w-3.5 h-3.5"
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth={3}
+                    stroke="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                  </svg>
+                ) : (
+                  index + 1
+                )}
               </StepButtonOrDiv>
 
-              <span className={`hidden max-w-full break-words text-center text-meta font-medium sm:block ${isCurrent ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}>
+              <span
+                className={`
+                  ${labelSize} font-medium text-center whitespace-nowrap
+                  ${isCurrent ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}
+                  ${isCurrent ? 'block' : 'hidden sm:block'}
+                `.trim().replace(/\s+/g, ' ')}
+              >
                 {step.label}
               </span>
-
-              {!isLast && (
-                <div
-                  aria-hidden="true"
-                  data-step-line=""
-                  className={`mx-1 mt-[21px] h-[2px] flex-1 rounded-full sm:absolute sm:top-0 sm:right-[calc(-50%+1.625rem)] sm:left-[calc(50%+1.625rem)] sm:mx-0 ${index < currentIndex ? 'bg-[var(--action)]' : 'bg-[var(--border-subtle)]'}`}
-                />
-              )}
             </div>
-          )
-        })}
-      </div>
-      {shown && (
-        <p className="mt-1 text-meta font-medium text-[var(--text-primary)] sm:hidden">
-          <MetaText text={`Step ${currentIndex + 1} of ${steps.length} · ${shown.label}`} />
-        </p>
-      )}
+
+            {!isLast && (
+              <div
+                aria-hidden="true"
+                className={`
+                  flex-1 h-0.5 mx-1.5 rounded-full -translate-y-3.5
+                  ${index < currentIndex ? 'bg-accent-600' : 'bg-[var(--border-subtle)]'}
+                `.trim().replace(/\s+/g, ' ')}
+              />
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }

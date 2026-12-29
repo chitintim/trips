@@ -8,19 +8,13 @@
  * - `questionsEmptyState`: truthful empty copy.
  * - `selectDaysItems`: what the Days lens shows (no open-question options).
  *
- * - `questionStatusLine`: the one line under a question's title in the list, with its answer-by part apart so only that part is coloured.
- *
- * No React, no vote logic: answering is AnswerControl / useAnswer.
+ * No React, no vote logic: answering is QuestionCard / AnswerControl / useAnswer.
  */
-import { selectDaysItems } from './planList'
-import { getDeadlineUrgency } from '../../../components/ui/Deadline/Deadline'
-import { readableTitle } from '../../../lib/readableTitle'
 import {
   buildQuestionCardModel,
   type CardInput,
   type CardSection,
   type CardStage,
-  type QuestionCardModel,
 } from '../../decisions/lib/questionCardModel'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import type { PlanItem } from './planItems'
@@ -126,50 +120,10 @@ export function showAnswerAll(needsAnswerCount: number): boolean {
 export const ANSWER_ALL_SEARCH = '?open=answer-all'
 
 /** Group headings, matched to what each group holds. */
-export const GROUP_HEADINGS = { open: 'Open', alsoOpen: 'Also open', decided: 'Decided', booked: 'Booked', closed: 'Closed with no answer' } as const
+export const GROUP_HEADINGS = { open: 'Open', decided: 'Decided', booked: 'Booked', closed: 'Closed with no answer' } as const
 
 export function groupHeading(label: string, count: number): string {
   return `${label} (${count})`
-}
-
-export interface StatusLineInput {
-  card: Pick<QuestionCardModel, 'stage' | 'viewerState' | 'counts' | 'deadline' | 'decided' | 'ownClosedLabel'>
-  /** The row sits under "Needs your answer": the heading already says so. */
-  needsAnswer?: boolean
-  canManage?: boolean
-  now?: number
-}
-
-export type AnswerByTone = 'muted' | 'warn' | 'danger'
-
-/** Colour of "answer by ...": only while the viewer still owes the answer. Amber with two days or less left, red once it has passed. */
-export function answerByTone(deadline: { iso: string; passed: boolean }, owes: boolean, now: number = Date.now()): AnswerByTone {
-  if (!owes) return 'muted'
-  if (deadline.passed) return 'danger'
-  return getDeadlineUrgency(deadline.iso, now) === 'urgent' ? 'warn' : 'muted'
-}
-
-export interface StatusLine {
-  /** Everything before the answer-by part ('' when there is nothing). */
-  text: string
-  deadline: { label: string; tone: AnswerByTone } | null
-}
-
-/** One status line under a question's title: what was chosen, or whether you have answered, how many have and by when. */
-export function questionStatusLine({ card, needsAnswer = false, canManage = false, now }: StatusLineInput): StatusLine {
-  const plain = (text: string): StatusLine => ({ text, deadline: null })
-  if (card.stage === 'decided' || card.stage === 'booked') {
-    const chosen = card.decided ? readableTitle(card.decided.title).text : null
-    return plain(chosen ?? card.ownClosedLabel ?? (card.stage === 'booked' ? 'Booked' : 'Decided'))
-  }
-  if (card.stage === 'closed') return plain(card.counts.label || 'Nobody answered')
-  if (card.viewerState === 'no_options') return plain(canManage ? 'No options yet. Add some so people can answer.' : 'No options yet.')
-  const mine = card.viewerState === 'answered' ? 'You’ve answered' : card.viewerState === 'needs_answer' && !needsAnswer ? 'Not answered yet' : ''
-  return {
-    text: [mine, card.counts.label].filter(Boolean).join(' · '),
-    // A row under "Needs your answer" is one the viewer owes; nothing is owed while to-dos are held, so nothing is coloured then.
-    deadline: card.deadline ? { label: card.deadline.label, tone: answerByTone(card.deadline, needsAnswer, now) } : null,
-  }
 }
 
 export interface QuestionsEmptyState {
@@ -202,7 +156,7 @@ export const NOTHING_OPEN_NOTE = 'Nothing is open right now.'
 
 export function daysBannerText(needsAnswerCount: number): string | null {
   if (needsAnswerCount <= 0) return null
-  return `${needsAnswerCount} question${needsAnswerCount === 1 ? ' needs' : 's need'} your answer`
+  return `${needsAnswerCount} question${needsAnswerCount === 1 ? ' needs' : 's need'} your answer →`
 }
 
 // ---------------------------------------------------------------------------
@@ -216,8 +170,31 @@ export interface DaysItems {
   notScheduled: PlanItem[]
 }
 
-// The rule itself is shared with the assistant (planList.ts).
-export { selectDaysItems }
+/**
+ * The Days lens shows what is happening, not what is being asked. Options of
+ * open (or losing) questions never appear; they live in Questions. An option
+ * appears only when its question is decided and it is the winner, or when it
+ * is booked. Winners without a date go to `notScheduled`.
+ */
+export function selectDaysItems(items: ReadonlyArray<PlanItem>, decidedSectionIds: ReadonlySet<string>): DaysItems {
+  const scheduled: PlanItem[] = []
+  const notScheduled: PlanItem[] = []
+  for (const item of items) {
+    if (item.idKind === 'event') {
+      scheduled.push(item)
+      continue
+    }
+    const decidedWinner = item.isUnscheduledWinner && !!item.sectionId && decidedSectionIds.has(item.sectionId)
+    const booked = item.stage === 'booked'
+    if (!decidedWinner && !booked) continue
+    if (decidedWinner && !booked) {
+      // A decided winner with no event yet is "not scheduled", whatever date the option proposes.
+      notScheduled.push(item)
+    } else if (item.date) scheduled.push(item)
+    else notScheduled.push(item)
+  }
+  return { scheduled, notScheduled }
+}
 
 /**
  * What the Map lens pins. Like the Days lens it never shows the options that LOST a decided question (they used to stay on the map as hollow

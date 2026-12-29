@@ -48,7 +48,7 @@ describe('finished trip, balances not frozen (Japan 2026)', () => {
   it('gives the freeze to-do only to the organiser, never to the people it unblocks', () => {
     const w = computeWaitingOn(s, NOW)
     expect(w.byPerson.map((p) => p.userId)).toEqual(['tim'])
-    expect(w.byPerson[0].todos.map((t) => t.title)).toEqual(['Freeze balances'])
+    expect(w.byPerson[0].todos.map((t) => t.title)).toEqual(['Freeze balances so people can settle'])
     for (const id of ids.filter((x) => x !== 'tim')) expect(computeTodos(s, id, NOW)).toEqual([])
   })
 
@@ -57,7 +57,7 @@ describe('finished trip, balances not frozen (Japan 2026)', () => {
     const item = w.byItem.filter((i) => i.kind === 'org_setup')
     expect(item).toHaveLength(1)
     expect(item[0].userIds).toEqual(['tim'])
-    expect(item[0].detail).toBe("8 people have something to pay")
+    expect(item[0].detail).toBe("8 people can't settle until then")
     expect(item[0].unblocks).toBe(8)
   })
 
@@ -84,19 +84,19 @@ describe('identical payments are told apart (Sailing Sicily)', () => {
   const titles = (s: TripSnapshot) => computeTodos(s, 'chris', NOW).filter((t) => t.kind === 'confirm_payment').map((t) => t.title)
 
   it('leaves a single payment alone', () => {
-    expect(titles(snap({ ...frozen, participants: crew, settlements: [paid('p1')] }))).toEqual(["Did tim's £619.18 arrive?"])
+    expect(titles(snap({ ...frozen, participants: crew, settlements: [paid('p1')] }))).toEqual(['Confirm tim paid you £619.18'])
   })
 
-  const on = (day: number) => new Date(Date.UTC(2026, 5, day, 12)).toISOString()
-
-  it('adds the paid date when two rows read the same (days apart, so two payments)', () => {
-    const t = titles(snap({ ...frozen, participants: crew, settlements: [paid('p1', { created_at: on(12), settled_at: on(12) }), paid('p2', { created_at: on(20), settled_at: on(20) })] }))
-    expect(t).toEqual(["Did tim's £619.18 arrive? (12 Jun)", "Did tim's £619.18 arrive? (20 Jun)"])
+  it('adds the paid date when two rows read the same', () => {
+    const t = titles(
+      snap({ ...frozen, participants: crew, settlements: [paid('p1', { settled_at: new Date(Date.UTC(2026, 5, 12, 12)).toISOString() }), paid('p2', { settled_at: new Date(Date.UTC(2026, 5, 20, 12)).toISOString() })] })
+    )
+    expect(t).toEqual(['Confirm tim paid you £619.18 (12 Jun)', 'Confirm tim paid you £619.18 (20 Jun)'])
   })
 
   it('numbers them when nothing else tells them apart, and never prints the same line twice', () => {
-    const t = titles(snap({ ...frozen, participants: crew, settlements: [paid('p1', { created_at: on(12), settled_at: on(20) }), paid('p2', { created_at: on(20), settled_at: on(20) })] }))
-    expect(t).toEqual(["Did tim's £619.18 arrive? (20 Jun, 1 of 2)", "Did tim's £619.18 arrive? (20 Jun, 2 of 2)"])
+    const t = titles(snap({ ...frozen, participants: crew, settlements: [paid('p1'), paid('p2')] }))
+    expect(t).toEqual(['Confirm tim paid you £619.18 (1 of 2)', 'Confirm tim paid you £619.18 (2 of 2)'])
     expect(new Set(t).size).toBe(2)
   })
 
@@ -141,14 +141,14 @@ describe('finished trip, balances not frozen (Meribel): one organiser, ten parti
     const w = computeWaitingOn(s, NOW)
     expect(w.byPerson.map((p) => p.userId)).toEqual(['tim'])
     expect(w.totalTodos).toBe(1)
-    for (const id of ids.slice(1)) expect(computeTodos(s, id, NOW).some((t) => t.title === 'Freeze balances')).toBe(false)
+    for (const id of ids.slice(1)) expect(computeTodos(s, id, NOW).some((t) => t.title === 'Freeze balances so people can settle')).toBe(false)
   })
 
   it('By item: one row, held by the organiser only, "10 people can\'t settle until then"', () => {
     const items = computeWaitingOn(s, NOW).byItem.filter((i) => i.kind === 'org_setup')
     expect(items).toHaveLength(1)
     expect(items[0].userIds).toEqual(['tim'])
-    expect(items[0].detail).toBe("10 people have something to pay")
+    expect(items[0].detail).toBe("10 people can't settle until then")
   })
 
   it('an inactive organiser does not hold it; the trip creator does even without the organiser role', () => {

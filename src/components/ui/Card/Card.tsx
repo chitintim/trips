@@ -57,22 +57,23 @@ const CardRoot = forwardRef<HTMLDivElement, CardProps>(
     ref
   ) => {
     const variantStyles = {
-      default: 'bg-[var(--surface-raised)]',
-      flat: 'bg-[var(--surface-raised)]',
-      sunken: 'bg-[var(--surface-sunken)]',
+      default: 'bg-[var(--surface-raised)] border border-[var(--border-subtle)] shadow-sm',
+      flat: 'bg-[var(--surface-raised)] border border-[var(--border-subtle)]',
+      sunken: 'bg-[var(--surface-sunken)] border border-transparent',
     }
 
     const baseStyles = `
-      rounded-card overflow-hidden
+      rounded-[var(--radius-lg)]
+      transition-shadow duration-200
       ${variantStyles[variant]}
     `
 
     const interactionStyles = `
-      ${hoverable ? 'hover:bg-[var(--surface-sunken)]' : ''}
+      ${hoverable ? 'hover:shadow-md hover:-translate-y-0.5' : ''}
       ${clickable ? 'cursor-pointer press-scale' : ''}
     `
 
-    const paddingStyles = noPadding ? '' : 'p-4'
+    const paddingStyles = noPadding ? '' : 'p-5 sm:p-6'
 
     const cardClasses = `
       ${baseStyles}
@@ -129,7 +130,7 @@ const CardHeader = forwardRef<HTMLDivElement, CardHeaderProps>(
     return (
       <div
         ref={ref}
-        className={`flex flex-col space-y-1 ${className}`}
+        className={`flex flex-col space-y-1.5 ${className}`}
         {...props}
       >
         {children}
@@ -145,7 +146,7 @@ const CardTitle = forwardRef<HTMLHeadingElement, CardTitleProps>(
     return (
       <h3
         ref={ref}
-        className={`text-heading text-[var(--text-primary)] ${className}`}
+        className={`text-lg font-semibold text-[var(--text-primary)] leading-tight ${className}`}
         {...props}
       >
         {children}
@@ -161,7 +162,7 @@ const CardDescription = forwardRef<HTMLParagraphElement, CardDescriptionProps>(
     return (
       <p
         ref={ref}
-        className={`text-body text-[var(--text-secondary)] ${className}`}
+        className={`text-sm text-[var(--text-secondary)] ${className}`}
         {...props}
       >
         {children}
@@ -177,7 +178,7 @@ const CardContent = forwardRef<HTMLDivElement, CardContentProps>(
     return (
       <div
         ref={ref}
-        className={className}
+        className={`pt-6 ${className}`}
         {...props}
       >
         {children}

@@ -5,13 +5,11 @@
  */
 import { test as base, expect, type Page } from '@playwright/test'
 import { MockBackend, sessionFor } from './mock'
-import { ID, NOW_DURING, makeDb } from './fixtures'
-import { pinDate, shiftDate } from './clock'
-import { cutOffByLeaving } from './cutOff'
+import { ID } from './fixtures'
 import { STORAGE_KEY, SUPABASE_URL } from './env'
 
 export { expect }
-export { ID, CLAIM_CODE, RECEIPT_PATH, NOW_DURING, day } from './fixtures'
+export { ID, CLAIM_CODE, RECEIPT_PATH, day } from './fixtures'
 
 export interface Violation {
   directive: string
@@ -27,20 +25,6 @@ export interface Problems {
 }
 
 export const test = base.extend<{ mock: MockBackend; problems: Problems }>({
-  // `clock.setFixedTime` pins the date only (see clock.ts). After `clock.install` it is Playwright's own again.
-  context: async ({ context }, use) => {
-    const clock = context.clock
-    const own = { install: clock.install.bind(clock), setFixedTime: clock.setFixedTime.bind(clock) }
-    let installed = false
-    clock.install = (options) => {
-      installed = true
-      return own.install(options)
-    }
-    clock.setFixedTime = (at) => (installed ? own.setFixedTime(at) : pinDate(context, at))
-    // tools/clock-shift/run.mjs: this process's clock is moved, so the page's moves with it. A test that pins or installs a clock still has its own.
-    if (process.env.CLOCK_SHIFT_MS) await shiftDate(context, Number(process.env.CLOCK_SHIFT_MS))
-    await use(context)
-  },
   mock: [
     async ({ context }, use) => {
       const mock = new MockBackend()
@@ -64,11 +48,7 @@ export const test = base.extend<{ mock: MockBackend; problems: Problems }>({
       })
     })
     const watch = (page: Page) => {
-      const cutOff = cutOffByLeaving(page)
-      page.on('pageerror', (err) => {
-        const text = `${err.name}: ${err.message}`
-        if (!cutOff(text)) problems.pageErrors.push(text)
-      })
+      page.on('pageerror', (err) => problems.pageErrors.push(`${err.name}: ${err.message}`))
       page.on('console', (msg) => {
         if (msg.type() !== 'error') return
         const text = msg.text()
@@ -99,8 +79,6 @@ const WHO: Record<Who, string> = { organiser: ID.olive, participant: ID.pat, nor
 export async function signIn(page: Page, mock: MockBackend, who: Who = 'organiser') {
   mock.currentUserId = WHO[who]
   const session = sessionFor(mock.user())
-  // A pinned clock ahead of the real one must not find the session already expired.
-  if (mock.clock) session.expires_at = Math.floor(Date.parse(mock.clock) / 1000) + 86_400
   await page.addInitScript(
     ({ key, value }) => {
       if (window.sessionStorage.getItem('e2e-seeded')) return
@@ -112,11 +90,4 @@ export async function signIn(page: Page, mock: MockBackend, who: Who = 'organise
     { key: STORAGE_KEY, value: JSON.stringify(session) }
   )
   return session
-}
-
-/** The trip under way: day 2 of 8, noon in Tokyo. Call before `signIn` and before the first `goto`. */
-export async function duringTrip(page: Page, mock: MockBackend) {
-  mock.db = makeDb({ stage: 'during' })
-  mock.clock = NOW_DURING
-  await pinDate(page.context(), NOW_DURING)
 }

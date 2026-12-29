@@ -1,38 +1,35 @@
 import { useMemo, useState } from 'react'
-import { Badge, Button, Card, EmptyState, Row, Section, Skeleton, formatDeadlineLabel } from '../../../components/ui'
+import { Badge, Button, Card, Deadline, EmptyState, Skeleton } from '../../../components/ui'
 import { useBookings, type Booking } from '../../../lib/queries/useBookings'
-import { loadView } from '../../../lib/queries/loadView'
 import { usePlaces } from '../../../lib/queries/usePlaces'
+import { PlaceChip } from '../../places'
 import { BookingEditorSheet } from './BookingEditorSheet'
 import { formatMoney } from '../../../lib/money'
-import { formatDayMonth } from '../../../lib/todos/copy'
-import { zoneOfTrip } from '../lib/tripClock'
-import { bookingDetails, sortBookings } from '../lib/bookingList'
 import type { Trip } from '../../../types'
 
-// one-primary: "Add a booking" is the empty list's button or the heading's: never both
-const DAY_MS = 24 * 60 * 60 * 1000
+const STATUS_BADGE: Record<string, { label: string; variant: 'success' | 'info' | 'error' | 'neutral' }> = {
+  reserved: { label: 'Reserved', variant: 'info' },
+  paid: { label: 'Paid', variant: 'success' },
+  cancelled: { label: 'Cancelled', variant: 'error' },
+}
 
 export interface BookingsTrackerProps {
   trip: Trip
 }
 
 /**
- * Bookings (plan §9): everything the group has booked, free-cancellation
- * deadlines first, plus the create / edit sheet with its auto-create linking.
+ * Bookings tracker (plan §9): everything the group has booked — vendor,
+ * confirmation ref, amount, cancellation-deadline radar, linked place —
+ * plus the create/edit sheet with its auto-create linking flow.
  */
 export function BookingsTracker({ trip }: BookingsTrackerProps) {
-  const bookingsQuery = useBookings(trip.id)
-  const { data: bookings, refetch } = bookingsQuery
-  const view = loadView(bookingsQuery)
+  const { data: bookings, isLoading } = useBookings(trip.id)
   const { data: places } = usePlaces(trip.id)
   const [editorOpen, setEditorOpen] = useState(false)
   const [editing, setEditing] = useState<Booking | null>(null)
   const [editorKey, setEditorKey] = useState(0)
 
   const placesById = useMemo(() => new Map((places ?? []).map((p) => [p.id, p])), [places])
-  const sorted = useMemo(() => sortBookings(bookings ?? [], Date.now()), [bookings])
-  const zone = zoneOfTrip(trip)
 
   const openCreate = () => {
     setEditing(null)
@@ -45,93 +42,101 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
     setEditorOpen(true)
   }
 
-  if (view === 'loading') return <Skeleton variant="list" lines={4} />
-
-  const row = (booking: Booking) => {
-    const cancelled = booking.status === 'cancelled'
-    const deadline = !cancelled && booking.cancellation_deadline ? booking.cancellation_deadline : null
-    const left = deadline ? new Date(deadline).getTime() - Date.now() : null
-    const deadlineText =
-      deadline && left !== null
-        ? left <= 0
-          ? 'Free cancellation has ended'
-          : `Free cancellation until ${formatDayMonth(deadline, zone)}`
-        : null
-    const place = booking.place_id ? placesById.get(booking.place_id) : undefined
-    const details = bookingDetails(booking, {
-      deadline: deadlineText,
-      vendor: booking.vendor,
-      amount: booking.amount != null ? formatMoney(booking.amount, booking.currency || trip.base_currency || 'GBP', { mode: 'exact' }) : null,
-      date: booking.booking_date ? formatDayMonth(booking.booking_date) : null,
-      place: place?.name,
-    })
+  if (isLoading) {
     return (
-      <Row
-        key={booking.id}
-        title={
-          <span className="flex flex-wrap items-center gap-x-2">
-            <span className="min-w-0 break-words">{booking.title}</span>
-            {cancelled ? <Badge variant="neutral">Cancelled</Badge> : <Badge variant="success">Booked</Badge>}
-          </span>
-        }
-        meta={
-          details.length
-            ? details.map((line) => (
-                <span key={line} className={line === deadlineText && left !== null && left > 0 && left <= 7 * DAY_MS ? 'block text-[var(--text-warn)]' : 'block'}>
-                  {line}
-                  {/* On its own line: joined to the date it wraps mid-phrase on a phone. */}
-                  {line === deadlineText && left !== null && left > 0 && deadline && <span className="block">{formatDeadlineLabel(deadline, 'cancellation')}</span>}
-                </span>
-              ))
-            : undefined
-        }
-        action={
-          <Button size="sm" variant="quiet" aria-label={`Edit ${booking.title}`} aria-haspopup="dialog" onClick={() => openEdit(booking)}>
-            Edit
-          </Button>
-        }
-        aria-haspopup="dialog"
-        onClick={() => openEdit(booking)}
-      />
+      <div className="space-y-3">
+        <Skeleton variant="card" height={80} />
+        <Skeleton variant="card" height={80} />
+      </div>
     )
   }
 
   return (
-    <div>
-      {view === 'failed' ? (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-[var(--text-secondary)]">
+          {bookings?.length
+            ? `${bookings.length} booking${bookings.length === 1 ? '' : 's'} tracked`
+            : 'Nothing tracked yet'}
+        </p>
+        <Button size="sm" onClick={openCreate}>
+          + Track booking
+        </Button>
+      </div>
+
+      {!bookings || bookings.length === 0 ? (
         <EmptyState
-          title="Couldn't load the bookings"
-          description="Check your connection and try again."
-          action={
-            <Button variant="secondary" onClick={() => void refetch()}>
-              Try again
-            </Button>
-          }
-        />
-      ) : sorted.length === 0 ? (
-        <EmptyState
-          title="No bookings yet."
-          description="Keep confirmation numbers, amounts and free-cancellation deadlines in one place."
-          action={
-            <Button write onClick={openCreate}>
-              Add a booking
-            </Button>
-          }
+          icon="🧾"
+          title="No bookings tracked"
+          description="Track what's booked — confirmation refs, amounts and free-cancellation deadlines — and let one entry add it to the plan and create the expense too."
+          action={<Button onClick={openCreate}>Track your first booking</Button>}
         />
       ) : (
-        <Section
-          level={3}
-          title="Bookings"
-          count={sorted.length}
-          action={
-            <Button write size="sm" onClick={openCreate}>
-              Add a booking
-            </Button>
-          }
-        >
-          {/* 8px under the heading's button. */}
-          <Card noPadding className="mt-2">{sorted.map(row)}</Card>
-        </Section>
+        <ul className="space-y-3">
+          {bookings.map((booking) => {
+            const status = STATUS_BADGE[booking.status] ?? { label: booking.status, variant: 'neutral' as const }
+            const place = booking.place_id ? placesById.get(booking.place_id) : undefined
+            return (
+              <li key={booking.id}>
+                <Card hoverable clickable onClick={() => openEdit(booking)}>
+                  <Card.Content>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-[var(--text-primary)]">{booking.title}</span>
+                          <Badge variant={status.variant} size="sm">
+                            {status.label}
+                          </Badge>
+                          {booking.refundable && (
+                            <Badge variant="success" size="sm">
+                              Refundable
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                          {[
+                            booking.vendor,
+                            booking.confirmation_ref ? `#${booking.confirmation_ref}` : null,
+                            booking.amount != null ? formatMoney(booking.amount, booking.currency || trip.base_currency || 'GBP', { mode: 'exact' }) : null,
+                            booking.booking_date,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || 'No details yet'}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {place && <PlaceChip place={place} compact />}
+                          {booking.cancellation_deadline && booking.status !== 'cancelled' && (
+                            <Deadline date={booking.cancellation_deadline} kind="cancellation" compact />
+                          )}
+                          {booking.expense_id && (
+                            <Badge variant="neutral" size="sm">
+                              💰 expense linked
+                            </Badge>
+                          )}
+                          {booking.timeline_event_id && (
+                            <Badge variant="neutral" size="sm">
+                              📅 on timeline
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          openEdit(booking)
+                        }}
+                      >
+                        Edit
+                      </Button>
+                    </div>
+                  </Card.Content>
+                </Card>
+              </li>
+            )
+          })}
+        </ul>
       )}
 
       <BookingEditorSheet
@@ -140,7 +145,6 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
         onClose={() => setEditorOpen(false)}
         trip={trip}
         booking={editing}
-        place={editing?.place_id ? placesById.get(editing.place_id) : undefined}
       />
     </div>
   )

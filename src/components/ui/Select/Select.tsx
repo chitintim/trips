@@ -1,7 +1,4 @@
 import { SelectHTMLAttributes, forwardRef, useId } from 'react'
-import { LABEL_CLASS } from '../labelClass'
-import { Button } from '../Button'
-import { Icon } from '../Icon'
 
 // ============================================================================
 // TYPES
@@ -28,9 +25,6 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
    * Error message (also sets error state styling)
    */
   error?: string
-
-  /** An offer that fills the box in: a quiet button under it. */
-  suggestion?: { label: string; onClick: () => void }
 
   /**
    * Success state styling
@@ -69,8 +63,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
       helperText,
       error,
       success,
-      suggestion,
-      size: _size,
+      size = 'md',
       options,
       placeholder,
       fullWidth = true,
@@ -93,37 +86,49 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     const baseStyles = `
       block
       w-full
-      rounded-control
+      rounded-[var(--radius-md)]
       border
       bg-[var(--surface-raised)]
-      text-body
       text-[var(--text-primary)]
       transition-colors duration-150
-      focus:outline-2 focus:-outline-offset-1 focus:outline-[var(--action)]
-      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)]
+      focus:outline-none focus:ring-2 focus:ring-offset-0
+      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-muted)]
       appearance-none
       bg-no-repeat
       cursor-pointer
     `
 
-    // Every size is 48px high with 16px text; `size` is still accepted.
-    const sizeStyles = 'h-12 pl-3 pr-[40px]'
+    const sizeStyles = {
+      sm: 'h-9 px-3 pr-9 text-sm',
+      md: 'h-11 px-3.5 pr-10 text-base',
+      lg: 'h-12 px-4 pr-12 text-lg',
+    }
 
-    const stateStyles = hasError ? 'border-[var(--text-danger)]' : hasSuccess ? 'border-[var(--text-success)]' : 'border-[var(--border-control)]'
+    const stateStyles = hasError
+      ? 'border-danger-500 focus:border-danger-500 focus:ring-danger-500'
+      : hasSuccess
+      ? 'border-success-500 focus:border-success-500 focus:ring-success-500'
+      : 'border-[var(--border-default)] focus:border-accent-500 focus:ring-accent-500'
 
     const selectClasses = `
       ${baseStyles}
-      ${sizeStyles}
+      ${sizeStyles[size]}
       ${stateStyles}
       ${className}
     `.trim().replace(/\s+/g, ' ')
+
+    const chevronSize = {
+      sm: 'w-4 h-4 right-2',
+      md: 'w-5 h-5 right-3',
+      lg: 'w-6 h-6 right-3',
+    }
 
     return (
       <div className={fullWidth ? 'w-full' : 'w-auto'}>
         {label && (
           <label
             htmlFor={selectId}
-            className={`mb-1 block ${LABEL_CLASS}`}
+            className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5"
           >
             {label}
           </label>
@@ -159,27 +164,36 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             ))}
           </select>
 
-          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true">
-            <Icon name="down" size={20} />
-          </span>
+          <div
+            className={`absolute top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-muted)] ${chevronSize[size]}`}
+            aria-hidden="true"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={2}
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M19.5 8.25l-7.5 7.5-7.5-7.5"
+              />
+            </svg>
+          </div>
         </div>
 
         {hasError && (
-          <p id={errorId} className="mt-1 text-meta text-[var(--text-danger)]" role="alert">
+          <p id={errorId} className="mt-1.5 text-sm text-[var(--text-danger)]" role="alert">
             {error}
           </p>
         )}
 
         {!hasError && helperText && (
-          <p id={helperId} className="mt-1 text-meta text-[var(--text-muted)]">
+          <p id={helperId} className="mt-1.5 text-sm text-[var(--text-muted)]">
             {helperText}
           </p>
-        )}
-
-        {suggestion && (
-          <Button variant="quiet" size="sm" className="mt-2 max-w-full" disabled={disabled} onClick={suggestion.onClick}>
-            {suggestion.label}
-          </Button>
         )}
       </div>
     )

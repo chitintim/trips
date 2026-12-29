@@ -5,7 +5,7 @@
  * free text), shown on the recipient payment-details card (plan §12).
  */
 export interface PaymentRail {
-  label: string // e.g. "Revolut", "PayNow", "Bank transfer" // copy-ok: the name of a way to pay
+  label: string // e.g. "Revolut", "PayNow", "Bank transfer"
   value: string // e.g. "@timlam" or an account number/IBAN
 }
 

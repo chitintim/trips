@@ -16,8 +16,6 @@ How to ship a change, undo it, switch things off, and check that the daily job r
 
 Order for a change that touches all three layers: **migration, then functions, then front end.** Skip the layers you did not change.
 
-**Auth and project settings are not part of a release.** Never run `supabase config push` without reading its diff first: `supabase/config.toml` describes a local set-up, and pushing it replaces live settings (mail server, rate limits, who may sign up) with whatever the file says or leaves at a default.
-
 ### 1.1 Before anything leaves your machine
 Run all of these in a clean checkout. All must pass.
 
@@ -72,7 +70,7 @@ Deploy one at a time, from the repository root, after the migration is recorded.
 npx -y supabase@latest functions deploy <name> --remote=vrmhwfrpdaiovulornli --use-api
 ```
 
-Add `--yes` in a non-interactive shell and `--no-verify-jwt` **only** for the public functions (`payment-confirm`, `receipt-claim`, `email-unsubscribe`, `invite-signup`, `trip-calendar`); `supabase/config.toml` carries the `verify_jwt` setting of each. The 16 functions: `admin-invitation-account`, `auto-chase`, `delete-account`, `email-unsubscribe`, `ingest`, `invite-signup`, `nudge-draft`, `parse-receipt`, `payment-confirm`, `payment-notice`, `receipt-claim`, `receipt-notice`, `refresh-fx-rates`, `reorganize-plan`, `trip-calendar`, `trip-chat`.
+Add `--yes` in a non-interactive shell and `--no-verify-jwt` **only** for the public functions (`payment-confirm`, `receipt-claim`, `email-unsubscribe`, `invite-signup`); `supabase/config.toml` carries the `verify_jwt` setting of each. The 14 functions: `admin-invitation-account`, `auto-chase`, `email-unsubscribe`, `ingest`, `invite-signup`, `nudge-draft`, `parse-receipt`, `payment-confirm`, `payment-notice`, `receipt-claim`, `receipt-notice`, `refresh-fx-rates`, `reorganize-plan`, `trip-chat`.
 
 **Order for the wave-1 release** (migrations B, C, H, E, D first, in that order; the front end as in section 1.4). Run each command from the repository root with `--remote=vrmhwfrpdaiovulornli --use-api --yes` as above, one function at a time. Before the first deploy, record the current versions (`list_edge_functions`) for rollback.
 
@@ -87,7 +85,7 @@ Which functions take `--no-verify-jwt`: `payment-confirm` and `receipt-claim` (a
 
 Rolling back: if migration C is rolled back, roll the AI functions back first (otherwise they refuse every request).
 
-Smoke test after each deploy: open the function's logs in the dashboard (Edge Functions, the function, Logs) and trigger it once from the app on the test trip. A function that changes the assistant's prompt, tools or loop must also be proven with real requests before it replaces the live one (the chat gate in 1.8); with a working API key, also run the paid evaluation (`scripts/eval-trip-chat.ts --run --max-spend 1`, key from your shell environment, never printed), which stops at the ceiling before the last cases.
+Smoke test after each deploy: open the function's logs in the dashboard (Edge Functions, the function, Logs) and trigger it once from the app on the test trip. A function that changes the assistant's prompt, tools or loop must also pass the paid evaluation once (`scripts/eval-trip-chat.ts --run --max-spend 1`, key from your shell environment, never printed).
 
 ### 1.4 Front end
 Push (or merge) to `master`. `deploy.yml` runs the gates, builds with the repository secrets `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and the variable `VITE_BASE` (`/`), and publishes to Pages. Watch the run in GitHub, Actions. People with the app open get the new version on their next load; a service worker (`public/sw.js`) can keep an old one for a visit, which is why migrations must stay compatible with the previous front end.
@@ -231,7 +229,7 @@ The exchange-rate job's cron secret needs no command here: cron section 8a (step
 | 11 | `receipt-claim` | `--no-verify-jwt` | bad token 400 | Same |
 | — | `auto-chase` | | **NOT yet: it waits for the front end** (its emails link to `/unsubscribe`, and it starts in `dry_run`). Step (6). | The live reminder job keeps running |
 
-`admin-invitation-account` is unchanged (14 functions in all). `nudge-draft`, and `ingest` with a photo or PDF, have their own gates (in 1.8).
+`nudge-draft` and `admin-invitation-account` are unchanged (14 functions in all).
 
 #### (5) Front end
 
@@ -275,7 +273,7 @@ Rollback of anything found: the layer it belongs to (section 2), front end first
 2. Then turn open sign-up OFF (section 9), last. Previous front end: its sign-up page stops working ("Signups are currently disabled"), which is why it goes last. Rollback: switch it back on.
 3. On a real phone: a HEIC photo twice (receipt and avatar), a receipt PDF, the back gesture with sheets and a half-typed form, airplane mode then open a trip, lock for an hour and unlock, the Android share target.
 4. Set the time zone of each upcoming trip (Trip settings); Japow 2027 is `Asia/Tokyo`.
-5. Paste the three sign-in, sign-up and password reset email templates (section 11).
+5. The sign-in and verification code emails (Supabase Auth templates, unchanged by this release) still say "Trips"; say if they should say "Tim's Trip Planner" like the other emails.
 6. Delete the two synthetic receipt PDFs in the `receipts` bucket when convenient.
 
 Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `node scripts/check-live-drift.mjs --live`, and refresh old tabs before reading anything into odd behaviour.
@@ -290,304 +288,6 @@ Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `no
 | `live` | all | all |
 
 A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. Do not stay in `digest_preview` longer than needed. **If `auto-chase` must be rolled back**, the old version ignores the mode: follow cron statement 7 in its order.
-
-### 1.8 Third release: the one list to follow
-
-Archive / leave / delete a trip, data download and account deletion, calendar links, saved payment details, five more assistant actions, the money lockdown (part A only) and the known gaps. Section 1.2 explains each database step. Everything here was proven on a local database and against a mocked backend only.
-
-**Do not apply `20261223160000_money_lockdown.sql` in this release** (see (7)).
-
-#### (0) Two sittings, then the lockdown a week later
-
-| When | What |
-|---|---|
-| Before day 1 | (1). `git archive f755f5b supabase` into a `rollback-f755f5b/` folder: **the function rollback source is `f755f5b`** (the live hotfix), not `13fb64a` |
-| Day 1 | migrations 1 to 7 of (2): everything except the money functions. The current front end stays. Then wait overnight: `client_errors` and the Health tab show nothing new |
-| Day 2 | migration 8 (money, part A), functions (4), the chat canary, the front end and `trip-chat` (5), then the live checks (6) |
-| A week or more later | the money lockdown (7), with its own go-ahead |
-
-Each database step: not between :55 and :10 (hourly job) and not around 16:30 UTC (exchange rates). Creating the triggers takes brief exclusive locks on `trips`, `users` and `trip_participants` (rehearsals too, so each run can pause the app for a few seconds); `lock_timeout = 5s` fails safe. The database stays ahead of the front end throughout, and the safe place to pause is after any whole migration.
-
-#### (1) Before anything (read only)
-
-1. Live is the second release plus its two hotfixes: the front end's `/version.json` shows `17efa9b…` (the design-review fixes), and the edge functions are still those of `f755f5b` (`17efa9b` changed no function). Note the build ids you see; a build that is not on the lockdown's list of older builds (section (7)) is added there before part B.
-2. `git merge-base --is-ancestor 17efa9b <released commit>` succeeds. CI and Database tests are green on the released branch (Database tests includes the live-shaped dry run and the two-connection races).
-3. Run every pre-flight (`supabase/rehearsal/202612230*_preflight.sql` and `…202612231[0-5]*_preflight.sql`, eight files) with `npx -y supabase@latest db query --remote=vrmhwfrpdaiovulornli --read-only`, one statement at a time.
-   Results on live on 2026-12-22 (counts only): 090000 four bodies expected, not applied, never-confirmed accounts 2; 100000 all three rows `ok = true`; 110000 no new names, five replaced bodies expected, **3 replies whose condition date has passed**, no blocking foreign keys; 120000 `a_missing = 2` (until 110000 is in; its group B expects `1, 0, 1, 0`), admins 1, profiles without a sign-in 0; 130000 all free, 0 people with free-text details; 140000 `policies = 20`, `new_functions = 0`, `helpers = 2`; 145000 `sync_functions = 2`, `new_functions = 0`, `mismatch = 0`; 150000 `new_functions = 0`, six bodies expected.
-4. Record the current function versions (`list_edge_functions`) for rollback.
-5. **Write probe**: run `supabase/rehearsal/third_release_write_probe.sql` in the SQL editor (it rolls back). It must say `PROBE PASS`. Keep the line: every later run must say the same (three steps more once the calendar table exists).
-
-#### (2) Database: eight migrations, in this order
-
-For each: pre-flight, then the rehearsal (the whole `…_rehearsal.sql` in the SQL editor: must answer `REHEARSAL PASS` and changes nothing), then the migration (wrapped in `BEGIN; … COMMIT;`, section 1.2), then record it, then the check, **then the write probe again**. One at a time. Each rehearsal expects the ones above it to be applied already. All of them, and the probe, pass locally on a live-shaped database (`node supabase/tests/pglite/run.mjs livethird`).
-
-| # | Day | File (`supabase/migrations/`) | What changes | Check after | A tab left open on the current front end |
-|---|---|---|---|---|---|
-| 1 | 1 | `20261223090000_known_gaps` | "Put on the plan" and "Decide" at the same moment; a conditional-reply deadlock; a by-hand purge of never-confirmed sign-ups; the Health money card | Health tab, **Money adds up is green** | Nothing, except the card |
-| 2 | 1 | `20261223100000_calendar_links` | `calendar_feed_links`, four functions, `trip_actions.updated_at` | `select has_function_privilege('anon','public.calendar_feed(text)','EXECUTE'), has_function_privilege('authenticated','public.calendar_feed(text)','EXECUTE');` both false | Nothing |
-| 3 | 1 | `20261223110000_trip_lifecycle` | Archive (with a fast exit and an off switch), hide, leave, delete; `users.is_test`; the past-date rule on a conditional reply moves from a constraint to a trigger; the claim-link view knows "archived"; `my_dashboard`, `join_trip_via_link` replaced | `select count(*) from pg_trigger where tgname='aa_guard_archived_trip';` is 31; `select has_table_privilege('authenticated','public.trips','DELETE');` false; `select enabled from public.archive_guard_switch;` true; one hourly job finishes (`job_runs` ok) | Removing somebody now also gives their open to-dos back to "anyone" (no message). Deleting a trip row directly is refused (no screen does it). Nothing can be archived yet |
-| 4 | 1 | `20261223120000_data_rights` (needs 3) | Account deletion and time-zone choice (details: **1.8.1**). The sign-in tables are not touched; one guard trigger is added to every public table | the queries in 1.8.1, "Checks after applying" | Nothing. Upload a photo (a receipt or a profile picture) from the old app: it must work. In the Supabase dashboard, deleting a user who has money records or a trip others are on is now refused |
-| 5 | 1 | `20261223130000_payment_handles` | `payment_handles`, its functions, a "details changed" trigger on `users.payment_details` | `select has_table_privilege('anon','public.payment_handles','SELECT');` false; save free-text payment details from the old app | Nothing |
-| 6 | 1 | `20261223140000_removed_member_policies` | Somebody taken off a trip loses its questions, options, comments, choices, own votes and reactions, and receipt files (no money in it) | `select count(*) from pg_proc where proname in ('_can_edit_plan','_receipt_file_locked');` is 2 | Nothing for anybody on the trip |
-| 7 | 1 | `20261223145000_profile_email_guard` | A signed-in person can no longer write the `email` column of their own profile (the address every reminder and notice is sent to). Sign-up, the confirmed email change and the admin's correction still set it | `select tgenabled from pg_trigger where tgname='zz_guard_profile_email';` is `O`; save your name in the old app | Nothing (no screen sends the column) |
-| 8 | 2 | `20261223150000_money_rpcs` (part A) | Money functions; `save_expense`, `record_payment` and the receipt functions replaced; direct writes are counted, not refused; `reitemize_expense` takes the version the form was opened with; 12 triggers move an expense's version with every claim, answer, line and split | `select obj_description('public.delete_expense(uuid)'::regprocedure,'pg_proc');` shows `money rpcs since …`; `select pg_get_function_identity_arguments(oid) from pg_proc where proname = 'record_payment';` is one row ending `p_ask_duplicate boolean`; from the **old** front end add, edit, delete and Undo an expense and record a payment; `supabase/checks/money_integrity.sql`; the two queries under "Part A, extra checks" below | Saving works. Two new refusals, each shown as a plain sentence by the old screen: only the payer, whoever added it or an organiser can change an expense's amount, currency, rate or payer; an itemised total cannot be changed on its own. A person removed from a trip can no longer use their receipt link. Recording a payment is as today (no "already recorded" question: only the new front end asks for it). **New:** saving an edit is refused ("Someone else changed this expense…") when anyone, the person included, claimed or unclaimed, answered "That's everything" or "not there", or the leftovers were shared, since the form opened (before, only a change of receipt status did that). The form keeps what was typed and saving again works. Re-itemising and switching off itemised split in the current front end are not affected |
-
-After migration 5 and again after migration 8, run `select public.attach_deleted_account_guards();` (SQL editor) so that tables made after migration 4 refuse deleted accounts too (130000 also calls it itself); then the "unguarded tables" query in 1.8.1 must return no rows.
-
-**Part A, extra checks (migration 8).**
-
-1. `select pg_get_function_identity_arguments(oid) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'reitemize_expense';` returns exactly **one** row, ending `p_expected_updated_at timestamp with time zone`.
-2. `select c.relname, t.tgname, t.tgenabled from pg_trigger t join pg_class c on c.oid = t.tgrelid where t.tgname like 'trg\_touch\_expense\_%' order by 1, 2;` returns **12** rows, every `tgenabled` = `O`: `trg_touch_expense_del`, `trg_touch_expense_ins` and `trg_touch_expense_upd` on each of `expense_claim_responses`, `expense_item_claims`, `expense_line_items`, `expense_splits`.
-3. The write probe now also covers: `new.version.form_opened_before_the_claim` (saves before part A, refused `stale` after it), `old.convert.*` (the current front end's direct switch back to a plain split, on an unclaimed receipt) and `old.cleanup.*` (its direct clean-up of a half-made receipt).
-4. The write probe also covers (added 2026-12-23, each checked for what it leaves behind): a new trip (`create_trip_v2`), a single-use code and `redeem_invitation`, the waitlist offer, withdrawal and move, resetting replies, a member's own note, a group to-do tick, deleting a to-do and a thing to bring, editing and deleting an announcement, the receipt-claim writes (who had what, "That's everything" and undo, reply-by date, leftovers, share the rest, reopen), and on payments "it hasn't arrived", take back, settling on someone's behalf and removing one recorded by hand. A pass has at least 246 steps.
-
-The rehearsal and the migration also take brief locks on those four tables (creating triggers). **Rollback** of part A (`…150000_money_rpcs_rollback.sql`) drops the 12 triggers and the five-argument function and puts the four-argument one back; the old front end must be back first, because the new one sends the fifth argument.
-
-**Old tabs.** All four behaviour changes (to-dos released on removal; amount changes restricted; itemised total locked; direct trip delete refused) are acceptable for a tab left open for days: none loses data, the two refusals keep the form and say why in words, and no database change was softened.
-
-Afterwards run `supabase/checks/api_surface.sql` (all rows ok) and `supabase/checks/money_integrity.sql` (only `splits_off_by_rounding` and `itemised_without_claims` rows are expected).
-
-**If saving starts failing on several screens after migration 3**, switch the archive guard off first (seconds, no table lock): `supabase/rehearsal/20261223110000_archive_guard_OFF.sql`, i.e. `UPDATE public.archive_guard_switch SET enabled = false;`. Archived trips become editable; nothing else changes. Then investigate or roll back.
-
-**Re-running an old file undoes a newer one.** `20261222110000_questions_one_scope_rule` now refuses once `known_gaps` is in. No other file refuses: do not paste `…221200_save_expense`, `…22090000_atomic_creates`, `…22130000_dashboard_rpc`, `…22140000_people` or `…22180000_money_ux` again (the last would add a second `record_payment` beside the new one, and every payment would fail as ambiguous). The one exception is `…22130000` and `…22140000` as part of rolling back 110000, after 140000 and 120000 have been rolled back (section (8)). If it happens by mistake, apply every later file again, oldest first.
-
-#### (3) Secrets
-
-None new. `trip-calendar` uses `APP_BASE_URL` if set (as the other functions do) and `delete-account` uses only the built-in keys.
-
-#### (4) Edge functions, after the eight migrations and before the front end
-
-`npx -y supabase@latest functions deploy <name> --remote=vrmhwfrpdaiovulornli --use-api --yes`, one at a time, adding `--no-verify-jwt` only where shown. Every one of these imports changed shared code.
-
-| Order | Function | Flag | Check straight after |
-|---|---|---|---|
-| 1 | `trip-calendar` (**new, public**) | `--no-verify-jwt` | smoke A |
-| 2 | `delete-account` (**new**, signed in) | | smoke B |
-| 3 | `payment-notice` | | smoke C |
-| 4 | `payment-confirm` | `--no-verify-jwt` | smoke D |
-| 5 | `receipt-notice` | | smoke E |
-| 5b | `receipt-claim` | `--no-verify-jwt` | smoke J (answers a plain message on an archived or frozen trip) |
-| 6 | `parse-receipt`, `reorganize-plan` | | smoke F and G. Model request unchanged (they only refuse an archived trip) |
-| 7 | `ingest` | | smoke H, then the **real-request gate** below (photo and PDF), plus one pasted link |
-| 8 | `nudge-draft` | | smoke I, then the **real-request gate** below |
-| 9 | `auto-chase` | | no token: 401; then `{"dry_run": true}` with the job's own credentials: 200. The reminder mode is read from the database and is not changed |
-
-`trip-chat` is deployed **after** the front end (step (5)): its five new actions make cards that the second-release front end silently drops. Its gate runs before that, on a second copy (`trip-chat-next`, below).
-
-**Smoke checks.** "No token: 401" is answered by the gateway and does not show that a function starts. Each check below reaches the function's own code and writes nothing (a rate-limit counter at most). A `500`, `503`, `546` or "BOOT_ERROR" is a failure.
-
-- **A** (terminal; a well-formed link that does not exist, so the database is asked): `curl -s -o /dev/null -w '%{http_code}\n' "https://vrmhwfrpdaiovulornli.supabase.co/functions/v1/trip-calendar/$(printf '0%.0s' {1..64}).ics"` answers `404`. `503` means `calendar_feed` is broken.
-- **B to J:** open `https://trips.fontem.ai` signed in, paste the helper from the `ingest` gate below into the console, then:
-
-| | Call | Pass |
-|---|---|---|
-| B | `await call('delete-account', { action: 'delete_me', confirm: 'no' })` (the wrong phrase: nothing is deleted) | `422`, "Type \"delete my account\" to confirm." |
-| C | `await call('payment-notice', { settlement_id: '00000000-0000-4000-8000-000000000000' })` | `403` |
-| D | `await call('payment-confirm', { t: 'a'.repeat(43), action: 'peek' })` (reads the token table) | `200`, `state: 'invalid'` |
-| E | `await call('receipt-notice', { expense_id: '00000000-0000-4000-8000-000000000000' })` | `403` |
-| F | `await call('parse-receipt', {})` | `400`, "Missing receiptPath or tripId" |
-| G | `await call('reorganize-plan', {})` | `422`, "Choose a trip first." |
-| H | `await call('ingest', {})` | `422` |
-| I | `await call('nudge-draft', {})` | `422`, "That request couldn't be read." |
-| J | `await call('receipt-claim', { t: 'a'.repeat(43), action: 'peek' })` (reads the token table) | `200`, `state: 'invalid'` |
-
-`invite-signup`, `email-unsubscribe` (as the hotfix left it), `admin-invitation-account` and `refresh-fx-rates` are unchanged (16 functions in all).
-
-#### (5) Front end, then `trip-chat`
-
-1. Fast-forward `master` to the released commit and push (the owner's uncommitted expense files are not touched; if git refuses, stop). It must not go out before migration 8 (`150000`): saving would answer "Saving is being updated".
-2. Watch `checks`, `deploy`, CI and Database tests. **CI `e2e`:** the three "503 on a chunk" tests failed on GitHub with `ECONNREFUSED 127.0.0.1:4173`; the preview server now binds `127.0.0.1` explicitly. Watch that job: if those three still fail, or the job's web server never becomes ready, look at `e2e/support/env.ts` (`APP_BIND`).
-3. `/version.json` shows the commit; write it down (part B needs it).
-4. Promote `trip-chat`, only after the chat gate below has passed: from the same released commit, `npx -y supabase@latest functions deploy trip-chat --remote=vrmhwfrpdaiovulornli --use-api --yes`. Then in the app, on the test trip: ask "What is on the plan?"; ask to move a to-do you made by hand, Confirm, Undo. Check the logs as in the gate. Then remove the copy: `npx -y supabase@latest functions delete trip-chat-next --project-ref vrmhwfrpdaiovulornli`.
-
-#### Chat gate: real requests to a copy, `trip-chat-next`
-
-Offline tests show the tool schemas are within the documented limits, not that the model API accepts them or that the model picks the right tool. The paid evaluation is not the gate: it needs a working local key, and at `--max-spend 1` it stops before it reaches the new tools. Run this after step (4). Nobody can reach `trip-chat-next` from the app; it runs the same code with the same secrets against the same database, and is reached only with your own signed-in session. It costs about US$0.40 and nothing is confirmed.
-
-**Deploy the copy** (from the released commit, JWT checking on):
-```bash
-git worktree add ../trips-chat-next <released commit>
-cd ../trips-chat-next && cp -R supabase/functions/trip-chat supabase/functions/trip-chat-next
-npx -y supabase@latest functions deploy trip-chat-next --remote=vrmhwfrpdaiovulornli --use-api --yes
-cd - && git worktree remove --force ../trips-chat-next
-```
-
-**Set up two trips by hand** (no email is sent to anyone but you):
-- **A**, `17c173d4-4200-461c-bd1c-c34d995e2210` (only you): not finished (move its dates forward if they have passed), "Are you coming?" tracking on, and a to-do "ZZ gate" assigned to you.
-- **B**, `be551bc4-a524-4b6a-a0c9-b74a7168ced4` (you and the test participant), balances **not** frozen (if they are frozen, use another trip that has a second, test, person):
-  an itemised receipt "ZZ gate cafe", paid by the test participant, both of you on it, lines "Coffee" and "Cake", then **Send to the table** (the payer is never emailed, so only you are);
-  and a plain expense "ZZ gate taxi", £2, paid by the test participant, split equally, so that you owe them.
-- B is finished, so changes from chat may be off there: SQL editor, `insert into public.trip_chat_settings (trip_id, actions) values ('be551bc4-a524-4b6a-a0c9-b74a7168ced4', 'on') on conflict (trip_id) do update set actions = 'on';` (put it back with `'inherit'` afterwards).
-
-**Send the requests**, one at a time, from the console on `https://trips.fontem.ai` (replace `<name>` with the test participant's first name):
-```js
-const session = JSON.parse(localStorage.getItem('sb-vrmhwfrpdaiovulornli-auth-token'))
-const A = '17c173d4-4200-461c-bd1c-c34d995e2210', B = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
-const ask = async (tripId, message) => {
-  const r = await fetch('https://vrmhwfrpdaiovulornli.supabase.co/functions/v1/trip-chat-next', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ tripId, message, turnId: crypto.randomUUID(), tz: 'Europe/London' }) })
-  const text = await r.text()
-  const events = text.split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)))
-  const done = events.find((e) => e.type === 'done')
-  console.log(r.status, 'actions:', done?.actions_enabled, 'more:', done?.more_actions_enabled, 'cards:', events.filter((e) => e.type === 'action').map((e) => e.action.kind), 'errors:', events.filter((e) => e.type === 'error'), done?.message ?? text)
-}
-```
-
-| # | Request | Card expected |
-|---|---|---|
-| 1 | `await ask(A, 'What is on the plan?')` | none (a plain answer about the plan) |
-| 2 | `await ask(A, 'Add a to-do for me: ZZ gate two, tomorrow')` (an action live already has) | `add_todo` |
-| 3 | `await ask(A, 'Move my "ZZ gate" to-do to 5 January 2027')` | `edit_todo` |
-| 4 | `await ask(A, "I can't make it, put me down as not coming")` | `rsvp` |
-| 5 | `await ask(B, 'On the ZZ gate cafe receipt I had the coffee')` | `claim_items` |
-| 6 | `await ask(B, "I wasn't there for the ZZ gate cafe receipt, mark me as not there")` | `not_there` |
-| 7 | `await ask(B, 'I paid <name> £1 in cash just now, record it')` | `record_payment` |
-
-**Pass, for every request:** HTTP `200`; a finished reply and no entry under `errors`; `actions: true` and `more: true` (with either `false` the five tools were not sent and the request proves nothing); exactly the card in the table. If the model answers in words instead (it may ask which you mean), reword once; a tool that still does not appear is a failure. Do not confirm any card (they expire by themselves).
-
-**Logs.** Dashboard, Edge Functions, `trip-chat-next`, Logs; or in the Logs explorer:
-```sql
-select timestamp, event_message from function_logs
-where regexp_contains(event_message, 'stream error|API error|"fn":"trip-chat"')
-order by timestamp desc limit 50;
-```
-Pass: one `{"fn":"trip-chat",…,"actions_enabled":true,"more_actions":true}` line per request, and no `[trip-chat] stream error`, `[anthropic] API error` or `Stream API error` (an API `400` shows with its message). Then in SQL: `select count(*) from ai_usage where function_name = 'trip-chat' and created_at > now() - interval '30 minutes';` is at least 7, and `select count(*) from ai_budget_reservations where feature = 'trip_chat' and status = 'reserved' and created_at > now() - interval '30 minutes';` is 0.
-
-**On a failure:** do not deploy `trip-chat`; the live one is untouched. If only one of the five new tools misbehaves, you may promote anyway with the five switched off (3.1: `TRIP_CHAT_MORE_ACTIONS=off`), which leaves chat as it is today.
-
-Afterwards delete the ZZ items and put B's chat setting back. Keep `trip-chat-next` until step 4 above has passed.
-
-#### Real-request gate: a photo or PDF through `ingest`, and `nudge-draft`
-
-Neither has been proven on live: `ingest` has only ever been checked there with links and pasted text, and `nudge-draft` has not run since July. Offline tests cannot show that the model API accepts a request, so after **every** deploy of either function run its gate. It costs a few cents and counts against your own daily limits. The test trip is `17c173d4-4200-461c-bd1c-c34d995e2210`.
-
-1. Open `https://trips.fontem.ai`, signed in as the organiser, open the browser console and paste this helper. It draws its own picture and writes its own one-page PDF, so no file is needed, and it keeps your sign-in token in the page.
-
-```js
-const TRIP = '17c173d4-4200-461c-bd1c-c34d995e2210'
-const session = JSON.parse(localStorage.getItem('sb-vrmhwfrpdaiovulornli-auth-token'))
-const call = async (name, body) => {
-  const r = await fetch(`https://vrmhwfrpdaiovulornli.supabase.co/functions/v1/${name}`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  console.log(name, r.status, await r.json())
-}
-const lines = ['ZZ TEST CAFE', '2027-01-05', '2 x Coffee      6.00', '1 x Cake        4.50', 'TOTAL GBP      10.50']
-const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 400 })
-const g = canvas.getContext('2d')
-g.fillStyle = '#fff'; g.fillRect(0, 0, 600, 400); g.fillStyle = '#000'; g.font = '28px monospace'
-lines.forEach((l, i) => g.fillText(l, 40, 60 + i * 60))
-const photo = canvas.toDataURL('image/png').split(',')[1]
-const stream = 'BT /F1 16 Tf 40 340 Td 24 TL ' + lines.map((l) => `(${l}) Tj T*`).join(' ') + ' ET'
-const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>', `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>']
-let doc = '%PDF-1.4\n'
-const at = objs.map((o, i) => { const offset = doc.length; doc += `${i + 1} 0 obj\n${o}\nendobj\n`; return offset })
-const xref = doc.length
-doc += `xref\n0 6\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
-const pdf = btoa(doc)
-```
-
-2. **`ingest`, photo:** `await call('ingest', { trip_id: TRIP, image_base64: photo, image_media_type: 'image/png' })`
-3. **`ingest`, PDF:** `await call('ingest', { trip_id: TRIP, image_base64: pdf, image_media_type: 'application/pdf' })`
-   Pass for 2 and 3: status 200, `result.classification` is `receipt`, total 10.5 GBP, a `proposal_id`. Dismiss the two cards in the trip's chat.
-4. **`nudge-draft`** (a reminder to yourself; with no entity id nothing needs to be waiting): `await call('nudge-draft', { trip_id: TRIP, target_user_id: session.user.id, blocker_type: 'unvoted_poll' })`
-   Pass: status 200 and `data.message` is a short message ending in the trip's link. Nothing is sent to anyone.
-5. For each: one new `ai_usage` row, and no `API error` or `Stream API error` in the function's logs. A `400` from the model API shows there with its message. On any failure redeploy the previous version of that function.
-
-The app itself only sends `ingest` a photo through the Android share sheet (the share target accepts images, not PDFs), so also share one photo from a phone once after the front end is released.
-
-#### (6) Live checks, on the test trips (nobody but the owner is emailed; at most 3 assistant messages)
-
-Use `17c173d4-…` (the owner only) for anything that writes money, and do not mark or record a payment on `be551bc4-…`: it would email the test participant.
-
-1. Health tab: Money adds up green, Database doors green.
-2. Test trip: add an expense, edit it, delete it, Undo, delete it again.
-3. Trip menu, "Add to your calendar": make a link; `curl -s -D - <link>` answers 200 `text/calendar` with the trip and no costs; "Turn this link off"; the same `curl` answers 404.
-4. Trip menu, Archive: the trip says it is archived, adding anything is not offered, "Ask" is gone; unarchive.
-5. Make a trip "ZZ release check" with only yourself, then delete it (type its name). Do not delete or leave the real test trips.
-6. Profile: "Download my data" saves a file (it lists calendar links without their secret); save a payment detail, see it at Settle up, remove it; choose a time zone, then back to Automatic.
-7. People: switch this trip's reminder emails off; Profile shows the same; switch them on.
-8. Plan, Add, "An idea": the Ideas card shows it straight away. Remove it.
-9. Assistant: the two messages of step (5) 4 (`get_plan` and `propose_edit_todo`). The other new tools were proven by the chat gate.
-10. After 24 h: `select tbl, op, build, count(*) from client_direct_writes where at > now() - interval '1 day' group by 1,2,3;` shows no row from the new build.
-
-#### (7) What waits: the money lockdown, part B (`20261223160000_money_lockdown`)
-
-It holds only the money: after it, signed-in people cannot write money tables directly at all. Nothing in the release depends on it. It needs its own go-ahead.
-
-**Go only when the trips app is "quiet".** T0 = when the new front end went live. All of:
-1. T0 is at least **7 days** ago, and there has been no front-end release in the last 48 hours (nor within 48 hours after, for a redesign).
-2. No direct money write since T0 from a build that is not on the old list; an unknown (empty) build counts as a failure.
-3. No direct write from **any** build in the last **72 hours**. If one old tab keeps writing, ask that person to reload. After 14 days go anyway: they are told to reload and lose only that one save.
-4. Every money function has been used since T0 (do any missing one on the test trip).
-
-The queries are in `supabase/rehearsal/20261223160000_money_lockdown_preflight.sql` (read only; put T0 in). Threshold: `unknown_or_new = 0` and `last_72h = 0`, `front_end_7_days = true`, every function's `calls` above its value noted at T0.
-
-```sql
-with t as (select timestamptz '<T0>' as t0),
-old(b) as (select unnest(array['trips-web/13fb64af9125','trips-web/f755f5bc4588','trips-web/17efa9b0006d','trips-web/3727a7eb6bfd','trips-web/dd9532594d82','trips-web/e51d40361a7a' /* and the earlier ones listed in the pre-flight */]))
-select count(*) filter (where w.at > t.t0 and (w.build is null or w.build not in (select b from old))) as unknown_or_new,
-       count(*) filter (where w.at > now() - interval '72 hours') as last_72h, max(w.at) as last_direct_write
-from t left join public.client_direct_writes w on true;
-```
-
-The migration refuses by itself when part A is under 7 days old, when any build not on its old list wrote directly since part A (an old build missing from the list: `SET money_lockdown.old_builds = 'trips-web/<12 characters>';`), or when anything wrote in the last 72 hours (from 14 days: `SET money_lockdown.accept_old_tabs = 'on';`). Then: rehearsal (`REHEARSAL PASS`), apply, record. Check on the test trip: add, edit, delete and undo an expense; claim on a receipt; mark a payment. A very old tab is told "This copy of the app is out of date. Reload the page, then try again." The write probe is expected to fail on its direct money writes after this step. Rollback: `…160000_money_lockdown_rollback.sql`.
-
-**The itemised-items editor** is not a gap in the lockdown (it saves through functions), but its screen does not yet grey anything out: somebody not allowed learns it on Save. Plan, for the redesign: open the items read-only with the reason when the person is not the payer, an organiser, the trip's creator or a site admin. Do not reuse `useMoneyLock` as it is: it also allows "the person who added it", which `reitemize_expense` does not.
-
-#### (8) Rollback
-
-Roll back the layer that broke, newest first. Front end: `git revert` and push; redeploy the previous `trip-chat` at the same time. Functions: the source of "the previous version" is commit **`f755f5b`** (the hotfix commit `17efa9b` has the same functions): `git worktree add ../trips-rollback f755f5b` and deploy from that folder, as in section 2. **Not `13fb64a`, and never an older `rollback-13fb64a` folder:** neither has the unsubscribe fix, so `auto-chase` from there would drop the unsubscribe links again. `functions delete trip-calendar` / `delete-account` for the new ones. If only the five new chat tools are at fault, do not redeploy: switch them off (3.1). Database: run the rollback file, **then delete its row from `supabase_migrations.schema_migrations`** (or it will count as applied); to apply again, wrap the migration in `BEGIN; … COMMIT;` (its `SET LOCAL` needs it). After any rollback run the write probe.
-
-| Migration | Rollback file (`supabase/rehearsal/`) | Before you run it | What is lost |
-|---|---|---|---|
-| 150000 money | `…150000_money_rpcs_rollback.sql` (after 160000's, if applied) | **Only once the old front end is back.** The new app has no fallback: every money save would say "Saving is being updated". Otherwise fix forward | Nothing |
-| 145000 email guard | `…145000_profile_email_guard_rollback.sql` | | Nothing |
-| 140000 policies | `…140000_removed_member_policies_rollback.sql` | | Nothing |
-| 130000 payment handles | `…130000_payment_handles_rollback.sql` | Front end back | **Saved payment details** |
-| 120000 data rights | `…120000_data_rights_rollback.sql` (**before 110000's**; see 1.8.1, "Rollback") | **Turn `delete-account` off first** and finish any half-done deletion | Accounts already deleted stay deleted |
-| 110000 lifecycle | switch off first (`…archive_guard_OFF.sql`), then `…110000_trip_lifecycle_rollback.sql`, then re-run `20261222130000` and `20261222140000` to restore `my_dashboard` and `join_trip_via_link` (the one time (2) allows it) | 140000 and 120000 rolled back | Archived trips become ordinary |
-| 100000 calendar | `…100000_calendar_links_rollback.sql` | | Every link stops |
-| 090000 gaps | `…090000_known_gaps_rollback.sql` | | Nothing |
-
-What no file can undo: a deleted account, a deleted trip, a purge of never-confirmed sign-ups (do not run `purge_abandoned_signups(false, …)` as part of this release).
-
-#### (9) Only the owner can do these
-
-1. Subscribe to a calendar link for real in Apple Calendar and in Google Calendar, and look at a timed entry, a stay and a flight. (Google may take hours to refresh.)
-2. One small real payment per provider link you use (`docs/PAYMENT_LINKS.md`: Monzo's amount format and Revolut, Wise, PayMe links are unverified).
-3. Account deletion with a spare account (1.8.1, "Test on a throwaway account"). Until that has passed, nobody else should delete an account.
-4. Paste the three sign-in email templates (section 11), if not done.
-5. Japow 2027: one traveller's arrival is entered as 00:45 on 23 January. It may mean 00:45 on the 24th. Ask them, and correct it on the People tab if so.
-
-### 1.8.1 Account deletion and data download (`20261223120000_data_rights`, `delete-account`)
-
-**What it does.** `public.users` keeps its foreign key to the sign-in table exactly as before, and nothing is created, altered or dropped there. Deleting an account: the function records it in `account_deletions`, the database anonymises the profile in one transaction (it becomes "Deleted member"; money history unchanged), files are removed, and Auth's **soft delete** (`deleteUser(id, true)`) keeps the sign-in row while it hashes the address, clears the password and ends the sessions. The same address can then sign up again as a new account. Supabase's own auth audit log may still hold the old address. An access token issued before the deletion lives for up to an hour: every write made with it is refused; reading what the account could already see is not.
-
-**Apply.** As 1.2, after migration 3. It takes a brief lock on every public table (`lock_timeout` 5 s: if it times out, nothing is changed; try again), so keep to a quiet hour, not between :55 and :10. Run the pre-flight first and write down group D. The rehearsal must answer `REHEARSAL PASS`.
-
-**Checks after applying** (read only; again after every deletion):
-```sql
-select (select count(*) from public.users u where not exists (select 1 from auth.users a where a.id = u.id)) as profiles_without_login, -- same as the pre-flight
-       (select count(*) from auth.users a where not exists (select 1 from public.users u where u.id = a.id)) as logins_without_profile,  -- same as the pre-flight
-       (select count(*) from pg_constraint where conname = 'users_id_fkey' and confdeltype = 'c' and convalidated) as key_kept,           -- 1
-       (select count(*) from pg_policies where schemaname = 'public' and tablename = 'users' and cmd = 'INSERT') as profile_insert,       -- 0
-       (select count(*) from public.account_deletions where finished_at is null) as unfinished;                                           -- 0
--- unguarded tables: no rows
-select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
-   and not exists (select 1 from pg_trigger g where g.tgrelid = c.oid and g.tgname = 'aa_refuse_deleted_account');
-```
-
-**A deletion that stopped half way** shows on the admin Dashboard under "Unfinished account deletions". "Finish" is offered once the details are removed; before that nothing is gone, and the person tries again from Profile (Profile also tells them).
-
-**Test on a throwaway account** (after functions and front end are out).
-*Only the owner:* make a spare account with an address you can read (the sign-in code goes to it), and for step 5 read the second code.
-*Agent, in the owner's signed-in pages:*
-1. Add the spare account to the test trip `17c173d4-…`. As the owner, add an expense of £2 split between the two; signed in as the spare account, record paying the owner £1 and confirm it as the owner (only the owner is emailed, plus the spare address).
-2. Note the trip's balances. As the spare account: Profile, "Download my data" (a file arrives), then "Delete my account", type the phrase. Expect the sign-in screen.
-3. Run the checks above, and `select requested_by, data_removed_at is not null d, files_removed_at is not null f, finished_at is not null done, failed_step from public.account_deletions order by started_at desc limit 1;` expects `self, true, true, true, null`.
-4. `select a.deleted_at is not null soft, a.email not like '%@%' hashed, u.full_name, u.email like 'deleted-%' tombstone from auth.users a join public.users u using (id) where a.deleted_at is not null;` expects `true, true, Deleted member, true`. Balances are as noted; the expense shows "Deleted member"; adding a new expense that includes them is refused.
-*Only the owner:* 5. Sign up again with the same address: it is a new, empty account. 6. Dashboard, Authentication, Users: "Delete user" on the deleted one must fail.
-If step 3 or 4 differs, Auth did not behave as its source says: stop, turn the function off (`functions delete delete-account`) and report.
-
-**Rollback.** `functions delete delete-account` (or put back the previous version) first; finish any half-done deletion; then `…120000_data_rights_rollback.sql` and delete the `schema_migrations` row. Nothing in the sign-in tables needs undoing. It removes the functions, the guards and the storage policies, puts back the receipt "tagged" rule and the profile INSERT policy, and **keeps** the columns, the records, the anonymised rows, the hard-delete guard on `public.users` and the line that stops a hashed address being copied onto a deleted profile. Deleted accounts stay deleted.
 
 ---
 
@@ -618,7 +318,6 @@ Each is reversible. Write down the value you replaced before you change it.
   update public.chat_site_settings set mode = 'off';      -- back: 'actions' (answers and changes) or 'answers' (answers only)
   ```
 - **Answers only, no changes to trips:** mode `'answers'`, or `supabase secrets set TRIP_CHAT_ACTIONS=off --project-ref vrmhwfrpdaiovulornli` (acts on the next request; `unset` to return).
-- **Only the five newer actions** (claim items, "I wasn't there", reply to "Are you coming?", record a payment, edit a to-do): `supabase secrets set TRIP_CHAT_MORE_ACTIONS=off --project-ref vrmhwfrpdaiovulornli`. No redeploy: acts on the next request. Those five are then not sent to the model and the prompt does not mention them; the rest of chat, the older actions included, is unchanged. Cards already proposed can still be confirmed. Back: `supabase secrets unset TRIP_CHAT_MORE_ACTIONS --project-ref vrmhwfrpdaiovulornli` (unset means on).
 - **One trip:** as an organiser or admin, `select public.set_trip_chat_settings('<trip id>', 'off', 'off');`. In the SQL editor:
   `insert into public.trip_chat_settings (trip_id, chat, actions) values ('<trip id>', 'off', 'off') on conflict (trip_id) do update set chat = 'off', actions = 'off';`
 - **Cards already on screen** can still be confirmed only while actions are on for that trip; setting actions off refuses Confirm with a plain message.
@@ -707,7 +406,6 @@ Values live only in Supabase (Edge Function secrets, vault, `app_secrets`) and i
 | `ANTHROPIC_API_KEY` | `trip-chat`, `parse-receipt`, `ingest`, `nudge-draft`, `reorganize-plan` | The only AI key. |
 | `TRIP_CHAT_MODEL` (or `MODEL_TRIP_CHAT`), `CLAUDE_MODEL_*` | the matching function | Optional model overrides; see the README "AI models" table. |
 | `TRIP_CHAT_ACTIONS` | `trip-chat` | `off` is a ceiling over the database setting; anything else defers to it. |
-| `TRIP_CHAT_MORE_ACTIONS` | `trip-chat` | `off` leaves out only the five newer actions; unset means on. |
 | `RESEND_API_KEY`, `RESEND_FROM` | `auto-chase`, `payment-notice`, `payment-confirm`, `receipt-notice` | Email, first choice. |
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | same four | Email fallback if Resend is not set. |
 | `APP_BASE_URL` | `auto-chase`, `nudge-draft`, `payment-notice`, `payment-confirm`, `receipt-notice`, `receipt-claim` | Used to build links in emails and to allow the site's origin. |
@@ -751,9 +449,7 @@ Do not paste the connection string into a file or commit it. Strip `ALTER ... OW
 
 ## 9. Close open sign-up (accounts only through invitation codes)
 
-**Done: "Allow new users to sign up" is OFF on the live project.** Keep it off. The rest of this section says why and how it was closed.
-
-**What and why.** Before this, anyone with an email address could create an account straight from the browser, so "invitation only" is only a screen in the app (SEC-10). The fix: the sign-up page calls the public function `invite-signup`, which checks the code on the server and creates the account with the service role; then the owner turns off **Allow new users to sign up** in Supabase.
+**What and why.** Today anyone with an email address can create an account straight from the browser, so "invitation only" is only a screen in the app (SEC-10). The fix: the sign-up page calls the public function `invite-signup`, which checks the code on the server and creates the account with the service role; then the owner turns off **Allow new users to sign up** in Supabase.
 
 **How it works, so the settings below make sense.** `invite-signup` (no migration needed) rate limits by address, by code and by email, checks the code (exists, not cancelled, not used up, not expired, not locked out; single-use admin codes and multi-use organiser links both work), then creates the account **unconfirmed and with no password** and has Supabase email a 6-digit code. The person types the code, which proves the address is theirs and signs them in. In "Set a password" mode the password is saved only after that. The invitation is used up after the code is verified, by the one accept step the whole app uses (`src/features/auth/lib/acceptInvitation.ts`).
 
@@ -792,138 +488,4 @@ One edge to know: a person whose account exists but was **never confirmed** cann
 
 **Roll back.** Turn **Allow new users to sign up** back on (immediate, no deploy). Nothing else needs undoing: the new page keeps working in both positions. To retire the function, redeploy the previous front end first, then `functions delete invite-signup`. If the function misbehaves, switching sign-up back on only re-opens the door it was meant to close, so prefer fixing forward and keep the setting off.
 
-**Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits and go through the custom SMTP at Resend (section 11.1). If the function cannot hand the email over, the sign-up page says the code could not be sent; the log line is `[invite-signup] resend failed:` or `sign-in code failed:` with Auth's error code.
-
----
-
-## 10. Known database gaps (`20261223090000_known_gaps`)
-
-Apply like any migration (section 1.2): `supabase/rehearsal/20261223090000_known_gaps_preflight.sql`, then `…_rehearsal.sql` (must answer `REHEARSAL PASS`), then the migration. It needs the second release (1.7). No front end or function change (released with 1.8). Rollback: `…_known_gaps_rollback.sql`.
-
-**Re-running an old migration undoes the newer ones.** `CREATE OR REPLACE` puts back whatever body the old file holds. Once a later file has replaced a function, do not paste the earlier file again: not `…22090000_atomic_creates` or `…21120000_save_expense` (see 1.7), and, after this one, not `…22110000_questions_one_scope_rule`. If it happens, apply every later file again, oldest first. A file's guard may refuse, but do not rely on it.
-
-### 10.1 Remove sign-ups that were never confirmed
-By hand only; nothing schedules it. (A scheduled version would need a heartbeat and a place on the Health tab, and it deletes accounts, so it stays a decision each time.) In the SQL editor, run the statements of `supabase/rehearsal/20261223090000_known_gaps_purge_cutover.sql` one at a time:
-
-1. `select jsonb_pretty(public.purge_abandoned_signups(true, 30));` lists who would go. Nothing is deleted.
-2. If you are happy to lose every address listed: `select jsonb_pretty(public.purge_abandoned_signups(false, 30));`. This cannot be undone; the person can sign up again.
-
-An account is removed only if it was never confirmed, never signed in, was not invited from the admin side, is not an administrator, has been quiet for the number of days given (at least 7) and is mentioned nowhere else in the database. Anyone who used an invitation code is mentioned, so is kept.
-
-## 11. Sign-in, sign-up and password reset emails (Supabase Auth templates)
-
-These three emails are sent by Supabase Auth, not by the app, so their wording lives in the dashboard: **Authentication, Emails, Templates**. For each row, open the template, paste the subject into **Subject** and the HTML into the message body (source view), and save. `supabase/templates/` holds the same text; a deploy does not change the hosted emails. Change no other setting. The sender name is the SMTP setting **Sender name**: `Tim's Trip Planner`.
-
-### 11.1 The mail server for these emails (custom SMTP at Resend)
-
-All Auth emails (sign-up code, sign-in code, password reset) go out through custom SMTP, set up on 2026-12-26 in the Supabase dashboard (**Authentication, Emails, SMTP Settings**). The app's own emails (reminders, payment and receipt notices) do not use it; they use the function secrets in section 6, so section 3.4 does not stop Auth emails.
-
-| Setting | Value |
-|---|---|
-| Host | `smtp.resend.com` |
-| Port | `465` |
-| Username | `resend` |
-| Password | A Resend API key with sending access only, named `supabase-auth-smtp`. It is held only in the Supabase dashboard; never write it anywhere else. To replace it, make a new key in Resend, paste it into the dashboard, then delete the old one. |
-| Sender email | `trips@mail.fontem.ai` |
-| Sender name | `Tim's Trip Planner` |
-
-Limits (**Authentication, Rate limits**): emails 100 per hour; sign-ups and emailed-code sign-ins 30 per 5 minutes; code checks 30 per 5 minutes.
-
-Supabase's built-in mail server allowed only 2 emails an hour. If custom SMTP is ever switched off, sign-in by code stops working for most people.
-
-**Allow new users to sign up** is OFF (section 9).
-
-**Check it works:** ask for a sign-in code for your own account ("Email me a code" on the sign-in page). The email arrives from `Tim's Trip Planner <trips@mail.fontem.ai>`, and the Resend dashboard (Emails) lists it.
-
-### 11.2 The wording
-
-The first two carry a 6-digit code and no link (a mail scanner that opens a link would use the code up). The password reset is a link, because the app's reset page takes a link and has no field for a code. It only works while `https://trips.fontem.ai/reset-password` is in **URL Configuration, Redirect URLs** (it is what the app asks for today).
-
-### "Magic Link" ("Email me a code" on the sign-in page)
-
-Subject:
-
-```
-{{ .Token }} is your Tim's Trip Planner sign-in code
-```
-
-Body:
-
-```html
-<!DOCTYPE html>
-<html>
-  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
-    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
-      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
-      <h2 style="margin:0 0 12px;font-size:20px;">Your sign-in code</h2>
-      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Use this 6-digit code to sign in:</p>
-      <p style="margin:0 0 20px;font-size:36px;font-weight:700;letter-spacing:8px;text-align:center;font-family:'SF Mono',Menlo,Consolas,monospace;">{{ .Token }}</p>
-      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">Enter this code on the screen where you asked for it. It works once and expires in one hour. If you did not ask for it, you can ignore this email.</p>
-    </div>
-  </body>
-</html>
-```
-
-### "Confirm signup" (joining with an invitation code, and "Send the code again")
-
-Subject:
-
-```
-{{ .Token }} is your Tim's Trip Planner verification code
-```
-
-Body:
-
-```html
-<!DOCTYPE html>
-<html>
-  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
-    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
-      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
-      <h2 style="margin:0 0 12px;font-size:20px;">Your verification code</h2>
-      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Use this 6-digit code to finish creating your account:</p>
-      <p style="margin:0 0 20px;font-size:36px;font-weight:700;letter-spacing:8px;text-align:center;font-family:'SF Mono',Menlo,Consolas,monospace;">{{ .Token }}</p>
-      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">Enter this code on the screen where you asked for it. It works once and expires in one hour. If you did not ask for it, you can ignore this email.</p>
-    </div>
-  </body>
-</html>
-```
-
-### "Reset Password" ("Forgot password")
-
-Subject:
-
-```
-Reset your Tim's Trip Planner password
-```
-
-Body:
-
-```html
-<!DOCTYPE html>
-<html>
-  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
-    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
-      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
-      <h2 style="margin:0 0 12px;font-size:20px;">Reset your password</h2>
-      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Someone asked to reset the password for this email address.</p>
-      <p style="margin:0 0 20px;text-align:center;"><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#1f2933;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;">Set a new password</a></p>
-      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">The link works once and expires in one hour. If you did not ask for it, you can ignore this email: your password stays as it is.</p>
-    </div>
-  </body>
-</html>
-```
-
-**Check:** ask for each one for your own address (sign-in code; "Forgot password"; for "Confirm signup", step 3 of section 9) and see that the code or button is there.
-
-## 12. Third release features: how they behave, and how to switch them off
-
-**Archive, leave and delete a trip.** An archived trip is read-only (trigger `aa_guard_archived_trip` on each trip table) and no function emails about it or runs the assistant, the link reader or a receipt scan for it; confirming a payment already marked as paid still works. `set_trip_archived(trip, false)` undoes it. `delete_trip` is the only way the app deletes a trip; its receipt files wait in `storage_cleanup_queue` until the hourly `auto-chase` run removes them (rows stuck at 24 attempts need a look). A trip whose every person is a test account (or you) can be deleted from Admin, Trips, money and all.
-
-**Accounts.** A deleted account stays as a "Deleted member" row (`users.deleted_at`) so money history is untouched and nothing new can be charged to it; its calendar links and payment details are removed. A deletion that stopped half way shows on the admin Dashboard ("Unfinished account deletions") and in the person's Profile; never finish one by deleting the user in the Supabase dashboard (it is refused). Details, checks and rollback: 1.8.1. No cron, no email.
-
-**Calendar links.** The link is a secret in the address (calendar apps cannot send it any other way). The app keeps only its fingerprint, but Supabase's request logs show function addresses: treat access to those logs as access to the calendars. Switch off: `functions delete trip-calendar`, or `UPDATE calendar_feed_links SET revoked_at = now() WHERE revoked_at IS NULL;`.
-
-**Payment details.** Buttons only open another app or copy text: the app moves no money and never marks a payment paid by itself. See `docs/PAYMENT_LINKS.md`.
-
-**Money.** From part A every change to money goes through a database function; the app writes no money table directly (`src/lib/queries/noDirectMoneyWrites.test.ts` holds it to that).
+**Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits: with Supabase's built-in mail server the limit is very low, so use the custom SMTP that is already set up.

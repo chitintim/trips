@@ -14,7 +14,7 @@ export interface YourCostRowView {
   label: string
   /** "£640", "≈£60 – £140", "≈£52 (¥12,000)". */
   amount: string
-  /** The certainty word: est. / decided / booked / Already bought. */
+  /** The certainty word: est. / decided / booked / paid. */
   chip: string
   certainty: Certainty
   /** Second line: "open: 2 options", "your picks", "£2,000 total · 9 going · est.", "from ¥12,000". */
@@ -54,8 +54,6 @@ export interface YourCostView {
   /** Rows start open when there are few of them. */
   defaultOpen: boolean
 }
-
-export const ALREADY_BOUGHT = 'Already bought'
 
 export const ROUGH_ESTIMATE_LABEL = "Organiser's rough estimate"
 
@@ -104,31 +102,22 @@ function detailFor(line: YourCostLine, currency: string): string | null {
 }
 
 function rowFor(line: YourCostLine, currency: string): YourCostRowView {
-  // "paid" read as "you have paid this": somebody bought it, and whether you owe for it is what Money says.
-  const chip = line.notShared ? '' : line.certainty === 'paid' ? ALREADY_BOUGHT : CERTAINTY_WORD[line.certainty]
-  // Certainty is said once, in the chip (141 T34): the same word does not end the line beside it.
-  const basis = detailFor(line, currency)
-  const detail = basis === null ? null : basis === chip ? null : basis.endsWith(` · ${chip}`) ? basis.slice(0, -chip.length - 3) : basis
   return {
     id: line.id,
     label: line.kind === 'estimate' ? ROUGH_ESTIMATE_LABEL : line.label,
     amount: amountFor(line, currency),
-    chip,
+    chip: line.notShared ? '' : CERTAINTY_WORD[line.certainty],
     certainty: line.certainty,
-    detail,
+    detail: detailFor(line, currency),
     link: linkFor(line),
   }
 }
 
 /** Says where the viewer stands only when they have said something; someone who has not replied is told nothing about going (the reply card asks). */
-function replyLead(reply: YourCostModel['viewerReply']): string {
-  if (reply === 'maybe') return "You're down as not sure. "
-  return reply === 'waitlist' ? "You're on the waitlist. " : ''
-}
-
 function nothingPricedBody(reply: YourCostModel['viewerReply']): string {
   const prices = 'Prices appear here as the group decides things.'
-  if (reply === 'maybe' || reply === 'waitlist') return `${replyLead(reply)}${prices}`
+  if (reply === 'maybe') return `You're down as not sure. ${prices}`
+  if (reply === 'waitlist') return `You're on the waitlist. ${prices}`
   if (reply === 'no_reply') return prices
   return `${prices} Your own share will show up once accommodation has a price.`
 }
@@ -150,7 +139,7 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
   const finishedShare = model.mode === 'share' && model.share != null && expenseRowsAll.length > 0
   const rows = finishedShare ? expenseRowsAll.slice(0, EXPENSE_ROWS_SHOWN) : planningRows
   const moreCount = finishedShare ? Math.max(0, expenseRowsAll.length - EXPENSE_ROWS_SHOWN) : 0
-  const moreExpenses = moreCount > 0 ? { count: moreCount, label: `and ${moreCount} more`, link: MY_SPENDING_LINK } : null
+  const moreExpenses = moreCount > 0 ? { count: moreCount, label: `and ${moreCount} more →`, link: MY_SPENDING_LINK } : null
   const toggleLabel = { show: "Show what's in it", hide: 'Hide details' }
   const countable = model.lines.filter((l) => !l.notShared && l.low != null)
   const onlyRough = model.lines.length > 0 && model.lines.every((l) => l.kind === 'estimate')
@@ -219,9 +208,6 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
     }
   }
 
-  // Something is priced, and none of it is split with this person: not "nothing is priced" (wording review 164, M10).
-  const othersOnly = countable.length === 0 && model.lines.some((l) => l.notShared && l.low != null)
-
   // Nothing priced at all.
   if (model.isEmpty || countable.length === 0) {
     // Money already logged but nothing else priced: say what is logged, not "nothing is priced".
@@ -247,8 +233,8 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
       spent,
       comparison: null,
       empty: {
-        title: othersOnly ? 'Nothing of yours yet' : 'Nothing is priced yet',
-        body: othersOnly ? `${replyLead(model.viewerReply)}Costs shared with you show here. What's already priced isn't split with you so far.` : nothingPricedBody(model.viewerReply),
+        title: 'Nothing is priced yet',
+        body: nothingPricedBody(model.viewerReply),
       },
     }
   }
@@ -263,10 +249,7 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
       rows: [],
       basis: null,
       headline: `${ROUGH_ESTIMATE_LABEL}: ${rough}`,
-      // Money already logged means "nothing is priced" would be false: say what the estimate is waiting for instead.
-      subline: spent
-        ? 'Replaced by real prices as the group decides them. Expenses already logged are counted separately below.'
-        : 'Nothing is priced yet. This is replaced by real prices as the group decides.',
+      subline: 'Nothing is priced yet. This is replaced by real prices as the group decides.',
       spent,
       comparison: null,
       empty: null,

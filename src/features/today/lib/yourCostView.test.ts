@@ -37,7 +37,7 @@ describe('buildYourCostView', () => {
     )
     expect(view.headline).toBe('Planned cost: ≈£200 – £300')
     expect(view.subline).toMatch(/narrows/)
-    expect(view.rows[0]).toMatchObject({ label: 'Where we stay', chip: 'estimate', detail: 'open: 2 options', link: '?open=question:acc' })
+    expect(view.rows[0]).toMatchObject({ label: 'Where we stay', chip: 'est.', detail: 'open: 2 options', link: '?open=question:acc' })
     expect(view.basis).toBe('Split between 9 going')
     expect(view.notIncluded).toMatch(/flights you book yourself/)
     expect(view.empty).toBeNull()
@@ -61,12 +61,6 @@ describe('buildYourCostView', () => {
     expect(view.headline).toBe("Organiser's rough estimate: ≈£800 each")
     expect(view.rows).toEqual([])
     expect(view.basis).toBeNull()
-  })
-
-  it('rough estimate with money already logged does not claim nothing is priced', () => {
-    const view = buildYourCostView({ ...run({ sections: [], trip: { ...TRIP, estimated_accommodation_cost: 800 } }), alreadySpent: 120 })
-    expect(view.spent).toContain('£120.00')
-    expect(view.subline).not.toContain('Nothing is priced')
   })
 
   it('converted lines are approximate and show their own currency; a missing rate warns', () => {

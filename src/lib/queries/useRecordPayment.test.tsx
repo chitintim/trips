@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 // "Record a payment", removing it, and Undo for a deleted expense: the exact rpc payloads, what refreshes, who is emailed (only the existing "paid" event, once).
-import { PERMIT } from '../../test/payPermit'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
 
@@ -14,7 +13,7 @@ import { restoreRefusalMessage, useRestoreExpense } from './useExpenseUndo'
 
 const TRIP = 'trip-1'
 const CID = '11111111-1111-4111-8111-111111111111'
-const ARGS = { toUserId: 'sam', amountMajor: 40, clientId: CID, note: 'cash', method: 'Cash', paidOn: '2026-12-20', gate: PERMIT }
+const ARGS = { toUserId: 'sam', amountMajor: 40, clientId: CID, note: 'cash', method: 'Cash', paidOn: '2026-12-20' }
 
 beforeEach(() => {
   resetSupabaseMock()
@@ -31,7 +30,7 @@ describe('useRecordPayment', () => {
     })
     expect(supabaseMock.rpc).toHaveBeenCalledTimes(1)
     expect(supabaseMock.rpc).toHaveBeenCalledWith('record_payment', {
-      p_trip_id: TRIP, p_to_user: 'sam', p_amount: 40, p_note: 'cash', p_client_id: CID, p_from_user: null, p_method: 'Cash', p_paid_on: '2026-12-20', p_confirm_over: false, p_ask_duplicate: false,
+      p_trip_id: TRIP, p_to_user: 'sam', p_amount: 40, p_note: 'cash', p_client_id: CID, p_from_user: null, p_method: 'Cash', p_paid_on: '2026-12-20', p_confirm_over: false,
     })
     await waitFor(() => expect(invalidate).toHaveBeenCalled())
     const keys = invalidate.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey))
@@ -42,7 +41,7 @@ describe('useRecordPayment', () => {
     supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's2', status: 'confirmed', amount: 40, from_user_id: 'sam', to_user_id: 'me', replayed: false, owes_minor: 4000 }, error: null })
     const { result } = renderHookWithProviders(() => useRecordPayment(TRIP))
     await act(async () => {
-      await result.current.mutateAsync({ ...ARGS, toUserId: 'me', fromUserId: 'sam', gate: undefined })
+      await result.current.mutateAsync({ ...ARGS, toUserId: 'me', fromUserId: 'sam' })
     })
     expect(supabaseMock.rpc.mock.calls[0][1]).toMatchObject({ p_to_user: 'me', p_from_user: 'sam' })
     expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()

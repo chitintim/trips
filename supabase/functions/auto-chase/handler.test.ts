@@ -14,8 +14,7 @@ Deno.test('live: each person due gets ONE email with their own to-do, claimed be
   assertEquals(w.sender.sent.length, 1) // only Sam has anything open
   const mail = w.sender.sent[0]
   assertEquals(mail.toEmail, 'sam@example.invalid')
-  assertEquals(mail.subject, 'Japow: a to-do is due tomorrow')
-  assertStringIncludes(mail.text, 'Book flights')
+  assertStringIncludes(mail.subject, 'Book flights')
   assertStringIncludes(mail.text, 'https://trips.example/' + TRIP + '?open=todo:' + ACTION)
   assertStringIncludes(mail.text, 'Stop all reminder emails')
   assert(mail.unsubscribeUrl?.startsWith('https://proj.example/functions/v1/email-unsubscribe?t='))
@@ -164,7 +163,7 @@ Deno.test('chase-off trips: payment reminders only go out when the trip\'s remin
   const on = world({ trip_actions: [], settlements: [stale] })
   await on.run()
   assertEquals(on.sender.sent.map((m) => m.toEmail), ['sam@example.invalid'])
-  assertStringIncludes(on.sender.sent[0].text, 'Did £42.50 from Kai arrive?')
+  assertStringIncludes(on.sender.sent[0].text, 'Confirm Kai paid you £42.50')
 })
 
 Deno.test('frozen-only payments: a stale SUGGESTED payment is chased only while balances are frozen; a marked-paid one always', async () => {
@@ -176,22 +175,7 @@ Deno.test('frozen-only payments: a stale SUGGESTED payment is chased only while 
   frozen.at('2026-12-22T00:30:00Z') // Kai in Hong Kong: 08:30
   await frozen.run()
   assertEquals(frozen.sender.sent.map((m) => m.toEmail), ['kai@example.invalid'])
-  assertStringIncludes(frozen.sender.sent[0].text, '£120.00 to send Sam for')
-})
-
-Deno.test('payments that look like the same one are one line, asked as the to-do asks it; days apart they are two', async () => {
-  const paid = (at: string) => ({ id: newId(), trip_id: TRIP, from_user_id: KAI, to_user_id: SAM, amount: 30, currency: 'GBP', status: 'marked_paid', created_at: at, receipt_disputed_at: null })
-  const twice = world({ trip_actions: [], settlements: [paid('2026-12-10T10:00:00Z'), paid('2026-12-10T11:00:00Z')] })
-  await twice.run()
-  const text = twice.sender.sent[0].text
-  assertStringIncludes(text, 'Did you get one £30.00 from Kai, or two? (Japow)')
-  assertEquals(text.includes('arrive?'), false)
-  const thrice = world({ trip_actions: [], settlements: [paid('2026-12-10T10:00:00Z'), paid('2026-12-10T11:00:00Z'), paid('2026-12-10T12:00:00Z')] })
-  await thrice.run()
-  assertStringIncludes(thrice.sender.sent[0].text, 'Did you get one £30.00 from Kai, or three? (Japow)')
-  const apart = world({ trip_actions: [], settlements: [paid('2026-12-08T10:00:00Z'), paid('2026-12-10T11:00:00Z')] })
-  await apart.run()
-  assertEquals(apart.sender.sent[0].text.match(/Did £30\.00 from Kai arrive\?/g)?.length, 2)
+  assertStringIncludes(frozen.sender.sent[0].text, 'Pay Sam £120 to settle up')
 })
 
 Deno.test('quiet hours are read on the recipient\'s clock', async () => {
@@ -216,7 +200,7 @@ Deno.test('dry run (the default until the table says live): nothing is sent or c
   assertEquals(w.db.rows('trip_action_reminders').length, 0)
   assertEquals(r.planned.length, 1)
   assertEquals(r.planned[0].user_id, SAM)
-  assertEquals(r.planned[0].subject, 'Japow: a to-do is due tomorrow')
+  assertStringIncludes(r.planned[0].subject, 'Book flights')
   assertEquals(r.planned[0].local_time, '08:30')
   const log = w.db.rows('reminder_run_log')
   assertEquals(log.length, 1)

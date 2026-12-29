@@ -7,13 +7,13 @@ import { FINISHED_CARD_MESSAGE, formatDay, isBool, isDay, isNonEmptyStr, isStrOr
 /**
  * Reminder emails come from the daily auto-chase run (about 09:00 UTC), which reads the to-dos that are still open at that
  * moment: nothing is queued when the to-do is made, a ticked or deleted to-do gets none, and an "anyone" to-do gets none until
- * someone takes it. Stages (actionDueDate.ts): once in the week before the due date, once the day before, once after it; a to-do
+ * someone takes it. Stages (actionDueDate.ts): once in the week before the due date, once the day before, once overdue; a to-do
  * made late skips the earlier stages. So the card promises no dates.
  */
 export function reminderWords(who: 'me' | 'person' | 'everyone' | 'anyone', whoName: string): string {
   if (who === 'anyone') return 'No reminder email until someone takes it.'
   const subject = who === 'me' ? "you'll get" : who === 'person' ? `${whoName} gets` : 'people who have not done it get'
-  return `If it's still open, ${subject} a reminder email in the week before it's due and another once it's past its date.`
+  return `If it's still open, ${subject} a reminder email in the week before it's due and another once it's overdue.`
 }
 
 const p = (a: { params: Record<string, unknown> }) => a.params as unknown as AddTodoParams
@@ -50,15 +50,15 @@ export const addTodoModule: ActionModule = {
     const due = params.before_trip ? 'Before the trip' : params.due_date ? formatDay(params.due_date) : 'No date'
     const rows = [
       { label: 'To-do', value: params.title.trim(), quoted: true, field: 'title' },
+      { label: 'For', value: who.label },
       { label: 'Due', value: due },
       ...(params.due_date && !params.before_trip ? [{ label: 'Reminders', value: reminderWords(who.kind, who.name) }] : []),
       ...(params.notes?.trim() ? [{ label: 'Notes', value: params.notes.trim(), quoted: true }] : []),
       ...(q ? [{ label: 'About', value: q.title }] : []),
     ]
     return {
-      icon: 'todos',
-      title: `Add a to-do for ${who.kind === 'me' ? 'you' : who.kind === 'everyone' ? 'everyone' : who.kind === 'anyone' ? 'anyone to take' : who.name}`,
-      titleSaysIt: true,
+      icon: '✅',
+      title: 'Add a to-do',
       rows,
       line: `Add to-do "${params.title.trim()}"${who.kind === 'me' ? '' : ` for ${who.label.toLowerCase() === 'everyone' ? 'everyone' : who.name}`}`,
       confirmLabel: 'Add to-do',

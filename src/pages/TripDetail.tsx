@@ -1,20 +1,22 @@
-import { loadView } from '../lib/queries/loadView'
-import { friendlyMessage } from '../lib/errors/friendlyError'
-import { useTripToday } from '../lib/time'
+import { formatDateRange, useTripToday } from '../lib/time'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useTripPermissions } from '../hooks/useTripPermissions'
 import { rememberTripArrival, stepsBackToLeave, currentHistoryIndex } from './tripNavigation'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { Banner, Button, Icon, IconButton, Skeleton, Modal, useToast, type IconName } from '../components/ui'
+import { Button, Spinner, Skeleton, Modal, useToast } from '../components/ui'
 import { SheetKeyScope, sheetHistoryDepth } from '../components/ui/Modal'
-import { CalendarLinkSheetLater } from '../features/calendar/CalendarLinkLater'
+import { AddParticipantModal } from '../components'
+import { ProfileModal } from '../components/ProfileModal'
+import { signOutAndLeave } from '../lib/signOut'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { LoadFailure } from '../components/LoadFailure'
-import { AppShell, TripHeader, TripMenu } from '../components/layout'
-import type { AppShellTabItem, TripMenuEntry } from '../components/layout'
+import { AppShell, StageRail, TodoPill } from '../components/layout'
+import type { AppShellTabItem } from '../components/layout'
+import { getTripAccentStyle } from '../components/layout/tripAccent'
 import { useTrip, useParticipants, useCurrentUserRow, type ParticipantWithUser } from '../lib/queries/useTrip'
+import { CreateTripWizard } from '../features/dashboard'
 import { useTripRealtime } from '../lib/queries/useTripRealtime'
 import { useTodos } from '../lib/queries/useTodos'
 import { useSections } from '../lib/queries/usePlanning'
@@ -23,16 +25,16 @@ import { answerTodoList } from '../lib/todos/computeTodos'
 import { isTripFinished, isOwnChoice } from '../lib/answers/answers'
 import { useExpenses } from '../lib/queries/useExpenses'
 import { useSettlements } from '../lib/queries/useSettlements'
-import type { PayGate } from '../lib/money/payGate'
-import { usePayGate } from '../lib/queries/useHeld'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queries/queryKeys'
+import { getTripStatusLabel } from '../lib/tripStatus'
 import { effectiveTripStage } from '../lib/tripStage'
-import { useElementHeight, useWindowHeight } from '../lib/useElementHeight'
-import { stuckHeader } from '../lib/stickiness'
+import { daysUntil } from '../lib/dates'
+import { useElementHeight } from '../lib/useElementHeight'
+import { earliestOwnTravelDate } from '../features/people/lib/travelDetails'
+import { setOffLine } from '../features/people/lib/setOffLine'
 import {
   planDeepLink,
-  planPaymentLink,
   deepLinkMustWait,
   fallbackDeepLinkPlan,
   resolveOpenParam,
@@ -44,52 +46,39 @@ import {
   type DeepLinkPlan,
   type OpenTarget,
   type SpaceId,
-  NEEDS_SIGNAL_TOAST,
 } from './tripDeepLinks'
-import { useSearchShortcut } from '../features/search/useSearchShortcut'
-import { showNotes } from '../features/search/showNotes'
-import type { SearchResult } from '../features/search/searchTrip'
-import { expensePath } from '../lib/share/tripLinks'
-import { useSavedCopyAt, savedCopyAt } from '../lib/offline/savedCopy'
-import { useOnline } from '../lib/useOnline'
-import { tripDetailSubline } from './tripDetailSubline'
 
 import { todayTabConfig } from '../features/today'
+import { planTabConfig, AddToPlanSheet, AnswerFlow } from '../features/plan'
 import { useAddIntents } from '../features/plan/lib/useAddToPlanSave'
-import type { AddIntent, PlanFocus } from '../features/plan'
-import { StatusModalLater } from '../features/people/components/StatusModalLater'
-import { preloadWhenIdle } from '../components/ui/preloadWhenIdle'
-import { LATER } from './TripDetailPreload'
-import {
-  PlanTab, MoneySpace, PeopleTab, OrganizerConsole, AddToPlanSheet, ActionsSheet, AnswerFlow,
-  QuestionManageSheet, MarkPaidSheet, SearchSheet, TravelDetailsSheet, ConfirmationSettingsSheet, AssistantTripSettings, CreateTripWizard,
-  AddParticipantModal, ProfileModal,
-} from './TripDetailLater'
-// Part of the page: an expense or a to-do can be started the moment signal goes, and each is small.
-import { QuickCaptureSheet } from '../features/expenses/quick-capture/QuickCaptureSheet'
-import { NewTodoSheet } from '../features/actions/components/NewTodoSheet'
+import type { PlanFocus } from '../features/plan'
+import { QuestionManageSheet } from '../features/decisions'
+import { peopleTabConfig, StatusModal, TravelDetailsSheet } from '../features/people'
 import { OPEN_QUICK_CAPTURE_EVENT } from '../features/timeline'
-import type { ConsoleView } from '../features/organizer/components/OrganizerConsole'
-import { NoteComposer } from '../features/notes'
-import { AddSheet } from '../features/add/AddSheet'
-import { addSheetItems, type AddSheetKey } from '../features/add/lib/addSheetItems'
+import { OrganizerConsole } from '../features/organizer'
+import { ActionsSheet } from '../features/actions'
 import { retroConfig } from '../features/retrospective'
-import { LazyChatSheet } from '../features/chat'
+import { chatEntryConfig, LazyChatSheet } from '../features/chat'
 import { useChatAvailability } from '../features/chat/lib/useChatSettings'
-import { TripLifecycleSheets, lifecycleMenu, tripWriteState, ARCHIVED_BANNER, ARCHIVED_REFUSAL, FROZEN_REFUSAL, isHiddenByMe, useSetTripHidden, type LifecycleSheet } from '../features/trip-lifecycle'
+import { AssistantTripSettings } from '../features/chat/components/AssistantTripSettings'
+import { MoneySpace, QuickCaptureSheet } from '../features/expenses'
+import { ADD_EXPENSE_LABEL, ADD_EXPENSE_NAV_ICON } from '../features/expenses/quick-capture/addExpenseEntry'
+import { MarkPaidSheet } from '../features/expenses/settle-up/MarkPaidSheet'
 
 /**
- * Four spaces only (Today, Plan, Money, People) and one Add slot that means the same everywhere (features/add).
- * The phone's bottom bar holds those five; the desktop sidebar adds Organiser tools. Organiser tools, Recap and Ask
- * are sheets, not tabs.
+ * v2.1 navigation (UX_REDESIGN.md): four spaces only — Today · Plan ·
+ * Money · People — plus a context-aware FAB. The in-page tab strip is GONE;
+ * the mobile bottom bar holds exactly the four spaces, the desktop sidebar
+ * adds Console (organizers). Console, Recap and Chat are launched surfaces
+ * (sheets), not tabs.
  */
 const SPACE_IDS: SpaceId[] = ['today', 'plan', 'money', 'people']
 
-const SPACE_META: Record<SpaceId, { label: string; icon: IconName }> = {
-  today: { label: todayTabConfig.label, icon: 'today' },
-  plan: { label: 'Plan', icon: 'plan' },
-  money: { label: 'Money', icon: 'money' },
-  people: { label: 'People', icon: 'people' },
+const SPACE_META: Record<SpaceId, { label: string; icon: string }> = {
+  today: { label: todayTabConfig.label, icon: todayTabConfig.icon },
+  plan: { label: planTabConfig.label, icon: planTabConfig.icon },
+  money: { label: 'Money', icon: '💰' },
+  people: { label: peopleTabConfig.label, icon: peopleTabConfig.icon },
 }
 
 /** Legacy ?tab= ids (v2.0 links, claim links, old bookmarks) → v2.1 spaces. */
@@ -116,8 +105,6 @@ const LEGACY_TAB_TO_SPACE: Record<string, SpaceId> = {
 /** DOM id Today puts on its "Your to-dos" card (read by the todos deep link and the Today button). */
 const YOUR_TODOS_ANCHOR_ID = 'your-todos'
 
-const CONSOLE_VIEWS: readonly ConsoleView[] = ['waiting', 'bookings', 'activity', 'emails']
-
 /** How long a pending ?open= waits for the trip's data before giving up with a toast. */
 const DEEP_LINK_DATA_TIMEOUT_MS = 8000
 
@@ -131,9 +118,6 @@ const DEEP_LINK_UNKNOWN_TOAST = "That link didn't open anything."
  * Back steps back through the tabs you visited and only then leaves the trip. Open sheets add their own entries (see
  * components/ui/Modal/modalStack.ts), so Back closes the top sheet first. `?open=` links still work as one-shot links.
  */
-/** The sheets a link can open that exist only to write something. */
-const WRITE_SHEETS: ReadonlySet<string> = new Set(['rsvp', 'answer', 'travel-details', 'add-participant', 'add-to-plan', 'mark-paid', 'manage-question'])
-
 export function TripDetail() {
   const { tripId } = useParams<{ tripId: string }>()
   return <TripDetailScreen key={tripId} />
@@ -147,21 +131,12 @@ function TripDetailScreen() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  const { data: trip = null, isLoading: tripLoading, error: tripError, refetch: refetchTrip } = useTrip(tripId)
+  const { data: trip = null, isLoading: tripLoading, isError: tripError, error: tripErrorValue, refetch: refetchTrip } = useTrip(tripId)
   const { data: currentUserRow } = useCurrentUserRow(user?.id)
-  const participantsQuery = useParticipants(tripId)
-  const { data: participants = [] } = participantsQuery
-  // A read that has failed once is not "loading" again while it is retried: the page under it would be taken down and put up for ever.
-  const peopleFailed = participantsQuery.data === undefined && (loadView(participantsQuery) === 'failed' || participantsQuery.errorUpdatedAt > 0)
-  const participantsLoading = participantsQuery.isLoading && !peopleFailed
+  const { data: participants = [], isLoading: participantsLoading } = useParticipants(tripId)
   const { data: expensesData } = useExpenses(tripId)
   // Same cache the to-dos snapshot reads, so a just-created settlement is found.
   const { data: settlementsData } = useSettlements(tripId)
-  // A payment's link asks for nothing while the gate cannot tell. (Kept until its answer changes, not rebuilt on every render.)
-  const answer = usePayGate(tripId, user?.id)
-  const answerKey = JSON.stringify([answer.kind, answer.kind === 'pay' ? answer.rows : null])
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const gate = useMemo<PayGate>(() => answer, [answerKey])
   const loading = tripLoading || participantsLoading
 
   // One realtime subscription per trip — mounted exactly once, here.
@@ -189,7 +164,7 @@ function TripDetailScreen() {
   )
   /** The header's Back arrow: to wherever the person came from (the dashboard), undoing the tabs and sheets visited since. */
   const leaveTrip = () => {
-    const steps = stepsBackToLeave(arrivalIndex.current ?? 0, currentHistoryIndex(), sheetHistoryDepth(arrivalIndex.current ?? 0))
+    const steps = stepsBackToLeave(arrivalIndex.current ?? 0, currentHistoryIndex(), sheetHistoryDepth())
     if (steps === null) navigate('/', { replace: true })
     else navigate(-steps)
   }
@@ -205,11 +180,9 @@ function TripDetailScreen() {
     screen: null,
     nonce: 0,
   })
-  // One to-do engine for the whole screen: the Today tab's count and the
-  // ?open= router read this, so they can never disagree with Today.
-  const todosState = useTodos(tripId)
-  const { allTodos, count: todoCount, hasOverdue: todosOverdue, isLoading: todosLoading, snapshot } = todosState
-  const todosFailed = loadView({ ...todosState, data: snapshot ?? undefined }) === 'failed'
+  // One to-do engine for the whole screen: the header pill, the FAB and the
+  // ?open= router all read this, so they can never disagree with Today.
+  const { todos, count: todoCount, hasOverdue: todosOverdue, isLoading: todosLoading, isError: todosError, snapshot } = useTodos(tripId)
   const { showToast } = useToast()
   const { data: sectionsData } = useSections(tripId)
   const { data: timelineData } = useTimeline(tripId)
@@ -219,8 +192,6 @@ function TripDetailScreen() {
   const [pendingOpen, setPendingOpen] = useState<OpenTarget | null>(null)
   const [answerSectionIds, setAnswerSectionIds] = useState<string[] | null>(null)
   const [markPaidSettlementId, setMarkPaidSettlementId] = useState<string | null>(null)
-  // A payment's link is kept while it is not known whether this person may be asked to pay; they wait on Money.
-  const waitingOnMoney = useRef<'no' | 'going' | 'there'>('no')
   const [todosScrollNonce, setTodosScrollNonce] = useState(0)
   // ?open=decide:<sectionId> / book:<optionId> -> that question's Manage sheet, opened into Decide / Mark booked.
   const [manageRequest, setManageRequest] = useState<{ sectionId: string; mode: 'decide' | 'book'; optionId?: string } | null>(null)
@@ -232,15 +203,9 @@ function TripDetailScreen() {
   const [actionsHighlightId, setActionsHighlightId] = useState<string | undefined>(undefined)
 
   const myParticipant = participants.find((p) => p.user_id === user?.id) || null
-  const { canManageTrip: isOrganizer, isSiteAdmin } = useTripPermissions(trip)
-  // Archived = read-only for everyone, frozen balances = no new expenses (the database refuses the writes): one rule, tripWriteState.
-  const write = tripWriteState(trip, { isSiteAdmin, isTripOrganizer: myParticipant?.role === 'organizer' })
-  const archived = write.archived
-  const [lifecycleSheet, setLifecycleSheet] = useState<LifecycleSheet | null>(null)
-  const setHidden = useSetTripHidden()
-  // What may go on the plan (organisers: everything; members who are coming: their own plans and ideas).
-  const { intents: addIntents, isMember } = useAddIntents(trip)
-  const canAddToPlan = addIntents.length > 0
+  const { canManageTrip: isOrganizer } = useTripPermissions(trip)
+  // The Add entry shows whenever the Add menu would offer something (organisers: everything; members who are coming: their own plans and ideas).
+  const canAdd = useAddIntents(trip).intents.length > 0
 
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [addParticipantModalOpen, setAddParticipantModalOpen] = useState(false)
@@ -254,71 +219,28 @@ function TripDetailScreen() {
   const [recapOpen, setRecapOpen] = useState(restoredSheet === 'recap')
   const [actionsOpen, setActionsOpen] = useState(restoredSheet === 'todos')
   const [actionsInitialSegment, setActionsInitialSegment] = useState<'actions' | 'bring'>('actions')
-  const [consoleView, setConsoleView] = useState<ConsoleView>('waiting')
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [replyTrackingOpen, setReplyTrackingOpen] = useState(false)
-  const [addOpen, setAddOpen] = useState(false)
-  const [newTodoOpen, setNewTodoOpen] = useState(false)
-  const [noteOpen, setNoteOpen] = useState(false)
-  // The note sheet's field takes focus before the sheet notes who opened it, so closing it would land on the page: give it back to Add.
-  const noteWasOpen = useRef(false)
-  useEffect(() => {
-    if (noteOpen) {
-      noteWasOpen.current = true
-      return
-    }
-    if (!noteWasOpen.current) return
-    noteWasOpen.current = false
-    const add = [...document.querySelectorAll<HTMLElement>('[data-add]')].find((el) => el.getClientRects().length > 0)
-    add?.focus({ preventScroll: true })
-  }, [noteOpen])
+  const [overflowOpen, setOverflowOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [calendarOpen, setCalendarOpen] = useState(false)
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  // Shadow under the header once the page has moved (the trip details scroll away beneath it).
+  const [scrolled, setScrolled] = useState(false)
   const [headerRef, headerHeight] = useElementHeight()
-  // Large text can make the header a large part of the window: past a quarter it scrolls away, and nothing sticks under it.
-  const headerSticks = stuckHeader(headerHeight, useWindowHeight()) > 0 || headerHeight === 0
-  // The same height for the document, which is what scrolls, so that nothing is scrolled to under the header (index.css). Not `--header-h`: sheets would inherit that.
-  useEffect(() => {
-    const root = document.documentElement.style
-    root.setProperty('--scroll-header-h', `${headerSticks ? headerHeight : 0}px`)
-    return () => void root.removeProperty('--scroll-header-h')
-  }, [headerSticks, headerHeight])
-  const savedAt = useSavedCopyAt()
-  const online = useOnline()
-  const [searchOpen, setSearchOpen] = useState(false)
-  const openSearch = useCallback(() => setSearchOpen(true), [])
-  useSearchShortcut(openSearch)
-  // A note found by search: Today's notes, brought into view (counted, so the same one can be asked for twice).
-  const [notesNonce, setNotesNonce] = useState(0)
-  useEffect(() => {
-    if (notesNonce > 0) return showNotes()
-  }, [notesNonce])
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [travelDetailsOpen, setTravelDetailsOpen] = useState(false)
   const [addToPlanOpen, setAddToPlanOpen] = useState(false)
   // Organiser setup "Ask the group your first question" opens the sheet in vote mode.
   const [addToPlanAsQuestion, setAddToPlanAsQuestion] = useState(false)
-  // Picked in the Add sheet: the form opens on that kind.
-  const [addToPlanIntent, setAddToPlanIntent] = useState<AddIntent | undefined>(undefined)
   const [quickCaptureOpenCount, setQuickCaptureOpenCount] = useState(0)
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false)
+  const overflowRef = useRef<HTMLDivElement>(null)
+  const overflowTriggerRef = useRef<HTMLButtonElement>(null)
+  const overflowMenuRef = useRef<HTMLDivElement>(null)
+
   const refetchTripData = () => {
     if (!tripId) return
     queryClient.invalidateQueries({ queryKey: queryKeys.tripDetail(tripId) })
     queryClient.invalidateQueries({ queryKey: queryKeys.participants(tripId) })
-  }
-
-  // `?profile=emails` opens Profile, which reads the same word to go straight to the email choices.
-  const profileParam = searchParams.get('profile')
-  useEffect(() => {
-    if (profileParam) setProfileOpen(true)
-  }, [profileParam])
-  const closeProfile = () => {
-    setProfileOpen(false)
-    if (!profileParam) return
-    const rest = new URLSearchParams(searchParams)
-    rest.delete('profile')
-    navigate({ pathname: location.pathname, search: rest.toString() }, { replace: true })
   }
 
   // ?tab= deep links (legacy ids included) land on the right space; the
@@ -336,6 +258,13 @@ function TripDetailScreen() {
     if (!url.searchParams.has('sheet')) return
     url.searchParams.delete('sheet')
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+  }, [])
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
   useEffect(() => {
@@ -395,38 +324,22 @@ function TripDetailScreen() {
       tripFinished: isTripFinished(trip),
       participantCount: participants.length,
       sections,
-      answerSectionIds: answerTodoList(allTodos).map((t) => t.entityId),
+      answerSectionIds: answerTodoList(todos).map((t) => t.entityId),
       actionIds: new Set(snapshot.actions.map((a) => a.id)),
       checklistIds: new Set(snapshot.checklists.map((c) => c.id)),
       settlements: snapshot.settlements,
-      gate,
       expenses: (expensesData?.expenses ?? []).map((e) => ({ id: e.id, claimCode: e.allocation_link?.code ?? null, paidBy: e.paid_by })),
       itemIds,
       options,
       ownChoiceSectionIds,
       chatEnabled: chatOn,
     }
-  }, [trip, snapshot, gate, timelineData, user, isOrganizer, myParticipant, participants, allTodos, expensesData, chatOn])
+  }, [trip, snapshot, timelineData, user?.id, isOrganizer, myParticipant, participants.length, todos, expensesData, chatOn])
 
   const applyDeepLinkPlan = (plan: DeepLinkPlan) => {
-    // A link to a form that writes must not open it on an archived trip: say why instead.
-    if (write.readOnly && plan.open && WRITE_SHEETS.has(plan.open.sheet)) {
-      goSpace(plan.space, { replace: openFromAddress.current })
-      showToast({ type: 'info', message: ARCHIVED_REFUSAL })
-      return
-    }
     // `?open=ask` opens the assistant over the current space instead of switching to Today.
     // A link that lands from the address replaces the entry; a link tapped inside the app (an assistant card) is a step you can Back out of.
-    if (plan.open?.sheet === 'expense') {
-      if (tripId) navigate(expensePath(tripId, plan.open.id), { replace: openFromAddress.current })
-      return
-    }
-    if (plan.open?.sheet === 'emails') {
-      if (tripId) navigate(`${spacePath(tripId, 'today')}?profile=emails`, { replace: openFromAddress.current })
-      return
-    }
     if (plan.open?.sheet !== 'ask') goSpace(plan.space, { replace: openFromAddress.current })
-    if (plan.hash && trip) navigate({ pathname: spacePath(trip.id, plan.space), hash: plan.hash }, { replace: true })
     if (plan.toast) showToast({ type: 'info', message: plan.toast })
     const sheet = plan.open
     if (!sheet) return
@@ -466,7 +379,7 @@ function TripDetailScreen() {
         setMarkPaidSettlementId(sheet.settlementId)
         break
       case 'claim':
-        navigate(`/claim/${encodeURIComponent(sheet.code)}${sheet.assign ? '?assign=1' : ''}`) // copy-ok: an address
+        navigate(`/claim/${encodeURIComponent(sheet.code)}${sheet.assign ? '?assign=1' : ''}`)
         break
       case 'add-participant':
         setAddParticipantModalOpen(true)
@@ -475,7 +388,6 @@ function TripDetailScreen() {
         // Participants cannot save to the plan, so the link opens nothing for them.
         if (!isOrganizer) break
         setAddToPlanAsQuestion(sheet.asQuestion === true)
-        setAddToPlanIntent(undefined)
         setAddToPlanOpen(true)
         break
       case 'scroll-todos':
@@ -488,64 +400,31 @@ function TripDetailScreen() {
   }
 
   useEffect(() => {
-    if (pendingOpen?.kind !== 'payment') waitingOnMoney.current = 'no'
-    if (!pendingOpen || !trip) return
-    let plan: DeepLinkPlan
-    if (pendingOpen.kind === 'payment') {
-      // A payment's link waits only for what says whether money may be asked for.
-      plan = planPaymentLink(pendingOpen.id, { userId: user?.id ?? null, settlements: settlementsData, gate })
-      if (plan.open?.sheet === 'payment-wait') {
-        // Money says that it is waiting, or that it could not load and offers to try again. Somebody who goes elsewhere has dropped the link.
-        if (waitingOnMoney.current === 'no') {
-          waitingOnMoney.current = 'going'
-          goSpace('money', { replace: openFromAddress.current })
-        } else if (activeSpace === 'money') waitingOnMoney.current = 'there'
-        else if (waitingOnMoney.current === 'there') {
-          waitingOnMoney.current = 'no'
-          setPendingOpen(null)
-        }
-        return
-      }
-      waitingOnMoney.current = 'no'
-    } else {
-      if (!deepLinkContext || todosLoading) return
-      // ?open=ask waits for the assistant's availability (off => opens nothing; error/missing => opens).
-      if (deepLinkMustWait(pendingOpen, { chatLoading })) return
-      plan = planDeepLink(pendingOpen, deepLinkContext)
-    }
-    // A saved copy cannot say that something is gone: wait for fresh data, and without signal say what is needed.
-    if (savedAt !== null && (plan.toast || plan.missing)) {
-      if (online) return
-      setPendingOpen(null)
-      goSpace(plan.space, { replace: openFromAddress.current })
-      showToast({ type: 'info', message: NEEDS_SIGNAL_TOAST })
-      return
-    }
+    if (!pendingOpen || !deepLinkContext || todosLoading) return
+    // ?open=ask waits for the assistant's availability (off => opens nothing; error/missing => opens).
+    if (deepLinkMustWait(pendingOpen, { chatLoading })) return
     setPendingOpen(null)
-    applyDeepLinkPlan(plan)
+    applyDeepLinkPlan(planDeepLink(pendingOpen, deepLinkContext))
     // applyDeepLinkPlan only calls state setters, navigate and showToast.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingOpen, trip, settlementsData, gate, activeSpace, deepLinkContext, todosLoading, chatLoading, savedAt, online])
+  }, [pendingOpen, deepLinkContext, todosLoading, chatLoading])
 
   // The link must never fail silently: if the data errors or never finishes
   // loading (the router above waits for ALL of it), land on Today with a toast.
   useEffect(() => {
-    // a payment's link waits on Money, which says for itself what could not be read: it is never "no longer available" for that
-    if (!pendingOpen || pendingOpen.kind === 'payment') return
+    if (!pendingOpen) return
     const fallback = () => {
       setPendingOpen(null)
-      const plan = fallbackDeepLinkPlan(pendingOpen)
-      const noSignal = savedCopyAt() !== null || !navigator.onLine
-      applyDeepLinkPlan(noSignal && plan.toast ? { ...plan, toast: NEEDS_SIGNAL_TOAST } : plan)
+      applyDeepLinkPlan(fallbackDeepLinkPlan(pendingOpen))
     }
-    if (todosFailed) {
+    if (todosError) {
       fallback()
       return
     }
     const timer = setTimeout(fallback, DEEP_LINK_DATA_TIMEOUT_MS)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingOpen, todosFailed])
+  }, [pendingOpen, todosError])
 
   // "Your to-dos": scroll Today's card into view. Today renders it under
   // id="your-todos" (hook-up for slice 1C); until that anchor exists on the
@@ -557,16 +436,14 @@ function TripDetailScreen() {
     const attempt = () => {
       const el = document.getElementById(YOUR_TODOS_ANCHOR_ID)
       if (el) {
-        el.style.scrollMarginTop = '8px'
-        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-        el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' })
         // Brief highlight so the link gives feedback even when already in view or empty.
         const prev = {
           shadow: el.style.boxShadow,
           transition: el.style.transition,
         }
         el.style.transition = 'box-shadow 300ms ease'
-        el.style.boxShadow = '0 0 0 3px var(--action)'
+        el.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.55)'
         setTimeout(() => {
           el.style.boxShadow = prev.shadow
           setTimeout(() => (el.style.transition = prev.transition), 350)
@@ -594,232 +471,318 @@ function TripDetailScreen() {
     return () => window.removeEventListener(OPEN_QUICK_CAPTURE_EVENT, handler)
   }, [])
 
-  // Once the trip is on screen, the code of the other tabs and then of the sheets.
-  const drawn = !loading && !!trip
+  // Header overflow menu: close on outside click or Escape, move focus into
+  // the menu on open, restore it to the ••• trigger on close.
   useEffect(() => {
-    if (drawn) return preloadWhenIdle(LATER)
-  }, [drawn])
+    if (!overflowOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (overflowRef.current && !overflowRef.current.contains(e.target as Node)) setOverflowOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setOverflowOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKeyDown)
+    overflowMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    const trigger = overflowTriggerRef.current
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKeyDown)
+      trigger?.focus()
+    }
+  }, [overflowOpen])
 
-  // The trip's own date; re-renders only when it changes, so the stage moves on at midnight.
+  // The trip's own date; re-renders only when it changes, so the header and stage move on at midnight.
   const today = useTripToday(trip)
+  const countdown = trip ? getCountdown(trip.start_date, trip.end_date, today) : null
+  const setOffText =
+    trip && countdown && daysUntil(trip.start_date, today) > 0
+      ? setOffLine(earliestOwnTravelDate(timelineData ?? [], user?.id), trip.start_date, today)
+      : null
   const effectiveStage = useMemo(() => (trip ? effectiveTripStage(trip, today) : 'gathering_interest'), [trip, today])
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[var(--surface-page)]">
-        <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-safe">
-          <div className="flex min-h-14 items-center gap-2 px-1">
-            <IconButton icon="back" label="Back to your trips" onClick={leaveTrip} />
-            <Skeleton variant="text" lines={1} width={160} />
-          </div>
-        </div>
-        <main className="mx-auto px-4 py-6 md:max-w-[44rem]">
-          <Skeleton variant="list" lines={5} />
-        </main>
+      <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center">
+        <Spinner size="lg" />
       </div>
     )
   }
 
   // A failed load (offline, a hiccup) is not the same as "no such trip": LoadFailure says which, and offers Retry only where it can help.
   if (!trip) {
-    return <LoadFailure error={tripError} onRetry={() => void refetchTrip()} onBack={leaveTrip} />
-  }
-  // Without the people there is nobody to say anything about: not who is coming, and not who owes.
-  if (peopleFailed) {
-    return <LoadFailure error={participantsQuery.error} onRetry={() => void participantsQuery.refetch()} onBack={leaveTrip} />
+    return <LoadFailure error={tripError ? tripErrorValue : null} onRetry={() => void refetchTrip()} onBack={leaveTrip} />
   }
 
   const openQuickCapture = () => {
-    if (write.moneyLocked) {
-      showToast({ type: 'info', message: write.moneyLocked === 'frozen' ? FROZEN_REFUSAL : ARCHIVED_REFUSAL })
-      return
-    }
     setQuickCaptureOpenCount((c) => c + 1)
     setQuickCaptureOpen(true)
   }
 
-  const lifecycleEntries = lifecycleMenu({
-    archived,
-    finished: isTripFinished(trip),
-    hidden: isHiddenByMe(myParticipant),
-    role: myParticipant?.role,
-    isSiteAdmin,
-    isCreator: !!user && trip.created_by === user.id,
+  // -------------------------------------------------------------------------
+  // The contextual sixth nav slot (UX redesign 5.1). One rule, one action per
+  // space: "Add" on Plan, "＋ Add expense" on Money, "Invite" on People
+  // (organisers only), "Your to-dos" on Today when there are any. Otherwise
+  // the slot is simply absent.
+  // -------------------------------------------------------------------------
+  const goToTodos = () => {
+    goSpace('today')
+    setTodosScrollNonce((n) => n + 1)
+  }
+
+  const fabForSpace = (): { icon: string; label: string; onClick: () => void } | null => {
+    switch (activeSpace) {
+      case 'plan':
+        // Organizers add anything; participants only suggest ideas (server-checked RPC); everyone else gets no Add entry.
+        return !canAdd
+          ? null
+          : {
+              icon: '➕',
+              label: 'Add',
+              onClick: () => {
+                setAddToPlanAsQuestion(false)
+                setAddToPlanOpen(true)
+              },
+            }
+      case 'money':
+        return { icon: ADD_EXPENSE_NAV_ICON, label: ADD_EXPENSE_LABEL, onClick: openQuickCapture }
+      case 'people':
+        return isOrganizer ? { icon: '✉️', label: 'Invite', onClick: () => setAddParticipantModalOpen(true) } : null
+      case 'today':
+      default:
+        // No action on Today: the to-dos are one tap away in the header, and the middle slot stays an empty placeholder.
+        return null
+    }
+  }
+  const fab = fabForSpace()
+
+  const toShellTab = (id: SpaceId): AppShellTabItem => ({
+    key: id,
+    label: SPACE_META[id].label,
+    icon: (
+      <span className="text-lg leading-none" aria-hidden="true">
+        {SPACE_META[id].icon}
+      </span>
+    ),
+    isActive: activeSpace === id,
+    onClick: () => goSpace(id),
   })
-  const toggleHidden = async () => {
-    const hidden = !isHiddenByMe(myParticipant)
-    try {
-      await setHidden.mutateAsync({ tripId: trip.id, hidden })
-      showToast({ type: 'success', message: hidden ? 'Hidden from your list' : 'Back in your list' })
-    } catch (err) {
-      showToast({ type: 'error', message: friendlyMessage(err) })
-    }
-  }
-
-  const finished = isTripFinished(trip)
-  const addItems = addSheetItems({
-    intents: addIntents,
-    isMember,
-    canManage: isOrganizer,
-    archived,
-    moneyLocked: !!write.moneyLocked,
-    finished,
-    me: myParticipant,
-  })
-
-  const pickAdd = (key: AddSheetKey) => {
-    if (key === 'expense') openQuickCapture()
-    else if (key === 'todo') setNewTodoOpen(true)
-    else if (key === 'note') setNoteOpen(true)
-    else {
-      setAddToPlanAsQuestion(false)
-      setAddToPlanIntent(key)
-      setAddToPlanOpen(true)
-    }
-  }
-
-  const openConsole = (view?: ConsoleView) => {
-    // Some callers pass this straight to onClick, so anything that is not a view means the first one.
-    setConsoleView(view && CONSOLE_VIEWS.includes(view) ? view : 'waiting')
-    setConsoleOpen(true)
-  }
-
-  // Only what an organiser may change is offered on a trip that can be changed.
-  const menuGroups: TripMenuEntry[][] = [
-    [
-      { key: 'search', icon: 'search', label: 'Search this trip', meta: 'Plan, bookings, expenses, people, notes', onSelect: openSearch },
-      ...(isOrganizer && !archived
-        ? ([{ key: 'invite', icon: 'person-add', label: 'Invite someone', onSelect: () => setAddParticipantModalOpen(true) }] satisfies TripMenuEntry[])
-        : []),
-      { key: 'calendar', icon: 'plan', label: 'Add to your calendar', onSelect: () => setCalendarOpen(true) },
-      { key: 'profile', icon: 'person', label: 'Profile', onSelect: () => setProfileOpen(true) },
-    ],
-    isOrganizer
-      ? [
-          { key: 'console', icon: 'tools', label: 'Organiser tools', onSelect: () => openConsole() },
-          ...(archived
-            ? []
-            : ([
-                { key: 'edit', icon: 'edit', label: 'Edit trip', onSelect: () => setEditModalOpen(true) },
-                { key: 'replies', icon: 'people', label: 'Replies and places', onSelect: () => setReplyTrackingOpen(true) },
-              ] satisfies TripMenuEntry[])),
-          ...(!archived && chatAvailability?.canManage
-            ? ([{ key: 'assistant', icon: 'settings', label: 'Assistant settings', onSelect: () => setAssistantSettingsOpen(true) }] satisfies TripMenuEntry[])
-            : []),
-          ...(trip.status === 'trip_completed' ? ([{ key: 'recap', icon: 'flag', label: 'Recap', onSelect: () => setRecapOpen(true) }] satisfies TripMenuEntry[]) : []),
-        ]
-      : [],
-    lifecycleEntries.map((entry) => ({
-      key: entry.key,
-      icon: entry.icon,
-      label: entry.label,
-      danger: entry.key === 'delete',
-      onSelect: () => {
-        if (entry.key === 'hide') void toggleHidden()
-        else setLifecycleSheet(entry.key)
-      },
-    })),
-  ]
-
-  const toShellTab = (id: SpaceId): AppShellTabItem => {
-    // The count is Today's: hidden at 0 and until it has loaded.
-    const count = id === 'today' && todoCount ? todoCount : undefined
-    return {
-      key: id,
-      label: SPACE_META[id].label,
-      icon: <Icon name={SPACE_META[id].icon} />,
-      isActive: activeSpace === id,
-      count,
-      overdue: count !== undefined && todosOverdue,
-      ariaLabel: count !== undefined ? `${SPACE_META[id].label}, ${count} ${count === 1 ? 'to-do' : 'to-dos'}${todosOverdue ? ', some past their date' : ''}` : undefined,
-      onClick: () => {
-        // Tapping Today while on Today goes to the to-dos.
-        if (id === 'today' && activeSpace === 'today') {
-          if (document.getElementById(YOUR_TODOS_ANCHOR_ID)) setTodosScrollNonce((n) => n + 1)
-        } else goSpace(id)
-      },
-    }
-  }
 
   const shellTabs: AppShellTabItem[] = SPACE_IDS.map(toShellTab)
-  // Desktop sidebar only: Search, and Organiser tools (sheets, not spaces, so never active).
-  const sidebarExtras: AppShellTabItem[] = [
-    { key: 'search', label: 'Search this trip', icon: <Icon name="search" />, onClick: openSearch },
-    ...(isOrganizer ? [{ key: 'console', label: 'Organiser tools', icon: <Icon name="tools" />, onClick: () => openConsole() }] : []),
+  // Desktop sidebar: the four spaces + Console for organizers (a launched
+  // sheet, not a space — isActive is never true for it).
+  const sidebarTabs: AppShellTabItem[] = [
+    ...shellTabs,
+    ...(isOrganizer
+      ? [
+          {
+            key: 'console',
+            label: 'Organiser tools',
+            icon: (
+              <span className="text-lg leading-none" aria-hidden="true">
+                🎛️
+              </span>
+            ),
+            isActive: false,
+            onClick: () => setConsoleOpen(true),
+          } satisfies AppShellTabItem,
+        ]
+      : []),
   ]
-
-  const openResult = (result: SearchResult) => {
-    const target = result.target
-    if (!target) return
-    if ('open' in target) {
-      const to = resolveOpenParam(target.open)
-      if (!to) return
-      openFromAddress.current = false
-      setPendingOpen(to)
-    } else if ('expense' in target) navigate(expensePath(trip.id, target.expense))
-    else if (target.space === 'people') goSpace('people')
-    else {
-      goSpace('today')
-      if (target.notes) setNotesNonce((n) => n + 1)
-    }
-  }
 
   const chatContext = activeSpace === 'money' ? (moneyInitialScreen.screen ?? 'expenses') : activeSpace
 
   return (
     // --header-h is set here, not on :root: sheets are portals outside this element, so their sticky rows keep sticking to the sheet's own top.
-    <div style={{ '--header-h': `${headerSticks ? headerHeight : 0}px` } as CSSProperties} className="min-h-screen bg-[var(--surface-page)]">
+    <div data-trip-accent style={{ ...getTripAccentStyle(trip.id), '--header-h': `${headerHeight}px` } as CSSProperties} className="min-h-screen bg-[var(--surface-page)]">
       <AppShell
         tabs={shellTabs}
-        sidebarExtras={sidebarExtras}
-        onAdd={addItems.length > 0 ? () => setAddOpen(true) : undefined}
+        sidebarTabs={sidebarTabs}
+        onQuickAdd={fab?.onClick}
+        quickAddIcon={fab ? <span className="text-xl leading-none" aria-hidden="true">{fab.icon}</span> : undefined}
+        quickAddLabel={fab?.label}
         sidebarHeader={
-          <Button variant="quiet" fullWidth leftIcon={<Icon name="back" size={20} />} onClick={leaveTrip}>
+          <button
+            type="button"
+            onClick={leaveTrip}
+            className="flex items-center gap-2 min-h-11 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+            </svg>
             Back to your trips
-          </Button>
-        }
-        // No wrapper element round it, so the header can stick for the whole page.
-        header={
-          <TripHeader
-            ref={headerRef}
-            sticky={headerSticks}
-            name={trip.name}
-            subline={activeSpace === 'today' ? undefined : tripDetailSubline(trip, today)}
-            onBack={leaveTrip}
-            onAsk={chatOn && !archived ? () => setChatOpen(true) : undefined}
-            menuOpen={menuOpen}
-            onMenu={() => setMenuOpen(true)}
-          />
+          </button>
         }
       >
-        {archived && (
-          <div className="mx-auto px-4 pt-4 md:max-w-[44rem]">
-            <Banner
-              tone="warn"
-              role="status"
-              action={
-                write.canUnarchive ? (
-                  <Button variant="secondary" size="sm" onClick={() => setLifecycleSheet('archive')}>
-                    Unarchive
+        {/* Header (no wrapper element, so the sticky row below can stick for the whole page). The title row is the only sticky part (title, to-dos, Ask, menu); the place, dates and stage scroll
+            away under it, so on a phone the trip is not buried under a tall header. */}
+        <>
+          <div
+            ref={headerRef}
+            data-trip-header
+            className={`sticky top-0 z-sticky bg-[var(--surface-raised)] border-b border-[var(--border-subtle)] transition-shadow ${scrolled ? 'shadow-sm' : ''}`}
+          >
+            <div className="max-w-6xl mx-auto px-2 sm:px-4 py-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={leaveTrip}
+                  className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors md:hidden"
+                  aria-label="Back to your trips"
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+                <h1 className="text-lg sm:text-2xl font-bold text-[var(--text-primary)] truncate md:pl-2">{trip.name}</h1>
+              </div>
+              <div className="flex gap-1 flex-shrink-0 items-center">
+                {/* One to-do count on every space; hidden at 0, red if overdue. */}
+                {todoCount !== undefined && todoCount > 0 && (
+                  <TodoPill count={todoCount} hasOverdue={todosOverdue} onClick={goToTodos} />
+                )}
+                {/* Ask AI — header entry point, all screens */}
+                {chatOn && (
+                  <button
+                    type="button"
+                    onClick={() => setChatOpen(true)}
+                    className="inline-flex items-center gap-1.5 min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400 hover:bg-accent-50 dark:hover:bg-accent-950 rounded-[var(--radius-md)] transition-colors"
+                    aria-label="Ask the assistant"
+                  >
+                    <span aria-hidden="true">{chatEntryConfig.icon}</span>
+                    <span>{chatEntryConfig.label}</span>
+                  </button>
+                )}
+                <div className="relative" ref={overflowRef}>
+                  <Button
+                    ref={overflowTriggerRef}
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setOverflowOpen((v) => !v)}
+                    aria-haspopup="menu"
+                    aria-expanded={overflowOpen}
+                    aria-label="Trip menu"
+                  >
+                    <span aria-hidden="true">•••</span>
                   </Button>
-                ) : undefined
-              }
-            >
-              {ARCHIVED_BANNER}
-            </Banner>
+                  {overflowOpen && (
+                    <div
+                      ref={overflowMenuRef}
+                      role="menu"
+                      aria-label="Trip menu"
+                      className="absolute right-0 mt-1 w-52 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] shadow-lg py-1"
+                    >
+                      {isOrganizer && (
+                        <>
+                          <MenuItem
+                            icon="🎛️"
+                            label="Organiser tools"
+                            onClick={() => {
+                              setOverflowOpen(false)
+                              setConsoleOpen(true)
+                            }}
+                          />
+                          <MenuItem
+                            icon="✏️"
+                            label="Edit trip"
+                            onClick={() => {
+                              setOverflowOpen(false)
+                              setEditModalOpen(true)
+                            }}
+                          />
+                          {chatAvailability?.canManage && (
+                            <MenuItem
+                              icon="✨"
+                              label="Assistant settings"
+                              onClick={() => {
+                                setOverflowOpen(false)
+                                setAssistantSettingsOpen(true)
+                              }}
+                            />
+                          )}
+                          {trip.status === 'trip_completed' && (
+                            <MenuItem
+                              icon="🎉"
+                              label="Recap"
+                              onClick={() => {
+                                setOverflowOpen(false)
+                                setRecapOpen(true)
+                              }}
+                            />
+                          )}
+                          <div role="separator" className="my-1 border-t border-[var(--border-subtle)]" />
+                        </>
+                      )}
+                      <MenuItem
+                        icon="👤"
+                        label="Profile"
+                        onClick={() => {
+                          setOverflowOpen(false)
+                          setProfileOpen(true)
+                        }}
+                      />
+                      <MenuItem
+                        icon="↩️"
+                        label="Sign out"
+                        onClick={() => {
+                          setOverflowOpen(false)
+                          setSignOutConfirmOpen(true)
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
-        )}
 
-        {/* Space content, one error boundary per space. `relative`: in-content sticky elements stay under the chrome. */}
-        <div className="relative mx-auto px-4 py-6 md:max-w-[44rem]">
-        {activeSpace === 'today' && (
+          <div className="bg-[var(--surface-raised)]/90 border-b border-[var(--border-subtle)]">
+            <div className="max-w-6xl mx-auto px-4 py-3">
+              {/* Trip Details Row */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-secondary)] mb-3">
+                <span className="flex items-center gap-1">
+                  <span className="text-base" aria-hidden="true">📍</span>
+                  {trip.location}
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="text-base" aria-hidden="true">📅</span>
+                  {formatDateRange(trip.start_date, trip.end_date)}
+                </span>
+                {countdown && (
+                  <span className="flex items-center gap-1 text-accent-700 dark:text-accent-400 font-medium">{countdown}</span>
+                )}
+                {setOffText && (
+                  <span className="flex items-center gap-1 text-accent-700 dark:text-accent-400">{setOffText}</span>
+                )}
+              </div>
+
+              {/* Stage rail — driven by the EFFECTIVE stage (date-upgraded). */}
+              <div className="flex items-center gap-3">
+                <StageRail status={effectiveStage} compact />
+                <span className="text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                  {getTripStatusLabel(effectiveStage)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </>
+
+        {/* Space content — one error boundary per space. `position:relative`
+            makes this the bounded content scroll container (UX_REDESIGN
+            "Systemic layering" §2): in-content sticky elements cap at z-30,
+            always under the z-sticky chrome above. */}
+        <div className="relative max-w-6xl mx-auto px-4 py-6">
+          {activeSpace === 'today' && (
             <ErrorBoundary label="Today">
               <todayTabConfig.Component
                 trip={trip}
                 effectiveStage={effectiveStage}
                 isOrganizer={isOrganizer}
                 onNavigate={(spaceId) => goSpace(LEGACY_TAB_TO_SPACE[spaceId] ?? 'today')}
-                onOpenConsole={openConsole}
+                onOpenConsole={() => setConsoleOpen(true)}
                 onOpenRecap={() => setRecapOpen(true)}
                 onQuickCapture={openQuickCapture}
                 onOpenActions={(segment) => {
@@ -832,7 +795,7 @@ function TripDetailScreen() {
           )}
           {activeSpace === 'plan' && (
             <ErrorBoundary label="Plan">
-              <PlanTab trip={trip} focus={planFocus} onNavigate={(tabId) => goSpace(LEGACY_TAB_TO_SPACE[tabId] ?? 'plan')} />
+              <planTabConfig.Component trip={trip} focus={planFocus} onNavigate={(tabId) => goSpace(LEGACY_TAB_TO_SPACE[tabId] ?? 'plan')} />
             </ErrorBoundary>
           )}
           {activeSpace === 'money' && (
@@ -847,36 +810,13 @@ function TripDetailScreen() {
           )}
           {activeSpace === 'people' && (
             <ErrorBoundary label="People">
-              <PeopleTab tripId={trip.id} onOpenTravel={() => setTravelDetailsOpen(true)} />
+              <peopleTabConfig.Component tripId={trip.id} onOpenTravel={() => setTravelDetailsOpen(true)} />
             </ErrorBoundary>
           )}
         </div>
       </AppShell>
 
-      <TripLifecycleSheets
-        open={lifecycleSheet}
-        setOpen={setLifecycleSheet}
-        tripId={trip.id}
-        tripName={trip.name}
-        archived={archived}
-        baseCurrency={trip.base_currency || 'GBP'}
-        userId={user?.id}
-        participants={participants}
-        frozen={!!trip.settlement_snapshot}
-        onGone={() => navigate('/', { replace: true })}
-      />
-
-      <SheetKeyScope sheetKey="menu">
-        <TripMenu isOpen={menuOpen} onClose={() => setMenuOpen(false)} tripName={trip.name} groups={menuGroups} />
-      </SheetKeyScope>
-
-      {replyTrackingOpen && (
-        <SheetKeyScope sheetKey="replies">
-          <ConfirmationSettingsSheet isOpen onClose={() => setReplyTrackingOpen(false)} tripId={trip.id} isOrganizer={isOrganizer} />
-        </SheetKeyScope>
-      )}
-
-      {/* Ask sheet: the header's button opens this; lazy-mounted on first open.
+      {/* Ask AI sheet — header button opens this; lazy-mounted on first open.
           Matches the recap panel's Skeleton fallback below rather than a
           blank flash. (LazyChatSheet also wraps its lazy chunk in its own
           inner Suspense — see features/chat/index.tsx — so this outer one is
@@ -910,18 +850,18 @@ function TripDetailScreen() {
       )}
 
       {/* Organizer Console — a full-screen sheet now, launched from Today's
-          Organising list, the trip menu and the desktop sidebar. */}
+          blockers strip, the header overflow and the desktop sidebar. */}
       {isOrganizer && consoleOpen && (
         <Modal isOpen={consoleOpen} onClose={() => setConsoleOpen(false)} size="xl" title="Organiser tools" historyKey="console">
           <ErrorBoundary label="Organiser tools">
-            <OrganizerConsole tripId={trip.id} initialView={consoleView} />
+            <OrganizerConsole tripId={trip.id} initialView="waiting" />
           </ErrorBoundary>
         </Modal>
       )}
 
       {/* Recap — entry card lives on Today (completed); component stays reachable here. */}
       {recapOpen && (
-        <Modal isOpen={recapOpen} onClose={() => setRecapOpen(false)} size="xl" title="Recap" historyKey="recap">
+        <Modal isOpen={recapOpen} onClose={() => setRecapOpen(false)} size="xl" title="Trip recap" historyKey="recap">
           <ErrorBoundary label="Recap">
             <Suspense fallback={<Skeleton variant="card" height={420} />}>
               <retroConfig.Component tripId={trip.id} />
@@ -980,36 +920,16 @@ function TripDetailScreen() {
         </SheetKeyScope>
       )}
 
-      {searchOpen && (
-        <SheetKeyScope sheetKey="search">
-          <SearchSheet tripId={trip.id} userId={user?.id} today={today} onClose={() => setSearchOpen(false)} onOpen={openResult} />
-        </SheetKeyScope>
-      )}
-
-      {/* The bottom bar's Add, and what it opens. */}
-      <SheetKeyScope sheetKey="add">
-        <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} items={addItems} onPick={pickAdd} />
-      </SheetKeyScope>
-
-      {canAddToPlan && (
-        <SheetKeyScope sheetKey="add-to-plan">
-          <AddToPlanSheet isOpen={addToPlanOpen} onClose={() => setAddToPlanOpen(false)} trip={trip} defaultIsVote={addToPlanAsQuestion} initialIntent={addToPlanIntent} />
-        </SheetKeyScope>
-      )}
-
-      <SheetKeyScope sheetKey="new-todo">
-        <NewTodoSheet tripId={trip.id} isOpen={newTodoOpen} onClose={() => setNewTodoOpen(false)} />
-      </SheetKeyScope>
-
-      {noteOpen && (
-        <SheetKeyScope sheetKey="note">
-          <NoteComposer tripId={trip.id} defaultType="note" onPosted={() => setNoteOpen(false)} onCancel={() => setNoteOpen(false)} />
+      {/* FAB targets */}
+      {canAdd && (
+        <SheetKeyScope sheetKey="add">
+          <AddToPlanSheet isOpen={addToPlanOpen} onClose={() => setAddToPlanOpen(false)} trip={trip} defaultIsVote={addToPlanAsQuestion} />
         </SheetKeyScope>
       )}
 
       {myParticipant && (
         <SheetKeyScope sheetKey="rsvp">
-          <StatusModalLater
+          <StatusModal
             isOpen={rsvpOpen}
             onClose={() => setRsvpOpen(false)}
             tripId={trip.id}
@@ -1054,21 +974,75 @@ function TripDetailScreen() {
         />
       </SheetKeyScope>
 
-      {/* Profile (with Sign out) and the calendar link, reachable from inside a trip. */}
-      <CalendarLinkSheetLater readOnly={archived} tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
+      {/* Profile and sign out, reachable from inside a trip. */}
       {currentUserRow && (
         <ProfileModal
           isOpen={profileOpen}
-          onClose={closeProfile}
+          onClose={() => setProfileOpen(false)}
           user={currentUserRow}
           onUpdate={() => queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(user?.id) })}
         />
       )}
+      <Modal isOpen={signOutConfirmOpen} onClose={() => setSignOutConfirmOpen(false)} size="sm" title="Sign out?">
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--text-secondary)]">You'll need to sign in again to get back to your trips.</p>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => setSignOutConfirmOpen(false)} disabled={signingOut}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              isLoading={signingOut}
+              onClick={async () => {
+                setSigningOut(true)
+                const { error } = await signOutAndLeave()
+                if (error) {
+                  setSigningOut(false)
+                  showToast({ type: 'error', message: "Couldn't sign you out", description: 'Check your connection and try again.' })
+                }
+              }}
+            >
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
+  )
+}
+
+function MenuItem({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="flex w-full min-h-11 items-center gap-2 px-3 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]"
+      onClick={onClick}
+    >
+      <span aria-hidden="true">{icon}</span>
+      {label}
+    </button>
   )
 }
 
 function nameOf(participants: ParticipantWithUser[], userId: string | undefined): string {
   const p = participants.find((x) => x.user_id === userId)
   return p?.user.full_name?.split(' ')[0] || 'them'
+}
+
+// Countdown to trip (date-aware: quiet once the trip is over)
+function getCountdown(startDate: string, endDate: string, today: string): string | null {
+  const diffDays = daysUntil(startDate, today)
+
+  if (diffDays < 0 && daysUntil(endDate, today) < 0) {
+    return null // the stage label next to the rail already says "Finished"
+  } else if (diffDays < 0) {
+    return 'Trip in progress'
+  } else if (diffDays === 0) {
+    return 'Trip starts today'
+  } else if (diffDays === 1) {
+    return 'Trip starts tomorrow'
+  } else {
+    return `${diffDays} days until trip`
+  }
 }

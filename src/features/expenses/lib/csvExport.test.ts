@@ -1,5 +1,3 @@
-import { PERMIT } from '../../../test/payPermit'
-const asked = () => PERMIT
 import { describe, it, expect } from 'vitest'
 import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, csvEscape } from './csvExport'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -11,12 +9,12 @@ const st = (id: string, from: string, to: string, notes: string): Settlement =>
 describe('settlement CSV memos', () => {
   const rows = [st('1', 'a', 'b', 'refund due'), st('2', 'c', 'd', 'private')]
   it('keeps memos only where the viewer may see them', () => {
-    const csv = buildSettlementSummaryCsv(rows, (id) => id, asked, (s) => s.from_user_id === 'a' || s.to_user_id === 'a')
+    const csv = buildSettlementSummaryCsv(rows, (id) => id, (s) => s.from_user_id === 'a' || s.to_user_id === 'a')
     expect(csv).toContain('refund due')
     expect(csv).not.toContain('private')
   })
   it('includes everything by default', () => {
-    expect(buildSettlementSummaryCsv(rows, (id) => id, asked)).toContain('private')
+    expect(buildSettlementSummaryCsv(rows, (id) => id)).toContain('private')
   })
 })
 
@@ -64,24 +62,8 @@ describe('csvEscape formula guard', () => {
     expect(csvEscape(null)).toBe('')
   })
   it('a negative amount in the ledger stays a bare number', () => {
-    const csv = buildSettlementSummaryCsv([{ ...st('1', 'a', 'b', '-note'), amount: -5 } as Settlement], (id) => id, asked).split('\n')[1]
+    const csv = buildSettlementSummaryCsv([{ ...st('1', 'a', 'b', '-note'), amount: -5 } as Settlement], (id) => id).split('\n')[1]
     expect(csv).toContain(',-5,')
     expect(csv).toContain(",'-note")
-  })
-})
-
-describe('rates and who pays whom', () => {
-  it('names the rate and its date for a converted expense only', () => {
-    const e = { id: 'e1', description: 'Dinner', amount: 5500, currency: 'JPY', fx_rate: 0.0052, fx_rate_date: '2027-01-05', base_currency_amount: 28.6, paid_by: 'a', payment_date: '2027-01-05', category: 'food', ai_parsed: false, splits: [], line_items: [], claims: [] } as unknown as ExpenseWithDetails
-    const [header, row] = buildExpenseLedgerCsv([e], (id) => id, 'GBP').split('\n')
-    expect(header).toContain('Base currency,Rate,Rate date,Split type')
-    expect(row).toContain('28.6,GBP,0.0052,2027-01-05,equal')
-    expect(buildExpenseLedgerCsv([{ ...e, currency: 'GBP', fx_rate: 1 }], (id) => id, 'GBP').split('\n')[1]).toContain('GBP,,,equal')
-  })
-
-  it('adds "Who pays whom" under the payments, and writes statuses in words', () => {
-    const csv = buildSettlementSummaryCsv([st('1', 'a', 'b', '')], (id) => id, asked, undefined, [{ from: 'a', to: 'b', amount: 12.5, currency: 'GBP', permit: PERMIT }])
-    expect(csv).toContain(',Received,')
-    expect(csv.split('\n').slice(-4)).toEqual(['', 'Who pays whom', 'From,To,Amount,Currency', 'a,b,12.5,GBP'])
   })
 })

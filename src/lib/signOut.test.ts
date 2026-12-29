@@ -1,11 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const signOutMock = vi.hoisted(() => vi.fn())
-vi.mock('./supabase', () => ({ supabase: { auth: { signOut: signOutMock, stopAutoRefresh: vi.fn() } } }))
+vi.mock('./supabase', () => ({ supabase: { auth: { signOut: signOutMock } } }))
 
 import { queryClient } from './queries/queryClient'
-import { KEPT_FILES_CACHE } from './offline/savedCopy'
-import { sessionStorageKey } from './auth/storedSession'
 import { clearLocalTraces, removeKeysWithPrefix, signOutAndLeave, KEEP_ON_SIGN_OUT, LOCAL_STORAGE_PREFIXES, SESSION_STORAGE_PREFIXES, SHARE_TARGET_CACHE } from './signOut'
 import { resetQueryCacheOnAuthChange } from '../hooks/useAuth'
 
@@ -82,8 +80,7 @@ describe('signOutAndLeave', () => {
     expect(queryClient.getQueryData(['trips'])).toBeUndefined()
     expect(local.data).toEqual({ other: 'x' })
     expect(session.data).toEqual({})
-    // the kept files again once the sign-in is off the device: another tab could have written in between
-    expect(deleted).toEqual([SHARE_TARGET_CACHE, KEPT_FILES_CACHE, KEPT_FILES_CACHE])
+    expect(deleted).toEqual([SHARE_TARGET_CACHE])
     expect(signOutMock).toHaveBeenCalledOnce()
     expect(replace).toHaveBeenCalledWith('/login')
   })
@@ -99,31 +96,6 @@ describe('signOutAndLeave', () => {
     const result = await signOutAndLeave()
     expect(result.error).not.toBeNull()
     expect(replace).not.toHaveBeenCalled()
-  })
-
-  it('without signal (supabase keeps the stored session) takes the sign-in off the phone itself', async () => {
-    const stored: Record<string, string> = { [sessionStorageKey()]: '{}', [`${sessionStorageKey()}-code-verifier`]: 'x' }
-    const notes: Record<string, string> = {}
-    const local = fakeStore(stored)
-    vi.stubGlobal('window', {
-      localStorage: local,
-      sessionStorage: { ...fakeStore({}), setItem: (k: string, v: string) => void (notes[k] = v) },
-      location: { replace },
-    })
-    signOutMock.mockResolvedValue({ error: Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError', __isAuthError: true, status: 0 }) } as never)
-    expect((await signOutAndLeave()).error).toBeNull()
-    expect(local.data).toEqual({})
-    expect(Object.values(notes)).toContain('here')
-    expect(replace).toHaveBeenCalledWith('/login')
-  })
-
-  it('with signal keeps the app’s own files, so that the sign-in page still opens with no signal', async () => {
-    const names = ['trips-app-abc', 'trips-kept-files-v1']
-    vi.stubGlobal('caches', { keys: async () => names, delete: async (n: string) => (deleted.push(n), true) })
-    signOutMock.mockResolvedValue({ error: null } as never)
-    expect((await signOutAndLeave()).error).toBeNull()
-    expect(deleted).toContain('trips-kept-files-v1')
-    expect(deleted).not.toContain('trips-app-abc')
   })
 
   it('clearLocalTraces survives a missing Cache Storage', async () => {

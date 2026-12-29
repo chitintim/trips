@@ -4,7 +4,7 @@
  */
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, signIn, ID } from '../support/test'
-import { openAdd, openAddExpense, openTripMenuItem } from '../support/app'
+import { openAddExpense } from '../support/app'
 
 const T = `/${ID.tripPlan}`
 
@@ -35,7 +35,7 @@ const SHEETS: Sheet[] = [
     target: 'rest/trip_actions',
     fill: async (page) => {
       await page.goto(`${T}?open=todos-all`)
-      await dialog(page).getByRole('button', { name: 'New to-do' }).click()
+      await dialog(page).getByRole('button', { name: /new to-do|add to-do|add a to-do|^\+/i }).first().click()
       await dialog(page).getByRole('textbox', { name: /^Title/ }).fill('Pack the boots')
       return dialog(page).locator('button[type="submit"]')
     },
@@ -45,7 +45,8 @@ const SHEETS: Sheet[] = [
     target: 'rpc/save_question',
     fill: async (page) => {
       await page.goto(`${T}/plan`)
-      await openAdd(page, 'A question for the group')
+      await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
+      await dialog(page).getByRole('button', { name: /question|vote|ask the group/i }).first().click()
       await dialog(page).getByRole('textbox', { name: /^Question/ }).fill('Where do we eat?')
       await dialog(page).getByRole('textbox', { name: /^Options/ }).fill('Pizza\nCurry')
       return dialog(page).getByRole('button', { name: /^(save|add|ask|post|create)/i }).last()
@@ -57,7 +58,7 @@ const SHEETS: Sheet[] = [
     fill: async (page) => {
       await page.goto(`${T}?tab=console`)
       await dialog(page).getByRole('tab', { name: /Bookings/ }).click()
-      await dialog(page).getByRole('button', { name: /add a booking/i }).first().click()
+      await dialog(page).getByRole('button', { name: /track/i }).first().click()
       await dialog(page).getByRole('textbox', { name: /What did you book/ }).fill('Lodge deposit')
       return dialog(page).getByRole('button', { name: /^(save|add|track)/i }).last()
     },
@@ -79,76 +80,40 @@ const SHEETS: Sheet[] = [
     target: 'rpc/create_trip_invitation',
     fill: async (page) => {
       await page.goto(`${T}/people`)
-      await page.getByRole('button', { name: /^Invite someone/ }).filter({ visible: true }).first().click()
+      await page.getByRole('button', { name: 'Invite' }).filter({ visible: true }).first().click()
       return dialog(page).getByRole('button', { name: 'Make an invite link' })
-    },
-  },
-  {
-    name: 'to-do from Add',
-    target: 'rest/trip_actions',
-    fill: async (page) => {
-      await page.goto(T)
-      await openAdd(page, 'To-do')
-      await dialog(page).getByRole('textbox', { name: /^Title/ }).fill('Pack the boots')
-      return dialog(page).locator('button[type="submit"]')
-    },
-  },
-  {
-    name: 'note from Add',
-    target: 'rest/trip_notes',
-    fill: async (page) => {
-      await page.goto(T)
-      await openAdd(page, 'Note')
-      await dialog(page).getByRole('textbox', { name: 'Message' }).fill('Bring cash')
-      return dialog(page).locator('button[type="submit"]')
     },
   },
 ]
 
 /** Sheets that are only measured (their saves are not the point here). */
 const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void> }> = [
-  ...(['Something that’s happening', 'An idea'] as const).map((what) => ({
-    name: what.toLowerCase(),
-    open: async (page: Page) => {
-      await page.goto(T)
-      await openAdd(page, what)
-    },
-  })),
   { name: 'travel details', open: (page) => page.goto(`${T}?open=travel-details`).then(() => undefined) },
   {
     name: 'profile',
     open: async (page) => {
       await page.goto(T)
-      await openTripMenuItem(page, 'Profile')
+      await page.getByRole('button', { name: 'Trip menu' }).click()
+      await page.getByRole('menuitem', { name: 'Profile' }).click()
     },
   },
   {
     name: 'edit trip',
     open: async (page) => {
       await page.goto(T)
-      await openTripMenuItem(page, 'Edit trip')
+      await page.getByRole('button', { name: 'Trip menu' }).click()
+      await page.getByRole('menuitem', { name: 'Edit trip' }).click()
     },
   },
   {
     name: 'ask',
     open: async (page) => {
       await page.goto(T)
-      await page.getByRole('button', { name: 'Ask the assistant', exact: true }).click()
+      await page.getByRole('button', { name: 'Ask the assistant' }).click()
       await expect(dialog(page).locator('textarea')).toBeVisible()
     },
   },
 ]
-
-/** The background as painted, and the value a token stands for in the same words. */
-const background = (button: Locator) => button.evaluate((el) => getComputedStyle(el).backgroundColor)
-const token = (page: Page, name: string) =>
-  page.evaluate((t) => {
-    const probe = document.body.appendChild(document.createElement('i'))
-    probe.style.backgroundColor = `var(${t})`
-    const value = getComputedStyle(probe).backgroundColor
-    probe.remove()
-    return value
-  }, name)
 
 async function smallFields(scope: Locator) {
   return scope.locator('input:visible, select:visible, textarea:visible').evaluateAll((els) =>
@@ -198,8 +163,6 @@ for (const sheet of SHEETS) {
     const save = await sheet.fill(page)
     // Hold the answer so the second tap lands while the first save is still running.
     mock.override({ match: (target, method) => method === 'POST' && target === sheet.target, delay: 700 })
-    // A line that loads late (how the payee can be paid) would move the button between measuring it and tapping it.
-    await page.waitForLoadState('networkidle')
     // Two real taps 80 ms apart, at the same spot, as a thumb does it (the trial click waits for the sheet to stop moving).
     await save.click({ trial: true })
     const box = (await save.boundingBox())!
@@ -234,22 +197,6 @@ for (const sheet of SHEETS) {
     })
   }
 }
-
-test('the save button says it is incomplete while something is missing, and filled once it is all there', async ({ page }) => {
-  await page.goto(`${T}/money`)
-  await openAddExpense(page)
-  const save = dialog(page).locator('button[type="submit"]')
-  await expect(save).toHaveAttribute('data-incomplete', '')
-  await expect(save).toBeEnabled()
-  await expect.poll(() => background(save)).toBe(await token(page, '--action'))
-  await page.getByRole('textbox', { name: 'Amount' }).fill('12,50')
-  await expect(save).toHaveAttribute('data-incomplete', '')
-  await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
-  await expect(save).not.toHaveAttribute('data-incomplete')
-  // The pointer is elsewhere, so this is the resting colour and not the pressed one.
-  await page.mouse.move(0, 0)
-  await expect.poll(() => background(save)).toBe(await token(page, '--action'))
-})
 
 test('on a desktop, the error toast leaves the booking Save button clickable', async ({ page, mock, hasTouch }) => {
   test.skip(hasTouch, 'on phones toasts sit at the top')

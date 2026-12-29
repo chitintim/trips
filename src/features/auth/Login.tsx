@@ -1,18 +1,11 @@
-// one-primary: one form is shown at a time
-//
-// Sign-in, sign-up and reset give their button no `missing` line: a password manager can fill the boxes without the page
-// hearing of it. A submit reads the boxes (lib/filledValue), says what is missing under the first such box and moves there.
-import { useState, useEffect, FormEvent } from 'react'
+import { useState, FormEvent } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
-import { Banner, Button, Input, Card, SegmentedControl } from '../../components/ui'
+import { Button, Input, Card, SegmentedControl } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
-import { INLINE_LINK, PLAIN_LINK } from './linkStyles'
-import { cameByExpiredLink, resolvePostLoginDestination, signupPathFor } from './lib/postLoginRedirect'
+import { resolvePostLoginDestination, signupPathFor } from './lib/postLoginRedirect'
 import { validateEmail, validateRequired } from './lib/validation'
-import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
-import { forgetJustSignedOut, readJustSignedOut } from './lib/justSignedOut'
 
 // An account created by sign-up whose emailed code was never entered. Open sign-up is off, so Supabase refuses to send that
 // address a sign-in code; a password reset email is still sent, and following it confirms the address.
@@ -28,20 +21,6 @@ function signInErrorMessage(error: { message: string; code?: string }): string {
   return friendlyMessage(error)
 }
 
-/** An invitation to a trip, or a trip's own address. */
-const INVITE_ADDRESS = /^\/join\/[^/]+\/?$/i
-const TRIP_ADDRESS = /^\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\/[^/]*)?\/?$/i
-
-/**
- * Was the person stopped on their way to a trip? Signing out from a trip also arrives here with the trip as the place they
- * came from, but then the page itself was loaded at sign-in.
- */
-function onTheWayToATrip(path: string): boolean {
-  if (INVITE_ADDRESS.test(path)) return true
-  const loaded = performance.getEntriesByType?.('navigation')[0]?.name
-  return TRIP_ADDRESS.test(path) && !(loaded && new URL(loaded).pathname.endsWith('/login'))
-}
-
 type Mode = 'password' | 'otp'
 type OtpStep = 'request' | 'verify'
 
@@ -50,17 +29,7 @@ export function Login() {
   const location = useLocation()
   const { signIn, requestEmailOtp, verifyEmailOtp } = useAuth()
 
-  // An emailed link that had run out brought the person here (AuthCallback): the way back in is a new code.
-  const linkExpired = cameByExpiredLink(location.state)
-  const forTrip = onTheWayToATrip((location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '')
-
-  // Somebody who has just signed out is not being welcomed back: the page is simply where you sign in.
-  const [signedOut] = useState(readJustSignedOut)
-
-  const [mode, setMode] = useState<Mode>(linkExpired ? 'otp' : 'password')
-  useEffect(() => {
-    if (linkExpired) setMode('otp')
-  }, [linkExpired])
+  const [mode, setMode] = useState<Mode>('password')
 
   // Password tab
   const [email, setEmail] = useState('')
@@ -81,31 +50,23 @@ export function Login() {
   // Shared by BOTH auth paths (password submit + OTP verify): return to the
   // exact pre-auth URL — path, query AND hash (claim/join deep links).
   const goToIntendedDestination = () => {
-    forgetJustSignedOut()
     navigate(resolvePostLoginDestination(location.state), { replace: true })
   }
 
   const handlePasswordSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    const filledEmail = filledValue(e.target, 'username')
-    const filledPassword = filledValue(e.target, 'current-password')
-    setEmail(filledEmail)
-    setPassword(filledPassword)
     setError(null)
 
-    const emailErr = validateEmail(filledEmail)
-    const passwordErr = validateRequired(filledPassword, 'Password')
+    const emailErr = validateEmail(email)
+    const passwordErr = validateRequired(password, 'Password')
     setEmailError(emailErr)
     setPasswordError(passwordErr)
-    if (emailErr || passwordErr) {
-      focusFirstProblem(e.target, [['username', emailErr], ['current-password', passwordErr]])
-      return
-    }
+    if (emailErr || passwordErr) return
 
     setLoading(true)
     try {
       // iOS keyboards often add a trailing space to an email: trim it before it reaches the sign-in call
-      const { error } = await signIn({ email: filledEmail.trim(), password: filledPassword })
+      const { error } = await signIn({ email: email.trim(), password })
       if (error) {
         setError(signInErrorMessage(error))
       } else {
@@ -120,20 +81,15 @@ export function Login() {
 
   const handleRequestOtp = async (e: FormEvent) => {
     e.preventDefault()
-    const filledEmail = filledValue(e.target, 'username')
-    setOtpEmail(filledEmail)
     setOtpError(null)
 
-    const emailErr = validateEmail(filledEmail)
+    const emailErr = validateEmail(otpEmail)
     setOtpEmailError(emailErr)
-    if (emailErr) {
-      focusFirstProblem(e.target, [['username', emailErr]])
-      return
-    }
+    if (emailErr) return
 
     setOtpLoading(true)
     try {
-      const { error } = await requestEmailOtp(filledEmail.trim())
+      const { error } = await requestEmailOtp(otpEmail.trim())
       if (error) {
         setOtpError(signInErrorMessage(error))
       } else {
@@ -165,18 +121,11 @@ export function Login() {
   }
 
   return (
-    <AuthLayout title={signedOut ? 'Sign in' : forTrip ? 'Sign in to see the trip' : 'Welcome back'} subtitle={signedOut || forTrip ? undefined : 'Sign in to continue planning'}>
-      {linkExpired && (
-        <Banner tone="warn" role="status">
-          That link has expired. Ask for a new code below.
-        </Banner>
-      )}
+    <AuthLayout title="Welcome back" subtitle="Sign in to continue planning">
       <Card>
-        <Card.Content className="space-y-4">
+        <Card.Content className="space-y-5">
           <SegmentedControl
             fullWidth
-            // at twice the text size the two words do not fit side by side on a small phone: the second goes underneath
-            className="flex-wrap [&>button]:flex-auto"
             value={mode}
             onChange={(v) => {
               setMode(v)
@@ -195,9 +144,9 @@ export function Login() {
           {mode === 'password' && (
             <form onSubmit={handlePasswordSubmit} className="space-y-4" noValidate>
               {error && (
-                <Banner tone="danger" role="alert">
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                   {error}
-                </Banner>
+                </div>
               )}
               <Input
                 id="login-email"
@@ -236,12 +185,13 @@ export function Login() {
                   setPassword(e.target.value)
                   setPasswordError(null)
                 }}
+                placeholder="••••••••"
                 required
                 disabled={loading}
                 error={passwordError ?? undefined}
               />
               <div className="text-right">
-                <Link to="/forgot-password" className={PLAIN_LINK}>
+                <Link to="/forgot-password" className="text-sm text-[var(--text-accent)] hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -254,11 +204,11 @@ export function Login() {
           {mode === 'otp' && otpStep === 'request' && (
             <form onSubmit={handleRequestOtp} className="space-y-4" noValidate>
               {otpError && (
-                <Banner tone="danger" role="alert">
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                   {otpError}
-                </Banner>
+                </div>
               )}
-              <p className="text-body text-[var(--text-secondary)]">
+              <p className="text-sm text-[var(--text-secondary)]">
                 We'll email you a 6-digit code — no password needed.
               </p>
               <Input
@@ -290,15 +240,14 @@ export function Login() {
           {mode === 'otp' && otpStep === 'verify' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
               {otpError && (
-                <Banner tone="danger" role="alert">
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                   {otpError}
-                </Banner>
+                </div>
               )}
-              <p className="break-words text-body text-[var(--text-secondary)]">
+              <p className="text-sm text-[var(--text-secondary)]">
                 Enter the code sent to <strong>{otpEmail}</strong>
               </p>
               <Input
-                id="login-code"
                 label="6-digit code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -310,44 +259,38 @@ export function Login() {
                 disabled={otpLoading}
                 autoFocus
               />
-              <Button
-                type="submit"
-                variant="primary"
-                fullWidth
-                isLoading={otpLoading}
-                missing={otpCode.length !== 6 ? { text: 'Enter the 6-digit code.', field: 'login-code' } : null}
-              >
+              <Button type="submit" variant="primary" fullWidth isLoading={otpLoading} disabled={otpCode.length !== 6}>
                 Verify & sign in
               </Button>
-              <Button
-                variant="quiet"
-                fullWidth
+              <button
+                type="button"
                 onClick={() => {
                   setOtpStep('request')
                   setOtpCode('')
                   setOtpError(null)
                 }}
+                className="w-full text-center text-sm text-[var(--text-secondary)] hover:underline"
                 disabled={otpLoading}
               >
                 Use a different email
-              </Button>
+              </button>
             </form>
           )}
         </Card.Content>
 
         <Card.Footer>
-          <p className="w-full text-center text-body text-[var(--text-secondary)]">
+          <p className="text-center text-sm text-[var(--text-secondary)]">
             Don't have an account?{' '}
             {/* Someone sent here from an invitation who turns out to have no account keeps the code. */}
-            <Link to={signupPathFor(location.state)} className={INLINE_LINK}>
+            <Link to={signupPathFor(location.state)} className="text-[var(--text-accent)] font-medium hover:underline">
               Sign up with invitation code
             </Link>
           </p>
         </Card.Footer>
       </Card>
 
-      <p className="text-center text-body text-[var(--text-muted)]">
-        Got a link to a trip? Sign in with the address your organiser invited. If you have no account, ask them for an invite link.
+      <p className="text-center text-xs text-[var(--text-muted)] mt-6">
+        This app is invitation-only. Contact your organiser for an access code.
       </p>
     </AuthLayout>
   )

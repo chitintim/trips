@@ -1,7 +1,6 @@
 import { Fragment } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { linkifySegments } from '../../../lib/linkify'
-import { linkName } from '../../../lib/readableTitle'
 
 export interface LinkifiedTextProps {
   /** Raw plain text (not markdown) — e.g. an action note or a bring-list item title. */
@@ -14,8 +13,8 @@ export interface LinkifiedTextProps {
 
 /**
  * Renders `text` with any http(s) URLs auto-detected and turned into
- * clickable links, each called by its site's name (never the whole address),
- * so a long tracking URL doesn't overflow mobile — the
+ * clickable links, display-shortened to a bare hostname (+ "/…" when
+ * there's a path) so a long tracking URL doesn't overflow mobile — the
  * surrounding prose is otherwise untouched. Links into this app itself
  * (trips.fontem.ai deep links, e.g. a note pointing at "?tab=decisions")
  * navigate in-app via react-router instead of opening a new tab, and show a
@@ -41,7 +40,7 @@ export function LinkifiedText({ text, className, as = 'span' }: LinkifiedTextPro
               key={i}
               type="button"
               onClick={() => navigate(segment.href)}
-              className="text-[var(--text-action)] underline underline-offset-2"
+              className="text-accent-700 dark:text-accent-400 underline underline-offset-2 hover:text-accent-600"
             >
               {segment.label}
             </button>
@@ -53,9 +52,9 @@ export function LinkifiedText({ text, className, as = 'span' }: LinkifiedTextPro
             href={segment.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[var(--text-action)] underline underline-offset-2 break-all"
+            className="text-accent-700 dark:text-accent-400 underline underline-offset-2 break-all hover:text-accent-600"
           >
-            {linkName(segment.href)}
+            {segment.label}
           </a>
         )
       })}

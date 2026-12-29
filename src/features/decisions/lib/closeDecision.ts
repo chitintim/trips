@@ -15,8 +15,6 @@
  * Pure (no React/Supabase) so the resolution rules are unit-testable.
  */
 import { resolveWinner, resolveWinnerId, type ResolverOption } from './resolveDecision'
-import { inScopeVotes } from './autoDecide'
-import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import type { OptionVote } from '../../../lib/queries/usePlanning'
 import type { Json } from '../../../types/database.types'
 
@@ -77,10 +75,9 @@ export function resolveTieInfo(
  * shared tie rule (resolveDecision.ts). Null for open sections and for closed
  * sections with neither stamp nor votes.
  */
-export function resolveDecidedOptionId(section: ResolvableSection, votes: OptionVote[], participants?: ReadonlyArray<InScopeCandidate>): string | null {
+export function resolveDecidedOptionId(section: ResolvableSection, votes: OptionVote[]): string | null {
   if (section.status !== 'completed') return null
-  // Only people who count (the one rule, autoDecide.ts). An empty list means the people have not loaded, not that nobody counts.
-  return resolveWinnerId(section, participants?.length ? inScopeVotes(votes, participants) : votes)
+  return resolveWinnerId(section, votes)
 }
 
 /** Default title for the follow-up action suggested when a decision closes. */

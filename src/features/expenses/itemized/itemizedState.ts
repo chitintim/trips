@@ -19,8 +19,6 @@ import {
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, sumMinorUnits } from '../../../lib/money'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { parseMoneyInput, parseDecimalInput } from '../../../lib/money/parseMoneyInput'
-import { heldOf, heldNumber, heldMinor, readHeld, unread, isAmbiguous, convertExact, convertRounded, type Held } from '../editor/heldMoney'
-import { thirdDecimalMessage } from '../editor/thirdDecimal'
 
 export interface ItemizedLineItemDraft {
   lineNumber: number
@@ -29,15 +27,10 @@ export interface ItemizedLineItemDraft {
   quantity: string
   unitPrice: string
   lineTotal: string
-  /** `unitPrice` and `lineTotal` as read when typed or scanned (see editor/heldMoney.ts). */
-  unit?: Held
-  total?: Held
   /** Which field was printed on the receipt (informs which one to treat as authoritative if they disagree) -- mirrors ReceiptParseResult.line_items[].printed_field. */
   printedField: LineItem['printed_field']
   /** Id of the saved expense_line_items row this line continues (edit mode only); lets a re-save keep that row's claims. */
   existingLineItemId?: string
-  /** Added here by hand: nothing was read off a receipt, so nothing about it is unclear. */
-  byHand?: boolean
 }
 
 export interface ItemizedDraft {
@@ -54,33 +47,6 @@ export interface ItemizedDraft {
   roundingMinor?: number
   /** Savings printed as negative lines on the scan, already folded into the discount (minor units). Only used to tell the user. */
   foldedSavingsMinor?: number
-  /** The items were read off a receipt: they go when that receipt goes, and a question about their currency says so. Absent in a draft stored earlier. */
-  fromScan?: boolean
-  /** `printedTotal` as read. */
-  printed?: Held
-  /** Adjustment boxes holding text that cannot be read as an amount: nothing saves until each is put right. */
-  unreadable?: Partial<Record<AdjustmentField, string>>
-  /** The currency each of those was typed in: an ambiguous one is read there, by the person's choice. */
-  unreadableIn?: Partial<Record<AdjustmentField, string>>
-  /** Items removed on the items screen, last one last, so that Undo can put them back where they were. */
-  removed?: Array<{ line: ItemizedLineItemDraft; at: number; currency: string }>
-}
-
-export type AdjustmentField = 'tip' | 'discount' | 'service' | 'tax' | 'rounding'
-const ADJUSTMENT_NAMES: Record<AdjustmentField, string> = { tip: 'Tip', discount: 'Discount', service: 'Service', tax: 'Tax', rounding: 'Rounding' }
-
-/** Why an adjustment box stops the save, or nothing. */
-export function adjustmentProblems(draft: ItemizedDraft): string[] {
-  const printed = heldOf(draft.printedTotal, draft.printed, draft.currency).minor
-  const third = printed === null ? null : thirdDecimalMessage(printed, draft.currency)
-  const boxes = (Object.entries(draft.unreadable ?? {}) as Array<[AdjustmentField, string]>).map(([field, text]) => {
-    const from = draft.unreadableIn?.[field] ?? draft.currency
-    // A box that can be read two ways has its two choices under it.
-    if (isAmbiguous(readHeld(text.replace(/^\s*[-−–+]/, ''), from))) return 'Choose which price you meant.'
-    const r = parseMoneyInput(text.replace(/^\s*[-−–+]/, ''), draft.currency)
-    return `${ADJUSTMENT_NAMES[field]} on Tax & service: ${r.ok ? (thirdDecimalMessage(r.minor, draft.currency) ?? "that amount can't be read.") : r.reason}`
-  })
-  return third ? [`Printed total on Tax & service: ${third}`, ...boxes] : boxes
 }
 
 /** One line as saved: the money shape the wizard hands to the mutation, plus which saved row (if any) it continues. */
@@ -97,51 +63,8 @@ export interface ItemizedSaveLine {
   keepFromLineItemId: string | null
 }
 
-const boxes = (unit: Held, total: Held) => ({ unitPrice: unit.text, unit, lineTotal: total.text, total })
-
-/** The person types in a price box: read once, here, in the currency the items are in. */
-export function setLineAmount(draft: ItemizedDraft, lineNumber: number, field: 'unitPrice' | 'lineTotal', text: string): ItemizedDraft {
-  const held = readHeld(text, draft.currency)
-  const patch = field === 'unitPrice' ? { unitPrice: text, unit: held } : { lineTotal: text, total: held }
-  return { ...draft, lineItems: draft.lineItems.map((l) => (l.lineNumber === lineNumber ? { ...l, ...patch } : l)) }
-}
-
-/** The person says which amount an ambiguous price box means: read where it was typed, then carried into the items' currency. */
-export function answerBox(draft: ItemizedDraft, lineNumber: number | null, field: 'unitPrice' | 'lineTotal' | 'printedTotal', text: string, from: string): ItemizedDraft {
-  const held = moveBox(text, readHeld(text, from), from, draft.currency)
-  if (field === 'printedTotal') return { ...draft, printedTotal: held.text, printed: held }
-  const patch = field === 'unitPrice' ? { unitPrice: held.text, unit: held } : { lineTotal: held.text, total: held }
-  return { ...draft, lineItems: draft.lineItems.map((l) => (l.lineNumber === lineNumber ? { ...l, ...patch } : l)) }
-}
-
-const ADJUSTMENT_KEYS = { tip: 'tipMinor', discount: 'discountMinor' } as const
-const FLAT_KEYS = { service: 'flatServiceMinor', tax: 'flatTaxMinor', rounding: 'roundingMinor' } as const
-
-/** The person says which amount an ambiguous adjustment box means. One the items' currency cannot hold stays on the box, to be put right. */
-export function answerAdjustment(draft: ItemizedDraft, field: AdjustmentField, text: string, from: string): ItemizedDraft {
-  const held = moveBox(text, readHeld(text, from), from, draft.currency)
-  if (held.minor === null || thirdDecimalMessage(held.minor, draft.currency)) return { ...draft, unreadable: { ...draft.unreadable, [field]: held.text }, unreadableIn: { ...draft.unreadableIn, [field]: draft.currency } }
-  const minor = field === 'rounding' && /^\s*[-−–]/.test(draft.unreadable?.[field] ?? '') ? -held.minor : held.minor
-  const unreadable = { ...draft.unreadable }
-  delete unreadable[field]
-  const next = { ...draft, unreadable: Object.keys(unreadable).length ? unreadable : undefined }
-  return field === 'tip' || field === 'discount'
-    ? { ...next, adjustments: { ...next.adjustments, [ADJUSTMENT_KEYS[field]]: minor } }
-    : { ...next, [FLAT_KEYS[field]]: minor }
-}
-
-/** Is any price box still waiting to be told which amount it means? */
-export function itemsAsk(items: ItemizedDraft): boolean {
-  const open = (text: string, held: Held | undefined) => isAmbiguous(heldOf(text, held, items.currency))
-  return open(items.printedTotal, items.printed) || items.lineItems.some((l) => open(l.unitPrice, l.unit) || open(l.lineTotal, l.total))
-}
-
-export function setPrintedTotal(draft: ItemizedDraft, text: string): ItemizedDraft {
-  return { ...draft, printedTotal: text, printed: readHeld(text, draft.currency) }
-}
-
 function emptyLineItem(lineNumber: number): ItemizedLineItemDraft {
-  return { lineNumber, nameOriginal: '', nameEnglish: '', quantity: '1', unitPrice: '', lineTotal: '', printedField: 'ambiguous', byHand: true }
+  return { lineNumber, nameOriginal: '', nameEnglish: '', quantity: '1', unitPrice: '', lineTotal: '', printedField: 'ambiguous' }
 }
 
 export function emptyItemizedDraft(currency: string): ItemizedDraft {
@@ -156,7 +79,6 @@ export function emptyItemizedDraft(currency: string): ItemizedDraft {
       discountMinor: 0,
     },
     printedTotal: '',
-    fromScan: false,
   }
 }
 
@@ -164,22 +86,22 @@ export function emptyItemizedDraft(currency: string): ItemizedDraft {
 // Totals (the single source of truth for the editor, the panel and save)
 // ---------------------------------------------------------------------------
 
-/** A box's held amount in minor units (blank or unread counts as 0 here, and validateDraftLines says why). */
-const major = (text: string, held: Held | undefined, currency: string): number => heldOf(text, held, currency).minor ?? 0
+/** What was typed as an amount, in minor units (comma decimals work; blank or unreadable text counts as 0 here, and validateDraftLines says why). */
+const major = (value: string, currency: string): number => {
+  const r = parseMoneyInput(value, currency)
+  return r.ok ? r.minor : 0
+}
 /** A money box with a reason attached when it cannot be used: negative, or not readable as an amount. null = fine (or blank). */
-function moneyBoxProblem(text: string, held: Held | undefined, currency: string, negativeMessage: string): string | null {
+function moneyBoxProblem(text: string, currency: string, negativeMessage: string): string | null {
   const t = text.trim()
-  const minor = heldOf(text, held, currency).minor
-  if (t === '') return null
-  if (minor !== null) return thirdDecimalMessage(minor, currency)
   if (/^[-−–]/.test(t)) return negativeMessage
   const r = parseMoneyInput(text, currency)
-  return r.ok ? "That amount can't be read. Type it again." : r.reason
+  return !r.ok && !r.empty ? r.reason : null
 }
 
 /** Line prices in minor units. A negative price is an input error (see validateDraftLines), so it counts as 0 here and the totals never blow up while the message is showing. */
 export function draftItemSubtotalsMinor(draft: ItemizedDraft): number[] {
-  return draft.lineItems.map((l) => Math.max(0, major(l.lineTotal, l.total, draft.currency)))
+  return draft.lineItems.map((l) => Math.max(0, major(l.lineTotal, draft.currency)))
 }
 
 // ---------------------------------------------------------------------------
@@ -210,8 +132,7 @@ export const MAX_ITEM_NAME_LENGTH = 200
 export const MAX_DESCRIPTION_LENGTH = 500
 export const MAX_VENDOR_LENGTH = 200
 
-export const ADD_LINE_TOTAL_MESSAGE = 'Add the line total.'
-export const ZERO_TOTAL_MESSAGE = 'Add a price to at least one item.'
+export const ZERO_TOTAL_MESSAGE = 'The items add up to 0 — add a price'
 export const DISCOUNT_TOO_BIG_MESSAGE = "The discount is bigger than the items, so the total would be below zero. Lower the discount or check the prices."
 
 /** The explicit message for a discount that is larger than everything it comes off (not the vaguer "adds up to 0"), or null. */
@@ -263,11 +184,10 @@ export function validateDraftLines(draft: ItemizedDraft): LineProblem[] {
     }
     const q = parseLineQuantity(l.quantity)
     if (q.problem) problems.push({ lineNumber: l.lineNumber, field: 'quantity', message: q.problem })
-    const unitProblem = moneyBoxProblem(l.unitPrice, l.unit, draft.currency, "Price can't be negative.")
+    const unitProblem = moneyBoxProblem(l.unitPrice, draft.currency, "Price can't be negative.")
     if (unitProblem) problems.push({ lineNumber: l.lineNumber, field: 'unitPrice', message: unitProblem })
-    const totalProblem = moneyBoxProblem(l.lineTotal, l.total, draft.currency, "Line total can't be negative. Put a discount on the Tax & service tab.")
+    const totalProblem = moneyBoxProblem(l.lineTotal, draft.currency, "Line total can't be negative. Put a discount on the Tax & service tab.")
     if (totalProblem) problems.push({ lineNumber: l.lineNumber, field: 'lineTotal', message: totalProblem })
-    else if (l.unitPrice.trim() !== '' && l.lineTotal.trim() === '') problems.push({ lineNumber: l.lineNumber, field: 'lineTotal', message: ADD_LINE_TOTAL_MESSAGE })
   }
   return problems
 }
@@ -290,7 +210,7 @@ export function itemizedAdjustmentsConfig(draft: ItemizedDraft): AdjustmentsConf
 }
 
 export function draftPrintedTotalMinor(draft: ItemizedDraft): number {
-  return major(draft.printedTotal, draft.printed, draft.currency)
+  return major(draft.printedTotal, draft.currency)
 }
 
 /** Live reconciliation: items plus every adjustment against the printed total. */
@@ -311,7 +231,7 @@ export interface DraftLineAmounts {
 /** Per-line amounts; flat tax and service are shared out like their percent counterparts, and the line totals add up exactly to the draft total. */
 export function computeDraftLines(draft: ItemizedDraft): DraftLineAmounts[] {
   const subs = draftItemSubtotalsMinor(draft)
-  // With no lines there is nothing to share a tip or a discount over.
+  // With no lines there is nothing to share a tip or a discount across (and the sharing refuses to try).
   if (subs.length === 0) return []
   const base = distributeAdjustmentsAcrossLines(subs, draft.adjustments)
   const flatTax = largestRemainderDistribute(draft.flatTaxMinor ?? 0, subs)
@@ -338,7 +258,7 @@ export function buildSaveLines(draft: ItemizedDraft): { lines: ItemizedSaveLine[
     name_original: l.nameOriginal || `Item ${i + 1}`,
     name_english: l.nameEnglish || null,
     quantity: parseLineQuantity(l.quantity).value,
-    unit_price: fromMinorUnits(major(l.unitPrice, l.unit, c), c),
+    unit_price: fromMinorUnits(major(l.unitPrice, c), c),
     subtotal: fromMinorUnits(amounts[i].subtotalMinor, c),
     tax_amount: fromMinorUnits(amounts[i].taxMinor, c),
     service_amount: fromMinorUnits(amounts[i].serviceMinor, c),
@@ -518,7 +438,8 @@ export function fromReceiptParseResult(receipt: ReceiptParseResult): ItemizedDra
     nameOriginal: li.name_original,
     nameEnglish: li.name_english ?? '',
     quantity: String(li.quantity),
-    ...boxes(heldNumber(li.unit_price, currency), heldNumber(li.line_total, currency)),
+    unitPrice: String(li.unit_price),
+    lineTotal: String(li.line_total),
     printedField: li.printed_field,
   }))
 
@@ -527,9 +448,7 @@ export function fromReceiptParseResult(receipt: ReceiptParseResult): ItemizedDra
     currency,
     lineItems: seededRows.length > 0 ? seededRows : [emptyLineItem(1)],
     adjustments: { tax: { mode: 'none', percent: 0 }, service: { mode: 'none', percent: 0 }, tipMinor, discountMinor: receiptDiscount },
-    printedTotal: heldNumber(receipt.total, currency).text,
-    printed: heldNumber(receipt.total, currency),
-    fromScan: true,
+    printedTotal: String(receipt.total),
     roundingMinor,
     foldedSavingsMinor: savingsMinor > 0 ? savingsMinor : undefined,
   }
@@ -629,8 +548,6 @@ export function fromExpenseLineItems(
   const residual = hasTotals ? sum((l) => l.total_amount) - (subtotalMinor + taxMinor + serviceMinor - discountMinor) : 0
 
   return {
-    // Saved items belong to the expense, not to its photo: removing or replacing the receipt leaves them.
-    fromScan: false,
     vendorName: '',
     currency,
     lineItems: [...lineItems]
@@ -640,7 +557,8 @@ export function fromExpenseLineItems(
         nameOriginal: li.name_original,
         nameEnglish: li.name_english ?? '',
         quantity: String(li.quantity),
-        ...boxes(heldNumber(li.unit_price, currency), heldNumber(li.subtotal, currency)),
+        unitPrice: String(li.unit_price),
+        lineTotal: String(li.subtotal),
         printedField: 'both' as const,
         existingLineItemId: li.id,
       })),
@@ -650,11 +568,28 @@ export function fromExpenseLineItems(
       tipMinor: Math.max(residual, 0),
       discountMinor: discountMinor + Math.max(-residual, 0),
     },
-    ...(opts.printedTotalMajor != null && opts.printedTotalMajor > 0
-      ? { printedTotal: heldNumber(opts.printedTotalMajor, currency).text, printed: heldNumber(opts.printedTotalMajor, currency) }
-      : { printedTotal: '' }),
+    printedTotal: opts.printedTotalMajor != null && opts.printedTotalMajor > 0 ? String(opts.printedTotalMajor) : '',
     flatTaxMinor: tax.flat || undefined,
     flatServiceMinor: service.flat || undefined,
+  }
+}
+
+/**
+ * The same figures in another currency ("the receipt is in pounds: keep the numbers"): every amount reads the same, nothing is converted. Typed boxes
+ * are text and stay as they are (one the new currency cannot hold is marked by validateDraftLines); the adjustments held in minor units are rescaled.
+ */
+export function withCurrency(draft: ItemizedDraft, currency: string): ItemizedDraft {
+  if (draft.currency === currency) return draft
+  const move = (minor: number) => toMinorUnits(fromMinorUnits(minor, draft.currency), currency)
+  const optional = (minor: number | undefined) => (minor === undefined ? undefined : move(minor))
+  return {
+    ...draft,
+    currency,
+    adjustments: { ...draft.adjustments, tipMinor: move(draft.adjustments.tipMinor), discountMinor: move(draft.adjustments.discountMinor) },
+    flatTaxMinor: optional(draft.flatTaxMinor),
+    flatServiceMinor: optional(draft.flatServiceMinor),
+    roundingMinor: optional(draft.roundingMinor),
+    foldedSavingsMinor: optional(draft.foldedSavingsMinor),
   }
 }
 
@@ -663,189 +598,9 @@ export function addLineItem(draft: ItemizedDraft): ItemizedDraft {
   return { ...draft, lineItems: [...draft.lineItems, emptyLineItem(nextNumber)] }
 }
 
-const renumber = (lines: ItemizedLineItemDraft[]) => lines.map((l, i) => ({ ...l, lineNumber: i + 1 }))
-
 export function removeLineItem(draft: ItemizedDraft, lineNumber: number): ItemizedDraft {
-  const at = draft.lineItems.findIndex((l) => l.lineNumber === lineNumber)
-  if (at < 0) return draft
-  const removed = [...(draft.removed ?? []), { line: draft.lineItems[at], at, currency: draft.currency }]
+  const remaining = draft.lineItems.filter((l) => l.lineNumber !== lineNumber)
   // Renumber sequentially (matches v1 ItemizedSplitWizard's deleteLineItem behavior).
-  return { ...draft, lineItems: renumber(draft.lineItems.filter((_, i) => i !== at)), removed }
-}
-
-/** Undo: the item removed last goes back where it was, with the same saved id. */
-export function restoreLineItem(draft: ItemizedDraft): ItemizedDraft {
-  const stack = draft.removed ?? []
-  const last = stack[stack.length - 1]
-  // A price typed in another currency cannot come back under this one: the form goes back to that currency first.
-  if (!last || last.currency !== draft.currency) return draft
-  const lines = [...draft.lineItems.slice(0, last.at), last.line, ...draft.lineItems.slice(last.at)]
-  return { ...draft, lineItems: renumber(lines), removed: stack.length > 1 ? stack.slice(0, -1) : undefined }
-}
-
-// ---------------------------------------------------------------------------
-// The currency of the items. What the items screen shows is what is saved.
-// ---------------------------------------------------------------------------
-
-/** One price box in another currency: the same number; a number the new currency cannot hold stays as typed and is asked about on the box. */
-function moveBox(text: string, held: Held | undefined, from: string, to: string): Held {
-  const h = heldOf(text, held, from)
-  if (h.minor === null) return isAmbiguous(h) ? h : readHeld(text, to)
-  const minor = convertExact(h.minor, from, to)
-  return minor === null ? unread(text, to) : heldMinor(minor, to)
-}
-
-function moveLine(line: ItemizedLineItemDraft, from: string, to: string): ItemizedLineItemDraft {
-  if (from === to) return line
-  return { ...line, ...boxes(moveBox(line.unitPrice, line.unit, from, to), moveBox(line.lineTotal, line.total, from, to)) }
-}
-
-export interface ItemChange {
-  label: string
-  before: string
-  after: string
-}
-
-export interface Converted {
-  draft: ItemizedDraft
-  /** Every amount that would not stay the same number. */
-  changes: ItemChange[]
-  /** Set when rounding would leave a price or a line at nothing or below: this conversion is not offered. */
-  blocked: string | null
-}
-
-export const ROUNDS_TO_NOTHING = 'Rounding would leave an item at nothing.'
-
-/**
- * The items with the same numbers in another currency (the answer "keep the numbers"). Where the new currency has fewer decimals, the items' total is
- * rounded and shared over the lines by largest remainder, so the lines, the total shown and the total saved are one set of figures. The preview,
- * the amount box and the save all come from here.
- */
-export function convertItems(items: ItemizedDraft, to: string): Converted {
-  const from = items.currency
-  if (from === to) return { draft: items, changes: [], blocked: null }
-  const round = (minor: number) => convertRounded(minor, from, to)
-  const optional = (minor: number | undefined) => (minor === undefined ? undefined : round(minor))
-  const subs = draftItemSubtotalsMinor(items)
-  const subTotal = sumMinorUnits(subs)
-  const newSubs = subTotal > 0 ? largestRemainderDistribute(round(subTotal), subs) : subs.map(() => 0)
-
-  const lineItems = items.lineItems.map((l, i) => {
-    const total = heldOf(l.lineTotal, l.total, from)
-    const unit = heldOf(l.unitPrice, l.unit, from)
-    // A box whose number stays the same keeps its text where the decimals are the same.
-    const box = (before: Held, minor: number | null, text: string): Held => {
-      if (minor === null) return isAmbiguous(before) ? before : readHeld(text, to)
-      const next = heldMinor(minor, to)
-      return next.exp === before.exp && before.minor === minor ? { ...next, text } : next
-    }
-    return { ...l, ...boxes(box(unit, unit.minor === null ? null : round(unit.minor), l.unitPrice), box(total, total.minor === null ? null : newSubs[i], l.lineTotal)) }
-  })
-
-  const percentBase = sumMinorUnits(newSubs)
-  let flatTax = optional(items.flatTaxMinor)
-  let flatService = optional(items.flatServiceMinor)
-  // A percentage that no longer comes to the same amount is kept as that amount.
-  const keep = (config: PercentAdjustmentConfig): { config: PercentAdjustmentConfig; flat: number } => {
-    if (config.mode !== 'added_on_top') return { config, flat: 0 }
-    const was = round(Math.round((subTotal * config.percent) / 100))
-    return Math.round((percentBase * config.percent) / 100) === was ? { config, flat: 0 } : { config: { mode: 'none', percent: 0 }, flat: was }
-  }
-  const tax = keep(items.adjustments.tax)
-  const service = keep(items.adjustments.service)
-  if (tax.flat) flatTax = (flatTax ?? 0) + tax.flat
-  if (service.flat) flatService = (flatService ?? 0) + service.flat
-
-  const printed = heldOf(items.printedTotal, items.printed, from)
-  const nextPrinted = printed.minor === null ? moveBox(items.printedTotal, items.printed, from, to) : heldMinor(round(printed.minor), to)
-  const next: ItemizedDraft = {
-    ...items,
-    currency: to,
-    lineItems,
-    adjustments: { tax: tax.config, service: service.config, tipMinor: round(items.adjustments.tipMinor), discountMinor: round(items.adjustments.discountMinor) },
-    flatTaxMinor: flatTax,
-    flatServiceMinor: flatService,
-    roundingMinor: optional(items.roundingMinor),
-    foldedSavingsMinor: optional(items.foldedSavingsMinor),
-    printedTotal: nextPrinted.text,
-    printed: nextPrinted,
-  }
-  // The total is the old total in the new currency: what rounding the parts left over goes on the "Rounding" line.
-  const oldTotal = draftTotalMinor(items)
-  const residual = round(oldTotal) - draftTotalMinor(next)
-  if (residual !== 0) next.roundingMinor = (next.roundingMinor ?? 0) + residual
-
-  const changes: ItemChange[] = []
-  const note = (label: string, before: number, after: number) => {
-    if (fromMinorUnits(before, from) !== fromMinorUnits(after, to)) changes.push({ label, before: formatMoneyMinor(before, from), after: formatMoneyMinor(after, to) })
-  }
-  const oldLines = computeDraftLines(items)
-  const newLines = computeDraftLines(next)
-  let blocked = false
-  items.lineItems.forEach((l, i) => {
-    const name = l.nameEnglish || l.nameOriginal || `Item ${i + 1}`
-    const unit = heldOf(l.unitPrice, l.unit, from).minor
-    const nextUnit = next.lineItems[i].unit!.minor
-    note(name, subs[i], newSubs[i])
-    if (unit !== null && nextUnit !== null) note(`${name}, unit price`, unit, nextUnit)
-    if (subs[i] > 0 && newSubs[i] <= 0) blocked = true
-    if (unit !== null && unit > 0 && nextUnit !== null && nextUnit <= 0) blocked = true
-    if (oldLines[i].totalMinor > 0 && newLines[i].totalMinor <= 0) blocked = true
-    if (oldLines[i].totalMinor >= 0 && newLines[i].totalMinor < 0) blocked = true
-  })
-  const sum = (lines: DraftLineAmounts[], pick: (l: DraftLineAmounts) => number) => sumMinorUnits(lines.map(pick))
-  note('Tax', sum(oldLines, (l) => l.taxMinor), sum(newLines, (l) => l.taxMinor))
-  note('Service', sum(oldLines, (l) => l.serviceMinor), sum(newLines, (l) => l.serviceMinor))
-  note('Tip', items.adjustments.tipMinor, next.adjustments.tipMinor)
-  note('Discount', items.adjustments.discountMinor, next.adjustments.discountMinor)
-  note('Rounding', items.roundingMinor ?? 0, next.roundingMinor ?? 0)
-  note('Items total', oldTotal, draftTotalMinor(next))
-  if (printed.minor !== null && nextPrinted.minor !== null) note('Printed total', printed.minor, nextPrinted.minor)
-  if (oldTotal > 0 && draftTotalMinor(next) <= 0) blocked = true
-  return { draft: next, changes, blocked: blocked ? ROUNDS_TO_NOTHING : null }
-}
-
-/** Do any of the items have a price? Priced items are figures in their currency, whatever their total comes to after discounts. */
-export const hasPrices = (items: ItemizedDraft): boolean => sumMinorUnits(draftItemSubtotalsMinor(items)) > 0
-
-/** What the items stand for as one amount: their total, or (discounted to nothing or below) what their prices add up to. 0: nothing to speak of. */
-export const itemsWorth = (items: ItemizedDraft): number => (hasPrices(items) ? Math.max(draftTotalMinor(items), 0) || sumMinorUnits(draftItemSubtotalsMinor(items)) : 0)
-
-/** The items may be opened only in the form's currency: ones with figures in another are asked about first. */
-export function itemsNeedAsking(items: ItemizedDraft, expenseCurrency: string): boolean {
-  return items.currency !== expenseCurrency && hasPrices(items)
-}
-
-/**
- * Items with nothing priced yet have nothing to ask about: they take the form's currency, their boxes as typed. Nothing is rounded on the way: an amount
- * the new currency cannot hold is left as text on its box, to be put right.
- */
-export function itemsInCurrency(draft: ItemizedDraft, expenseCurrency: string): ItemizedDraft {
-  const from = draft.currency
-  const to = expenseCurrency
-  if (from === to || hasPrices(draft)) return draft
-  const unreadable = { ...draft.unreadable }
-  const unreadableIn = { ...draft.unreadableIn }
-  const move = (field: AdjustmentField, minor: number): number => {
-    const moved = convertExact(minor, from, to)
-    if (moved !== null) return moved
-    unreadable[field] = String(fromMinorUnits(minor, from))
-    unreadableIn[field] = from
-    return 0
-  }
-  const printed = moveBox(draft.printedTotal, draft.printed, from, to)
-  return {
-    ...draft,
-    currency: to,
-    lineItems: draft.lineItems.map((l) => moveLine(l, from, to)),
-    adjustments: { ...draft.adjustments, tipMinor: move('tip', draft.adjustments.tipMinor), discountMinor: move('discount', draft.adjustments.discountMinor) },
-    flatTaxMinor: draft.flatTaxMinor === undefined ? undefined : move('tax', draft.flatTaxMinor),
-    flatServiceMinor: draft.flatServiceMinor === undefined ? undefined : move('service', draft.flatServiceMinor),
-    roundingMinor: draft.roundingMinor === undefined ? undefined : move('rounding', draft.roundingMinor),
-    foldedSavingsMinor: draft.foldedSavingsMinor === undefined ? undefined : (convertExact(draft.foldedSavingsMinor, from, to) ?? undefined),
-    printedTotal: printed.text,
-    printed,
-    unreadable: Object.keys(unreadable).length ? unreadable : undefined,
-    unreadableIn: Object.keys(unreadable).length ? unreadableIn : undefined,
-  }
+  const renumbered = remaining.map((l, i) => ({ ...l, lineNumber: i + 1 }))
+  return { ...draft, lineItems: renumbered }
 }

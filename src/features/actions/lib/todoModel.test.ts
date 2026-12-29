@@ -18,7 +18,6 @@ import {
   groupTodos,
   isTickOnBehalf,
   validateTodoForm,
-  whoIsLeft,
 } from './todoModel'
 import type { ChecklistRow, TodoFormValues, Viewer } from './todoModel'
 
@@ -333,28 +332,5 @@ describe('form -> columns', () => {
     // ...but a bring item can be Anyone and needs no date, and cannot be Everyone
     expect(validateTodoForm(form({ mode: 'anyone', bring: true, dueDate: '' }), { whoSupported: false })).toBeNull()
     expect(validateTodoForm(form({ mode: 'everyone', bring: true }), ok)).toMatch(/bring/i)
-  })
-})
-
-describe('whoIsLeft: who has still to do an Everyone to-do', () => {
-  // Who may be NAMED is leftLabel's part: organisers see names, everybody else only the number (141 P29).
-  const view = (over: Partial<{ mode: 'everyone' | 'person' | 'anyone'; done: boolean; leftIds: string[] }> = {}) => ({
-    mode: 'everyone' as const, done: false, leftIds: ['a', 'b', 'c', 'd'], ...over,
-  })
-  it.each<[string, ReturnType<typeof view>, boolean, number]>([
-    ['open', view(), false, 4],
-    ['somebody holding their own for a reply', view(), true, 0],
-    ['done', view({ done: true }), false, 0],
-    ['not for everyone', view({ mode: 'person' }), false, 0],
-  ])('%s', (_name, v, holding, count) => {
-    expect(whoIsLeft(v, holding)).toEqual(v.leftIds.slice(0, count))
-  })
-})
-
-describe('dueChip keeps a number and its unit on one line', () => {
-  const chip = (due: string) => dueChip({ due, deadlineKind: 'fixed', done: false, overdue: false }, false, '2027-01-10')?.label
-  it('uses a no-break space', () => {
-    expect(chip('2027-01-30')).toBe('20\u00a0days left')
-    expect(chip('2027-01-09')).toBe('Was due 9 Jan')
   })
 })

@@ -5,12 +5,10 @@
 import { formatDay } from '../../../lib/time/format'
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney as formatHeadline } from '../../../lib/money'
 import { formatMoney } from '../lib/formatMoney'
-import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
-import { minorIn, heldOf, askedOf, isAmbiguous } from './heldMoney'
-import { thirdDecimalMessage } from './thirdDecimal'
+import { parseMoneyInput, moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { validateSplitSum, hasUnreadableEntry } from './computeSplits'
 import type { ExpenseWizardDraft } from './wizardState'
-import { headerTextProblems, itemsAsk } from '../itemized/itemizedState'
+import { headerTextProblems } from '../itemized/itemizedState'
 
 const CATEGORY_WORDS: Array<[string, RegExp]> = [
   ['accommodation', /\b(hotel|hostel|airbnb|apartment|chalet|lodge|b&b|campsite|accommodation|rent)\b/i],
@@ -45,31 +43,13 @@ export interface FormErrors {
 }
 
 /** The amount typed in the form, in major units; 0 when blank or not readable (see parseMoneyInput for the reason). */
-export function draftAmountMajor(draft: Pick<ExpenseWizardDraft, 'amount' | 'currency' | 'money'>): number {
-  return fromMinorUnits(minorIn(draft.amount, draft.money, draft.currency) ?? 0, draft.currency)
-}
-
-/** What the database will not hold: two decimals at most, and under 100,000,000 (see save_expense). */
-function unsavableAmount(amountMajor: number, currency: string): string | null {
-  if (amountMajor >= 100_000_000) return 'Enter an amount under 100,000,000.'
-  return thirdDecimalMessage(toMinorUnits(amountMajor, currency), currency)
-}
-
-/** How far a custom or percent split is from the total: "¥400 still to share out", "¥400 too much". */
-export function splitGap(mode: 'custom' | 'percentage', v: { sumMajor: number; targetMajor: number }, currency: string): string {
-  const scale = mode === 'percentage' ? 100 : toMinorUnits(1, currency)
-  const gap = Math.round(v.targetMajor * scale) - Math.round(v.sumMajor * scale)
-  const size = mode === 'percentage' ? `${Math.abs(gap) / 100}%` : formatMoney(fromMinorUnits(Math.abs(gap), currency), currency)
-  return gap >= 0 ? `${size} still to share out` : `${size} too much`
+export function draftAmountMajor(draft: Pick<ExpenseWizardDraft, 'amount' | 'currency'>): number {
+  return moneyToMajor(draft.amount, draft.currency)
 }
 
 export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolean; amount: boolean }): { errors: FormErrors; canSubmit: boolean } {
-  const held = heldOf(draft.amount, draft.money, draft.currency)
-  const amountMajor = draftAmountMajor(draft)
-  // The text is read here only for the words that say why a box could not be read.
-  const why = held.minor === null ? parseMoneyInput(draft.amount, draft.currency) : null
-  const stillAsked = askedOf(draft.amount, draft.money, draft.currency) || (why && !why.ok && why.ambiguous) || (held.minor === null && isAmbiguous(held)) ? 'Choose which amount you meant.' : null
-  const amountProblem = stillAsked ?? (why && !why.ok && !why.empty ? why.reason : null) ?? unsavableAmount(amountMajor, draft.currency)
+  const amountParse = parseMoneyInput(draft.amount, draft.currency)
+  const amountMajor = amountParse.ok ? amountParse.value : 0
   const errors: FormErrors = {}
   const hard: boolean[] = []
   const titleBad = draft.description.trim().length === 0
@@ -85,14 +65,9 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
     hard.push(true)
   }
   if (titleBad && touched.title) errors.title = 'Say what it was for'
-  if (amountBad && touched.amount) errors.amount = 'Enter an amount greater than 0'
-  if (amountProblem) {
-    errors.amount = amountProblem
-    hard.push(true)
-  }
-  // Nothing saves while any box is waiting to be told which amount it means.
-  if (draft.items && itemsAsk(draft.items)) {
-    errors.split = 'An item price can be read two ways. Open Itemised and choose.'
+  if (amountBad && touched.amount) errors.amount = !amountParse.ok && !amountParse.empty ? amountParse.reason : 'Enter an amount greater than 0'
+  if (!amountParse.ok && !amountParse.empty) {
+    errors.amount = amountParse.reason
     hard.push(true)
   }
   if (draft.participantIds.length === 0) {
@@ -102,13 +77,13 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   if ((draft.splitMode === 'custom' || draft.splitMode === 'percentage' || draft.splitMode === 'shares') && hasUnreadableEntry(draft.splitMode, draft.splitEntries, draft.participantIds, draft.currency)) {
     errors.split = draft.splitMode === 'custom' ? "One of the amounts in the split can't be read. Use digits and one decimal point." : "One of the numbers in the split can't be read. Use digits and one decimal point."
     hard.push(true)
-  } else if (draft.splitMode === 'custom' && draft.splitEntries.some((e) => draft.participantIds.includes(e.userId) && !!unsavableAmount(fromMinorUnits(minorIn(e.value, e.money, draft.currency) ?? 0, draft.currency), draft.currency))) {
-    errors.split = `${draft.currency} amounts can be saved with at most 2 decimal places.`
-    hard.push(true)
   } else if ((draft.splitMode === 'custom' || draft.splitMode === 'percentage') && amountMajor > 0) {
     const v = validateSplitSum(draft.splitMode, draft.splitEntries, draft.participantIds, amountMajor, draft.currency)
     if (!v.isValid) {
-      errors.split = splitGap(draft.splitMode, v, draft.currency)
+      errors.split =
+        draft.splitMode === 'percentage'
+          ? `Percentages add up to ${v.sumMajor}%, they need to make 100%.`
+          : `Amounts add up to ${formatMoney(v.sumMajor, draft.currency)}, they need to make ${formatMoney(v.targetMajor, draft.currency)}.`
       hard.push(true)
     }
   }
@@ -123,7 +98,7 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   return { errors, canSubmit: !hard.some(Boolean) && !!draft.paidBy }
 }
 
-/** "Add £60 · £10 each" for equal splits ("£6.66 or £6.67 each" where the shares differ), "Add £60" otherwise; edits say "Save changes". */
+/** "Add £60 · £6.67 each" for equal splits, "Add £60" otherwise; edits say "Save changes". */
 export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): string {
   const amountMajor = draftAmountMajor(draft)
   if (isEdit) return amountMajor > 0 ? `Save changes · ${formatHeadline(amountMajor, draft.currency)}` : 'Save changes'
@@ -132,27 +107,25 @@ export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): 
   if (draft.splitMode === 'equal' && draft.participantIds.length > 1) {
     const minor = toMinorUnits(amountMajor, draft.currency)
     const parts = largestRemainderDistribute(minor, draft.participantIds.map(() => 1))
-    const share = (part: number) => formatHeadline(fromMinorUnits(part, draft.currency), draft.currency)
-    const [low, high] = [Math.min(...parts), Math.max(...parts)]
-    return `Add ${total} · ${low === high ? share(high) : `${share(low)} or ${share(high)}`} each`
+    return `Add ${total} · ${formatHeadline(fromMinorUnits(Math.max(...parts), draft.currency), draft.currency)} each`
   }
   return `Add ${total}`
 }
 
 export function splitSummary(draft: ExpenseWizardDraft): string {
   const n = draft.participantIds.length
-  const people = `${n} ${n === 1 ? 'person' : 'people'}`
+  const going = `${n} going`
   switch (draft.splitMode) {
     case 'equal':
-      return `Split equally between ${people}`
+      return `Split equally between ${going}`
     case 'custom':
-      return `Split by custom amounts between ${people}`
+      return `Split by custom amounts between ${going}`
     case 'percentage':
-      return `Split by percent between ${people}`
+      return `Split by percent between ${going}`
     case 'shares':
-      return `Split by shares between ${people}`
+      return `Split by shares between ${going}`
     default:
-      return `Itemised between ${people}`
+      return `Itemised between ${going}`
   }
 }
 
@@ -162,7 +135,7 @@ export function dateSummary(paymentDate: string, today: string): string {
 }
 
 /** Which of the summary lines are open: only tapped ones. At most one at a time. */
-export type OpenLine = 'payer' | 'split' | 'date' | 'category' | null
+export type OpenLine = 'payer' | 'split' | 'date' | null
 export function toggleLine(current: OpenLine, line: Exclude<OpenLine, null>): OpenLine {
   return current === line ? null : line
 }

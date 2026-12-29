@@ -22,8 +22,6 @@ export interface SheetRegistration {
   historyKey?: string
   /** Close the sheet (the Back button reached it). Must lead to the sheet's `isOpen` going false. */
   requestClose: () => void
-  /** Stands in while a sheet's code is fetched: the sheet that replaces it takes over its history entry, so the history does not move. */
-  placeholder?: boolean
   /** The sheet's outermost element, used to make everything else inert. */
   getRoot: () => HTMLElement | null
 }
@@ -33,18 +31,9 @@ interface Entry extends SheetRegistration {
   done: boolean
   /** True while this sheet has a history entry that is still waiting to be pushed. */
   pushed: boolean
-  /** The router's index of that entry (a navigation from inside the sheet leaves the index behind it). */
-  idx: number
 }
 
 const stack: Entry[] = []
-const openListeners = new Set<() => void>()
-
-/** Told whenever a sheet opens or closes. */
-export function subscribeModals(listener: () => void): () => void {
-  openListeners.add(listener)
-  return () => openListeners.delete(listener)
-}
 let lockCount = 0
 let savedOverflow = ''
 let savedPaddingRight = ''
@@ -63,28 +52,6 @@ const SHEET_STATE_KEY = '__sheet'
  */
 const deadEntries = new Set<string>()
 
-/** Every history token this page load writes starts with this, so a token left by an earlier load (before a refresh) can be told apart. */
-const PAGE_TOKEN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}:`
-
-/** Dead entries that a navigation buried under a newer page: token -> the router's index of the entry. The header Back arrow has to count them. */
-const buried = new Map<string, number>()
-
-/** A sheet entry from before a refresh that the page is standing on now (no sheet is open for it). */
-let stale: { token: string; idx: number; url: string } | null = null
-
-function historyIndex(): number {
-  const idx = (window.history.state as { idx?: unknown } | null)?.idx
-  return typeof idx === 'number' ? idx : 0
-}
-
-function urlWithoutSheet(): string {
-  return urlWithSheet(undefined)
-}
-
-function tokenOf(id: string): string {
-  return PAGE_TOKEN + id
-}
-
 function currentSheetId(): string | undefined {
   return window.history.state?.[SHEET_STATE_KEY]
 }
@@ -101,23 +68,9 @@ export function openModalCount(): number {
   return stack.length
 }
 
-/**
- * Number of sheet entries in the history that the router does not count, used to work out how far "back to the dashboard" is: the entries of
- * open sheets, plus (from `arrivalIdx` up to here) entries a navigation from inside a sheet buried, plus one left by a sheet open at a refresh.
- */
-export function sheetHistoryDepth(arrivalIdx = 0): number {
-  const here = historyIndex()
-  let count = stack.filter((e) => e.pushed).length
-  for (const idx of buried.values()) if (idx >= arrivalIdx && idx < here) count++
-  if (stale && currentSheetId() === stale.token) count++
-  return count
-}
-
-/** An entry whose sheet has gone while something newer was on top of it. Back steps over it. */
-function markDead(entry: Entry) {
-  const token = tokenOf(entry.id)
-  deadEntries.add(token)
-  if (historyIndex() > entry.idx) buried.set(token, entry.idx)
+/** Number of history entries our open sheets currently own (used to work out how far "back to the dashboard" is). */
+export function sheetHistoryDepth(): number {
+  return stack.filter((e) => e.pushed).length
 }
 
 // ---------------------------------------------------------------------------
@@ -153,13 +106,7 @@ function applyInert() {
   if (typeof document === 'undefined') return
   const top = stack[stack.length - 1]
   setInert(document.getElementById('root'), stack.length > 0)
-  stack.forEach((e, i) => {
-    const root = e.getRoot()
-    setInert(root, e !== top)
-    // Seen (src/index.css): a sheet under another is hidden, and one over another leaves the dimming to the first.
-    root?.toggleAttribute('data-sheet-below', e !== top)
-    root?.toggleAttribute('data-sheet-over', i > 0)
-  })
+  for (const e of stack) setInert(e.getRoot(), e !== top)
 }
 
 // ---------------------------------------------------------------------------
@@ -175,20 +122,14 @@ function urlWithSheet(key: string | undefined): string {
 
 function pushSheetEntry(entry: Entry, how: 'pushState' | 'replaceState' = 'pushState') {
   const base = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
-  // Standing on the entry of a sheet that was open before a refresh: take it over instead of adding a second one.
-  if (stale && currentSheetId() === stale.token) {
-    how = 'replaceState'
-    stale = null
-  }
-  window.history[how]({ ...base, [SHEET_STATE_KEY]: tokenOf(entry.id) }, '', urlWithSheet(entry.historyKey))
+  window.history[how]({ ...base, [SHEET_STATE_KEY]: entry.id }, '', urlWithSheet(entry.historyKey))
   entry.pushed = true
-  entry.idx = historyIndex()
 }
 
 /** Give a sheet that stayed open its entry back, underneath a sheet it has just opened (the "discard changes?" question). */
 function restoreSheetEntry(entry: Entry) {
   const above = stack.slice(stack.indexOf(entry) + 1).filter((e) => e.pushed)
-  if (above.length === 1 && currentSheetId() === tokenOf(above[0].id)) {
+  if (above.length === 1 && currentSheetId() === above[0].id) {
     pushSheetEntry(entry, 'replaceState')
     pushSheetEntry(above[0])
   } else pushSheetEntry(entry)
@@ -223,18 +164,14 @@ function startBack() {
  * Remove the entry of a sheet that was closed from the screen. It waits until the rest of the current update has run: a
  * link that closes the sheet and navigates in the same commit must not have its navigation undone by our `back()`.
  */
-function removeEntry(entry: Entry) {
+function removeEntry(id: string) {
   pendingBacks++
   queueMicrotask(() => {
     if (pendingBacks === 0) return // reset in the meantime
     pendingBacks--
-    const heir = entry.placeholder ? stack.find((e) => !e.pushed && !e.done) : undefined
-    if (heir && currentSheetId() === tokenOf(entry.id)) {
-      pushSheetEntry(heir, 'replaceState')
-      runQueue()
-    } else if (currentSheetId() === tokenOf(entry.id)) startBack()
+    if (currentSheetId() === id) startBack()
     else {
-      markDead(entry)
+      deadEntries.add(id)
       runQueue()
     }
   })
@@ -242,51 +179,23 @@ function removeEntry(entry: Entry) {
 
 /** If Back has landed on a dead entry, keep going. */
 function skipDeadEntry(): boolean {
-  const token = currentSheetId()
-  if (!token) return false
-  // A token from before a refresh is as dead as one of ours whose sheet has gone.
-  const known = deadEntries.delete(token)
-  buried.delete(token)
-  if (!known && (token.startsWith(PAGE_TOKEN) || token === stale?.token)) return false
-  startBack()
-  return true
-}
-
-/** Buried entries newer than where we are now are about to be overwritten: forget them. */
-function pruneBuried() {
-  const here = historyIndex()
-  for (const [token, idx] of buried) if (idx > here) buried.delete(token)
-}
-
-/**
- * The first Back after a refresh with a sheet open lands on the same page without the sheet, which looks like nothing happened:
- * take one more step.
- */
-function leaveStaleEntry(): boolean {
-  if (!stale) return false
-  const token = currentSheetId()
-  // An older entry of the same refresh (two sheets were open): skipDeadEntry steps over it, and we are still not done.
-  if (token && !token.startsWith(PAGE_TOKEN) && token !== stale.token) return false
-  const samePage = !token && historyIndex() === stale.idx && urlWithoutSheet() === stale.url
-  stale = null
-  if (!samePage) return false
+  const id = currentSheetId()
+  if (!id || !deadEntries.delete(id)) return false
   startBack()
   return true
 }
 
 function onPopState() {
-  pruneBuried()
   if (pendingBacks > 0) {
     pendingBacks--
     if (pendingBacks === 0 && backTimer) {
       clearTimeout(backTimer)
       backTimer = null
     }
-    if (pendingBacks === 0 && (skipDeadEntry() || leaveStaleEntry())) return
+    if (pendingBacks === 0 && skipDeadEntry()) return
     runQueue()
     return
   }
-  if (leaveStaleEntry()) return
   // A real Back: close the top sheet that owns a history entry.
   for (let i = stack.length - 1; i >= 0; i--) {
     const entry = stack[i]
@@ -309,17 +218,6 @@ function ensureListening() {
   listening = true
 }
 
-/** At start-up: note a sheet entry left over from before a refresh. Run once when this module loads (exported for tests). */
-export function noteStaleSheetEntry() {
-  if (typeof window === 'undefined') return
-  const token = currentSheetId()
-  if (!token || token.startsWith(PAGE_TOKEN)) return
-  stale = { token, idx: historyIndex(), url: urlWithoutSheet() }
-  ensureListening()
-}
-
-noteStaleSheetEntry()
-
 // ---------------------------------------------------------------------------
 // Register / release
 // ---------------------------------------------------------------------------
@@ -330,15 +228,14 @@ noteStaleSheetEntry()
  * it is still the newest one; a sheet that is not the newest leaves its entry behind, and Back steps over it.
  */
 export function registerModal(reg: SheetRegistration): () => void {
-  const entry: Entry = { ...reg, done: false, pushed: false, idx: 0 }
+  const entry: Entry = { ...reg, done: false, pushed: false }
   stack.push(entry)
   lockScroll()
   applyInert()
-  openListeners.forEach((l) => l())
   if (typeof window !== 'undefined') {
     ensureListening()
     whenHistoryIdle(() => {
-      if (!entry.done && !entry.pushed) pushSheetEntry(entry)
+      if (!entry.done) pushSheetEntry(entry)
     })
   }
 
@@ -349,12 +246,11 @@ export function registerModal(reg: SheetRegistration): () => void {
     if (index >= 0) stack.splice(index, 1)
     unlockScroll()
     applyInert()
-    openListeners.forEach((l) => l())
     if (typeof window === 'undefined') return
     if (entry.pushed) {
       entry.pushed = false
-      if (currentSheetId() === tokenOf(entry.id)) whenHistoryIdle(() => removeEntry(entry))
-      else markDead(entry)
+      if (currentSheetId() === entry.id) whenHistoryIdle(() => removeEntry(entry.id))
+      else deadEntries.add(entry.id)
     }
   }
 }
@@ -366,8 +262,6 @@ export function resetModalStackForTests() {
   pendingBacks = 0
   queue.length = 0
   deadEntries.clear()
-  buried.clear()
-  stale = null
   if (backTimer) clearTimeout(backTimer)
   backTimer = null
   if (typeof document !== 'undefined') {

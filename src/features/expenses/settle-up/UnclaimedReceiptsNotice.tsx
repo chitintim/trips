@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { Card } from '../../../components/ui'
 import type { ReceiptClaimStatus } from '../lib/balances'
 import { NOTICE_MANAGER_LIVE, NOTICE_PAYER_LIVE, NOTICE_TITLE, notClaimedLine } from './unclaimedReceipts'
 
@@ -14,31 +15,24 @@ export function UnclaimedReceiptsNotice({ receipts, canManageTrip, className }: 
   if (receipts.length === 0) return null
   const advice = canManageTrip ? NOTICE_MANAGER_LIVE : NOTICE_PAYER_LIVE
   return (
-    <div id="unclaimed-receipts" className={className}>
-      {/* A tinted box with no icon: beside one, the lines are squeezed at large text on a small phone. */}
-      <div className="space-y-2 break-words rounded-card bg-[var(--surface-warn-soft)] p-[8px] text-body text-[var(--text-primary)]">
-        <p className="font-semibold">{NOTICE_TITLE}</p>
-        {/* 8px between two receipts to open. */}
-        <ul className="space-y-2">
-          {receipts.map((r) => (
-            <li key={r.expenseId}>
-              {r.claimCode ? (
-                <Link
-                  to={`/claim/${r.claimCode}`} // copy-ok: a route, not words
-                  className="inline-flex min-h-11 items-center font-semibold text-[var(--text-action)] underline"
-                >
-                  {notClaimedLine(r)}
-                </Link>
-              ) : (
-                notClaimedLine(r)
-              )}
-            </li>
-          ))}
-        </ul>
-        <p className="text-body text-[var(--text-secondary)]" role="status">
-          {advice}
-        </p>
-      </div>
-    </div>
+    <Card variant="sunken" noPadding className={`p-3.5 space-y-1.5 ${className ?? ''}`} id="unclaimed-receipts">
+      <p className="text-sm font-semibold text-[var(--text-primary)]">{NOTICE_TITLE}</p>
+      <ul className="space-y-0.5">
+        {receipts.map((r) => (
+          <li key={r.expenseId} className="text-sm text-[var(--text-secondary)]">
+            {r.claimCode ? (
+              <Link to={`/claim/${r.claimCode}`} className="font-medium text-accent-700 dark:text-accent-400 underline">
+                {notClaimedLine(r)}
+              </Link>
+            ) : (
+              notClaimedLine(r)
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-[var(--text-muted)]" role="status">
+        {advice}
+      </p>
+    </Card>
   )
 }

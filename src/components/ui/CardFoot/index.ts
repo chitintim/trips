@@ -1,1 +1,0 @@
-export { CardFoot } from './CardFoot'

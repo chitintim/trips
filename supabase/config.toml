@@ -137,8 +137,8 @@ enable_refresh_token_rotation = true
 # Allows refresh tokens to be reused after expiry, up to the specified interval in seconds.
 # Requires enable_refresh_token_rotation = true.
 refresh_token_reuse_interval = 10
-# Off on purpose: people join by invitation only, and the account is created by the `invite-signup` function.
-enable_signup = false
+# Allow/disallow new user signups to your project.
+enable_signup = true
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts
@@ -172,7 +172,7 @@ web3 = 30
 # secret = ""
 
 [auth.email]
-# Stays true: the CLI sends this as "Email provider enabled", so false would stop every sign-in by email. Sign-up is off in [auth] above (invitation only, `invite-signup`).
+# Allow/disallow new user signups via email to your project.
 enable_signup = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
@@ -204,17 +204,12 @@ otp_expiry = 3600
 # one-time token). Hosted project: paste the same HTML in Dashboard > Auth > Email Templates
 #.
 [auth.email.template.magic_link]
-subject = "{{ .Token }} is your Tim's Trip Planner sign-in code"
+subject = "{{ .Token }} is your Trips login code"
 content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.template.confirmation]
-subject = "{{ .Token }} is your Tim's Trip Planner verification code"
+subject = "{{ .Token }} is your Trips verification code"
 content_path = "./supabase/templates/confirmation.html"
-
-# Password reset is the one link-based email: the app's /reset-password page expects the link (there is no field for a code).
-[auth.email.template.recovery]
-subject = "Reset your Tim's Trip Planner password"
-content_path = "./supabase/templates/recovery.html"
 
 # Uncomment to customize email template
 # [auth.email.template.invite]
@@ -466,16 +461,3 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/email-unsubscribe/deno.json"
 entrypoint = "./functions/email-unsubscribe/index.ts"
-
-[functions.delete-account]
-enabled = true
-verify_jwt = true
-import_map = "./functions/delete-account/deno.json"
-entrypoint = "./functions/delete-account/index.ts"
-
-# PUBLIC on purpose: calendar apps cannot sign in; the long random secret in the path is the credential (see functions/trip-calendar/handler.ts).
-[functions.trip-calendar]
-enabled = true
-verify_jwt = false
-import_map = "./functions/trip-calendar/deno.json"
-entrypoint = "./functions/trip-calendar/index.ts"

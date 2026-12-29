@@ -8,11 +8,10 @@ import {
   computeBalances,
   expenseLedgerLines,
   partitionCarryovers,
+  settleFrozenDrift,
   withMoneyParticipants,
 } from '../../lib/balances'
 import { toMinorExact } from '../../../../lib/money/ledger'
-import { countWaiting, positions } from '../../../../lib/money/position'
-import { payGate } from '../../../../lib/money/payGate'
 import type { ExpenseWithDetails } from '../../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../../lib/queries/useSettlements'
 
@@ -26,8 +25,6 @@ export interface StatementExpenseLine {
   paidMinor: number
   /** This person's share of it (base minor). */
   shareMinor: number
-  /** Set for an expense in another currency: the whole expense as paid, the rate, and what it came to (base minor). */
-  converted?: { amount: number; currency: string; rate: number; baseMinor: number }
 }
 
 export interface StatementMissingRateLine {
@@ -46,8 +43,6 @@ export interface StatementPaymentLine {
   amountMinor: number
   /** 'carryover' = a debt folded in from an earlier trip. */
   kind: 'payment' | 'carryover'
-  /** A carried line that went OUT of this trip. */
-  moved?: boolean
   note: string | null
 }
 
@@ -59,10 +54,6 @@ export interface StatementPendingPayment {
   otherName: string
   amountMinor: number
   currency: string
-  /** The receiver has said it hasn't arrived. */
-  disputed: boolean
-  /** In the headline: false for another currency, and for the second of a look-alike pair. */
-  counted: boolean
 }
 
 export interface Statement {
@@ -72,7 +63,7 @@ export interface Statement {
   missingRate: StatementMissingRateLine[]
   /** Confirmed payments (and usable carryovers): these are in the net. */
   payments: StatementPaymentLine[]
-  /** Marked paid, not confirmed yet: listed; not in `netMinor` (the ledger), in `headlineNetMinor` when counted. */
+  /** Marked paid, not confirmed yet: listed, NOT in the net (balances count only confirmed payments). */
   waitingForConfirmation: StatementPendingPayment[]
   totalPaidMinor: number
   totalShareMinor: number
@@ -80,14 +71,9 @@ export interface Statement {
   paymentsReceivedMinor: number
   /** paid - share + sent - received. Positive = owed money, negative = owes. */
   netMinor: number
-  /** Waiting payments counted in the headline, by direction. */
-  sentWaitingMinor: number
-  receivedWaitingMinor: number
-  /** The figure to show as the headline: where the person stands (lib/money/position), the same as Money and Settle up. */
+  /** The figure to show as the headline: on a frozen trip a few pence of old rounding shows as settled. */
   headlineNetMinor: number
   matchesBalance: boolean
-  /** They owe only because of money not yet confirmed (the gate's `held`): worded as that, never as a sum they owe. */
-  held: boolean
 }
 
 export interface BuildStatementInput {
@@ -122,14 +108,12 @@ export function buildStatement(input: BuildStatementInput): Statement {
     totalPaid += paid
     totalShare += share
     if (paid !== 0 || share !== 0) {
-      const converted = e.currency !== baseCurrency && e.fx_rate != null ? { amount: Number(e.amount), currency: e.currency, rate: Number(e.fx_rate), baseMinor: l.totalBaseMinor } : undefined
-      lines.push({ expenseId: e.id, date: e.payment_date ?? '', description: e.description, paidById: e.paid_by, paidByName: nameOf(e.paid_by), paidMinor: paid, shareMinor: share, ...(converted && { converted }) })
+      lines.push({ expenseId: e.id, date: e.payment_date ?? '', description: e.description, paidById: e.paid_by, paidByName: nameOf(e.paid_by), paidMinor: paid, shareMinor: share })
     }
   }
 
   const usable = partitionCarryovers(carryovers, baseCurrency, ids).usable
   const carry = new Set(usable.map((c) => `carryover:${c.id}`))
-  const away = new Set(usable.filter((c) => c.movedTo).map((c) => `carryover:${c.id}`))
   const counted = (usable.length > 0 ? [...settlements, ...carryoversToPseudoSettlements(usable)] : settlements).filter(
     (s) => s.status !== 'suggested' && s.status !== 'marked_paid' && (s.currency || baseCurrency) === baseCurrency
   )
@@ -138,7 +122,7 @@ export function buildStatement(input: BuildStatementInput): Statement {
   let received = 0
   for (const s of counted) {
     const amountMinor = toMinor(s.amount, baseCurrency)
-    const base = { id: s.id, date: s.settled_at ?? s.created_at ?? '', amountMinor, kind: (carry.has(s.id) ? 'carryover' : 'payment') as 'payment' | 'carryover', note: s.notes ?? null, ...(away.has(s.id) ? { moved: true } : {}) }
+    const base = { id: s.id, date: s.settled_at ?? s.created_at ?? '', amountMinor, kind: (carry.has(s.id) ? 'carryover' : 'payment') as 'payment' | 'carryover', note: s.notes ?? null }
     if (s.from_user_id === userId) {
       sent += amountMinor
       payments.push({ ...base, direction: 'sent', otherId: s.to_user_id, otherName: nameOf(s.to_user_id) })
@@ -150,8 +134,6 @@ export function buildStatement(input: BuildStatementInput): Statement {
   }
   payments.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
 
-  const asCounted = countWaiting(settlements, baseCurrency)
-  const countedIds = new Set(asCounted.filter((s, i) => s.status !== settlements[i].status).map((s) => s.id))
   const waiting: StatementPendingPayment[] = settlements
     .filter((s) => s.status === 'marked_paid' && (s.from_user_id === userId || s.to_user_id === userId))
     .map((s) => {
@@ -165,8 +147,6 @@ export function buildStatement(input: BuildStatementInput): Statement {
         otherName: nameOf(otherId),
         amountMinor: toMinor(s.amount, s.currency || baseCurrency),
         currency: s.currency || baseCurrency,
-        counted: countedIds.has(s.id),
-        disputed: !!s.receipt_disputed_at,
       }
     })
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
@@ -175,8 +155,7 @@ export function buildStatement(input: BuildStatementInput): Statement {
   const balances = computeBalances(expenses, settlements, ids, baseCurrency, carryovers).balances
   const mine = balances.find((b) => b.userId === userId)
   const matchesBalance = !!mine && mine.netBalanceMinor === netMinor && mine.totalPaidMinor === totalPaid && mine.totalOwedMinor === totalShare
-  const stands = positions({ expenses, settlements, participantIds: ids, baseCurrency, carryovers, frozen: input.frozen }).get(userId)
-  const waitingSum = (direction: 'sent' | 'received') => waiting.filter((p) => p.counted && p.direction === direction).reduce((acc, p) => acc + p.amountMinor, 0)
+  const shown = input.frozen ? settleFrozenDrift(balances, expenses, settlements, baseCurrency).find((b) => b.userId === userId) : mine
 
   return {
     userId,
@@ -190,11 +169,8 @@ export function buildStatement(input: BuildStatementInput): Statement {
     paymentsSentMinor: sent,
     paymentsReceivedMinor: received,
     netMinor,
-    sentWaitingMinor: waitingSum('sent'),
-    receivedWaitingMinor: waitingSum('received'),
-    headlineNetMinor: stands ?? netMinor,
+    headlineNetMinor: shown?.netBalanceMinor ?? netMinor,
     matchesBalance,
-    held: payGate({ expenses, settlements, participantIds: ids, baseCurrency, carryovers, frozen: input.frozen }, userId).kind === 'held',
   }
 }
 

@@ -46,11 +46,7 @@ RSVP only exists on trips with RSVP tracking on (`trips.confirmation_enabled`). 
 
 ## 2. Your to-dos
 
-Today's personal list is headed "Your to-dos"; an organiser's own jobs are in the "Organising" list under it. The number on the Today tab is those two together, red only when something is overdue. The sheet behind the "Shared to-dos" row is titled "Shared to-dos" and lists only the shared task-type to-dos (not answers, RSVPs or payments).
-
-**Held until you reply** (`src/lib/todos/heldTodos.ts`, in the app only: emails, "Waiting on" and the assistant are unchanged). When the trip asks for replies, before the trip starts, someone who has not answered "Are you coming?" has their answer, task and travel to-dos held: Today says "N to-dos are waiting", and the sheet lists those N under "After you reply" with no overdue wording. Any answer ("Not sure yet" included) releases them. The reply itself and money are never held.
-
-**The shell.** The bottom bar has one Add slot with the same meaning on every tab (Expense, Something that's happening, A question for the group, An idea, To-do, Note; each person sees only what they may add). Sign out is in Profile. The app does not jump to a trip by itself: the next trip is the first card of "Your trips". People is one list with the waitlist as a group in it, and "Who's waiting on whom" opens from a row.
+Today's personal list is headed "Your to-dos". The sheet behind its "Shared to-dos" row is titled "Shared to-dos" and lists only the shared task-type to-dos (not answers, RSVPs or payments).
 
 `computeTodos(snapshot, userId)` in `src/lib/todos/computeTodos.ts` is the only definition. Every count and list in the app and in emails comes from it.
 
@@ -247,7 +243,7 @@ Every to-do and email link is `/{tripId}?open=<target>` (`DEEP_LINKS` in `src/li
 | `payment:<id>` | Money. Your own suggested payment opens the mark-paid sheet; a marked-paid payment to you opens the confirm sheet; any other payment opens Settle up. A payment that no longer exists opens Settle up with a toast (not Today) |
 | `travel-details` | People, the travel details sheet |
 | `item:<id>` | Plan, the item sheet for a plan event or an option; a missing item lands on Today with a toast |
-| `claim:<expenseId>` | Money, the itemised claim sheet (emails use the `/claim/:code` page). A receipt that no longer exists lands on Today with a toast; one with no claim link goes to Money with the toast "That receipt isn't open for picking items yet." |
+| `claim:<expenseId>` | Money, the itemised claim sheet (emails use the `/claim/:code` page). A receipt that no longer exists lands on Today with a toast; one with no claim link goes to Money with the toast "Claiming isn't open for that receipt." |
 | `setup` | Organisers only. Opens the invite sheet when nobody else is on the trip, otherwise the first-question sheet when there are no questions yet, otherwise Today with nothing open. For anyone who is not an organiser, Today |
 | `decide:<sectionId>` | Plan, Manage > Decide for one question. Organisers only; for anyone else, a closed question, a Finished trip or a question with no live option, Today with a toast |
 | `book:<optionId>` | Plan, Manage > Mark booked for one decided option. Organisers only; otherwise (Finished trip, option already booked, question not decided, Own choice, or a missing option) Today with a toast |

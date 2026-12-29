@@ -2,7 +2,7 @@ import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@st
 import { allowedOrigins, isAllowedOrigin } from './paymentNoticeCore.ts'
 import {
   DONE_LABEL,
-  ruleSentence,
+  RULE_SENTENCE,
   assignedFingerprint,
   claimEmailSubject,
   decideReceiptNotice,
@@ -244,14 +244,12 @@ const claimInput = (over: Partial<ClaimEmailInput> = {}): ClaimEmailInput => ({
 Deno.test('table email: subject, items with amounts and ÷, total, deadline, rule, three links, app link', () => {
   const m = renderClaimEmail(claimInput())
   assertEquals(m.subject, 'Tim put you down for £42.00 — Le Bistrot · La Tania')
-  for (const s of ['Steak frites', '£24.00', 'Wine (÷3)', '£18.00', 'Bread (shared by everyone)', 'Your total', '£42.00', 'Reply by Fri 20 Nov, 18:00 (UK time).', "Tap what you had. On Fri 20 Nov, what's left is shared out."]) {
+  for (const s of ['Steak frites', '£24.00', 'Wine (÷3)', '£18.00', 'Bread (shared by everyone)', 'Your total', '£42.00', 'Reply by Fri 20 Nov, 18:00 UTC.', RULE_SENTENCE]) {
     assertStringIncludes(m.text, s)
   }
-  assertStringIncludes(m.html, 'Tap what you had. On Fri 20 Nov, what&#39;s left is shared out.'.replace('&#39;', "'"))
-  assertStringIncludes(m.html, 'Reply by Fri 20 Nov, 18:00 (UK time).')
-  assert(!m.text.includes('UTC'))
-  assertEquals(ruleSentence('2027-01-11T18:00:00Z', 'Europe/London'), "Tap what you had. On Mon 11 Jan, what's left is shared out.")
-  assertEquals(ruleSentence('2027-01-11T18:00:00Z', 'Asia/Hong_Kong'), "Tap what you had. On Tue 12 Jan, what's left is shared out.")
+  assertStringIncludes(m.html, RULE_SENTENCE)
+  assertStringIncludes(m.html, 'Reply by Fri 20 Nov, 18:00 UTC.')
+  assertEquals(RULE_SENTENCE, "Anything nobody claims by then is split between people who haven't said 'That's everything' (never more than an even share each), and the rest is shared by everyone.")
   for (const url of [`/receipt#t=${TOKEN}&a=done`, `/receipt#t=${TOKEN}&a=not_there`, `/receipt#t=${TOKEN}\n`, '/t1?open=claim:e1']) {
     assertStringIncludes(m.text + '\n', url)
   }
@@ -275,7 +273,7 @@ Deno.test('table email for somebody put down for nothing: "tell us what you had"
 
 Deno.test('reminder email: names the deadline in the subject, same links, no payer-assigned wording', () => {
   const m = renderClaimEmail(claimInput({ variant: 'reminder', deadlineIso: '2026-11-18T10:00:00Z' }))
-  assertEquals(m.subject, 'Reminder: Le Bistrot closes Wed 18 Nov, 10:00 (UK time) · La Tania')
+  assertEquals(m.subject, 'Reminder: Le Bistrot closes Wed 18 Nov, 10:00 UTC · La Tania')
   assertStringIncludes(m.text, "You're down for £42.00 so far.")
   assertStringIncludes(m.text, `/receipt#t=${TOKEN}&a=done`)
   const empty = renderClaimEmail(claimInput({ variant: 'reminder', items: [], totalMinor: 0 }))
@@ -296,18 +294,18 @@ Deno.test('emails escape every piece of user text and keep subjects on one line'
   assertFalse(m.html.includes('<script>'))
   assertStringIncludes(m.html, '&lt;script&gt;')
   assertFalse(/[\r\n]/.test(m.subject))
-  const r = renderResultEmail({ payerName: evil, recipientFirstName: evil, receiptTitle: evil, tripName: evil, currency: 'GBP', leftoverMinor: 300, totalMinor: 4500, appUrl: 'https://x/t?open=claim:e' })
+  const r = renderResultEmail({ recipientFirstName: evil, receiptTitle: evil, tripName: evil, currency: 'GBP', leftoverMinor: 300, totalMinor: 4500, appUrl: 'https://x/t?open=claim:e' })
   assertFalse(r.html.includes('<script>'))
   assertFalse(/[\r\n]/.test(r.subject))
 })
 
 Deno.test('result email: the sentence, amounts in exact mode, app link only (no token link)', () => {
-  const m = renderResultEmail({ payerName: 'Marcus', recipientFirstName: 'Marj', receiptTitle: 'Le Bistrot', tripName: 'La Tania', currency: 'GBP', leftoverMinor: 300, totalMinor: 4500, appUrl: 'https://trips.fontem.ai/t1?open=claim:e1' })
-  assertEquals(m.subject, '£3.00 from Le Bistrot was added to your part (La Tania)')
-  assertStringIncludes(m.text, 'Nobody picked some of the items on Le Bistrot, so they were shared out. £3.00 was added to your part, which is now £45.00.')
+  const m = renderResultEmail({ recipientFirstName: 'Marj', receiptTitle: 'Le Bistrot', tripName: 'La Tania', currency: 'GBP', leftoverMinor: 300, totalMinor: 4500, appUrl: 'https://trips.fontem.ai/t1?open=claim:e1' })
+  assertEquals(m.subject, '£3.00 of unclaimed items on Le Bistrot was added to you — La Tania')
+  assertStringIncludes(m.text, 'The deadline passed — £3.00 of unclaimed items from Le Bistrot was added to your share (now £45.00).')
   assertStringIncludes(m.text, 'https://trips.fontem.ai/t1?open=claim:e1')
   assertFalse(m.text.includes('/receipt#t='))
-  const yen = renderResultEmail({ payerName: 'Marcus', recipientFirstName: 'M', receiptTitle: 'R', tripName: 'T', currency: 'JPY', leftoverMinor: 5000, totalMinor: 12000, appUrl: 'u' })
+  const yen = renderResultEmail({ recipientFirstName: 'M', receiptTitle: 'R', tripName: 'T', currency: 'JPY', leftoverMinor: 5000, totalMinor: 12000, appUrl: 'u' })
   assertStringIncludes(yen.text, '¥5,000')
 })
 
@@ -465,11 +463,4 @@ Deno.test('CORS origin check reuses the payment helper: app origin and listed ex
 Deno.test('rate keys separate reads from writes and never contain more than the given value', () => {
   assertEquals(rateKey('ip', '1.2.3.4', false), 'receipt:ip:1.2.3.4')
   assertEquals(rateKey('tok', 'abc', true), 'receipt:tok:abc:post')
-})
-
-Deno.test('an archived trip: a tap is refused and a look is closed, both in plain words (never the generic failure)', () => {
-  const state = { ...PEEK, editable: false, closed_reason: 'archived' }
-  const refused = mapActResult({ result: 'refused', reason: 'archived', message: "This receipt isn't open for claims", state }, 'done')
-  assertEquals([refused.body.state, refused.body.reason, refused.body.message], ['refused', 'archived', 'This trip is archived, so this receipt can no longer be changed.'])
-  assertEquals(mapPeekResult(state).body.message, 'This trip is archived, so this receipt can no longer be changed.')
 })

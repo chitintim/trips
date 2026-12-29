@@ -1,8 +1,7 @@
 import { dateNote } from '../../../lib/tripWindow'
-import { offerable } from '../../../lib/deletedMember'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { Modal, Button, Disclosure, Icon, Input, SheetForm, TextArea, Select, useToast, ConfirmDiscardSheet, CheckRow, CheckGroup } from '../../../components/ui'
+import { Modal, Button, Input, TextArea, Select, useToast, ConfirmDiscardSheet, Chip } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUnmarkBooked, useBookings, type Booking } from '../../../lib/queries/useBookings'
@@ -12,9 +11,7 @@ import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
 import { resolveExpenseFxFields, FX_LOOKUP_MESSAGE } from '../../../lib/fx/resolveExpenseFxFields'
 import { toZonedInput, tripZone, todayLocal, zoneTimeLabel } from '../../../lib/time'
 import { buildBookingColumns, buildBookingEvent, buildLinkedExpense, endDateProblem } from '../lib/bookingSave'
-import { moreThanTwoDecimals } from '../../../lib/money/decimalPlaces'
 import { useParticipants } from '../../../lib/queries/useTrip'
-import { bookingFileOf, useBookingFiles } from '../../../lib/queries/useBookingFile'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { BOOKING_FROZEN_NOTE, BOOKING_FROZEN_NO_EXPENSE_NOTE, bookingExpenseBlockedMessage, cancelStepNeeded, newBookingWantsExpense } from '../lib/bookingFrozen'
 import { useSections } from '../../../lib/queries/usePlanning'
@@ -26,7 +23,6 @@ import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
 import { useTripActivityLog } from '../lib/activity'
 import type { Trip } from '../../../types'
 import type { Tables } from '../../../types/database.types'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface BookingFormValues {
   title: string
@@ -43,10 +39,6 @@ interface BookingFormValues {
   optionId: string
   placeId: string | null
   placeName: string | null
-  /** Storage path of the ticket or PDF ('' none). Absent on drafts saved before files. */
-  documentPath?: string
-  /** Who paid, for the expense that goes with it ('' = the person saving). */
-  paidBy?: string
   // Linked-creation choices (create mode only)
   createEvent: boolean
   createExpense: boolean
@@ -67,8 +59,6 @@ const EMPTY = (baseCurrency: string): BookingFormValues => ({
   optionId: '',
   placeId: null,
   placeName: null,
-  documentPath: '',
-  paidBy: '',
   createEvent: true,
   createExpense: true,
 })
@@ -92,14 +82,10 @@ function fromBooking(booking: Booking | null, baseCurrency: string, tz: string):
     optionId: booking.option_id ?? '',
     placeId: booking.place_id,
     placeName: null,
-    documentPath: booking.document_url ?? '',
-    paidBy: '',
     createEvent: false,
     createExpense: false,
   }
 }
-
-const FILE_LIMIT = 3 * 1024 * 1024
 
 /** One fresh read of the trip's frozen flag (the sheet's own copy can be older than a freeze that just happened). A failed read counts as not frozen: the database refuses the write anyway. */
 async function tripFrozenNow(tripId: string): Promise<boolean> {
@@ -116,8 +102,6 @@ export interface BookingEditorSheetProps {
   initialOptionId?: string | null
   /** Editing a booking that has an amount but no expense: start with "Log as an expense" ticked (Mark booked's follow-up). */
   initialLogExpense?: boolean
-  /** The booking's saved place, when the caller has it: it is then named, with its map links. */
-  place?: Tables<'places'>
 }
 
 /**
@@ -127,7 +111,7 @@ export interface BookingEditorSheetProps {
  * populates three systems consistently, via the shared src/lib/queries
  * hooks (never reaching into the expenses feature's internals).
  */
-export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOptionId = null, initialLogExpense = false, place }: BookingEditorSheetProps) {
+export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOptionId = null, initialLogExpense = false }: BookingEditorSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const tripId = trip.id
@@ -146,11 +130,6 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const { data: participants } = useParticipants(tripId)
   const logActivity = useTripActivityLog(tripId)
   const unmarkBooked = useUnmarkBooked(tripId)
-  const files = useBookingFiles(tripId)
-  // A file picked now is uploaded when the booking is saved; a retry reuses what was already uploaded.
-  const [picked, setPicked] = useState<File | null>(null)
-  const [fileProblem, setFileProblem] = useState<string | null>(null)
-  const uploaded = useRef<{ file: File; path: string } | null>(null)
   const { data: allBookings } = useBookings(tripId)
   const { data: sections } = useSections(tripId)
   // Options the booking can be linked to (so the plan card turns "Booked"
@@ -192,68 +171,27 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       setIds({ event: newClientId(), expense: newClientId(), booking: newClientId() })
       setValues(!booking && initialOptionId ? { ...seeded, optionId: initialOptionId } : seeded)
       setPickedPlace(null)
-      setPicked(null)
-      setFileProblem(null)
       setLogExpense(initialLogExpense)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, booking?.id, initialOptionId])
 
   const seed = fromBooking(booking, baseCurrency, tz)
-  const isDirty = !!picked || JSON.stringify(values) !== JSON.stringify(seed)
+  const isDirty = JSON.stringify(values) !== JSON.stringify(seed)
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
   const isSaving = saving || unmarkBooked.isPending
-  // Optional parts open by themselves when they already hold something (read once, as the sheet opens).
-  const [filled] = useState(() => {
-    const v = booking ? seed : values
-    return { reference: !!(v.vendor || v.confirmationRef), cancellation: !!(v.cancellationDeadline || v.refundable), links: !!(v.placeId || v.optionId || initialOptionId), notes: !!v.notes }
-  })
   const amountNumber = values.amount ? parseFloat(values.amount) : null
   const canCreateExpense = amountNumber != null && !Number.isNaN(amountNumber) && amountNumber > 0
   const canCreateEvent = !!values.bookingDate
   const canLogExpenseOnEdit = isEditing && !booking!.expense_id && canCreateExpense && !isFrozen && values.status !== 'cancelled'
   const cancelling = isEditing && values.status === 'cancelled' && booking!.status !== 'cancelled'
 
-  const payers = offerable(participants ?? [])
-  const payerId = values.paidBy && payers.some((p) => p.user_id === values.paidBy) ? values.paidBy : (user?.id ?? '')
-  const payerSelect = (
-    <Select
-      label="Paid by"
-      fullWidth
-      value={payerId}
-      onChange={(e) => updateField('paidBy', e.target.value)}
-      options={payers.map((p) => ({ value: p.user_id, label: p.user_id === user?.id ? 'You' : p.user?.full_name || 'Someone' }))}
-    />
-  )
-  const attached = bookingFileOf({ document_url: values.documentPath })
-
-  const pickFile = (file: File | undefined) => {
-    if (!file) return
-    if (file.size > FILE_LIMIT) return setFileProblem('That file is over 3 MB. Pick a smaller one.')
-    setFileProblem(null)
-    setPicked(file)
-  }
-  const openFile = async (path: string) => {
-    // the tab is opened inside the tap, or the browser blocks it
-    const tab = window.open('', '_blank')
-    try {
-      const url = await files.open(path)
-      if (tab) {
-        tab.opener = null
-        tab.location.href = url
-      } else window.location.assign(url)
-    } catch {
-      tab?.close()
-      showToast({ type: 'error', message: "Couldn't open the file", description: 'Check your connection and try again.' })
-    }
-  }
-
-  /** The expense that goes with the booking: paid by whoever is picked (you unless changed), split equally among everyone who is in. A foreign-currency booking brings its exchange rate; null when the rate cannot be found. */
+  /** The expense that goes with the booking: paid by you, split equally among everyone who is in. A foreign-currency booking brings its exchange rate; null when the rate cannot be found. */
   const buildExpense = async (amount: number, currency: string, title: string, vendor: string | null) => {
     // Same in-scope rule as new-expense defaults, cost per person and vote counts.
-    const activeIds = inScopePeople(offerable(participants ?? []), trip.confirmation_enabled === true).map((p) => p.user_id)
+    const activeIds = inScopePeople(participants ?? [], trip.confirmation_enabled === true).map((p) => p.user_id)
     const date = values.bookingDate || todayLocal()
     const fx = await resolveExpenseFxFields({ amountMajor: amount, currency, baseCurrency, paymentDate: date })
     if (fx.lookupFailed) return null
@@ -265,7 +203,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       date,
       placeId: values.placeId,
       vendor,
-      paidBy: payerId,
+      paidBy: user!.id,
       splitUserIds: activeIds,
       fx: currency === baseCurrency ? null : fx,
     })
@@ -277,37 +215,23 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     void queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })
   }
 
-  // What still has to be put right, in the order of the form.
-  const dateProblem = endDateProblem(values.bookingDate, values.endDate ?? '')
-  const missing = !values.title.trim()
-    ? { text: 'Say what you booked.', field: 'booking-title' }
-    : values.amount && !(Number(values.amount) >= 0)
-      ? { text: 'The amount can’t be negative.', field: 'booking-amount' }
-      : // Only for an amount typed now: a stored one must not stop the rest of the booking being saved.
-        values.amount !== seed.amount && moreThanTwoDecimals(values.amount)
-        ? { text: 'Use at most 2 decimal places.', field: 'booking-amount' }
-        : dateProblem
-          ? { text: dateProblem, field: values.bookingDate ? 'booking-end-date' : 'booking-date' }
-          : null
-
   const handleSave = async (followUps?: { removeExpense: boolean; removeEvent: boolean }) => {
-    if (!user || missing) return
-
-    let documentPath = values.documentPath ?? ''
-    if (picked && files.available) {
-      setSaving(true)
-      try {
-        if (uploaded.current?.file !== picked) uploaded.current = { file: picked, path: await files.upload(picked) }
-        documentPath = uploaded.current.path
-      } catch {
-        setSaving(false)
-        showToast({ type: 'error', message: 'Nothing was saved', description: "Couldn't add the file. Check your connection and try again." })
-        return
-      }
-      setSaving(false)
+    if (!user) return
+    if (!values.title.trim()) {
+      showToast({ type: 'error', message: 'Please enter a booking title' })
+      return
+    }
+    if (values.amount && (amountNumber == null || Number.isNaN(amountNumber))) {
+      showToast({ type: 'error', message: 'Amount must be a number' })
+      return
+    }
+    const dateProblem = endDateProblem(values.bookingDate, values.endDate ?? '')
+    if (dateProblem) {
+      showToast({ type: 'error', message: dateProblem })
+      return
     }
 
-    const bookingFields = buildBookingColumns({ ...values, documentPath }, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate, seedDocumentPath: seed.documentPath })
+    const bookingFields = buildBookingColumns(values, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate })
     const title = values.title.trim()
     const vendor = values.vendor.trim() || null
     const currency = values.currency || baseCurrency
@@ -377,7 +301,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             try {
               await unmarkBooked.mutateAsync({ optionId, cancelBooking: false, reopenQuestion: false })
             } catch (err) {
-              showToast({ type: 'error', message: "The booking is cancelled, but Booked couldn't be cleared", description: friendlyMessage(err) })
+              showToast({ type: 'error', message: "The booking is cancelled, but Booked couldn't be cleared", description: (err as Error).message })
             }
             const owner = (sections ?? []).find((sec) => sec.options.some((o) => o.id === optionId))
             if (owner && owner.status === 'completed' && readDecidedOptionId(owner.metadata) === optionId) {
@@ -392,7 +316,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         logActivity({ verb: 'booking_added', entity: { type: 'booking', id: result.id, label: title } })
         showToast({
           type: 'success',
-          message: 'Booking added',
+          message: 'Booking tracked',
           description:
             result.timeline_event_id && result.expense_id
               ? 'Added to the plan and expense created too.'
@@ -416,24 +340,34 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
 
   return (
     <>
-    <Modal isOpen={isOpen} onClose={handleClose} closeDisabled={isSaving} size="lg" title={isEditing ? 'Edit booking' : 'Add a booking'}>
-      <SheetForm
-        onSubmit={() => guard.run(() => handleSave())}
-        submitLabel={isEditing ? 'Save booking' : 'Add booking'}
-        pending={isSaving}
-        missing={missing}
-        autoFocusSingleField={false}
-      >
+    <Modal isOpen={isOpen} onClose={handleClose} size="lg" title={isEditing ? 'Edit booking' : 'Track a booking'}>
+      <div className="space-y-4">
         <Input
-          id="booking-title"
           label="What did you book?"
           value={values.title}
           onChange={(e) => updateField('title', e.target.value)}
           placeholder="e.g. Chalet Les Marmottes"
+          required
           autoFocus
         />
-        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
-          <Input id="booking-amount" label={values.status === 'paid' ? 'Amount paid' : 'Amount'} type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
+        <div className="grid grid-cols-2 gap-3">
+          <Input label="Vendor" value={values.vendor} onChange={(e) => updateField('vendor', e.target.value)} placeholder="Booking.com" />
+          <Input
+            label="Confirmation ref"
+            value={values.confirmationRef}
+            onChange={(e) => updateField('confirmationRef', e.target.value)}
+            placeholder="ABC123"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Input
+            label="Amount paid"
+            type="number"
+            min={0}
+            step="0.01"
+            value={values.amount}
+            onChange={(e) => updateField('amount', e.target.value)}
+          />
           <Input
             label="Currency"
             value={values.currency}
@@ -441,171 +375,150 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             placeholder={baseCurrency}
           />
         </div>
-        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-start gap-3">
+        <div className="grid grid-cols-2 items-start gap-3">
           <Input
-            id="booking-date"
             label="Date of stay / travel"
             type="date"
             value={values.bookingDate}
             onChange={(e) => updateField('bookingDate', e.target.value)}
             helperText={values.bookingDate ? dateNote(values.bookingDate, trip.start_date, trip.end_date)?.text : undefined}
           />
-          <Input id="booking-end-date" label="End date (optional)" type="date" value={values.endDate ?? ''} onChange={(e) => updateField('endDate', e.target.value)} helperText="Check-out or return day" />
+          <Input
+            label="End date (optional)"
+            type="date"
+            min={values.bookingDate || undefined}
+            value={values.endDate ?? ''}
+            onChange={(e) => updateField('endDate', e.target.value)}
+            helperText="Check-out or return day"
+          />
         </div>
-        <Select
-          label="Status"
-          value={values.status}
-          onChange={(e) => updateField('status', e.target.value)}
-          options={[
-            { value: 'reserved', label: 'Not paid yet' },
-            { value: 'paid', label: 'Paid' },
-            { value: 'cancelled', label: 'Cancelled' },
-          ]}
+        <Input
+          label="Free cancellation until"
+          type="datetime-local"
+          helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
+          value={values.cancellationDeadline}
+          onChange={(e) => updateField('cancellationDeadline', e.target.value)}
         />
+        <div className="grid grid-cols-2 gap-3 items-end">
+          <Select
+            label="Status"
+            value={values.status}
+            onChange={(e) => updateField('status', e.target.value)}
+            options={[
+              { value: 'reserved', label: 'Reserved' },
+              { value: 'paid', label: 'Paid' },
+              { value: 'cancelled', label: 'Cancelled' },
+            ]}
+          />
+          <label className="flex items-center gap-2 pb-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={values.refundable}
+              onChange={(e) => updateField('refundable', e.target.checked)}
+              className="w-5 h-5 accent-accent-600"
+            />
+            <span className="text-sm text-[var(--text-primary)]">Refundable</span>
+          </label>
+        </div>
 
-        {files.available && (
-          <div className="space-y-2">
-            {(picked || attached) && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 break-all text-body text-[var(--text-primary)]">{picked ? picked.name : attached!.isPdf ? 'PDF attached' : 'Photo attached'}</span>
-                {!picked && (
-                  <Button variant="secondary" size="sm" onClick={() => void openFile(attached!.path)}>
-                    Open
-                  </Button>
-                )}
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  onClick={() => {
-                    if (picked) setPicked(null)
-                    else updateField('documentPath', '')
-                  }}
-                >
-                  Remove
-                </Button>
-              </div>
-            )}
-            {!picked && !attached && (
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-control text-body font-medium text-[var(--action-text)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--action)]">
-                <Icon name="upload" size={20} />
-                <span>Add a ticket or PDF</span>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf"
-                  className="sr-only"
-                  onChange={(e) => {
-                    pickFile(e.target.files?.[0])
-                    e.target.value = ''
-                  }}
-                />
-              </label>
-            )}
-            <p className="text-meta text-[var(--text-muted)]">Everyone on the trip can open this. Don&apos;t add passports.</p>
-            {fileProblem && (
-              <p role="alert" className="text-meta text-[var(--text-danger)]">
-                {fileProblem}
-              </p>
-            )}
-          </div>
+        {optionChoices.length > 0 && (
+          <Select
+            label="Booking for which option?"
+            value={values.optionId}
+            onChange={(e) => updateField('optionId', e.target.value)}
+            placeholder="Not linked to a question"
+            fullWidth
+            options={optionChoices}
+          />
         )}
 
-        <div className="-mx-[16px] divide-y divide-[var(--border-subtle)]">
-          <Disclosure title="Free cancellation" defaultOpen={filled.cancellation}>
-            <div className="space-y-3 px-4 pb-4">
-              <Input
-                label="Free cancellation until"
-                type="datetime-local"
-                helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
-                value={values.cancellationDeadline}
-                onChange={(e) => updateField('cancellationDeadline', e.target.value)}
-              />
-              <CheckRow type="checkbox" checked={values.refundable} onChange={(checked) => updateField('refundable', checked)} title="Refundable" />
+        <div>
+          <span className="block text-sm font-medium text-[var(--text-primary)] mb-1.5">Place</span>
+          {pickedPlace ? (
+            <div className="flex items-center gap-2">
+              <PlaceChip place={pickedPlace} compact />
+              <Button variant="ghost" size="sm" onClick={() => { setPickedPlace(null); updateField('placeId', null) }}>
+                Remove
+              </Button>
             </div>
-          </Disclosure>
-          <Disclosure title="Vendor and reference" defaultOpen={filled.reference}>
-            <div className="space-y-3 px-4 pb-4">
-              <Input label="Vendor" value={values.vendor} onChange={(e) => updateField('vendor', e.target.value)} placeholder="e.g. Booking.com" />
-              <Input label="Confirmation ref" value={values.confirmationRef} onChange={(e) => updateField('confirmationRef', e.target.value)} placeholder="e.g. ABC123" />
+          ) : values.placeId ? (
+            <div className="flex items-center gap-2">
+              <Chip icon={<span>📍</span>}>Linked place</Chip>
+              <Button variant="ghost" size="sm" onClick={() => updateField('placeId', null)}>
+                Remove
+              </Button>
             </div>
-          </Disclosure>
-          <Disclosure title={optionChoices.length > 0 ? 'Place and question' : 'Place'} defaultOpen={filled.links}>
-            <div className="space-y-3 px-4 pt-2 pb-4">
-              {pickedPlace || (values.placeId && place && place.id === values.placeId) ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <PlaceChip place={(pickedPlace ?? place)!} compact />
-                  <Button variant="quiet" size="sm" onClick={() => { setPickedPlace(null); updateField('placeId', null) }}>
-                    Remove
-                  </Button>
-                </div>
-              ) : values.placeId ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-body text-[var(--text-primary)]">A place is linked.</span>
-                  <Button variant="quiet" size="sm" onClick={() => updateField('placeId', null)}>
-                    Remove
-                  </Button>
-                </div>
-              ) : (
-                <Button variant="secondary" size="sm" onClick={() => setPlacePickerOpen(true)}>
-                  Attach a place
-                </Button>
-              )}
-              {optionChoices.length > 0 && (
-                <Select
-                  label="Booking for which option?"
-                  value={values.optionId}
-                  onChange={(e) => updateField('optionId', e.target.value)}
-                  placeholder="Not linked to a question"
-                  fullWidth
-                  options={optionChoices}
-                />
-              )}
-            </div>
-          </Disclosure>
-          <Disclosure title="Notes" defaultOpen={filled.notes}>
-            <div className="px-4 pb-4">
-              <TextArea label="Notes" value={values.notes} onChange={(e) => updateField('notes', e.target.value)} rows={2} />
-            </div>
-          </Disclosure>
+          ) : (
+            <Button variant="secondary" size="sm" onClick={() => setPlacePickerOpen(true)}>
+              📍 Attach a place
+            </Button>
+          )}
         </div>
 
+        <TextArea label="Notes" value={values.notes} onChange={(e) => updateField('notes', e.target.value)} rows={2} />
+
         {isEditing && isFrozen && !booking!.expense_id && canCreateExpense && values.status !== 'cancelled' && (
-          <p className="rounded-control bg-[var(--surface-sunken)] p-3 text-meta text-[var(--text-muted)]" role="status">
+          <p className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 text-xs text-[var(--text-muted)]" role="status">
             {BOOKING_FROZEN_NOTE}
           </p>
         )}
         {canLogExpenseOnEdit && (
-          <CheckRow type="checkbox" checked={logExpense} onChange={setLogExpense} title="Log this as an expense" hint="Split equally among everyone who's in (editable later)." />
+          <label className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3">
+            <input type="checkbox" checked={logExpense} onChange={(e) => setLogExpense(e.target.checked)} className="mt-0.5 h-5 w-5 accent-accent-600" />
+            <span className="text-sm text-[var(--text-primary)]">
+              Log this as an expense
+              <span className="block text-xs text-[var(--text-muted)]">Paid by you, split equally among everyone who's in (editable later).</span>
+            </span>
+          </label>
         )}
-        {canLogExpenseOnEdit && logExpense && payerSelect}
 
         {!isEditing && (
-          <CheckGroup legend="Also create">
-            <CheckRow
-              type="checkbox"
-              checked={values.createEvent && canCreateEvent}
-              disabled={!canCreateEvent}
-              onChange={(checked) => updateField('createEvent', checked)}
-              title="Add to the plan on that date"
-              hint={!canCreateEvent ? 'Add a date first' : undefined}
-            />
+          <div className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Also create</p>
+            <label className={`flex items-start gap-3 ${canCreateEvent ? 'cursor-pointer' : 'opacity-50'}`}>
+              <input
+                type="checkbox"
+                checked={values.createEvent && canCreateEvent}
+                disabled={!canCreateEvent}
+                onChange={(e) => updateField('createEvent', e.target.checked)}
+                className="mt-0.5 w-5 h-5 accent-accent-600"
+              />
+              <span className="text-sm text-[var(--text-primary)]">
+                Add to the plan on that date
+                {!canCreateEvent && <span className="block text-xs text-[var(--text-muted)]">Set the date of stay or travel to enable</span>}
+              </span>
+            </label>
             {isFrozen ? (
-              <p className="text-meta text-[var(--text-muted)]" role="status">
+              <p className="text-xs text-[var(--text-muted)]" role="status">
                 {BOOKING_FROZEN_NO_EXPENSE_NOTE}
               </p>
             ) : (
-              <CheckRow
-                type="checkbox"
-                checked={values.createExpense && canCreateExpense}
-                disabled={!canCreateExpense}
-                onChange={(checked) => updateField('createExpense', checked)}
-                title="Expense, split equally among everyone who's in (editable later)"
-                hint={!canCreateExpense ? 'Add an amount first' : undefined}
-              />
+              <label className={`flex items-start gap-3 ${canCreateExpense ? 'cursor-pointer' : 'opacity-50'}`}>
+                <input
+                  type="checkbox"
+                  checked={values.createExpense && canCreateExpense}
+                  disabled={!canCreateExpense}
+                  onChange={(e) => updateField('createExpense', e.target.checked)}
+                  className="mt-0.5 w-5 h-5 accent-accent-600"
+                />
+                <span className="text-sm text-[var(--text-primary)]">
+                  Expense, paid by you, split equally among everyone who's in (editable later)
+                  {!canCreateExpense && <span className="block text-xs text-[var(--text-muted)]">Enter an amount to enable</span>}
+                </span>
+              </label>
             )}
-            {!isFrozen && values.createExpense && canCreateExpense && payerSelect}
-          </CheckGroup>
+          </div>
         )}
-      </SheetForm>
+
+        <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
+          <Button variant="ghost" onClick={handleClose} disabled={isSaving}>
+            Cancel
+          </Button>
+          <Button onClick={() => void guard.run(() => handleSave())} isLoading={isSaving}>
+            {isEditing ? 'Save booking' : 'Track booking'}
+          </Button>
+        </div>
+      </div>
 
       <PlacePicker
         isOpen={placePickerOpen}
@@ -621,29 +534,35 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
 
       <Modal isOpen={cancelStep} onClose={() => setCancelStep(false)} size="sm" title="Booking cancelled">
         <div className="space-y-3">
-          <p className="text-body text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-secondary)]">
             This booking has linked records. Nothing is removed unless you tick it.
           </p>
           {booking?.expense_id && isFrozen && (
-            <p className="text-meta text-[var(--text-muted)]" role="status">
+            <p className="text-xs text-[var(--text-muted)]" role="status">
               The linked expense stays: {BOOKING_FROZEN_NOTE}
             </p>
           )}
           {booking?.expense_id && !isFrozen && (
-            <CheckRow
-              type="checkbox"
-              checked={removeExpense}
-              onChange={setRemoveExpense}
-              title="Remove the linked expense"
-              hint="It will no longer count in anybody's money. Only the payer or an organiser can do this."
-            />
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={removeExpense} onChange={(e) => setRemoveExpense(e.target.checked)} className="mt-0.5 w-5 h-5 accent-accent-600" />
+              <span className="text-sm text-[var(--text-primary)]">
+                Remove the linked expense
+                <span className="block text-xs text-[var(--text-muted)]">It will leave everyone's balances. Only the payer or an organiser can do this.</span>
+              </span>
+            </label>
           )}
           {booking?.timeline_event_id && (
-            <CheckRow type="checkbox" checked={removeEvent} onChange={setRemoveEvent} title="Remove the linked entry from the plan" hint="It will disappear from the plan." />
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={removeEvent} onChange={(e) => setRemoveEvent(e.target.checked)} className="mt-0.5 w-5 h-5 accent-accent-600" />
+              <span className="text-sm text-[var(--text-primary)]">
+                Remove the linked entry from the plan
+                <span className="block text-xs text-[var(--text-muted)]">It will disappear from the plan.</span>
+              </span>
+            </label>
           )}
-          <div className="flex flex-wrap justify-end gap-3 inset-line pt-3">
-            <Button variant="secondary" onClick={() => setCancelStep(false)} disabled={isSaving}>
-              Not now
+          <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+            <Button variant="ghost" onClick={() => setCancelStep(false)} disabled={isSaving}>
+              Back
             </Button>
             <Button
               isLoading={isSaving}

@@ -21,7 +21,7 @@ export interface InvitationRow {
 }
 
 /** What the person is told. Codes only: the page turns them into plain words. */
-export type SignupErrorCode = InviteProblem | 'bad_email' | 'bad_details' | 'too_many' | 'unavailable' | 'email_failed'
+export type SignupErrorCode = InviteProblem | 'bad_email' | 'bad_details' | 'too_many' | 'unavailable'
 
 export function normaliseCode(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
@@ -55,18 +55,6 @@ export interface SignupRequest {
   firstName?: string
   lastName?: string
   avatarData?: Record<string, unknown> | null
-  /** The page's mark for this one sign-up; see handler.ts. */
-  flow?: string
-}
-
-const FLOW = /^[A-Za-z0-9-]{16,64}$/
-
-/** Marks kept on one account: enough that nobody pushes another's out within the address's hourly allowance. */
-const FLOWS_KEPT = 20
-
-export function withFlow(existing: unknown, flow: string): string[] {
-  const list = Array.isArray(existing) ? existing.filter((x): x is string => typeof x === 'string') : []
-  return [...list.filter((x) => x !== flow), flow].slice(-FLOWS_KEPT)
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -93,8 +81,7 @@ export function parseRequest(body: unknown): ParsedRequest {
     }
     avatarData = b.avatar_data as Record<string, unknown>
   }
-  const flow = typeof b.flow === 'string' && FLOW.test(b.flow) ? b.flow : undefined
-  return { ok: true, value: { action: 'signup', code, email, firstName: first, lastName: last, avatarData, ...(flow ? { flow } : {}) } }
+  return { ok: true, value: { action: 'signup', code, email, firstName: first, lastName: last, avatarData } }
 }
 
 /** True when GoTrue's createUser refused because the address already has an account. */
@@ -112,6 +99,7 @@ export function isBadEmailError(err: { code?: string } | null | undefined): bool
 export const RATE = {
   ipCheck: { limit: 30, windowSeconds: 600 },
   ipSignup: { limit: 8, windowSeconds: 600 },
+  code: { limit: 60, windowSeconds: 600 },
   // Each sign-up sends an email to a stranger-supplied address: keep one inbox from being flooded.
-  email: { limit: 5, windowSeconds: 3600 },
+  email: { limit: 3, windowSeconds: 3600 },
 } as const

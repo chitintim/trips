@@ -1,52 +1,71 @@
-import { EmptyState, Icon } from '../../../components/ui'
+import { EmptyState } from '../../../components/ui'
 import { formatMoney } from '../lib/formatMoney'
 import type { DayBreakdownEntry } from './personalAnalytics'
-import { useStackedBars } from './useStackedBars'
 
 export interface DayByDayBarChartProps {
   entries: DayBreakdownEntry[]
   currency: string
 }
 
-/** Spend per day: one bar per day with its amount beside it. Plain SVG, no chart library. */
+/** Short axis tick from the entry label: the day number in the trip, "B"/"A" outside it (the full label stays on aria-label/title). */
+function tickFor(label: string): string {
+  const day = /^Day (\d+)/.exec(label)
+  if (day) return day[1]
+  if (label.startsWith('Before')) return 'B'
+  if (label.startsWith('After')) return 'A'
+  return label
+}
+
+/**
+ * Hand-rolled SVG bar chart of per-day spend (plan §8/§10: "spend per day
+ * bars, trip timeline of burn"). No chart library; small SVG, viewBox
+ * scales to the data, token colors.
+ */
 export function DayByDayBarChart({ entries, currency }: DayByDayBarChartProps) {
-  const [listRef, stacked] = useStackedBars()
-  // Audit finding #10: returning null here left a heading with nothing under it.
+  // Audit finding #10: returning null here left the enclosing
+  // "Spend per day" Card with a title and no content -- a dead-looking
+  // empty card rather than an explained empty state.
   if (entries.length === 0) {
-    return <EmptyState compact icon={<Icon name="chart-bars" />} title="No spending yet" description="Day-by-day spend shows up here once you've added expenses." />
+    return <EmptyState compact icon="📊" title="No spending yet" description="Day-by-day spend shows up here once you've added expenses." />
   }
 
-  const spent = entries.filter((e) => e.myTotalMajor !== 0)
-  const quiet = entries.length - spent.length
-  const maxValue = Math.max(1, ...spent.map((e) => e.myTotalMajor))
+  const maxValue = Math.max(1, ...entries.map((e) => e.myTotalMajor))
+  const barWidth = 100 / entries.length
+  const chartHeight = 60
 
   return (
-    <div className="space-y-2">
-      {spent.length > 0 && (
-        // The three columns are shared by every row, so a label is as wide as the longest one and stays on one line.
-        <ul ref={listRef} className={stacked ? 'space-y-3' : 'grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-2'} aria-label="Spending per day">
-          {spent.map((entry) => (
-            <li key={entry.date} className={`text-meta ${stacked ? 'flex flex-wrap items-baseline justify-between gap-x-2' : 'col-span-3 grid grid-cols-subgrid items-center'}`}>
-              <span data-part="label" className={`text-[var(--text-muted)] ${stacked ? '' : 'whitespace-nowrap'}`}>
-                {entry.label}
-              </span>
-              <svg viewBox="0 0 100 8" width="100%" height="8" preserveAspectRatio="none" className={stacked ? 'order-last basis-full' : 'min-w-0'} aria-hidden="true">
-                <rect x="0" y="0" width="100" height="8" fill="var(--surface-sunken)" />
-                <rect x="0" y="0" width={Math.max(0, (entry.myTotalMajor / maxValue) * 100)} height="8" fill="var(--action)" />
-              </svg>
-              {/* Alone on a line and still too long, a sum breaks: it is never cut. */}
-              <span data-part="amount" className={`text-right tabular-nums text-[var(--text-primary)] ${stacked ? 'ml-auto min-w-0 [overflow-wrap:anywhere]' : 'whitespace-nowrap'}`}>
-                {formatMoney(entry.myTotalMajor, currency)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {quiet > 0 && (
-        <p className="text-meta text-[var(--text-muted)]">
-          No spending on {quiet} {quiet === 1 ? 'day' : 'days'}
-        </p>
-      )}
+    <div>
+      <svg viewBox={`0 0 100 ${chartHeight + 14}`} width="100%" height="120" preserveAspectRatio="none" role="img" aria-label="Spending per day">
+        {entries.map((entry, i) => {
+          const height = maxValue > 0 ? (entry.myTotalMajor / maxValue) * chartHeight : 0
+          const x = i * barWidth + barWidth * 0.15
+          const width = barWidth * 0.7
+          return (
+            <g key={entry.date}>
+              <rect
+                x={x}
+                y={chartHeight - height}
+                width={width}
+                height={height}
+                rx={1}
+                fill={entry.myTotalMajor > 0 ? 'var(--color-accent-500, #6366f1)' : 'var(--border-subtle, #e5e7eb)'}
+              >
+                <title>
+                  {entry.label}: {formatMoney(entry.myTotalMajor, currency)}
+                </title>
+              </rect>
+            </g>
+          )
+        })}
+        <line x1="0" y1={chartHeight} x2="100" y2={chartHeight} stroke="var(--border-subtle, #e5e7eb)" strokeWidth="0.5" />
+      </svg>
+      <div className="flex text-[11px] text-[var(--text-muted)] mt-1">
+        {entries.map((entry, i) => (
+          <span key={entry.date} style={{ width: `${barWidth}%` }} className="text-center truncate" title={entry.label} aria-label={entry.label}>
+            {i === 0 || i === entries.length - 1 || entries.length <= 10 || !entry.label.startsWith('Day') ? tickFor(entry.label) : ''}
+          </span>
+        ))}
+      </div>
     </div>
   )
 }

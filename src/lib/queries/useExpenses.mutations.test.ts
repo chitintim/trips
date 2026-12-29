@@ -17,7 +17,7 @@ vi.mock('../reportError', () => ({ reportError: vi.fn() }))
 type RpcCall = { fn: string; args: Record<string, unknown> }
 const rpcCalls: RpcCall[] = []
 let rpcResult: { data: unknown; error: { message: string; code?: string; hint?: string } | null } = { data: { id: 'exp-1', created: true, replayed: false, updated_at: 'T1' }, error: null }
-
+let deleteSelectReturns: unknown[] = [{ id: 'row-1' }]
 const tableCalls: string[] = []
 
 vi.mock('../supabase', () => ({
@@ -26,16 +26,17 @@ vi.mock('../supabase', () => ({
       rpcCalls.push({ fn, args })
       return Promise.resolve(rpcResult)
     },
-    // no money write may go to a table: any attempt is recorded
-    from: (table: string) => {
-      tableCalls.push(table)
-      return {}
-    },
+    from: (table: string) => ({
+      delete: () => ({
+        eq: () => {
+          tableCalls.push(`${table}.delete`)
+          return { select: async () => ({ data: deleteSelectReturns, error: null }) }
+        },
+      }),
+    }),
   },
 }))
 
-import { emptyWizardDraft } from '../../features/expenses/editor/wizardState'
-import type { ExpenseEdit } from '../../features/expenses/editor/editorWrites'
 import { useCreateExpense, useUpdateExpense, useDeleteExpense, fetchAll, saveExpense, type SplitRow } from './useExpenses'
 
 type MutationConfig<TVars> = { mutationFn: (vars: TVars) => Promise<unknown>; onError?: (err: unknown) => void }
@@ -48,6 +49,7 @@ const splits: SplitRow[] = [
 beforeEach(() => {
   rpcCalls.length = 0
   tableCalls.length = 0
+  deleteSelectReturns = [{ id: 'row-1' }]
   rpcResult = { data: { id: 'exp-1', created: true, replayed: false, updated_at: 'T1' }, error: null }
 })
 
@@ -86,25 +88,22 @@ describe('useCreateExpense: one all-or-nothing call', () => {
 })
 
 describe('useUpdateExpense: edits send the stamp and the whole split', () => {
-  const draft = { ...emptyWizardDraft({ today: '2026-12-20', baseCurrency: 'GBP', currentUserId: 'alice', allParticipantIds: ['alice', 'bob'] }), description: 'Dinner v2', amount: '100' }
-  const noFx = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
-  const vars: ExpenseEdit = { kind: 'plain', expenseId: 'exp-1', draft, amountMajor: 100, receiptUrl: null, fx: { send: null, forSplits: noFx }, baseCurrency: 'GBP', includeParticipantIds: false, expectedUpdatedAt: '2026-12-20T10:00:00+00:00' }
+  const vars: { expenseId: string; expense: Record<string, unknown>; splits: SplitRow[]; expectedUpdatedAt: string } = { expenseId: 'exp-1', expense: { description: 'Dinner v2' }, splits, expectedUpdatedAt: '2026-12-20T10:00:00+00:00' }
 
   it('sends the expense id as the client id, the stamp, only the keys given, and the whole new split', async () => {
     const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<typeof vars>
     await hook.mutationFn(vars)
     expect(rpcCalls[0]).toMatchObject({
       fn: 'save_expense',
-      args: { p_client_id: 'exp-1', p_expected_updated_at: '2026-12-20T10:00:00+00:00', p_expense: { description: 'Dinner v2', amount: 100 } },
+      args: { p_client_id: 'exp-1', p_expected_updated_at: '2026-12-20T10:00:00+00:00', p_expense: { description: 'Dinner v2' } },
     })
     expect((rpcCalls[0].args.p_splits as unknown[]).length).toBe(2)
   })
 
-  it('an itemised receipt\'s header and a details-only edit send no splits', async () => {
-    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<ExpenseEdit>
-    await hook.mutationFn({ kind: 'details', expenseId: 'exp-1', draft, receiptUrl: null, expectedUpdatedAt: vars.expectedUpdatedAt })
-    await hook.mutationFn({ kind: 'itemizedHeader', expenseId: 'exp-1', draft, receiptUrl: null, includeParticipantIds: false, expectedUpdatedAt: vars.expectedUpdatedAt })
-    expect(rpcCalls.map((c) => c.args.p_splits)).toEqual([null, null])
+  it('skipSplits (an itemised receipt, a details-only edit) sends no splits', async () => {
+    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<typeof vars & { skipSplits: boolean }>
+    await hook.mutationFn({ ...vars, skipSplits: true })
+    expect(rpcCalls[0].args.p_splits).toBeNull()
   })
 
   it('refuses to send an edit without the stamp (it would be read as a repeat of a create)', async () => {
@@ -119,40 +118,30 @@ describe('useUpdateExpense: edits send the stamp and the whole split', () => {
     await expect(hook.mutationFn(vars)).rejects.toMatchObject({ hint: 'stale' })
   })
 
-  it('an edit that does not touch the exchange rate sends no rate keys, and no key is undefined', async () => {
-    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<ExpenseEdit>
-    await hook.mutationFn(vars)
-    const sent = rpcCalls[0].args.p_expense as Record<string, unknown>
-    expect(Object.keys(sent).filter((k) => k.startsWith('fx_') || k === 'rate_source' || k === 'base_currency_amount')).toEqual([])
-    expect(Object.values(sent)).not.toContain(undefined)
+  it('does not send undefined keys, and an edit that does not touch the exchange rate sends no rate keys', async () => {
+    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<typeof vars>
+    await hook.mutationFn({ ...vars, expense: { description: 'x', fx_rate: undefined } })
+    expect(Object.keys(rpcCalls[0].args.p_expense as object)).toEqual(['description'])
   })
 })
 
 describe('saveExpense', () => {
-  it('does not send undefined keys', async () => {
-    await saveExpense({ clientId: 'c', expense: { description: 'x', fx_rate: undefined }, expectedUpdatedAt: 'T0' })
-    expect(Object.keys(rpcCalls[0].args.p_expense as object)).toEqual(['description'])
-  })
-
   it('returns the stamp for the next edit', async () => {
     const r = await saveExpense({ clientId: 'c', expense: { trip_id: 't' }, splits: [] })
     expect(r.updated_at).toBe('T1')
   })
 })
 
-describe('useDeleteExpense', () => {
-  it('asks delete_expense and touches no table', async () => {
-    rpcResult = { data: { deleted: true, already: false }, error: null }
+describe('useDeleteExpense zero-row guard', () => {
+  it('throws when the delete matches no rows (RLS-blocked or already deleted)', async () => {
+    deleteSelectReturns = []
     const hook = useDeleteExpense('trip-1') as unknown as MutationConfig<string>
-    await expect(hook.mutationFn('exp-1')).resolves.toBeUndefined()
-    expect(rpcCalls).toEqual([{ fn: 'delete_expense', args: { p_expense_id: 'exp-1' } }])
-    expect(tableCalls).toEqual([])
+    await expect(hook.mutationFn('exp-1')).rejects.toThrow("You don't have permission to delete this expense, or it no longer exists.")
   })
 
-  it('throws the refusal with its hint', async () => {
-    rpcResult = { data: null, error: { message: 'Only the person who paid or an organiser can delete this expense.', code: '42501', hint: 'not_allowed' } }
+  it('succeeds when the delete matches a row', async () => {
     const hook = useDeleteExpense('trip-1') as unknown as MutationConfig<string>
-    await expect(hook.mutationFn('exp-1')).rejects.toMatchObject({ hint: 'not_allowed' })
+    await expect(hook.mutationFn('exp-1')).resolves.toBeUndefined()
   })
 })
 

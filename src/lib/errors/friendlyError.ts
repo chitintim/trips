@@ -13,7 +13,6 @@
  *   - Edge functions:  FunctionsHttpError / FunctionsFetchError / FunctionsRelayError, or a body { success:false, error, message, code }
  */
 import { refusalMessage } from '../writeRefusals'
-import { hasUnfinishedWork } from '../unfinishedWork'
 
 export type ErrorKind =
   | 'offline'
@@ -53,8 +52,6 @@ interface Parts {
 }
 
 export const FALLBACK_MESSAGE = "Couldn't do that. Try again, and if it keeps happening, reload the page."
-/** Where something typed is on screen: a reload would throw it away, so nothing says to reload. */
-export const KEPT_ON_SCREEN = 'Try again. What you typed is still here.'
 
 // Anchored: a plain sentence of ours that merely contains "failed to fetch" (say, "Failed to fetch the exchange rate") is not a dropped connection.
 const OFFLINE_RE = /^\s*(typeerror:\s*)?(failed to fetch|load failed|networkerror when attempting to fetch resource\.?|network request failed|network error|fetch failed|failed to send a request to the edge function|err_internet_disconnected|err_network_changed)\s*$/i // copy-ok: matches raw error text
@@ -75,7 +72,7 @@ const TECHNICAL_RE = new RegExp(
     'HTTP \\d{3}', 'status code', 'non-2xx', '\\bat \\S+ \\(', 'syntax error', 'schema cache', 'ECONN', 'ERR_[A-Z_]+', 'Edge Function',
     'FunctionsHttpError', 'FunctionsFetchError', 'FunctionsRelayError', 'AuthApiError', 'AuthRetryableFetchError', 'AuthSessionMissingError',
     'auth session missing', 'refresh_token', 'violates', 'constraint', '\\bpg_', 'supabase', 'postgres', 'invalid input syntax', 'out of range',
-    '^\\s*internal( server)? error', 'stack', 'object Object', 'invalid input value for enum', 'could not (serialize|obtain lock)', 'deadlock', 'statement timeout', // copy-ok: matches raw error text
+    'stack', 'object Object', 'invalid input value for enum', 'could not (serialize|obtain lock)', 'deadlock', 'statement timeout', // copy-ok: matches raw error text
   ].join('|'),
   'i',
 )
@@ -88,15 +85,6 @@ export function looksTechnical(text: string | null | undefined): boolean {
   if (t.length > 220) return true
   if (/^[[{]/.test(t)) return true
   return TECHNICAL_RE.test(t)
-}
-
-/**
- * True when `text` is a sentence somebody wrote for a person: more than one word, starting like a sentence, with no database or code words.
- * A server's short answer ("refused", "not allowed") and a developer's message ("toMinorUnits: …") are not.
- */
-export function writtenForPeople(text: string | null | undefined): boolean {
-  const t = text?.trim() ?? ''
-  return /\s/.test(t) && /^[^a-z]/.test(t) && !looksTechnical(t)
 }
 
 function str(v: unknown): string {
@@ -131,13 +119,13 @@ const HINT_MESSAGES: Record<string, { kind: ErrorKind; title: string; next: stri
   not_member: { kind: 'forbidden', title: "You're not on this trip.", next: 'Ask an organiser to add you.' },
   forbidden: { kind: 'forbidden', title: "You don't have permission to do that.", next: 'Ask an organiser if you think you should.' },
   not_signed_in: { kind: 'session', title: 'You need to sign in again.', next: 'Sign in, then try again. What you typed is kept on this screen.' },
-  claims_closed: { kind: 'refused', title: 'Picking on this receipt has closed.', next: 'Ask whoever added it to reopen it.' },
+  claims_closed: { kind: 'refused', title: 'Claiming on this receipt has closed.', next: 'Ask whoever added it to reopen it.' },
   splits_dont_add_up: { kind: 'invalid', title: "The shares don't add up to the total.", next: 'Check the amounts, then save again.' },
   fx_rate_required: { kind: 'invalid', title: "We don't have an exchange rate for that day yet.", next: 'Enter the rate yourself, or try again in a moment.' },
   missing_rates: { kind: 'invalid', title: "Some expenses are missing an exchange rate.", next: 'Add the missing rates, then try again.' },
   expense_exists: { kind: 'conflict', title: 'That expense was already saved.', next: 'Reload to see it.' },
-  unclaimed_receipts: { kind: 'refused', title: 'Some receipts still have items nobody has picked.', next: 'Finish picking them first.' },
-  overclaimed_receipts: { kind: 'refused', title: 'Some receipt items are picked more than once.', next: 'Sort those out first.' },
+  unclaimed_receipts: { kind: 'refused', title: 'Some receipts still have items nobody has claimed.', next: 'Finish claiming them first.' },
+  overclaimed_receipts: { kind: 'refused', title: 'Some receipt items are claimed more than once.', next: 'Sort those out first.' },
   bad_amount: { kind: 'invalid', title: "That amount isn't valid.", next: 'Check it, then save again.' },
   bad_expense: { kind: 'invalid', title: "Something about that expense isn't valid.", next: 'Check the details, then save again.' },
   bad_splits: { kind: 'invalid', title: "Something about how it's shared isn't valid.", next: 'Check who is sharing it, then save again.' },
@@ -149,7 +137,6 @@ const HINT_MESSAGES: Record<string, { kind: ErrorKind; title: string; next: stri
   confirmed: { kind: 'refused', title: 'That is already confirmed.', next: 'Reload to see the latest.' },
   duplicate_payments: { kind: 'conflict', title: 'That payment was already recorded.', next: 'Reload to see it.' },
   no_profile: { kind: 'refused', title: "Your profile isn't set up yet.", next: 'Finish setting it up, then try again.' },
-  holds_code: { kind: 'refused', title: "This has a door code or booking number in it, so it can't go in an email.", next: 'Take it out and try again. People who are going can see it in the app.' },
   not_authenticated: { kind: 'session', title: 'You need to sign in again.', next: 'Sign in, then try again. What you typed is kept on this screen.' },
 }
 
@@ -171,7 +158,6 @@ function ownSentence(p: Parts): string {
 const KIND_BY_CODE: Record<string, ErrorKind> = { '42501': 'forbidden', '22023': 'invalid', '23514': 'invalid', '23505': 'conflict', P0002: 'not_found' }
 
 function make(kind: ErrorKind, title: string, next: string, retryable: boolean, technical: string): FriendlyError {
-  if (/reload/i.test(next) && typeof document !== 'undefined' && hasUnfinishedWork()) next = KEPT_ON_SCREEN
   return { kind, title, next, message: `${title} ${next}`.trim(), retryable, technical }
 }
 
@@ -195,7 +181,7 @@ export function friendlyError(err: unknown): FriendlyError {
   const msg = p.message
 
   // 1. The database's own refusals (phase 4 hints): their wording is already written and tested.
-  const refusal = refusalMessage({ hint: p.hint, message: p.message })
+  const refusal = refusalMessage({ hint: p.hint })
   if (refusal) return make('refused', refusal, '', false, technical)
   const byHint = p.hint ? HINT_MESSAGES[p.hint] : undefined
   const own = ownSentence(p)
@@ -249,13 +235,13 @@ export function friendlyError(err: unknown): FriendlyError {
       : make('busy', "This is busy right now.", 'Try again in a minute.', true, technical)
   }
 
-  // 9. Our side. A bare "internal error" says nothing a person could act on, so it is ours too.
-  if ((p.status !== null && p.status >= 500) || /^(PGRST0|XX|53|57|58|08)/.test(p.code) || p.name === 'FunctionsRelayError' || (!p.code && /^\s*internal( server)? error\.?\s*$/i.test(msg))) {
-    return make('server', "That didn't work, and it's our side, not you.", 'Try again in a minute.', true, technical)
+  // 9. Our side.
+  if ((p.status !== null && p.status >= 500) || /^(PGRST0|XX|53|57|58|08)/.test(p.code) || p.name === 'FunctionsRelayError') {
+    return make('server', "Couldn't do that because of a problem on our side.", 'Try again in a minute. If it keeps happening, tell an organiser.', true, technical)
   }
 
   // 10. A message written for people (our SQL raises, edge functions and screens use plain sentences): keep it.
-  if (writtenForPeople(msg)) return make(p.code === 'P0001' ? 'refused' : 'unknown', msg, '', false, technical)
+  if (msg && !looksTechnical(msg)) return make(p.code === 'P0001' ? 'refused' : 'unknown', msg, '', false, technical)
 
   return make('unknown', "Couldn't do that.", 'Try again, and if it keeps happening, reload the page.', false, technical)
 }

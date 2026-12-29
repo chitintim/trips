@@ -6,7 +6,6 @@ import type { AnthropicRequestOptions } from '../_shared/anthropic.ts'
 import { boundToolResult, handleChat, MAX_TOOL_RESULT_CHARS, type ChatDeps } from './handler.ts'
 import { actionsEnabledFor } from './flags.ts'
 import { buildToolDefs } from './registry.ts'
-import { MORE_ACTION_TOOLS } from './tools/propose/index.ts'
 import { baseTables, fakeClient, newDb, ANA, BEN, ME, OPT_C, SAM, SEC_OPEN, TRIP, type FakeDb, type Row } from './tools/propose/testing.ts'
 
 type Ev = Record<string, unknown>
@@ -44,7 +43,7 @@ function tables(over: Record<string, Row[]> = {}): Record<string, Row[]> {
 }
 
 interface Harness { deps: ChatDeps; db: FakeDb; requests: Record<string, unknown>[]; logs: string[]; usage: number; rpcs: string[]; budget: Array<{ fn: string; args: Record<string, unknown> }> }
-function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<string, Row[]>; legacy?: boolean; as?: string; more?: string; budgetError?: { message: string } | 'throw' }): Harness {
+function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<string, Row[]>; legacy?: boolean; as?: string; budgetError?: { message: string } | 'throw' }): Harness {
   const db = newDb(tables(opts.tables))
   const requests: Record<string, unknown>[] = []
   const logs: string[] = []
@@ -83,7 +82,7 @@ function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<strin
       return Promise.resolve(sseOf(roundEvents(r, n++)))
     },
     model: 'claude-sonnet-5-5',
-    env: (name) => (name === 'TRIP_CHAT_ACTIONS' ? opts.flag : name === 'TRIP_CHAT_MORE_ACTIONS' ? opts.more : undefined),
+    env: (name) => (name === 'TRIP_CHAT_ACTIONS' ? opts.flag : undefined),
     logUsage: () => { h.usage++; return Promise.resolve() },
     log: (l) => logs.push(l),
     now: () => new Date('2026-11-17T10:00:00Z'),
@@ -130,23 +129,11 @@ Deno.test('old client: no turnId, no tools -> text + done only, nothing else', a
   assertEquals(h.usage, 1)
 })
 
-Deno.test('archived trip: refused in plain words before the model, the rate limit and any write; no tools are sent and no card can be made', async () => {
-  const h = harness({ rounds: [[{ text: 'never' }]], flag: 'on' })
-  h.db.tables.trips[0].archived_at = '2026-11-01T00:00:00Z'
-  const r = await post(h, { message: 'add a to-do', turnId: TURN })
-  assertEquals(r.status, 403)
-  assertStringIncludes(r.raw, 'This trip is archived')
-  assert(!r.raw.includes('chat_off'))
-  assertEquals(h.requests.length, 0)
-  assertEquals(chatActions(h).length, 0)
-  assertEquals(h.budget.length, 0)
-})
-
 Deno.test('request shape: constant tools, two cached system blocks, digest and words are separate blocks, plain (non-strict) tools, effort low', async () => {
   const h = harness({ rounds: [[{ text: 'ok' }]] })
   await post(h, { message: 'what do I owe?', page: 'money' })
   const req = h.requests[0] as { tools: Array<{ name: string; strict?: boolean }>; system: Array<{ cache_control?: unknown; text: string }>; messages: Array<{ role: string; content: Array<{ text: string }> }>; output_config: { effort: string } }
-  assertEquals(req.tools.map((t) => t.name), buildToolDefs({ actions: false }).map((t) => t.name))
+  assertEquals(req.tools.map((t) => t.name), buildToolDefs().map((t) => t.name))
   assertEquals(req.system.length, 2)
   assert(req.system.every((s) => s.cache_control))
   assertStringIncludes(req.system[1].text, 'Alps')
@@ -160,18 +147,13 @@ Deno.test('request shape: constant tools, two cached system blocks, digest and w
   assert(req.tools.every((t) => !('strict' in t)), 'tools must not be strict: the API limits strict schemas to 16 union params and rejects nullable enums')
 })
 
-Deno.test('tools array and system prefix are identical for organiser and participant, with actions on or off', async () => {
-  for (const flag of ['on', 'off']) {
-    const a = harness({ rounds: [[{ text: 'a' }]], as: ME, flag })
-    const b = harness({ rounds: [[{ text: 'a' }]], as: SAM, flag })
-    await post(a, { message: 'hi' })
-    await post(b, { message: 'hi' })
-    assertEquals(JSON.stringify(a.requests[0].tools), JSON.stringify(b.requests[0].tools))
-    assertEquals(JSON.stringify(a.requests[0].system), JSON.stringify(b.requests[0].system))
-    const names = (a.requests[0].tools as Array<{ name: string }>).map((t) => t.name)
-    for (const t of MORE_ACTION_TOOLS) assertEquals(names.includes(t.name), flag === 'on', `${t.name} with actions ${flag}`)
-    assert(names.includes('propose_add_todo') && names.includes('open_screen'))
-  }
+Deno.test('tools array and system prefix are identical for organiser and participant, flag on or off', async () => {
+  const a = harness({ rounds: [[{ text: 'a' }]], as: ME, flag: 'on' })
+  const b = harness({ rounds: [[{ text: 'a' }]], as: SAM, flag: 'off' })
+  await post(a, { message: 'hi' })
+  await post(b, { message: 'hi' })
+  assertEquals(JSON.stringify(a.requests[0].tools), JSON.stringify(b.requests[0].tools))
+  assertEquals(JSON.stringify(a.requests[0].system), JSON.stringify(b.requests[0].system))
 })
 
 Deno.test('read tool round: status event with a fixed label, parallel results in ONE user message', async () => {
@@ -743,20 +725,4 @@ Deno.test('the turn deadline cuts a stalled model stream: what was written is ke
   assertStringIncludes(String(r.events.at(-1)!.message), 'Here is the first part.')
   assertStringIncludes(String(r.events.at(-1)!.message), 'longer than I can spend')
   assertEquals(assistantRows(h).length, 1)
-})
-
-Deno.test('TRIP_CHAT_MORE_ACTIONS=off: the five are not sent, not mentioned and cannot be run; the older actions stay', async () => {
-  const h = harness({ rounds: [[{ tool: 'propose_rsvp', input: { answer: 'out' } }], [{ text: 'ok' }]], flag: 'on', more: 'off' })
-  const { events } = await post(h, { message: "I can't make it, put me down as not coming" })
-  const first = h.requests[0] as { tools: Array<{ name: string }>; system: Array<{ text: string }>; messages: Array<{ content: Array<{ text: string }> }> }
-  assertEquals(first.tools.map((t) => t.name), buildToolDefs({ more: false }).map((t) => t.name))
-  assert(!first.system[0].text.includes('Are you coming?'))
-  assert(!JSON.stringify(first.messages).includes('Are you coming'))
-  assertStringIncludes(JSON.stringify(h.requests[1]), 'Unknown tool')
-  assertEquals(events.filter((e) => e.type === 'action').length, 0)
-  const done = events.find((e) => e.type === 'done')!
-  assertEquals([done.actions_enabled, done.more_actions_enabled], [true, false])
-
-  const on = harness({ rounds: [[{ text: 'ok' }]], flag: 'on' })
-  assertEquals((await post(on, { message: 'hi' })).events.find((e) => e.type === 'done')!.more_actions_enabled, true)
 })

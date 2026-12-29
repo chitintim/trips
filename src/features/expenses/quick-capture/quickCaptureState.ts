@@ -1,7 +1,7 @@
 /**
- * Quick capture state machine (pure). The sheet opens on the form (`manual`); its receipt row starts the scan flow:
+ * Quick capture state machine (pure). The scan flow:
  *
- *   manual -> choose -> reading(uploading -> reading -> checking) -> success
+ *   idle -> choose -> reading(uploading -> reading -> checking) -> success
  *                         |                \-> failed (retry | enter it yourself)
  *                         \-> cancel -> choose
  *
@@ -71,17 +71,6 @@ export function chooseScan(s: QuickCaptureState): QuickCaptureState {
   return s.stage === 'idle' ? { ...s, stage: 'choose' } : s
 }
 
-/** The receipt row of an open form: show the photo buttons over it. */
-export function openScan(s: QuickCaptureState): QuickCaptureState {
-  if (s.stage !== 'manual' && s.stage !== 'success') return s
-  return { ...s, stage: 'choose', receiptPath: null, parsed: null, failure: null }
-}
-
-/** The scan sheet closed: back to the form. A run still going is ignored from here on. */
-export function closeScan(s: QuickCaptureState): QuickCaptureState {
-  return { ...s, stage: 'manual', runId: s.runId + 1, phase: 'uploading', receiptPath: null, parsed: null, failure: null }
-}
-
 /** Back from the photo buttons to the first choice. */
 export function backToIdle(s: QuickCaptureState): QuickCaptureState {
   return s.stage === 'choose' ? { ...s, stage: 'idle' } : s
@@ -131,10 +120,6 @@ export function parseFailed(s: QuickCaptureState, runId: number, failure: ScanFa
   if (!isCurrent(s, runId)) return s
   return { ...s, stage: 'failed', failure: { code: failure.code, message: failure.message, retryable: failure.retryable } }
 }
-
-/** Said where the signal went while the photo was on its way. The banner above already says "No signal", so these say what can still be done. */
-export const NO_SIGNAL_UPLOAD = "Scanning needs a connection. Type the items in now, or scan when you're back online."
-export const NO_SIGNAL_READ = "Scanning needs a connection. Your photo is kept. Type the items in now, or scan when you're back online."
 
 export const SCAN_TIMEOUT_FAILURE: ScanFailure = {
   code: 'timeout',

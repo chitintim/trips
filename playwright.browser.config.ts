@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { ANON_KEY, APP_BIND, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/support/env'
+import { ANON_KEY, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/support/env'
 
 /**
  * Signed-in browser tests (e2e/browser) against a mocked backend. The app is served the way production serves it: a real
@@ -10,13 +10,8 @@ import { ANON_KEY, APP_BIND, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/suppo
  *   npx playwright test -c playwright.browser.config.ts
  */
 export default defineConfig({
-  testDir: './e2e',
-  // e2e/design/ruler.pw.ts tests the capture's ruler and its wait; the capture itself has its own config.
-  testMatch: ['browser/**/*.spec.ts', 'design/**/*.pw.ts'],
-  // The journeys (playwright.journeys.config.ts) and the gate over every screen (playwright.gate.config.ts) have configs of their own.
-  testIgnore: ['design/journeys.pw.ts', 'design/gate.pw.ts'],
+  testDir: './e2e/browser',
   outputDir: './test-results/browser',
-  globalSetup: './e2e/support/buildGuard.ts',
   timeout: 30_000,
   expect: { timeout: 7_000 },
   fullyParallel: true,
@@ -39,8 +34,8 @@ export default defineConfig({
     { name: 'webkit-iphone', use: { ...devices['iPhone 13'], serviceWorkers: 'block' } },
   ],
   webServer: {
-    command: `npx vite build && npx vite preview --host ${APP_BIND} --port ${APP_PORT} --strictPort`,
-    url: `http://${APP_BIND}:${APP_PORT}`,
+    command: `npx vite build && npx vite preview --port ${APP_PORT} --strictPort`,
+    url: APP_URL,
     reuseExistingServer: false,
     timeout: 120_000,
     env: { VITE_BASE: '/', VITE_SUPABASE_URL: SUPABASE_URL, VITE_SUPABASE_ANON_KEY: ANON_KEY },

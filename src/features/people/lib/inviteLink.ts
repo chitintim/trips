@@ -5,7 +5,7 @@ import { appPath } from '../../../lib/appPath'
  * Always build it here, never by hand: `appPath` follows the site's base path.
  *
  *   signed-out new person  -> the join page shows the trip, then sends them to `/signup?code=<CODE>`
- *   signed-in person       -> the join page offers "Join this trip" (`?auto=1` joins at once only after a sign-up with this code on this device) through the database function join_trip_via_link
+ *   signed-in person       -> the join page offers "Join this trip" (or joins at once with `?auto=1`) through the database function join_trip_via_link
  */
 export const INVITE_LINK_DAYS = 14
 export const INVITE_LINK_MAX_PEOPLE = 30
@@ -20,13 +20,11 @@ export function inviteUrl(code: string, origin: string = typeof window !== 'unde
   return origin + joinPath(code)
 }
 
-/** The message that goes with the link when it is shared (WhatsApp, Messages, email), sent in the person's own name; the link alone ends it. */
-export function inviteShareText(args: { tripName: string; url: string; asking?: boolean }): string {
-  const lead =
-    args.asking === false
-      ? `Here's the page for ${args.tripName}, with the plan and everything in one place:`
-      : `Fancy coming to ${args.tripName}? Have a look and say if you're in:`
-  return `${lead}\n${args.url}`
+/** The message that goes with the link when it is shared (WhatsApp, Messages, email). Plain words, no markup. */
+export function inviteShareText(args: { tripName: string; inviterName?: string | null; url: string }): string {
+  const who = args.inviterName?.trim()
+  const lead = who ? `${who} has invited you to ${args.tripName} on Trips.` : `You're invited to ${args.tripName} on Trips.`
+  return `${lead} Tap to join and say if you're coming: ${args.url}`
 }
 
 export type InviteLinkState = 'live' | 'revoked' | 'expired' | 'used_up' | 'used'

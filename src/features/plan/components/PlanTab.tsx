@@ -1,7 +1,6 @@
-import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
-import { Banner, Button, Card, Icon, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
-import { useTodos } from '../../../lib/queries/useTodos'
+import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { Button, EmptyState, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
+import { ErrorState } from '../../../components/ui/illustrations'
 import { inScopeHeadcount } from '../../people/lib/inScopePeople'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { isTripFinished } from '../../../lib/answers/answers'
@@ -9,8 +8,7 @@ import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useCreateSection } from '../../../lib/queries/usePlanning'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
-import { useElementHeight, useWindowHeight } from '../../../lib/useElementHeight'
-import { maySitStuck, stuckHeader } from '../../../lib/stickiness'
+import { useElementHeight } from '../../../lib/useElementHeight'
 import { usePlanItems } from '../lib/usePlanItems'
 import type { PlanItem } from '../lib/planItems'
 import { itemRef, resolveSelectedItem, type PlanItemRef } from '../lib/selectedItem'
@@ -22,13 +20,6 @@ import { PlanItemSheet } from './PlanItemSheet'
 import { AddToPlanSheet } from './AddToPlanSheet'
 import { OrganizeSheet } from './OrganizeSheet'
 import type { Trip } from '../../../types'
-import { buildStarterQuestion } from '../lib/planPayloads'
-import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
-import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
-import { useAuth } from '../../../hooks/useAuth'
-import { usePlanShare } from '../lib/usePlanShare'
-import { keepPlanView, readPlanView } from '../lib/planView'
-import { useTellGroup } from './useTellGroup'
 
 /**
  * Starter questions offered to organizers on a completely empty plan
@@ -73,33 +64,19 @@ export interface PlanTabProps {
  */
 export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const { data: participants } = useParticipants(trip.id)
-  const secrets = useTripSecrets(trip.id)
-  const { items, isLoading, failed, refetch } = usePlanItems(trip.id)
+  const { items, isLoading, isError, refetch } = usePlanItems(trip.id)
 
   const questionList = useQuestionList(trip)
-  // While to-dos wait for the reply, the plan neither counts nor chases questions; they can still be opened and answered.
-  const { holding } = useTodos(trip.id)
   const createSection = useCreateSection(trip.id)
   const [creatingStarters, setCreatingStarters] = useState(false)
-  const { user } = useAuth()
-  // The view last chosen here in this session; a link to a question or item still wins (below).
-  const [lensChoice, setLensChoice] = useState<PlanLens | null>(() => readPlanView(user?.id, trip.id))
-  const share = usePlanShare(trip, items)
-  const [sharingPlan, setSharingPlan] = useState(false)
-  const tell = useTellGroup(trip)
+  const [lensChoice, setLensChoice] = useState<PlanLens | null>(null)
   const questionsReady = !questionList.isLoading
   // First settled data picks the opening lens; after that only the viewer (or a deep link) changes it.
   const lens: PlanLens = lensChoice ?? (questionsReady ? defaultLens(questionList.groups) : 'days')
   useEffect(() => {
     if (lensChoice === null && questionsReady) setLensChoice(defaultLens(questionList.groups))
   }, [lensChoice, questionsReady, questionList.groups])
-  const setLens = useCallback(
-    (view: PlanLens) => {
-      setLensChoice(view)
-      keepPlanView(user?.id, trip.id, view)
-    },
-    [user?.id, trip.id]
-  )
+  const setLens = setLensChoice
   const { showToast } = useToast()
   // Only a reference to the open item is kept; the item itself is looked up in the live list every render (it follows edits, and the sheet closes if it is deleted).
   const [selectedRef, setSelectedRef] = useState<PlanItemRef | null>(null)
@@ -119,13 +96,6 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   // target needs the Questions lens, where its card lives (QuestionsView highlights it).
   const [handledNonce, setHandledNonce] = useState(0)
   const [lensBarRef, lensBarHeight] = useElementHeight()
-  // Large text: the bars stick only while what is stuck stays a small share of the window (stickiness.ts).
-  const [headerRef, headerHeight] = useElementHeight()
-  useLayoutEffect(() => headerRef(document.querySelector<HTMLElement>('[data-trip-header]')), [headerRef])
-  const windowHeight = useWindowHeight()
-  const headerStuck = stuckHeader(headerHeight, windowHeight)
-  const barSticks = maySitStuck(lensBarHeight, headerStuck, windowHeight)
-  const barStuck = barSticks ? lensBarHeight : 0
   useEffect(() => {
     if (!focus || isLoading || focus.nonce === handledNonce) return
     setHandledNonce(focus.nonce)
@@ -144,7 +114,6 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
 
   const { canManageTrip: isOrganizer } = useTripPermissions(trip)
   const tripFinished = isTripFinished(trip)
-  const readOnly = !!tripWriteState(trip).readOnly
   const headcount = useMemo(() => inScopeHeadcount(participants || [], isConfirmationEnabled(trip)), [participants, trip])
 
   const handleCreateStarterQuestions = async () => {
@@ -153,7 +122,12 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
       // Each one is saved on its own: one that fails must not silently stop the others, and the person is told how it went.
       const results = await Promise.allSettled(
         STARTER_QUESTIONS.map((q, i) =>
-          createSection.mutateAsync(buildStarterQuestion(q, i))
+          createSection.mutateAsync({
+            title: q.title,
+            section_type: q.section_type,
+            status: 'in_progress',
+            order_index: i,
+          })
         )
       )
       const failed = results.filter((r) => r.status === 'rejected').length
@@ -174,43 +148,38 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
 
   if (isLoading || (lensChoice === null && !questionsReady)) {
     return (
-      <div className="space-y-4">
-        <Skeleton variant="card" height={52} />
-        <Card>
-          <Skeleton variant="list" lines={5} />
-        </Card>
+      <div className="p-4 space-y-3">
+        <Skeleton variant="card" height={48} />
+        <Skeleton variant="card" height={120} />
+        <Skeleton variant="card" height={120} />
       </div>
     )
   }
 
-  if (failed) {
+  if (isError) {
     return (
-      <div>
-        <Banner
-          tone="danger"
-          role="alert"
+      <div className="p-4">
+        <EmptyState
+          icon={<ErrorState className="w-24 h-24 text-danger-500" />}
           title="Couldn't load the plan"
+          description="Couldn't load this trip's plan. Check your connection and try again."
           action={
-            <Button variant="secondary" onClick={() => refetch()}>
-              Try again
+            <Button variant="primary" onClick={() => refetch()}>
+              Retry
             </Button>
           }
-        >
-          Check your connection.
-        </Banner>
+        />
       </div>
     )
   }
 
-  const needsAnswer = holding ? 0 : questionList.groups.needsAnswerCount
-  // The row draws its own chevron.
-  const banner = daysBannerText(needsAnswer)?.replace(/\s*\u2192$/, '') ?? null
+  const needsAnswer = questionList.groups.needsAnswerCount
+  const banner = daysBannerText(needsAnswer)
 
   return (
-    <div className="relative space-y-4" style={{ '--subheader-h': `${barStuck}px` } as CSSProperties}>
-      <div ref={lensBarRef} data-plan-lens-bar className={`${barSticks ? 'sticky top-[var(--header-h,0px)]' : 'relative'} z-30 -mx-4 bg-[var(--surface-page)] px-4 py-1`}>
+    <div className="relative space-y-4 p-4 max-w-3xl mx-auto" style={{ '--subheader-h': `${lensBarHeight}px` } as CSSProperties}>
+      <div ref={lensBarRef} data-plan-lens-bar className="sticky top-[var(--header-h,0px)] z-30 -mx-4 px-4 pb-2 bg-[var(--surface-page)] flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <SegmentedControl
-          fullWidth
           value={lens}
           onChange={(v) => setLens(v)}
           options={[
@@ -218,9 +187,12 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
             { value: 'days', label: 'Days' },
             { value: 'map', label: 'Map' },
           ]}
-          // A question waiting for this person is amber, not a plain number (the shared control draws the number in grey).
-          className="[&_[aria-label$=open]]:rounded-badge [&_[aria-label$=open]]:bg-[var(--surface-warn-soft)] [&_[aria-label$=open]]:px-2 [&_[aria-label$=open]]:text-label [&_[aria-label$=open]]:font-semibold [&_[aria-label$=open]]:text-[var(--text-warn)]"
         />
+        {isOrganizer && (
+          <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setOrganizeOpen(true)}>
+            ✨ Organise with AI
+          </Button>
+        )}
       </div>
 
       {lens === 'questions' && (
@@ -229,42 +201,30 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
           list={questionList}
           canManage={isOrganizer}
           highlight={focus?.kind === 'question' ? { id: focus.id, nonce: focus.nonce } : null}
-          onAsk={tripFinished || readOnly ? undefined : () => openAddSheet(true)}
-          onCreateStarters={tripFinished || readOnly ? undefined : handleCreateStarterQuestions}
+          onAsk={tripFinished ? undefined : () => openAddSheet(true)}
+          onCreateStarters={tripFinished ? undefined : handleCreateStarterQuestions}
           creatingStarters={creatingStarters}
           starterTitles={STARTER_QUESTIONS.map((q) => q.title)}
         />
       )}
       {lens === 'days' && (
-        <PlanBoard
-          trip={trip}
-          items={items}
-          isOrganizer={isOrganizer}
-          onOpenItem={setSelectedItem}
-          questionsBanner={banner}
-          onOpenQuestions={() => setLens('questions')}
-          onChanged={tell.announce}
-          stuckAbove={headerStuck + barStuck}
-        />
+        <>
+          {banner && (
+            <button
+              type="button"
+              onClick={() => setLens('questions')}
+              className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950/30 px-3 py-2 text-sm font-medium text-[var(--text-accent-on-soft)] dark:text-accent-400"
+            >
+              {banner}
+            </button>
+          )}
+          <PlanBoard trip={trip} items={items} isOrganizer={isOrganizer} onOpenItem={setSelectedItem} />
+        </>
       )}
       {lens === 'map' && (
         <Suspense fallback={<Skeleton variant="card" height={420} />}>
           <LazyPlanMapLens trip={trip} items={items} isOrganizer={isOrganizer} onOpenItem={setSelectedItem} />
         </Suspense>
-      )}
-
-      {/* After the content of all three views, once. */}
-      {/* An archived trip is over: nothing to send on. */}
-      {share.hasAny && !readOnly && (
-        <Button variant="quiet" fullWidth className="!mt-6" leftIcon={<Icon name="share" size={20} />} onClick={() => setSharingPlan(true)}>
-          Share the whole plan
-        </Button>
-      )}
-      {sharingPlan && <ShareMessageSheet title="Share the whole plan" message={share.plan()} secrets={secrets} onClose={() => setSharingPlan(false)} />}
-      {isOrganizer && !readOnly && items.length > 0 && (
-        <Button variant="secondary" fullWidth className="!mt-6" onClick={() => setOrganizeOpen(true)}>
-          Organise with AI
-        </Button>
       )}
 
       <PlanItemSheet
@@ -275,9 +235,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
         isOrganizer={isOrganizer}
         headcount={headcount}
         onNavigateToExpense={onNavigate ? handleNavigateToExpense : undefined}
-        onChanged={tell.announce}
       />
-      {tell.sheet}
 
       {isOrganizer && <AddToPlanSheet isOpen={addSheetOpen} onClose={() => setAddSheetOpen(false)} trip={trip} defaultIsVote={addSheetDefaultIsVote} />}
 

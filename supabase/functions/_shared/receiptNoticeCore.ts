@@ -8,9 +8,8 @@
  * Vocabulary (docs/PRODUCT_MODEL.md): "Send to the table", "That's everything", "I wasn't there", "unclaimed items".
  */
 import { formatDeadline as formatDeadlineOnClock } from './time/format.ts'
-import { DEFAULT_TRIP_ZONE, todayInZone } from './time/zones.ts'
-import { type EmailFooterLinks, escapeHtml, footerText, renderBrandedEmail, renderSecondaryButton } from './emailTemplate.ts'
-import { formatDay } from './time/format.ts'
+import { todayInZone } from './time/zones.ts'
+import { escapeHtml, renderBrandedEmail, renderSecondaryButton } from './emailTemplate.ts'
 import { formatMoneyExact } from './paymentMoney.ts'
 import { fromMinorUnits, toMinorUnits } from './money/minorUnits.ts'
 import { sha256Hex } from './paymentToken.ts'
@@ -72,7 +71,6 @@ export type ReceiptSkipReason =
   | 'opt_out'
   | 'no_email'
   | 'no_channel'
-  | 'not_joined'
   | 'same_person'
   | 'notices_off'
   | 'frozen'
@@ -303,11 +301,8 @@ export function latestOwnChange(claims: ClaimRow[], userId: string, lines: Reado
 // Wording and links
 // ---------------------------------------------------------------------------
 
-/** The short rule, with the day it happens on the same clock as the time above it. */
-export function ruleSentence(deadlineIso: string | null | undefined, zone: string): string {
-  const day = deadlineIso && Number.isFinite(Date.parse(deadlineIso)) ? formatDay(todayInZone(Date.parse(deadlineIso), zone)) : null
-  return day ? `Tap what you had. On ${day}, what's left is shared out.` : 'Tap what you had.'
-}
+export const RULE_SENTENCE =
+  "Anything nobody claims by then is split between people who haven't said 'That's everything' (never more than an even share each), and the rest is shared by everyone."
 export const DONE_LABEL = "That's everything"
 export const CHANGE_LABEL = 'Change my items'
 export const NOT_THERE_LABEL = "I wasn't there"
@@ -345,15 +340,13 @@ const INK = '#1c1917'
 const MUTED = '#78716c'
 const BRAND = '#0f766e'
 const BORDER = '#e7e5e4'
-const OFF_LINE = 'To change which emails you get, open Emails and reminders in your profile.'
+const OFF_LINE = 'To turn emails off, open your profile and go to Email notifications.'
 
 const money = (minor: number, currency: string) => formatMoneyExact(fromMinorUnits(minor, currency), currency)
 
 export type ClaimEmailVariant = 'put_down' | 'tell_us' | 'reminder'
 
 export interface ClaimEmailInput {
-  /** Stop and profile links under the email. */
-  footer?: EmailFooterLinks
   variant: ClaimEmailVariant
   recipientFirstName: string
   payerName: string
@@ -390,11 +383,8 @@ function itemSuffix(it: PersonItem): string {
 }
 
 export function renderClaimEmail(i: ClaimEmailInput): RenderedNotice {
-  // A clock is always named, and never a bare "UTC": the reader's, else the trip's, else the app's default trip zone.
-  const zone = i.zone ?? DEFAULT_TRIP_ZONE
-  const subject = claimEmailSubject({ ...i, zone })
-  const deadline = formatDeadline(i.deadlineIso, i.now, zone)
-  const rule = ruleSentence(i.deadlineIso, zone)
+  const subject = claimEmailSubject(i)
+  const deadline = formatDeadline(i.deadlineIso, i.now, i.zone)
   const replyBy = deadline ? `Reply by ${deadline}.` : null
   const total = money(i.totalMinor, i.currency)
   const lead =
@@ -406,7 +396,7 @@ export function renderClaimEmail(i: ClaimEmailInput): RenderedNotice {
   const ask =
     i.items.length > 0
       ? "If this is right, tap 'That's everything'. If not, change your items."
-      : "Or say you weren't there."
+      : "Tap what you had, or say you weren't there."
 
   const rows = i.items
     .map(
@@ -424,11 +414,11 @@ export function renderClaimEmail(i: ClaimEmailInput): RenderedNotice {
     <p style="margin:0 0 8px;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>
     ${table}
     ${replyBy ? `<p style="margin:12px 0 4px;font-size:14px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(replyBy)}</p>` : ''}
-    <p style="margin:0 0 8px;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(rule)}</p>
+    <p style="margin:0 0 8px;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(RULE_SENTENCE)}</p>
     <p style="margin:0;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(ask)}</p>`
   const after = `${renderSecondaryButton(CHANGE_LABEL, i.changeUrl)}<p style="margin:12px 0 0;text-align:center;font-size:13px;line-height:1.5;color:${MUTED};"><a href="${escapeHtml(i.notThereUrl)}" style="color:${BRAND};">${escapeHtml(NOT_THERE_LABEL)}</a></p><p style="margin:8px 0 0;text-align:center;font-size:13px;line-height:1.5;color:${MUTED};">Prefer to sign in? <a href="${escapeHtml(i.appUrl)}" style="color:${BRAND};">Open this receipt in the app</a>.</p>`
   const footerLine = `You're getting this because ${i.payerName} added ${i.receiptTitle} on ${i.tripName}. ${OFF_LINE}`
-  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: DONE_LABEL, ctaUrl: i.doneUrl, footerLine, afterCtaHtml: after, footer: i.footer })
+  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: DONE_LABEL, ctaUrl: i.doneUrl, footerLine, afterCtaHtml: after })
 
   const text = [
     `Hi ${i.recipientFirstName},`,
@@ -437,7 +427,7 @@ export function renderClaimEmail(i: ClaimEmailInput): RenderedNotice {
     ...(i.items.length > 0 ? ['', ...i.items.map((it) => `- ${it.name}${itemSuffix(it)}: ${money(it.amountMinor, i.currency)}`), `Your total: ${total}`] : []),
     '',
     ...(replyBy ? [replyBy] : []),
-    rule,
+    RULE_SENTENCE,
     ask,
     '',
     `${DONE_LABEL}: ${i.doneUrl}`,
@@ -445,13 +435,12 @@ export function renderClaimEmail(i: ClaimEmailInput): RenderedNotice {
     `${NOT_THERE_LABEL}: ${i.notThereUrl}`,
     `Or open this receipt in the app: ${i.appUrl}`,
     '',
-    footerText(footerLine, i.footer),
+    footerLine,
   ].join('\n')
   return { subject, html, text }
 }
 
 export interface ResultEmailInput {
-  footer?: EmailFooterLinks
   recipientFirstName: string
   receiptTitle: string
   tripName: string
@@ -459,8 +448,8 @@ export interface ResultEmailInput {
   leftoverMinor: number
   totalMinor: number
   appUrl: string
-  /** Who paid: they closed it early, and they are who to ask. */
-  payerName: string
+  /** The recipient had said "That's everything": then they got their part of what was left over after everyone else's even shares. */
+  recipientConfirmed?: boolean
   /** The receipt was closed before its deadline (the payer shared the rest early). */
   closedEarly?: boolean
 }
@@ -473,22 +462,22 @@ export function closedEarly(deadlineIso: string | null | undefined, closedIso: s
 }
 
 export function resultEmailSubject(i: Pick<ResultEmailInput, 'receiptTitle' | 'tripName' | 'currency' | 'leftoverMinor'>): string {
-  return oneLine(`${money(i.leftoverMinor, i.currency)} from ${i.receiptTitle} was added to your part (${i.tripName})`)
+  return oneLine(`${money(i.leftoverMinor, i.currency)} of unclaimed items on ${i.receiptTitle} was added to you — ${i.tripName}`)
 }
 
 export function renderResultEmail(i: ResultEmailInput): RenderedNotice {
-  const shared = i.closedEarly
-    ? `${i.payerName} shared out the items nobody picked on ${i.receiptTitle}.`
-    : `Nobody picked some of the items on ${i.receiptTitle}, so they were shared out.`
-  const lead = `${shared} ${money(i.leftoverMinor, i.currency)} was added to your part, which is now ${money(i.totalMinor, i.currency)}.`
-  const how = `If that's not right, you can still change what you had, or ask ${i.payerName}.`
+  const lead = `${i.closedEarly ? 'The rest was shared early' : 'The deadline passed'} — ${money(i.leftoverMinor, i.currency)} of unclaimed items from ${i.receiptTitle} was added to your share (now ${money(i.totalMinor, i.currency)}).`
+  const why = i.recipientConfirmed
+    ? "What was left after everyone's even shares was shared by everyone, including people who had said 'That's everything'."
+    : "It was shared between people who had not said 'That's everything', never more than an even share each."
+  const how = `${why} You can change your items in the app until balances are frozen.`
   const body = `
     <p style="margin:0 0 12px;font-size:15px;color:${INK};">Hi ${escapeHtml(i.recipientFirstName)},</p>
     <p style="margin:0 0 8px;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>
     <p style="margin:0;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(how)}</p>`
-  const footerLine = `You're getting this because items on ${i.receiptTitle} (${i.tripName}) were shared out. ${OFF_LINE}`
-  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: 'Open the receipt', ctaUrl: i.appUrl, footerLine, footer: i.footer })
-  const text = [`Hi ${i.recipientFirstName},`, '', lead, how, '', `Open the receipt: ${i.appUrl}`, '', footerText(footerLine, i.footer)].join('\n')
+  const footerLine = `You're getting this because unclaimed items on ${i.receiptTitle} (${i.tripName}) were shared. ${OFF_LINE}`
+  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: 'Open the receipt', ctaUrl: i.appUrl, footerLine })
+  const text = [`Hi ${i.recipientFirstName},`, '', lead, how, '', `Open the receipt: ${i.appUrl}`, '', footerLine].join('\n')
   return { subject: resultEmailSubject(i), html, text }
 }
 
@@ -548,7 +537,6 @@ export type ClaimPageState = 'ok' | 'refused' | 'expired' | 'revoked' | 'invalid
 
 export const REFUSAL_REASONS = [
   'frozen',
-  'archived',
   'claims_closed',
   'deadline_passed',
   'not_open',
@@ -568,7 +556,6 @@ export const REFUSAL_REASONS = [
 /** Plain-language message for each refusal reason / `closed_reason` (the page may show it as is). */
 export const REASON_MESSAGES: Record<string, string> = {
   frozen: 'Balances are frozen for this trip, so this receipt can no longer be changed.',
-  archived: 'This trip is archived, so this receipt can no longer be changed.',
   claims_closed: "The unclaimed items on this receipt have already been shared out. Ask the person who paid if something's wrong.",
   deadline_passed: 'The deadline for this receipt has passed.',
   not_open: "This receipt isn't open for claims yet.",

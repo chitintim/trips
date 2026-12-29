@@ -7,12 +7,10 @@
  * with nothing absorbing the rounding remainder.
  */
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute } from '../../../lib/money'
-import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
-import { storedDecimals } from '../../../lib/money/settleSupport'
+import { parseMoneyInput, parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { computeNightsWeights, nightsWeightsToWeightArray } from '../lib/nightsWeighting'
 import type { TimelineEvent } from '../../../types'
 import type { SplitEntry } from './wizardState'
-import { minorIn, heldOf } from './heldMoney'
 import type { SplitMode } from '../types'
 
 export interface ComputedSplit {
@@ -38,9 +36,11 @@ export interface ComputeSplitsInput {
 
 /** What was typed for one person. An amount (custom split) is read as money in the expense's currency; percentages and shares as plain decimals. Comma decimals work; unreadable text counts as 0. */
 function parseEntryValue(entries: SplitEntry[], userId: string, kind: 'amount' | 'percent' | 'shares', currency: string): number {
-  const entry = entries.find((e) => e.userId === userId)
-  const text = entry?.value ?? ''
-  if (kind === 'amount') return fromMinorUnits(minorIn(text, entry?.money, currency) ?? 0, currency)
+  const text = entries.find((e) => e.userId === userId)?.value ?? ''
+  if (kind === 'amount') {
+    const r = parseMoneyInput(text, currency)
+    return r.ok ? r.value : 0
+  }
   const r = parseDecimalInput(text, { maxDecimals: kind === 'percent' ? 4 : 2, max: 1_000_000 })
   return r.ok ? r.value : 0
 }
@@ -48,10 +48,9 @@ function parseEntryValue(entries: SplitEntry[], userId: string, kind: 'amount' |
 /** True when somebody's box holds text that cannot be read as a number (so the split must not be saved as if it were 0). */
 export function hasUnreadableEntry(mode: 'custom' | 'percentage' | 'shares', entries: SplitEntry[], participantIds: string[], currency: string): boolean {
   return participantIds.some((id) => {
-    const entry = entries.find((e) => e.userId === id)
-    const text = entry?.value ?? ''
+    const text = entries.find((e) => e.userId === id)?.value ?? ''
     if (text.trim() === '') return false
-    return mode === 'custom' ? heldOf(text, entry?.money, currency).minor === null : !parseDecimalInput(text, { maxDecimals: mode === 'percentage' ? 4 : 2, max: 1_000_000 }).ok
+    return mode === 'custom' ? !parseMoneyInput(text, currency).ok : !parseDecimalInput(text, { maxDecimals: mode === 'percentage' ? 4 : 2, max: 1_000_000 }).ok
   })
 }
 
@@ -63,10 +62,7 @@ export function hasUnreadableEntry(mode: 'custom' | 'percentage' | 'shares', ent
  */
 export function computeSplits(input: ComputeSplitsInput): ComputedSplit[] {
   const { mode, amountMajor, currency, participantIds } = input
-  // Shared out in the smallest step the database keeps, so that what the screen says is what is stored (a dinar has three places, a stored amount two).
-  const places = storedDecimals(currency)
-  const totalMinor = Math.round(amountMajor * 10 ** places)
-  const major = (minor: number) => minor / 10 ** places
+  const totalMinor = toMinorUnits(amountMajor, currency)
 
   if (participantIds.length === 0) return []
 
@@ -74,7 +70,7 @@ export function computeSplits(input: ComputeSplitsInput): ComputedSplit[] {
     const shares = largestRemainderDistribute(totalMinor, participantIds.map(() => 1))
     return participantIds.map((userId, i) => ({
       userId,
-      amountMajor: major(shares[i]),
+      amountMajor: fromMinorUnits(shares[i], currency),
       percentage: null,
       shares: null,
     }))
@@ -88,7 +84,7 @@ export function computeSplits(input: ComputeSplitsInput): ComputedSplit[] {
     const shares = largestRemainderDistribute(totalMinor, weights)
     return participantIds.map((userId, i) => ({
       userId,
-      amountMajor: major(shares[i]),
+      amountMajor: fromMinorUnits(shares[i], currency),
       percentage: null,
       shares: weights[i],
     }))
@@ -104,7 +100,7 @@ export function computeSplits(input: ComputeSplitsInput): ComputedSplit[] {
     const shares = largestRemainderDistribute(totalMinor, percents)
     return participantIds.map((userId, i) => ({
       userId,
-      amountMajor: major(shares[i]),
+      amountMajor: fromMinorUnits(shares[i], currency),
       percentage: percents[i],
       shares: null,
     }))
@@ -145,8 +141,8 @@ export function validateSplitSum(
 
   // Each person's typed amount is read to an exact minor-unit integer first; the sum is then integer addition (no float drift).
   const sumMinor = participantIds.reduce((acc, id) => {
-    const entry = entries.find((e) => e.userId === id)
-    return acc + (minorIn(entry?.value ?? '', entry?.money, currency) ?? 0)
+    const r = parseMoneyInput(entries.find((e) => e.userId === id)?.value ?? '', currency)
+    return acc + (r.ok ? r.minor : 0)
   }, 0)
   const targetMinor = toMinorUnits(amountMajor, currency)
   return {

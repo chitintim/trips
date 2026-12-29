@@ -25,7 +25,6 @@ const full = {
   settlements: [],
   travelEvents: [],
   bookings: [],
-  money: {},
 }
 
 describe('assembleSnapshot: never built from partial data (D4)', () => {

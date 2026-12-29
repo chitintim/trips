@@ -1,14 +1,12 @@
 import { useState, FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
-import { Banner, Button, Input, Card } from '../../components/ui'
+import { Button, Input, Card } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
-import { INLINE_LINK } from './linkStyles'
 import { validateEmail } from './lib/validation'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
 
 export function ForgotPassword() {
-  const navigate = useNavigate()
   const { resetPassword } = useAuth()
   const [email, setEmail] = useState('')
   const [emailError, setEmailError] = useState<string | null>(null)
@@ -43,14 +41,20 @@ export function ForgotPassword() {
     return (
       <AuthLayout title="Check your email">
         <Card>
-          <Card.Content className="space-y-4">
-            <p className="break-words text-body text-[var(--text-primary)]">
-              We've sent a password reset link to <strong className="font-semibold">{email}</strong>.
+          <Card.Content className="text-center py-8">
+            <div className="text-5xl mb-4">📧</div>
+            <p className="text-[var(--text-secondary)] mb-1">
+              We've sent a password reset link to
             </p>
-            <p className="text-body text-[var(--text-secondary)]">Click the link in the email to reset your password. It expires in 1 hour.</p>
-            <Button variant="secondary" fullWidth onClick={() => navigate('/login')}>
-              Back to sign in
-            </Button>
+            <p className="font-medium text-[var(--text-primary)] mb-4">{email}</p>
+            <p className="text-sm text-[var(--text-muted)] mb-6">
+              Click the link in the email to reset your password. It expires in 1 hour.
+            </p>
+            <Link to="/login">
+              <Button variant="outline" fullWidth>
+                Back to login
+              </Button>
+            </Link>
           </Card.Content>
         </Card>
       </AuthLayout>
@@ -63,12 +67,11 @@ export function ForgotPassword() {
         <Card.Content>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {error && (
-              <Banner tone="danger" role="alert">
+              <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                 {error}
-              </Banner>
+              </div>
             )}
             <Input
-              id="forgot-email"
               label="Email"
               type="email"
               value={email}
@@ -82,15 +85,15 @@ export function ForgotPassword() {
               autoFocus
               error={emailError ?? undefined}
             />
-            <Button type="submit" variant="primary" fullWidth isLoading={loading} missing={email.trim() ? null : { text: 'Enter your email.', field: 'forgot-email' }}>
+            <Button type="submit" variant="primary" fullWidth isLoading={loading}>
               Send reset link
             </Button>
           </form>
         </Card.Content>
         <Card.Footer>
-          <p className="w-full text-center text-body text-[var(--text-secondary)]">
+          <p className="text-center text-sm text-[var(--text-secondary)]">
             Remember your password?{' '}
-            <Link to="/login" className={INLINE_LINK}>
+            <Link to="/login" className="text-[var(--text-accent)] font-medium hover:underline">
               Sign in
             </Link>
           </p>

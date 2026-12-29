@@ -1,5 +1,3 @@
-import { loadView } from '../../../lib/queries/loadView'
-import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMemo } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -15,7 +13,7 @@ export interface UseQuestionListResult {
   /** Option ids with a live booking (QuestionCard's Booked state). */
   bookedOptionIds: ReadonlySet<string>
   isLoading: boolean
-  failed: boolean
+  isError: boolean
   refetch: () => void
 }
 
@@ -28,8 +26,6 @@ export function useQuestionList(trip: Trip): UseQuestionListResult {
   const participantsQuery = useParticipants(trip.id)
   const bookingsQuery = useBookings(trip.id)
   const passesQuery = useQuestionPasses(trip.id)
-
-  const view = loadView(sectionsQuery, votesQuery, participantsQuery)
 
   const sections = useMemo(() => sectionsQuery.data ?? [], [sectionsQuery.data])
   const votes = votesQuery.data
@@ -45,9 +41,7 @@ export function useQuestionList(trip: Trip): UseQuestionListResult {
   const passes = passesQuery.available ? passesQuery.passes : undefined
   const userId = user?.id ?? null
 
-  // Nobody is asked anything on an archived trip.
-  const readOnly = !!tripWriteState(trip).readOnly
-  const grouped = useMemo(
+  const groups = useMemo(
     () =>
       groupQuestions({
         sections,
@@ -61,14 +55,13 @@ export function useQuestionList(trip: Trip): UseQuestionListResult {
       }),
     [sections, userId, votes, passes, participants, trip, bookedOptionIds, canManageTrip]
   )
-  const groups = useMemo(() => (readOnly ? { ...grouped, needsAnswerCount: 0 } : grouped), [grouped, readOnly])
 
   return {
     sections,
     groups,
     bookedOptionIds,
-    isLoading: view === 'loading',
-    failed: view === 'failed',
+    isLoading: sectionsQuery.isLoading || votesQuery.isLoading || participantsQuery.isLoading,
+    isError: sectionsQuery.isError || votesQuery.isError || participantsQuery.isError,
     refetch: () => {
       sectionsQuery.refetch()
       votesQuery.refetch()

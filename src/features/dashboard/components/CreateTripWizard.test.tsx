@@ -34,20 +34,15 @@ const next = () => fireEvent.click(screen.getByRole('button', { name: /^next$/i 
 beforeEach(() => resetSupabaseMock())
 
 describe('CreateTripWizard (create)', () => {
-  it('"Next" stays solid, says what is missing when tapped, and goes on once the basics are in', () => {
+  it('"Next" is off until the basics are in, and says what is missing', () => {
     renderWizard()
-    const button = () => screen.getByRole('button', { name: /^next$/i }) as HTMLButtonElement
-    expect(button().disabled).toBe(false)
-    next()
-    expect(screen.getByRole('alert').textContent).toMatch(/name/i)
-    expect(document.activeElement?.id).toBe('trip-name')
+    expect((screen.getByRole('button', { name: /^next$/i }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('status').textContent).toMatch(/name/i)
     type(/trip name/i, 'Chamonix 2027')
-    next()
-    expect(screen.getByRole('alert').textContent).toBe('Say where the trip is.')
+    expect(screen.getByRole('status').textContent).toBe('Say where the trip is.')
     type(/location/i, 'Chamonix, France')
-    expect(screen.queryByRole('alert')).toBeNull()
-    next()
-    expect(screen.getByLabelText(/start date/i)).toBeTruthy()
+    expect((screen.getByRole('button', { name: /^next$/i }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('two quick taps on "Create trip" make ONE create_trip_v2 call with one id and the trip zone, then open the trip', async () => {
@@ -98,8 +93,7 @@ describe('CreateTripWizard (create)', () => {
     type(/location/i, 'France')
     next()
     fireEvent.click(screen.getByRole('tab', { name: /let the group choose/i }))
-    next()
-    expect(screen.getByRole('alert').textContent).toMatch(/at least two/i)
+    expect(screen.getByRole('status').textContent).toMatch(/at least two/i)
     const dates = Array.from(document.querySelectorAll('input[type="date"]')) as HTMLInputElement[]
     ;[['2027-04-05', '2027-04-09'], ['2027-03-01', '2027-03-05']].forEach(([from, to], i) => {
       fireEvent.change(dates[i * 2], { target: { value: from } })
@@ -156,9 +150,8 @@ describe('CreateTripWizard (edit)', () => {
     const underway = { ...trip, status: 'trip_ongoing', start_date: '2026-11-14', end_date: '2026-11-20' } as unknown as Trip
     renderWizard({ editTrip: underway })
     fireEvent.change(screen.getByLabelText(/trip stage/i), { target: { value: 'booking_details' } })
-    fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
+    expect((screen.getByRole('button', { name: /save changes/i }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText(/tick the box to move the trip back/i)).toBeTruthy()
-    expect(updates).toHaveLength(0)
     fireEvent.click(screen.getByRole('checkbox', { name: /move it back anyway/i }))
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
     await waitFor(() => expect(updates).toHaveLength(1))
@@ -172,41 +165,5 @@ describe('CreateTripWizard (edit)', () => {
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
     await waitFor(() => expect(updates).toHaveLength(1))
     expect(updates[0]).toEqual({ time_zone: 'Asia/Tokyo' })
-  })
-})
-
-describe('a main currency with three decimals', () => {
-  const sentence = 'Trips can\'t use KWD as the main currency yet — pick another, and add costs in KWD as you go.'
-  const kuwait = { id: 'old', name: 'Kuwait', location: 'Kuwait City', start_date: '2025-01-01', end_date: '2025-01-05', base_currency: 'KWD', accommodation_cost_currency: null, capacity_limit: null, confirmation_enabled: false, time_zone: 'Asia/Kuwait' } as unknown as Trip
-  const toExtras = () => {
-    type(/trip name/i, 'Kuwait again')
-    next()
-    type(/start date/i, '2027-03-01')
-    type(/end date/i, '2027-03-05')
-    next()
-  }
-
-  it('copied from the last trip: the form says so, refuses, and takes another', async () => {
-    supabaseMock.rpc.mockResolvedValue({ data: 'x', error: null })
-    supabaseMock.from.mockReturnValue({ update: () => ({ eq: () => ({ select: async () => ({ data: [{ id: 'x' }], error: null }) }) }), select: () => ({ eq: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) }) }) } as never)
-    renderWizard({ fromTrip: kuwait })
-    toExtras()
-    expect(screen.getByText(sentence)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /create trip/i }))
-    expect(supabaseMock.rpc.mock.calls.filter(([fn]) => fn === 'create_trip_v2')).toHaveLength(0)
-    const main = screen.getByLabelText(/main currency/i) as HTMLSelectElement
-    expect([...main.options].map((o) => o.value)).not.toContain('KWD')
-    fireEvent.change(main, { target: { value: 'EUR' } })
-    fireEvent.click(screen.getByRole('button', { name: /create trip/i }))
-    await waitFor(() => expect(supabaseMock.rpc.mock.calls.filter(([fn]) => fn === 'create_trip_v2')).toHaveLength(1))
-  })
-
-  it('refused by the server: the same sentence', async () => {
-    supabaseMock.rpc.mockResolvedValueOnce({ data: null, error: { message: 'no', code: 'P0001', hint: 'three_decimal_base' } })
-    renderWizard({ fromTrip: { ...kuwait, base_currency: 'GBP' } as Trip })
-    toExtras()
-    expect(screen.queryByLabelText(/main currency/i)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /create trip/i }))
-    expect(await screen.findByText(/can't use GBP as the main currency yet/)).toBeTruthy()
   })
 })

@@ -13,7 +13,6 @@ export type SignupErrorCode =
   | 'bad_details'
   | 'too_many'
   | 'unavailable'
-  | 'email_failed'
   | 'network'
 
 export interface InviteInfo {
@@ -22,7 +21,7 @@ export interface InviteInfo {
 }
 
 export type CheckResult = ({ ok: true } & InviteInfo) | { ok: false; code: SignupErrorCode }
-export type SignupResult = ({ ok: true; emailSent: boolean; recorded?: boolean } & InviteInfo) | { ok: false; code: SignupErrorCode }
+export type SignupResult = ({ ok: true; emailSent: boolean } & InviteInfo) | { ok: false; code: SignupErrorCode }
 
 export interface SignupDetails {
   code: string
@@ -30,13 +29,11 @@ export interface SignupDetails {
   firstName: string
   lastName: string
   avatarData?: Record<string, unknown> | null
-  /** This sign-up's mark (./signupFlow): the server writes it on an account that has never been confirmed. */
-  flow?: string
 }
 
 type Fetcher = (url: string, init: RequestInit) => Promise<Pick<Response, 'json'>>
 
-const KNOWN_CODES: SignupErrorCode[] = ['invalid_code', 'revoked', 'used', 'expired', 'bad_email', 'bad_details', 'too_many', 'unavailable', 'email_failed']
+const KNOWN_CODES: SignupErrorCode[] = ['invalid_code', 'revoked', 'used', 'expired', 'bad_email', 'bad_details', 'too_many', 'unavailable']
 
 function functionUrl(): string {
   return `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/invite-signup`
@@ -83,12 +80,11 @@ export async function requestInviteSignup(details: SignupDetails, fetcher: Fetch
         first_name: details.firstName,
         last_name: details.lastName,
         avatar_data: details.avatarData ?? null,
-        ...(details.flow ? { flow: details.flow } : {}),
       },
       fetcher,
     )) as Record<string, unknown> | null
     const found = reply && reply.status === 'verify' ? info(reply) : null
-    return found ? { ok: true, emailSent: reply?.email_sent !== false, ...(reply?.flow_recorded === true ? { recorded: true } : {}), ...found } : failure(reply)
+    return found ? { ok: true, emailSent: reply?.email_sent !== false, ...found } : failure(reply)
   } catch {
     return { ok: false, code: 'network' }
   }
@@ -110,9 +106,7 @@ export function signupErrorMessage(code: SignupErrorCode): string {
     case 'bad_details':
       return 'Please fill in your name and email address.'
     case 'too_many':
-      return 'Too many tries. Please wait an hour and try again.'
-    case 'email_failed':
-      return 'We couldn’t send your code just now. Please try again in a few minutes.'
+      return 'Too many tries. Please wait a few minutes and try again.'
     case 'network':
       return 'We couldn’t reach the server. Check your connection and try again.'
     default:

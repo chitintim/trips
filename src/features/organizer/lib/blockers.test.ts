@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest'
-import { EVERYBODY_ASKED } from '../../../test/payPermit'
 import { computeBlockers, escalatedUserIds, lastRemindedByUser, todoToBlocker, type ComputeBlockersInput } from './blockers'
 import { computeTodos } from '../../../lib/todos/computeTodos'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -187,7 +186,6 @@ describe('computeBlockers (adapter over computeWaitingOn)', () => {
     const result = computeBlockers(baseInput({
         participants: [participant({ user_id: 'a' }), participant({ user_id: 'b' })],
         settlements,
-        asks: EVERYBODY_ASKED,
         // Per-payment rows only exist once balances are frozen.
         trip: { ...baseTrip, settlement_snapshot: { frozen: true } as never },
       }))
@@ -239,15 +237,6 @@ describe('helpers', () => {
     const n = (kind: string, entity_id: string, user_id: string) => ({ kind, entity_id, user_id })
     expect(escalatedUserIds([n('x', '1', 'a'), n('x', '2', 'a'), n('y', '1', 'a')], 3).size).toBe(0)
     expect([...escalatedUserIds([n('x', '1', 'a'), n('x', '1', 'a'), n('x', '1', 'a')], 3)]).toEqual(['a'])
-  })
-
-  // triage F3: a place offer, news or a notice about something done is not a reminder
-  it('lastRemindedByUser counts reminders only', () => {
-    const at = (kind: string, sent_at: string) => ({ user_id: 'u1', kind, sent_at, channel: 'email', status: 'sent' as const })
-    const notReminders = ['digest', 'waitlist_offer', 'group_update', 'decision', 'payment_paid_notice', 'payment_confirmed_notice', 'payment_retracted_notice', 'payment_disputed_notice', 'receipt_table', 'receipt_result']
-    expect(lastRemindedByUser(notReminders.map((kind) => at(kind, '2026-07-03T00:00:00Z'))).size).toBe(0)
-    expect(lastRemindedByUser([at('pending_rsvp', '2026-07-01T00:00:00Z'), at('waitlist_offer', '2026-07-05T00:00:00Z')]).get('u1')).toBe('2026-07-01T00:00:00Z')
-    for (const kind of ['receipt_reminder', 'payment_reask_notice', 'unpaid_settlement']) expect(lastRemindedByUser([at(kind, '2026-07-02T00:00:00Z')]).size).toBe(1)
   })
 
   it('lastRemindedByUser keeps the latest', () => {

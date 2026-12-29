@@ -8,9 +8,7 @@ import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui'
 import { ExpenseEditorWizard } from './ExpenseEditorWizard'
 import { emptyWizardDraft } from './wizardState'
-import { buildItemizedExpensePayload, buildItemizedHeaderEditPayload } from './expenseSavePayload'
-import { itemisedPeople, NOBODY_CHOSEN } from './people'
-import { convertWrite, reitemiseWrite, updateWrite } from './testWrites'
+import { buildItemizedExpensePayload, buildItemizedHeaderEditPayload, NOBODY_CHOSEN_MESSAGE } from './expenseSavePayload'
 import { emptyItemizedDraft } from '../itemized/itemizedState'
 import { saveDraft } from '../../../lib/forms'
 import { previewReitemizeExpense } from './useReitemizeExpense'
@@ -19,12 +17,6 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Trip } from '../../../types'
 
 const writes = vi.hoisted(() => ({ plain: vi.fn(), itemised: vi.fn(), update: vi.fn(), convert: vi.fn(), reitemise: vi.fn() }))
-/** The expense as the database holds it at the save: nobody else has touched it. */
-const server = vi.hoisted(() => ({ expense: null as unknown }))
-vi.mock('./freshReceipt', () => ({
-  CANNOT_CHECK: '',
-  readFresh: vi.fn(async () => ({ expense: server.expense, people: [...['u1', 'u2', 'u3'].map((user_id) => ({ user_id, active: true })), { user_id: 'gone', active: false }], done: [], notThere: [] })),
-}))
 
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('react-router-dom', async (original) => ({ ...(await original<typeof import('react-router-dom')>()), useNavigate: () => vi.fn() }))
@@ -38,13 +30,13 @@ vi.mock('../../../lib/queries/useExpenses', () => ({
   createExpenseWithSplits: writes.plain,
   invalidateAfterCreateExpense: vi.fn(),
   refreshAfterCreateExpenseError: vi.fn(),
-  useUpdateExpense: () => ({ mutateAsync: async (i: never) => writes.update(updateWrite(i)) }),
+  useUpdateExpense: () => ({ mutateAsync: writes.update }),
   useCreateItemizedExpense: () => ({ mutateAsync: writes.itemised }),
-  useConvertFromItemizedExpense: () => ({ mutateAsync: async (i: never) => writes.convert(convertWrite(i)) }),
+  useConvertFromItemizedExpense: () => ({ mutateAsync: writes.convert }),
   useDeleteExpense: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 vi.mock('./useReitemizeExpense', () => ({
-  useReitemizeExpense: () => ({ mutateAsync: async (i: never) => writes.reitemise(reitemiseWrite(i)) }),
+  useReitemizeExpense: () => ({ mutateAsync: writes.reitemise }),
   previewReitemizeExpense: vi.fn(async () => ({ clearedUserIds: [], reconfirmUserIds: [], clearedClaims: 0, leftoversCleared: false })),
 }))
 vi.mock('../../../lib/queries/useReceiptTable', () => ({ useSendToTable: () => ({ mutateAsync: vi.fn() }) }))
@@ -86,7 +78,6 @@ const click = async (name: string | RegExp) => {
   await settle()
 }
 const open = async (props: { editingExpense?: ExpenseWithDetails; participants?: ParticipantWithUser[] } = {}) => {
-  server.expense = props.editingExpense ?? null
   renderWithProviders(
     <ToastProvider>
       <ExpenseEditorWizard isOpen onClose={() => {}} trip={trip} participants={props.participants ?? roster} allExpenses={props.editingExpense ? [props.editingExpense] : []} draftOwnerId="u1" editingExpense={props.editingExpense} />
@@ -95,8 +86,7 @@ const open = async (props: { editingExpense?: ExpenseWithDetails; participants?:
   await settle()
 }
 const saveButton = () => screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement
-/** The list the save sends; 'kept' = none, so the database keeps the stored one as it is (see the pglite checks). */
-const sent = () => writes.reitemise.mock.calls[0][0].expense.participant_ids ?? 'kept'
+const sent = () => writes.reitemise.mock.calls[0][0].expense.participant_ids
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -116,18 +106,9 @@ const changePrice = async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Line total' }), { target: { value: '30' } })
   await settle()
 }
-/** Opens the split row unless it is open already. */
-const openSplit = async () => {
-  if (!screen.queryByText('Itemised')) await click(/^(Split|Itemised between)/)
-}
 const toForm = async () => {
   await click('Back')
-  await openSplit()
-}
-const chooseItemised = async () => {
-  await openSplit()
-  fireEvent.click(screen.getByText('Itemised'))
-  await settle()
+  await click(/Itemised between/)
 }
 const submitForm = async () => {
   fireEvent.submit(screen.getByRole('textbox', { name: /amount/i }).closest('form')!)
@@ -141,14 +122,14 @@ describe('someone on the expense has since left the trip', () => {
     await open({ editingExpense: receipt() })
     expect(gusChip()).toBeTruthy()
     await click('Save, then who had what')
-    expect(sent()).toBe('kept')
+    expect(sent()).toEqual(['gone', 'u1', 'u2'])
   })
 
   it('survives a change of price', async () => {
     await open({ editingExpense: receipt() })
     await changePrice()
     await click('Save, then who had what')
-    expect(sent()).toBe('kept')
+    expect(sent()).toEqual(['gone', 'u1', 'u2'])
   })
 
   it('survives unticking somebody else', async () => {
@@ -168,9 +149,9 @@ describe('someone on the expense has since left the trip', () => {
   it('a receipt that lists only them can still be saved', async () => {
     await open({ editingExpense: receipt(['gone']) })
     await changePrice()
-    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(false)
+    expect(saveButton().disabled).toBe(false)
     await click('Save, then who had what')
-    expect(sent()).toBe('kept')
+    expect(sent()).toEqual(['gone'])
   })
 
   it('unticking everyone, them included, turns Save off', async () => {
@@ -178,16 +159,15 @@ describe('someone on the expense has since left the trip', () => {
     await click(/Gus/)
     await click(/Alex/)
     await click(/Bea/)
-    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(true)
+    expect(saveButton().disabled).toBe(true)
   })
 
   it('a title-only edit of the header leaves the list alone', async () => {
     await open({ editingExpense: receipt() })
     await toForm()
     expect(gusChip()).toBeTruthy()
-    fireEvent.change(screen.getByDisplayValue('Dinner'), { target: { value: 'Supper' } })
     await submitForm()
-    expect(writes.update.mock.calls[0][0].expense).toEqual({ description: 'Supper' })
+    expect(writes.update.mock.calls[0][0].expense).not.toHaveProperty('participant_ids')
   })
 
   it('a header edit of who it is for keeps them', async () => {
@@ -200,29 +180,24 @@ describe('someone on the expense has since left the trip', () => {
 
   it.each([['a stored list', ['gone', 'u1']], ['no stored list', null]])('keeps their share when a plain split is itemised (%s)', async (_label, ids) => {
     await open({ editingExpense: saved({ participant_ids: ids, splits: splitAmong(['gone', 'u1'], 'equal') }) })
-    await chooseItemised()
+    await click(/Split/)
+    fireEvent.click(screen.getByText('Itemized'))
+    await settle()
     expect(gusChip()).toBeTruthy()
     fireEvent.change(screen.getByPlaceholderText('Item name'), { target: { value: 'Fare' } })
     await changePrice()
     await click('Save, then who had what')
-    await click('Save anyway')
     expect(sent()).toEqual(['gone', 'u1'])
   })
 
-  // The database refuses a NEW split share for somebody who has left, so it is said here, and they are never dropped without an untick.
-  it('cannot turn a receipt they are on into a new split without unticking them, and says why', async () => {
+  it('keeps their share when an itemised receipt goes back to an equal split', async () => {
     await open({ editingExpense: receipt() })
     await toForm()
     fireEvent.click(screen.getByText('Equal'))
     await settle()
     expect(gusChip()).toBeTruthy()
     await submitForm()
-    expect(screen.getAllByText(/Gus has left the trip and can't be put in a new split\. Untick them to save\./).length).toBeGreaterThan(0)
-    expect(writes.convert).not.toHaveBeenCalled()
-    await click(/Gus/)
-    await submitForm()
-    await click('Save anyway')
-    expect(writes.convert.mock.calls[0][0].splits.map((r: { user_id: string }) => r.user_id)).toEqual(['u1', 'u2'])
+    expect(writes.convert.mock.calls[0][0].splits.map((r: { user_id: string }) => r.user_id)).toEqual(['gone', 'u1', 'u2'])
   })
 
   it('is not offered on a new expense, and a draft that only had them cannot be saved', async () => {
@@ -231,14 +206,16 @@ describe('someone on the expense has since left the trip', () => {
     items.lineItems[0] = { ...items.lineItems[0], nameOriginal: 'Fare', lineTotal: '12' }
     saveDraft(`${KEY}:itemized`, items)
     await open()
-    await chooseItemised()
+    await click(/Split equally/)
+    fireEvent.click(screen.getByText('Itemized'))
+    await settle()
     expect(gusChip()).toBeNull()
-    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(true)
+    expect(saveButton().disabled).toBe(true)
   })
 
   it('Save stays off while the people have not loaded', async () => {
     await open({ editingExpense: receipt(), participants: [] })
-    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(true)
+    expect(saveButton().disabled).toBe(true)
   })
 
   it('a stored empty list is left as it is by an unchanged save', async () => {
@@ -252,28 +229,22 @@ describe('a save that moves what people owe says so first', () => {
   const preview = vi.mocked(previewReitemizeExpense)
   const nothing = { clearedUserIds: [], reconfirmUserIds: [], clearedClaims: 0, leftoversCleared: false, keptClaims: 0, needsLink: false }
 
-  const claim = (user_id: string, over: Record<string, unknown> = {}) => ({ line_item_id: 'l1', user_id, quantity_claimed: 0.5, amount_owed: 10, leftover_quantity: 0, leftover_amount: null, ...over })
-
-  it('when only shared leftovers would be cleared, naming who and how much', async () => {
+  it('when only shared leftovers would be cleared', async () => {
     preview.mockResolvedValueOnce({ ...nothing, leftoversCleared: true })
-    const claims = [claim('u1'), claim('u2', { quantity_claimed: 0.5, leftover_quantity: 0.25, leftover_amount: 5 })]
-    await open({ editingExpense: saved({ participant_ids: ['u1', 'u2'], line_items: [line], claims }) })
+    await open({ editingExpense: saved({ participant_ids: ['u1', 'u2'], line_items: [line] }) })
     await changePrice()
     await click('Save, then who had what')
-    expect(screen.getByText("Bea's share of the leftovers will be taken off.")).toBeTruthy()
-      expect(screen.getAllByRole('listitem').map((li) => li.textContent!.replace(/\s+/g, ' '))).toContainEqual(expect.stringMatching(/^Bea.* was £10\.00, now £/))
+    expect(screen.getByText('Shared leftovers will be reset, so what people owe will change.')).toBeTruthy()
     expect(writes.reitemise).not.toHaveBeenCalled()
     await click('Save anyway')
     expect(writes.reitemise).toHaveBeenCalled()
   })
 
   it('when items shared by the table would be split again', async () => {
-    const claims = ['u1', 'u2', 'u3'].map((id) => claim(id, { quantity_claimed: 1 / 3, amount_owed: id === 'u1' ? 6.68 : 6.66 }))
-    await open({ editingExpense: saved({ participant_ids: ['u1', 'u2', 'u3'], line_items: [{ ...line, shared_by_all: true }], claims }) })
+    await open({ editingExpense: saved({ participant_ids: ['u1', 'u2', 'u3'], line_items: [{ ...line, shared_by_all: true }] }) })
     await click(/Cal/)
     await click('Save, then who had what')
-    expect(screen.getByText('Items shared by the whole table will be split again.')).toBeTruthy()
-      expect(screen.getAllByRole('listitem').map((li) => li.textContent!.replace(/\s+/g, ' '))).toContainEqual(expect.stringMatching(/ was £6\.66, now £/))
+    expect(screen.getByText('Items shared by the whole table will be split again between the people ticked.')).toBeTruthy()
     expect(writes.reitemise).not.toHaveBeenCalled()
   })
 })
@@ -281,12 +252,13 @@ describe('a save that moves what people owe says so first', () => {
 describe('a plain split turned into an itemised receipt', () => {
   it.each(['equal', 'custom', 'shares', 'percentage'])('sends the people on screen, not "everyone" (%s split, no stored list)', async (type) => {
     await open({ editingExpense: saved({ participant_ids: null, splits: splitAmong(['u1', 'u2'], type) }) })
-    await chooseItemised()
+    await click(/Split/)
+    fireEvent.click(screen.getByText('Itemized'))
+    await settle()
     fireEvent.change(screen.getByPlaceholderText('Item name'), { target: { value: 'Fare' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Line total' }), { target: { value: '20' } })
     await settle()
     await click('Save, then who had what')
-    await click('Save anyway')
     expect(sent()).toEqual(['u1', 'u2'])
   })
 })
@@ -295,19 +267,15 @@ describe('the saved row never holds an empty list', () => {
   const draft = emptyWizardDraft({ today: '2026-03-01', baseCurrency: 'GBP', currentUserId: 'u1', allParticipantIds: ['gone'] })
   const items = { lineItems: [{ unit_price: 1, subtotal: 1, tax_amount: 0, service_amount: 0, total_amount: 1 }] as never, totalMajor: 1, currency: 'GBP' }
 
-  it('refuses an empty list', () => {
-    expect(() => buildItemizedExpensePayload(draft, items, null, [])).toThrow(NOBODY_CHOSEN)
-    expect(() => buildItemizedHeaderEditPayload({ ...draft, participantIds: [] }, null, { includeParticipantIds: true })).toThrow(NOBODY_CHOSEN)
+  it('refuses an empty list, or one with nobody who is on screen', () => {
+    expect(() => buildItemizedExpensePayload(draft, items, null, [])).toThrow(NOBODY_CHOSEN_MESSAGE)
+    expect(() => buildItemizedExpensePayload(draft, items, null, ['gone'], null, ['u1'])).toThrow(NOBODY_CHOSEN_MESSAGE)
+    expect(() => buildItemizedHeaderEditPayload(draft, null, { includeParticipantIds: true, rosterIds: ['u1'] })).toThrow(NOBODY_CHOSEN_MESSAGE)
   })
 
-  it('names only people the screen shows, and leaves a stored "default people" (null) or an empty stored list unwritten', () => {
-    const allowed = ['u1']
-    expect(itemisedPeople({ ticked: ['gone', 'u1'], allowed, saved: null, defaults: allowed })).toEqual(['u1'])
-    for (const stored of [null, []]) {
-      const who = itemisedPeople({ ticked: ['u1'], allowed, saved: { seeded: ['u1'], stored }, defaults: allowed })
-      expect(who).toBe('keep')
-      expect(buildItemizedExpensePayload(draft, items, null, who)).not.toHaveProperty('participant_ids')
-    }
+  it('drops people who are not on screen, and keeps a stored "default people" (null)', () => {
+    expect(buildItemizedExpensePayload(draft, items, null, ['gone', 'u1'], null, ['u1']).participant_ids).toEqual(['u1'])
+    expect(buildItemizedExpensePayload(draft, items, null, null, null, ['u1']).participant_ids).toBeNull()
   })
 })
 
@@ -320,10 +288,12 @@ describe('removing every line of a receipt with a tip', () => {
     items.printedTotal = '14'
     saveDraft(`${KEY}:itemized`, items)
     await open()
-    await chooseItemised()
+    await click(/Split equally/)
+    fireEvent.click(screen.getByText('Itemized'))
+    await settle()
     await click('Remove line item')
     expect(screen.getByText('Add at least one item before you save.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /as service|discount$/ })).toBeNull()
-    expect(saveButton().matches('[data-incomplete], [data-blocked]')).toBe(true)
+    expect(saveButton().disabled).toBe(true)
   })
 })

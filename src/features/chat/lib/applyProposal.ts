@@ -1,11 +1,10 @@
 import { countOf } from '../../../lib/plural'
-import type { IconName } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { largestRemainderDistribute, toMinorUnits, fromMinorUnits, formatMoney } from '../../../lib/money'
 import { resolveExpenseFxFields, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { todayLocal } from '../../../lib/localDate'
 import { deviceZone, formatDeadline } from '../../../lib/time'
-import { deleteExpense, saveExpense, newExpenseClientId, type SplitRow } from '../../../lib/queries/useExpenses'
+import { saveExpense, newExpenseClientId, type SplitRow } from '../../../lib/queries/useExpenses'
 import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { ProposedActionSchema, type ProposedAction } from '../../../shared/contracts/aiProposal'
 import type { Json } from '../../../types/database.types'
@@ -58,7 +57,7 @@ export function parseProposalActions(rawActions: Json): ParsedActionEntry[] {
 // ---------------------------------------------------------------------------
 
 export interface ActionDescription {
-  icon: IconName
+  icon: string
   /** e.g. "Add itinerary event". */
   title: string
   /** e.g. `"Dinner at Kumo" — Sat 14 Mar, 19:00`. */
@@ -88,7 +87,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
   switch (action.type) {
     case 'create_event':
       return {
-        icon: 'plan',
+        icon: '📅',
         title: 'Add to the plan',
         summary: `"${action.title}" — ${action.event_date}${action.start_time ? `, ${action.start_time}` : ''}${action.location ? ` · ${action.location}` : ''}`,
         target: 'Plan',
@@ -96,7 +95,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       }
     case 'create_option':
       return {
-        icon: 'idea',
+        icon: '💡',
         title: 'Add option',
         summary: `"${action.title}"${action.price != null ? ` — ${action.currency ? formatMoney(action.price, action.currency) : action.price}` : ''}`,
         target: 'Plan',
@@ -104,15 +103,15 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       }
     case 'create_booking_draft':
       return {
-        icon: 'ticket',
-        title: 'Add a booking',
+        icon: '🧾',
+        title: 'Track booking',
         summary: `"${action.title}"${action.vendor ? ` via ${action.vendor}` : ''}${action.amount != null ? ` — ${action.currency ? formatMoney(action.amount, action.currency) : action.amount}` : ''}`,
         target: 'Bookings',
         isDelete: false,
       }
     case 'create_expense_draft':
       return {
-        icon: 'receipt',
+        icon: '💰',
         title: 'Add expense',
         summary: `"${action.description}" — ${formatMoney(action.amount, action.currency, { mode: 'exact' })}${action.participant_ids?.length ? ` · ${countOf(action.participant_ids.length, 'person', 'people')}` : ''}`,
         target: 'Expenses',
@@ -120,13 +119,13 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       }
     case 'update_event':
       return {
-        icon: 'edit',
+        icon: '✏️',
         title: 'Update the plan',
         summary: [
-          action.title ? `title: "${action.title}"` : null,
-          action.event_date ? `date: ${action.event_date}` : null,
-          action.start_time !== undefined ? `time: ${action.start_time ?? 'cleared'}` : null,
-          action.location !== undefined ? `location: ${action.location ?? 'cleared'}` : null,
+          action.title ? `title → "${action.title}"` : null,
+          action.event_date ? `date → ${action.event_date}` : null,
+          action.start_time !== undefined ? `time → ${action.start_time ?? 'cleared'}` : null,
+          action.location !== undefined ? `location → ${action.location ?? 'cleared'}` : null,
         ]
           .filter(Boolean)
           .join(', ') || 'No field changes',
@@ -136,15 +135,15 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     case 'update_option': {
       const target = ctx.optionTitles?.get(action.option_id)
       const fields = [
-        action.title ? `title: "${action.title}"` : null,
-        action.price !== undefined ? `price: ${action.price != null ? `${action.currency ?? ''} ${action.price}`.trim() : 'cleared'}` : null,
+        action.title ? `title → "${action.title}"` : null,
+        action.price !== undefined ? `price → ${action.price != null ? `${action.currency ?? ''} ${action.price}`.trim() : 'cleared'}` : null,
         action.description !== undefined ? `description ${action.description ? 'updated' : 'cleared'}` : null,
         action.metadata_patch ? 'details updated' : null,
       ]
         .filter(Boolean)
         .join(', ') || 'no field changes'
       return {
-        icon: 'edit',
+        icon: '✏️',
         title: 'Update option',
         summary: `"${target ?? action.title ?? 'Option'}" — ${fields}`,
         target: 'Plan',
@@ -153,7 +152,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     }
     case 'create_section': {
       return {
-        icon: 'question',
+        icon: '❔',
         title: 'New question',
         summary: `"${action.title}" (${action.decision_shape === 'personal' ? 'Own choice' : 'Group choice'})`,
         target: 'Plan',
@@ -163,15 +162,15 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     case 'update_section': {
       const target = ctx.sectionTitles?.get(action.section_id)
       const fields = [
-        action.title ? `title: "${action.title}"` : null,
+        action.title ? `title → "${action.title}"` : null,
         action.description !== undefined ? `description ${action.description ? 'updated' : 'cleared'}` : null,
-        action.vote_deadline !== undefined ? `deadline: ${action.vote_deadline ? formatDeadline(action.vote_deadline, deviceZone(), { always: true }) : 'cleared'}` : null,
+        action.vote_deadline !== undefined ? `deadline → ${action.vote_deadline ? formatDeadline(action.vote_deadline, deviceZone(), { always: true }) : 'cleared'}` : null,
         action.metadata_patch ? 'details updated' : null,
       ]
         .filter(Boolean)
         .join(', ') || 'no field changes'
       return {
-        icon: 'edit',
+        icon: '✏️',
         title: 'Update question',
         summary: `"${target ?? action.title ?? 'Question'}" — ${fields}`,
         target: 'Plan',
@@ -182,16 +181,16 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       const optionTitle = ctx.optionTitles?.get(action.option_id)
       const sectionTitle = ctx.sectionTitles?.get(action.to_section_id)
       return {
-        icon: 'swap',
+        icon: '➡️',
         title: 'Move option',
-        summary: `${optionTitle ? `"${optionTitle}"` : 'Option'} to ${sectionTitle ? `"${sectionTitle}"` : 'another question'}`,
+        summary: `${optionTitle ? `"${optionTitle}"` : 'Option'} → ${sectionTitle ? `"${sectionTitle}"` : 'another question'}`,
         target: 'Plan',
         isDelete: false,
       }
     }
     case 'delete_request':
       return {
-        icon: 'delete',
+        icon: '🗑️',
         title: `Delete ${action.entity_type.replace(/_/g, ' ')}`,
         summary: action.reason || 'The assistant suggests deleting this — confirm individually.',
         target: 'Danger zone',
@@ -541,14 +540,6 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
         assertRowsAffected(data, ITEM_GONE_MESSAGE)
         return null
       }
-      if (action.entity_type === 'expense') {
-        // money is only changed by the database's functions (20261223160000 refuses a direct delete)
-        const { data: found, error: readError } = await supabase.from('expenses').select('id').eq('id', action.entity_id).eq('trip_id', ctx.tripId).maybeSingle()
-        if (readError) throw new Error(readError.message)
-        if (!found) throw new Error(ITEM_GONE_MESSAGE)
-        await deleteExpense(action.entity_id)
-        return null
-      }
       const { data, error } = await supabase
         .from(table as 'trip_timeline_events')
         .delete()
@@ -564,7 +555,6 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
 
 /** Deletes exactly the row `applyAction` reported creating — the Undo affordance for an auto-applied change. */
 export async function undoCreatedEntity(ref: CreatedEntityRef): Promise<void> {
-  if (ref.table === 'expenses') return deleteExpense(ref.id)
   const { error } = await supabase.from(ref.table).delete().eq('id', ref.id)
   if (error) throw new Error(error.message)
 }

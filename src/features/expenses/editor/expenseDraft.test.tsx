@@ -94,7 +94,7 @@ const what = () => screen.getByLabelText(/what was it for/i) as HTMLInputElement
 
 async function scanFromAddExpense() {
   await settle() // the closed editor has had every chance to write
-  fireEvent.click(screen.getByText('Scan or attach a receipt'))
+  fireEvent.click(screen.getByText('Scan a receipt'))
   const input = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1]
   fireEvent.change(input, { target: { files: [new File(['%PDF'], 'r.pdf', { type: 'application/pdf' })] } })
   await settle()
@@ -144,8 +144,7 @@ describe('expense drafts', () => {
 
     expect(what().value).toBe('Izakaya Hana')
     expect(amountBox().value).toBe('4200')
-    // The stored file is a PDF, which has no picture: the row says what it is.
-    expect(screen.getByRole('button', { name: /^View receipt ?PDF/ })).toBeTruthy()
+    expect(screen.getByText('Receipt attached')).toBeTruthy()
     expect(screen.getByRole('button', { name: /2 items/i })).toBeTruthy()
     expect(screen.queryByText('Restored your unsaved expense')).toBeNull()
     expect(loadDraft(`${KEY}:itemized`)).toBeNull()

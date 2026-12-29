@@ -74,6 +74,11 @@ ok('nothing left behind (rows, functions, columns, tables, triggers, constraints
   ok('needs you, after the lockdown: REHEARSAL PASS', !!m && m.startsWith('REHEARSAL PASS'), m?.slice(0, 1500))
   ok('needs you: the message is under ~6,200 chars', !!m && m.length < 6300, m?.length)
   ok('needs you: nothing left behind', start === await counts())
+  // A live database may hold a public trip that the rehearsal's people are not on: its card on the dashboard is shorter than a member's (no attention list).
+  const open = (await live.query(`insert into trips (name, created_by, location, is_public, start_date, end_date) select 'Public walk', id, 'nowhere', true, current_date + 30, current_date + 33 from users limit 1 returning id`)).rows[0].id
+  const withPublic = await rehearse(live, '20261224090000_needs_you_rehearsal.sql')
+  ok('needs you: it passes with a public trip that nobody in the rehearsal is on', !!withPublic && withPublic.startsWith('REHEARSAL PASS'), withPublic?.slice(0, 1500))
+  await live.query(`delete from trips where id = $1`, [open])
   await apply('20261224090000_needs_you.sql')
   const again = await rehearse(live, '20261224090000_needs_you_rehearsal.sql')
   ok('needs you: the rehearsal also passes once the migration is in', !!again && again.startsWith('REHEARSAL PASS'), again?.slice(0, 1500))

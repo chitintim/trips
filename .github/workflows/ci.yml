@@ -162,7 +162,7 @@ jobs:
           VITE_SUPABASE_ANON_KEY: placeholder
       - name: Keep the Playwright report when it fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-smoke
           path: playwright-report/
@@ -195,7 +195,7 @@ jobs:
           PLAYWRIGHT_HTML_OPEN: never
       - name: Keep the Playwright report when it fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-shard-${{ matrix.shard }}
           path: playwright-report/
@@ -203,7 +203,7 @@ jobs:
       # A test that passed on its retry leaves the job green, and with it no report: what the page showed at the failed try is kept by itself.
       - name: Keep what a failed try saw
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: failed-tries-shard-${{ matrix.shard }}
           path: test-results/browser/**/error-context.md
@@ -236,7 +236,7 @@ jobs:
       # No retries here (a retry could hide a real fault with no signal), so what the failed page showed and did is kept.
       - name: Keep what a failed test saw
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: failed-offline-${{ matrix.project }}
           path: |

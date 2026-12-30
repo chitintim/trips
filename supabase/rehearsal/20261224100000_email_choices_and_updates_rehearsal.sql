@@ -38,7 +38,7 @@ $f$;
 -- ===== the people and what must be true BEFORE the migration: O (organiser) and P (participant) join the test trip, X stays off it; P has emails off ======
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
+  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
   v_ids uuid[]; v_n integer;
 BEGIN
   BEGIN

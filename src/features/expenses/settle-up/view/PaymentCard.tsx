@@ -14,15 +14,13 @@ import type { Settlement } from '../../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../../lib/queries/useTrip'
 import type { ActivityFeedEntry } from '../../../../lib/queries/useActivityFeed'
 import { formatMoney } from '../../lib/formatMoney'
-import { onBehalfActions, onBehalfLabel, ownPaymentLine, type OnBehalfAction, type OnBehalfRecord, type OtherConfirmer, type ViewerRoles } from '../settleOnBehalf'
-import { paymentPowers } from '../paymentPowers'
+import { onBehalfActions, onBehalfLabel, type OnBehalfAction, type OnBehalfRecord } from '../settleOnBehalf'
 import { paymentNoticeLines, type PaymentNoticeInfo } from '../paymentNoticeStatus'
 import { archivedDisputeView, disputeView, reAsksUsed } from '../paymentDispute'
 import type { Blocked } from '../../../../components/ui/blocked'
 import { OnBehalfMenu } from '../OnBehalfMenu'
 import { DisputeActions } from '../DisputeActions'
 import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
-import { confirmedRemovalLine } from '../recordPaymentLogic'
 import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
 import { StickyPayee } from './StickyPayee'
@@ -38,12 +36,6 @@ export interface PaymentContext {
   baseCurrency: string
   viewerId: string | undefined
   canManageTrip: boolean
-  /** The viewer's own roles, for what is offered on a payment (paymentPowers). */
-  roles: ViewerRoles
-  /** Who besides the receiver can confirm a payment between these two. */
-  otherConfirmer: (from: string, to: string) => OtherConfirmer
-  /** On the trip and with an account: the database takes nothing from anybody else. */
-  canAct: (userId: string) => boolean
   archived: boolean
   moneyLocked: boolean
   /** The trip's currency cannot be stored exactly (see settleSupport): no paying. */
@@ -78,12 +70,6 @@ export interface PaymentContext {
   payPanel: (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, permit: PayPermit | null) => ReactNode
 }
 
-/** Who the line under the viewer's own payment names besides the receiver. On an archived trip nobody is told to make another organiser. */
-function ownLineWho(c: PaymentContext, from: string, to: string): OtherConfirmer {
-  const who = c.otherConfirmer(from, to)
-  return c.archived && who === 'could-be-made' ? 'none' : who
-}
-
 export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Settlement; context: PaymentContext; variant?: 'row' | 'confirm'; filled: boolean }) {
   const fromMe = s.from_user_id === c.viewerId
   const toMe = s.to_user_id === c.viewerId
@@ -96,15 +82,13 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   const mismatchAmount = c.mismatches.get(s.id)
   // shown before the database has answered: there is nothing to act on yet
   const saving = isBeingSaved(s)
-  const behalfActions = saving ? [] : onBehalfActions(s, { ...c.roles, archived: c.archived, viewerId: c.viewerId, receiverName: toName })
-  const may = paymentPowers({ payer: fromMe, receiver: toMe, ...c.roles }, { status: s.status, byHand: isRecordedByHand(s) }, { archived: c.archived, moneyLocked: c.moneyLocked })
-  const organiserOrAdmin = c.roles.organiser || c.roles.siteAdmin
+  const behalfActions = saving ? [] : onBehalfActions(s, { canManageTrip: c.canManageTrip, viewerId: c.viewerId, receiverName: toName })
   const rec = c.onBehalfRecords.get(s.id)
   const behalfLabel = onBehalfLabel(s, rec, rec?.actorId ? (c.nameById[rec.actorId] ?? 'an organiser') : 'an organiser', toName, day)
   const dView = disputeView(
     s,
     { viewerId: c.viewerId, canManageTrip: c.canManageTrip },
-    { supported: c.disputeOn, reAsksUsed: reAsksUsed(c.activityEntries, s, c.managerIds), payerName: fromName, receiverName: toName, mayTakeBack: may.takeBack }
+    { supported: c.disputeOn, reAsksUsed: reAsksUsed(c.activityEntries, s, c.managerIds), payerName: fromName, receiverName: toName }
   )
   const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
 
@@ -150,10 +134,6 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       )}
       {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
-      {/* Only under a sent payment: there is nothing to confirm before that. */}
-      {!saving && fromMe && organiserOrAdmin && s.status === 'marked_paid' && (
-        <p className="text-meta text-[var(--text-muted)]">{ownPaymentLine(toName, ownLineWho(c, s.from_user_id, s.to_user_id), c.canAct(s.to_user_id))}</p>
-      )}
       <ConfirmBody words={receiver} />
       {variant === 'confirm' && toMe && s.status === 'marked_paid' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onConfirm(s)}>
@@ -170,11 +150,8 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         recordedByHand={isRecordedByHand(s)}
         sentByViewer={fromMe}
       />}
-      {!saving && may.removeConfirmed && (
-        <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} toReceiver={toMe} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
-      )}
-      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && fromMe && !organiserOrAdmin && (
-        <p className="text-meta text-[var(--text-muted)]">{confirmedRemovalLine(toName, c.canAct(s.to_user_id), c.otherConfirmer(s.from_user_id, s.to_user_id) === 'organiser')}</p>
+      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (s.created_by === c.viewerId || c.canManageTrip) && (
+        <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
       )}
       {noticeLines.map((line) => (
         <p key={line} className="text-meta text-[var(--text-muted)]">

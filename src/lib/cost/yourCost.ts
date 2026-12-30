@@ -67,10 +67,10 @@ import {
   readOrderItemMetadata,
 } from '../../features/decisions/lib/decisionShapes'
 import { resolveWinner } from '../../features/decisions/lib/resolveDecision'
-import { answerVotes, inScopeUserIds, inScopeVotes } from '../../features/decisions/lib/autoDecide'
+import { inScopeUserIds, inScopeVotes } from '../../features/decisions/lib/autoDecide'
 import type { InScopeCandidate } from '../../features/people/lib/inScopePeople'
 import { computeBalances } from '../../features/expenses/lib/balances'
-import { isTripFinished, outvotedPickers } from '../answers/answers'
+import { isTripFinished } from '../answers/answers'
 import type { InScopeHeadcount } from '../../features/people/lib/inScopePeople'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Json } from '../../types/database.types'
@@ -499,18 +499,14 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
   let optionalNotChosen = 0
 
   const myVoteOptionIds = new Set(votes.filter((v) => v.user_id === userId).map((v) => v.option_id))
-  // A person is one answer (lib/answers): on one choice, a vote wins over an old pick left on another option.
-  // Filled per question as it is priced, so one question that cannot be read fails alone.
-  const outvoted = new Map<string, Set<string>>()
-  const picksOf = (o: CostOptionInput) => (o.selections ?? []).filter((s) => !outvoted.get(o.id)?.has(s.user_id))
   const iAnswered = (o: CostOptionInput): boolean =>
-    myVoteOptionIds.has(o.id) || picksOf(o).some((s) => s.user_id === userId)
+    myVoteOptionIds.has(o.id) || !!o.selections?.some((s) => s.user_id === userId)
   /** People who chose this option (votes + selections): the headcount an opt-in total divides by. Never below 1. */
   const optedInCount = (o: CostOptionInput): number => {
     const ids = new Set<string>()
     for (const v of countedVotes) if (v.option_id === o.id) ids.add(v.user_id)
     // only people who still count: someone who dropped out does not share the cost
-    for (const sel of picksOf(o)) if (!inScope || inScope.has(sel.user_id)) ids.add(sel.user_id)
+    for (const sel of o.selections ?? []) if (!inScope || inScope.has(sel.user_id)) ids.add(sel.user_id)
     if (userId && iAnswered(o)) ids.add(userId)
     return Math.max(ids.size, 1)
   }
@@ -657,8 +653,6 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
   // --- 1. Questions ---------------------------------------------------------
   const processSection = (section: CostSectionInput): void => {
     const live = liveOptions(section)
-    const setAside = outvotedPickers(section, votes)
-    for (const o of section.options) outvoted.set(o.id, setAside)
     if (live.length === 0) return
 
     // Own choice: your picks.
@@ -725,7 +719,7 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
 
     // Decided question: the winner.
     if (section.status === 'completed') {
-      const resolved = resolveWinner(
+      const id = resolveWinner(
         {
           status: section.status,
           metadata: section.metadata ?? null,
@@ -738,12 +732,9 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
             metadata: o.metadata,
           })),
         },
-        answerVotes(section, votes, input.participants) as CostVoteInput[]
-      )
-      // No recorded winner and level votes: a tie-break would be a guess and is never a cost. A booked or already paid option is not a guess.
-      const winner = resolved.tied
-        ? live.find((o) => isBookedOption(o) || expensesOf(o).length > 0) ?? null
-        : section.options.find((o) => o.id === resolved.optionId) ?? null
+        countedVotes as CostVoteInput[]
+      ).optionId
+      const winner = section.options.find((o) => o.id === id) ?? null
       if (!winner) return // closed without a decision: nothing to count
       // "Optional — only people who choose it pay": a decided winner is yours only if you answered with it.
       if (scope === 'opt_in' && !iAnswered(winner)) {

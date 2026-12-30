@@ -98,7 +98,7 @@ test('the first answer is lost and the amount changed: asked, and one expense wi
   await fits(page)
   await amount(page).fill('52')
   await dialog(page).getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('dialog', { name: 'This was already added as £48.00. Change it to £52.00?' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'This was already added as £48. Change it to £52?' })).toBeVisible()
   await fits(page)
   await dialog(page).getByRole('button', { name: 'Change it' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)

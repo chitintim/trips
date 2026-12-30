@@ -5,7 +5,6 @@ import { useAuth } from '../../../hooks/useAuth'
 import { Banner, Button, Card, EmptyState, Section, Skeleton, useToast } from '../../../components/ui'
 import { loadView } from '../../../lib/queries/loadView'
 import { useTrips } from '../../../lib/queries/useTrip'
-import { useOnline } from '../../../lib/useOnline'
 import { TripCard } from './TripCard'
 import { TripRow } from './TripRow'
 import { PutAwayTrips } from './PutAwayTrips'
@@ -26,7 +25,6 @@ const CreateTripWizard = lazyWithRetry(() => importWizard().then((m) => ({ defau
  */
 export function MemberDashboard() {
   const { user } = useAuth()
-  const online = useOnline()
   const tripsQuery = useTrips()
   const { data: trips, refetch } = tripsQuery
   const load = loadView(tripsQuery)
@@ -55,14 +53,14 @@ export function MemberDashboard() {
 
   const { myTrips, publicTrips, archivedTrips, hiddenTrips } = useMemo(() => {
     if (!trips || !user) return { myTrips: [], publicTrips: [], archivedTrips: [], hiddenTrips: [] }
-    const mine = trips.filter((t) => isMyTrip(t))
+    const mine = trips.filter((t) => isMyTrip(t, user.id))
     return {
       // Archived and hidden trips are out of the main list, each in its own section below (hidden wins).
       myTrips: mine.filter((t) => !t.hidden && !isArchived(t)),
       archivedTrips: mine.filter((t) => !t.hidden && isArchived(t)),
       hiddenTrips: mine.filter((t) => t.hidden),
       publicTrips: trips
-        .filter((t) => !isMyTrip(t) && !isArchived(t) && t.start_date >= tripToday(t))
+        .filter((t) => !isMyTrip(t, user.id) && !isArchived(t) && t.start_date >= tripToday(t))
         .sort((a, b) => a.start_date.localeCompare(b.start_date)),
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,7 +109,7 @@ export function MemberDashboard() {
               </Button>
             }
           >
-            {online ? "Couldn't load your trips." : "Your trips aren't saved on this phone. Open Trips with signal to see them."}
+            Couldn't load your trips.
           </Banner>
         ) : noTrips && putAway ? (
           <Card>

@@ -137,8 +137,8 @@ test('a trip never opened on this phone says so, with a way back', async ({ page
   await noServer(page)
   await sayOffline(page)
   await page.goto(`/${ID.tripDone}`)
-  await expect(page.getByText("This trip isn't saved on this phone.")).toBeVisible({ timeout: 9_000 })
-  await expect(page.getByText('Open it with signal to see it.')).toBeVisible()
+  await expect(page.getByText("This trip isn't saved on this phone yet.")).toBeVisible({ timeout: 9_000 })
+  await expect(page.getByText('Open it once with signal and it will be here next time.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Your trips', exact: true })).toBeVisible()
 })
 
@@ -255,58 +255,6 @@ test('signing out without signal takes the sign-in off the phone, and it stays o
   await expect(page).toHaveURL(/\/login/)
 })
 
-test('the phone cleared the saved copy but not the sign-in: the trip says it is not saved, shows nothing as empty, and loads once there is signal', async ({ page, mock }) => {
-  await openedOnce(page, mock)
-  await page.evaluate(async () => {
-    await new Promise((done) => {
-      const gone = indexedDB.deleteDatabase('trips-saved')
-      gone.onsuccess = gone.onerror = gone.onblocked = () => done(null)
-    })
-    if ('caches' in window) for (const name of await caches.keys()) await caches.delete(name)
-  })
-  await noServer(page)
-  await sayOffline(page)
-  await page.goto(`/${ID.tripPlan}`)
-  await expect(page.getByText("This trip isn't saved on this phone.")).toBeVisible({ timeout: 9_000 })
-  await expect(page.getByText('Open it with signal to see it.')).toBeVisible()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
-  // Your trips, with its copy gone too: said, not "No trips yet".
-  await page.getByRole('button', { name: 'Your trips', exact: true }).click()
-  await expect(page.getByText("Your trips aren't saved on this phone. Open Trips with signal to see them.")).toBeVisible()
-  await expect(page.getByText('No trips yet')).toHaveCount(0)
-})
-
-test('with signal that gets no answer and no copy, the trip offers to try again, and loads', async ({ page, mock }) => {
-  await signIn(page, mock, 'participant')
-  await page.goto('/login')
-  await noServer(page)
-  await page.goto(`/${ID.tripPlan}`)
-  await expect(page.getByText("This trip isn't saved on this phone.")).toBeVisible({ timeout: 20_000 })
-  await page.unroute(`${SUPABASE_URL}/**`)
-  await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-})
-
-test('everything the site stored is gone: with signal it opens on sign-in, with no error', async ({ page, mock }) => {
-  const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  await openedOnce(page, mock)
-  // A file of this site that runs none of the app, so that nothing writes while it is being cleared.
-  await page.goto('/sw.js')
-  await page.evaluate(async () => {
-    // (sessionStorage stays: it holds the test's own note that the sign-in has been put there once.)
-    localStorage.clear()
-    indexedDB.deleteDatabase('trips-saved')
-    if ('caches' in window) for (const name of await caches.keys()) await caches.delete(name)
-  })
-  await page.goto(`/${ID.tripPlan}`)
-  await expect(page).toHaveURL(/\/login/)
-  await expect(page.getByRole('button', { name: /sign in/i }).first()).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  expect(errors).toEqual([])
-})
-
 test('with storage blocked the trip still opens, and without signal it says it is not saved', async ({ page, mock }) => {
   await page.addInitScript(() => {
     IDBFactory.prototype.open = () => ({}) as IDBOpenDBRequest // hangs for ever
@@ -317,7 +265,7 @@ test('with storage blocked the trip still opens, and without signal it says it i
   await noServer(page)
   await sayOffline(page)
   await page.goto(`/${ID.tripPlan}`)
-  await expect(page.getByText("This trip isn't saved on this phone.")).toBeVisible({ timeout: 9_000 })
+  await expect(page.getByText("This trip isn't saved on this phone yet.")).toBeVisible({ timeout: 9_000 })
 })
 
 test('with storage full nothing breaks, and nothing is half saved', async ({ page, mock }) => {
@@ -334,7 +282,7 @@ test('with storage full nothing breaks, and nothing is half saved', async ({ pag
   await noServer(page)
   await sayOffline(page)
   await page.goto(`/${ID.tripPlan}`)
-  await expect(page.getByText("This trip isn't saved on this phone.")).toBeVisible({ timeout: 9_000 })
+  await expect(page.getByText("This trip isn't saved on this phone yet.")).toBeVisible({ timeout: 9_000 })
 })
 
 test('only the three trips opened last stay, and nothing older than 60 days or somebody else\'s', async ({ page, mock }) => {
@@ -397,7 +345,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByText(/saved copy from 09:12/)).toBeVisible()
       await check()
       await page.goto(`/${ID.tripDone}`)
-      await expect(page.getByText("This trip isn't saved on this phone.")).toBeVisible()
+      await expect(page.getByText("This trip isn't saved on this phone yet.")).toBeVisible()
       await check()
       for (const button of await page.locator('main button:visible, [aria-label="Back to your trips"]').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     })

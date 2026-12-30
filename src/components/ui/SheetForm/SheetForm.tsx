@@ -54,7 +54,7 @@ export function SheetForm(props: SheetFormProps) {
     missing,
     submitDisabled = false,
     submitVariant = 'primary',
-    cancelLabel = 'Keep it',
+    cancelLabel = 'Cancel',
     onCancel,
     extraActions,
     autoFocusSingleField = true,

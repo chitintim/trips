@@ -125,7 +125,6 @@ const FILE_PAIRS = [
     './resolveDecision': '../todos/deps/resolveDecision',
     '../../../lib/ideasBucket': '../ideasBucket',
     '../../../lib/answers/answers': '../answers/answers',
-    '../../../lib/todos/counted': '../todos/counted',
     '../../people/lib/inScopePeople': '../todos/deps/inScopePeople',
   }],
   ['src/features/people/lib/travelDetails.ts', `${D}/travelDetails.ts`, 'todos-deps', {

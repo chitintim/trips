@@ -878,8 +878,8 @@
   "users": "97a15f153e70a69e8e54f34d199755a5"
  },
  "cron": {
-  "auto-chase-daily": "93992ff7bbaf5dc1b4491699680e2307",
-  "refresh-fx-rates-daily": "d2465f70bfb9976f12f87fef94778565"
+  "auto-chase-daily": "b531fba63aa8bb5d7841807500f5b927",
+  "refresh-fx-rates-daily": "7de4a2bfe2b076c694f7e43b8bdac7a4"
  },
  "buckets": {
   "receipts": "ba17bea39d98cc23ee94d3c0ba071794",

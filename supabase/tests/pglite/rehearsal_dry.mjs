@@ -79,7 +79,7 @@ if (process.env.REH_PRE) {
   if (pre.some(f => f.startsWith('20261221120000'))) await db.exec(`ALTER TABLE expense_splits ADD CONSTRAINT expense_splits_expense_id_user_id_key UNIQUE (expense_id, user_id); ALTER TABLE expenses ALTER COLUMN amount TYPE numeric, ALTER COLUMN base_currency_amount TYPE numeric, ALTER COLUMN fx_rate TYPE numeric`)
   for (const f of pre) await db.exec(fs.readFileSync(M + f, 'utf8'))
 }
-const TT = '7e577e57-0000-4000-8000-000000000002'
+const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
 await db.query(`insert into trips(id,name,created_by,base_currency, location) values ($1,'TEST payment email - delete me',$2,'GBP', 'nowhere')`, [TT, U(1)])
 // the chat-settings rehearsal mirrors the LIVE shape that once broke it: the test trip's only organiser is the site admin (U(10)) plus one plain participant
 // the own-travel rehearsal needs the live test-trip dates (it refuses a trip with none); users 3.. are not on the trip, so it finds its three people

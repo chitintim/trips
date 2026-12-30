@@ -193,8 +193,6 @@ test('on the trip: the day bar under "Day 2 of 8", and the order: now and next, 
   await signIn(page, mock, 'participant')
   await page.goto(T)
   const bar = page.getByTestId('trip-top').locator('[role="progressbar"]')
-  // Today is shown in one piece: nothing is measured before it is.
-  await expect(bar).toBeVisible()
   await expect(bar).toHaveAttribute('aria-valuenow', '2')
   await expect(bar).toHaveAttribute('aria-valuemax', '8')
   await expect(bar.locator('xpath=..')).toHaveAttribute('aria-hidden', 'true')

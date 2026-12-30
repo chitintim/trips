@@ -2,7 +2,6 @@
 import { dbDelete, dbGet, dbKeys, dbPut } from './db'
 import { KEPT_FILES_CACHE } from './savedCopy'
 import { savedGeneration } from './forget'
-import { askToPersist } from './phone'
 import { readStoredUser } from '../auth/storedSession'
 import { copyKey, copySize, MAX_AGE_MS, MAX_COPY_BYTES, MAX_TRIP_COPIES, usableCopy, type SavedCopy } from './record'
 
@@ -15,6 +14,8 @@ export async function readCopy(userId: string, tripId: string): Promise<SavedCop
   return null
 }
 
+let askedToPersist = false
+
 export async function writeCopy(copy: SavedCopy): Promise<boolean> {
   if (copySize(copy) > MAX_COPY_BYTES) return false
   const generation = savedGeneration()
@@ -26,7 +27,10 @@ export async function writeCopy(copy: SavedCopy): Promise<boolean> {
     await dbDelete(copyKey(copy.userId, copy.tripId))
     return false
   }
-  askToPersist('copy')
+  if (!askedToPersist) {
+    askedToPersist = true
+    void navigator.storage?.persist?.().catch(() => false)
+  }
   await prune(copy.userId)
   return true
 }

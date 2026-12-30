@@ -70,7 +70,7 @@ SET LOCAL lock_timeout = '5s';
 -- The env switch TRIP_CHAT_ACTIONS=off in the edge function stays a CEILING above all of this (see supabase/functions/trip-chat/chatSettings.ts and the README).
 --
 -- WRITES: both tables have RLS ON, NO policy and NO client privilege: clients read and write only through the SECURITY DEFINER RPCs below. The edge function reads both tables with the service role.
--- SEED (so nothing changes at apply time): site mode = actions, scope = upcoming; the private finished test trip gets actions = on (only if that trip exists).
+-- SEED (so nothing changes at apply time): site mode = actions, scope = upcoming; the private test trip be551bc4-... gets actions = on (only if that trip exists).
 --
 -- ADDITIVE AND RE-RUNNABLE: CREATE TABLE IF NOT EXISTS, seeds with ON CONFLICT DO NOTHING (a re-run never overwrites what an admin chose), CREATE OR REPLACE, idempotent REVOKE/GRANT.
 -- ALSO REPLACED: begin_chat_action(uuid) (body of 20261129090000 plus one check): a card proposed earlier cannot be confirmed once the effective actions value is false.
@@ -155,11 +155,9 @@ DROP TRIGGER IF EXISTS trg_guard_chat_site_settings_delete ON public.chat_site_s
 CREATE TRIGGER trg_guard_chat_site_settings_delete BEFORE DELETE ON public.chat_site_settings FOR EACH ROW EXECUTE FUNCTION public.guard_chat_site_settings_delete();
 
 -- seed: nothing changes at apply time; a re-run never overwrites an admin's choice
--- The trip id in the second statement is MADE UP (the real one is not written in this public repository), so away from the test fixtures it matches no trip and writes nothing.
--- On live the row was written when this file was applied; there is nothing to run again.
 INSERT INTO public.chat_site_settings (id, mode, actions_scope) VALUES (true, 'actions', 'upcoming') ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.trip_chat_settings (trip_id, chat, actions)
-  SELECT t.id, 'inherit', 'on' FROM public.trips t WHERE t.id = '7e577e57-0000-4000-8000-000000000002' ON CONFLICT (trip_id) DO NOTHING;
+  SELECT t.id, 'inherit', 'on' FROM public.trips t WHERE t.id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4' ON CONFLICT (trip_id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Internal helpers (no client can call them; the SECURITY DEFINER RPCs below run as the owner)
@@ -430,7 +428,7 @@ NOTIFY pgrst, 'reload schema';
 -- The temporary rows are plain INSERTs by the owner (no JWT); side_effects.no_notifications at the end proves no notification (and so no mail) came out of them.
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
+  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
   v_admin uuid; v_org uuid; v_mem uuid; v_out uuid; v_cand uuid; v_added text := ''; v_tpl public.trip_participants; v_n integer; v_cnt_n integer; v_cnt_a integer;
 BEGIN
   BEGIN

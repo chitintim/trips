@@ -259,8 +259,6 @@ export function useRemoveDuplicateSettlement(tripId: string) {
 // ---------------------------------------------------------------------------
 
 export interface SettleOnBehalfVars {
-  /** From "Mark everything as settled": what the list showed. The database writes nothing where the row differs, or the balances are no longer frozen (20261230140300). */
-  listed?: { amount: number; disputed: boolean }
   settlement: Settlement
   to: 'marked_paid' | 'confirmed'
   actorId: string
@@ -285,10 +283,10 @@ export interface SettleOnBehalfVars {
 export function useSettleOnBehalf(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ settlement, to, actorId, payerName, receiverName, batch, listed }: SettleOnBehalfVars): Promise<{ row: Settlement; logged: boolean; changed: boolean }> => {
+    mutationFn: async ({ settlement, to, actorId, payerName, receiverName, batch }: SettleOnBehalfVars): Promise<{ row: Settlement; logged: boolean }> => {
       const from = settlement.status
-      const { payment: data, changed } = await setPaymentStatus(settlement.id, from, to, listed ? { listed } : {})
-      if (!changed) return { row: data, logged: true, changed } // already done elsewhere
+      const { payment: data, changed } = await setPaymentStatus(settlement.id, from, to)
+      if (!changed) return { row: data, logged: true } // already done elsewhere
       // Only a payment recorded as paid asks the receiver to confirm; recording
       // it as received (single or batch) sends nothing.
       if (to === 'marked_paid') void notifyPaymentEventAndRefresh(queryClient, tripId, data.id, 'paid')
@@ -311,7 +309,7 @@ export function useSettleOnBehalf(tripId: string) {
           batch: !!batch,
         } as Json,
       })
-      return { row: data, logged: !logError, changed }
+      return { row: data, logged: !logError }
     },
     onSuccess: ({ row }) => {
       const put = (rows: Settlement[]) => rows.map((s) => (s.id === row.id ? row : s))

@@ -196,7 +196,7 @@ test('with the kept app or the saved copy emptied by hand, it says so or the bro
   await page.evaluate(() => new Promise((done) => { const r = indexedDB.deleteDatabase('trips-saved'); r.onsuccess = r.onerror = r.onblocked = () => done(null) }))
   await page.close()
   await servers.set('stopped')
-  const noCopy = await coldStart(context, `/${ID.tripPlan}`, async (p) => expect(p.getByText("This trip isn't saved on this phone.")).toBeVisible({ timeout: 25_000 }))
+  const noCopy = await coldStart(context, `/${ID.tripPlan}`, async (p) => expect(p.getByText("This trip isn't saved on this phone yet.")).toBeVisible({ timeout: 25_000 }))
   // The entry file gone from the cache: it counts as no cache, and the browser says there is no connection.
   await noCopy.page.evaluate(async () => {
     for (const name of await caches.keys()) {

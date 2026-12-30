@@ -16,8 +16,8 @@ import { openDb } from './openDb.mjs'
 
 export const LIVE_NEWEST = '20261222180000'
 export const ADMIN = U(10)
-export const TEST_TRIP = '7e577e57-0000-4000-8000-000000000001' // planning; the site admin only
-export const FINISHED_TRIP = '7e577e57-0000-4000-8000-000000000002' // finished; the site admin and one test participant
+export const TEST_TRIP = '17c173d4-4200-461c-bd1c-c34d995e2210' // planning; the site admin only
+export const FINISHED_TRIP = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4' // finished; the site admin and one test participant
 export const SHAPE = JSON.parse(fs.readFileSync(path.join(ROOT, 'supabase/tests/lib/live-shape.json'), 'utf8'))
 const read = f => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8')
 export const migrations = () => fs.readdirSync(path.join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql')).sort()

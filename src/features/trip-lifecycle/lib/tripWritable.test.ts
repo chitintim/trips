@@ -8,18 +8,22 @@ const both = { ...archived, ...frozen }
 
 const admin: TripWriteViewer = { isSiteAdmin: true }
 const organiser: TripWriteViewer = { isTripOrganizer: true }
+const creator: TripWriteViewer = { isTripCreator: true }
 const person: TripWriteViewer = {}
 
 const rows: Array<[string, object, TripWriteViewer, string | null, string | null, boolean, boolean, boolean]> = [
   // state, trip, viewer, readOnly, moneyLocked, canMarkPaid, canManage, canUnarchive
   ['open, admin', open, admin, null, null, true, true, false],
   ['open, organiser', open, organiser, null, null, true, true, false],
+  ['open, creator', open, creator, null, null, true, true, false],
   ['open, person', open, person, null, null, true, false, false],
   ['frozen, admin', frozen, admin, null, 'frozen', true, true, false],
   ['frozen, organiser', frozen, organiser, null, 'frozen', true, true, false],
+  ['frozen, creator', frozen, creator, null, 'frozen', true, true, false],
   ['frozen, person', frozen, person, null, 'frozen', true, false, false],
   ['archived, admin', archived, admin, 'archived', 'archived', false, false, true],
   ['archived, organiser', archived, organiser, 'archived', 'archived', false, false, true],
+  ['archived, creator', archived, creator, 'archived', 'archived', false, false, false],
   ['archived, person', archived, person, 'archived', 'archived', false, false, false],
   ['archived and frozen, organiser', both, organiser, 'archived', 'archived', false, false, true],
   ['archived and frozen, person', both, person, 'archived', 'archived', false, false, false],

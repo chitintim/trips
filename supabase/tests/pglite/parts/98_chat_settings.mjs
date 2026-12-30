@@ -2,7 +2,7 @@
 // TRIP CHAT SWITCHES (20261130090000): chat_site_settings + trip_chat_settings + 4 RPCs. Runs on top of the three chat migrations of 97_chat.mjs.
 // ======================================================================================================================================
 {
-  const TEST_TRIP = '7e577e57-0000-4000-8000-000000000002'
+  const TEST_TRIP = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
   const TA = '10000000-0000-0000-0000-0000000000d1'   // organiser U1, participants U2 U3
   const TB = '10000000-0000-0000-0000-0000000000d2'   // organiser U2, U1 is a plain participant
   const pre = fs.readFileSync(path.join(ROOT, 'supabase/PRE_APPLY_CHECKS.sql'), 'utf8')
@@ -22,11 +22,7 @@
   await bad('pre-flight: a different chat_site_settings already there -> clear failure', 'CREATE TABLE chat_site_settings (x int)', 'different shape', 'DROP TABLE chat_site_settings')
   await bad('pre-flight: a different trip_chat_settings already there -> clear failure', 'CREATE TABLE trip_chat_settings (x int)', 'different shape', 'DROP TABLE trip_chat_settings')
   eq('group 26 (pre-apply): the objects are absent', [(await qa(`select relname from pg_class where relnamespace='public'::regnamespace and relname in ('chat_site_settings','trip_chat_settings')`)).length, (await qa(`select 1 from pg_proc where pronamespace='public'::regnamespace and proname in ('get_chat_availability','set_trip_chat_settings','admin_get_chat_settings','admin_set_chat_settings','_chat_effective')`)).length], [0, 0])
-  const before = g26.slice(0, g26.indexOf('-- 26e.'))
-  let unfilled = null
-  try { await db.exec(before) } catch (e) { unfilled = e.message }
-  ok('group 26c: with no such test trip it stops with an error, not an empty answer', !!unfilled && unfilled.includes('check 26c: there is no such trip'), unfilled)
-  try { await db.exec(before.replace(/^DO \$\$[\s\S]*?^END \$\$;$/m, '')); pass++ } catch (e) { fail++; console.log('FAIL group 26 (a-d) does not run pre-apply:', e.message) }
+  try { await db.exec(g26.slice(0, g26.indexOf('-- 26e.'))); pass++ } catch (e) { fail++; console.log('FAIL group 26 (a-d) does not run pre-apply:', e.message) }
 
   // ---- the trips: TA (U1 organiser, U2/U3 participants), TB (U2 organiser, U1 participant); dates are set per scenario
   await db.query(`insert into trips(id,name,created_by,created_at, location) values ($1,'Trip A',$3,now() - interval '2 days', 'nowhere'),($2,'Trip B',$3,now() - interval '1 day', 'nowhere')`, [TA, TB, U(11)])

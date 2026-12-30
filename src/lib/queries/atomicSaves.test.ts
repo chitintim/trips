@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../supabase', async () => (await import('../../test/supabaseMock')).supabaseModule())
 vi.mock('../reportError', () => ({ reportError: vi.fn() }))
 import { supabaseMock, resetSupabaseMock } from '../../test/supabaseMock'
-import { createTripV2, isRedeemMissing, putOnPlan, redeemInvitation, saveBooking, BOOKING_GONE, saveQuestion } from './atomicSaves'
+import { createTripV2, isRedeemMissing, putOnPlan, redeemInvitation, saveBooking, saveQuestion } from './atomicSaves'
 
 const ID = '00000000-0000-4000-8000-000000000001'
 
@@ -86,13 +86,6 @@ describe('saveBooking', () => {
   it('a frozen trip refusal arrives with its hint, so the screen can say why and refresh', async () => {
     supabaseMock.rpc.mockResolvedValue({ data: null, error: { message: 'Balances are frozen', code: 'P0001', hint: 'frozen' } })
     await expect(saveBooking({ clientId: ID, booking: { title: 'x' } })).rejects.toMatchObject({ hint: 'frozen' })
-  })
-
-  it('an edit of a booking somebody else has deleted says so; a new booking with no trip keeps the database words', async () => {
-    const message = 'That booking is not linked to a trip. Reload the page and try again.'
-    supabaseMock.rpc.mockResolvedValue({ data: null, error: { message, code: '22023', hint: 'bad_booking' } })
-    await expect(saveBooking({ clientId: ID, booking: { title: 'x' }, expectedUpdatedAt: 'stamp' })).rejects.toMatchObject({ message: BOOKING_GONE, hint: 'bad_booking' })
-    await expect(saveBooking({ clientId: ID, booking: { title: 'x' } })).rejects.toMatchObject({ message })
   })
 
   it('passes the cancel follow-ups', async () => {

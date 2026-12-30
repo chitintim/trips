@@ -3,7 +3,7 @@
 These files describe what the live database looked like on **2026-12-21**. They are a reading aid and a diff target. **Never apply them.**
 The only files that change the database are the ones in `supabase/migrations/`, applied by hand (see `docs/RUNBOOK.md`).
 
-The repository is public. Nothing in here is data: no rows, no emails, no names, no user or trip ids, no keys. A scheduled job's command holds a key, so it is never read out of the database: the cron query returns a hash of it. `build-baseline.mjs` refuses to write a file that still looks like it holds a secret.
+The repository is public. Nothing in here is data: no rows, no emails, no names, no user or trip ids, no keys. Every token in a scheduled job is replaced by a placeholder, and `build-baseline.mjs` refuses to write a file that still looks like it holds a secret.
 
 | File | What it holds | How good it is |
 |---|---|---|
@@ -14,7 +14,7 @@ The repository is public. Nothing in here is data: no rows, no emails, no names,
 | `20261221000000_baseline_triggers.sql` | 63 triggers (public, storage, and the three on `auth.users`) | **Dumped, exact.** |
 | `20261221000000_baseline_grants.sql` | Table privileges for `anon` and `authenticated` | **Dumped, exact** for tables. |
 | `20261221000000_baseline_storage.sql` | Storage buckets and the policies on `storage.objects` | **Dumped, exact.** |
-| `20261221000000_baseline_cron.sql` | Scheduled jobs and installed extensions | **Dumped.** The 21 December copy holds the commands with every token replaced; a refresh writes names, schedules, on/off and a command hash only. |
+| `20261221000000_baseline_cron.sql` | Scheduled jobs and installed extensions | **Dumped, tokens redacted.** |
 | `manifest.json` | A name and a short hash of every object above | Used by `scripts/check-live-drift.mjs`. |
 | `build-baseline.mjs` | The script that writes all of the above from a folder of catalogue dumps | |
 

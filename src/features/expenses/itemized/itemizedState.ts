@@ -20,7 +20,7 @@ import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, sumMinorUnits
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { parseMoneyInput, parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { heldOf, heldNumber, heldMinor, readHeld, unread, isAmbiguous, convertExact, convertRounded, type Held } from '../editor/heldMoney'
-import { thirdDecimalMessage } from '../../../lib/money/thirdDecimal'
+import { thirdDecimalMessage } from '../editor/thirdDecimal'
 
 export interface ItemizedLineItemDraft {
   lineNumber: number

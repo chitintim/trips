@@ -1,7 +1,4 @@
--- THIRD RELEASE WRITE PROBE: the writes of the front end that was live BEFORE the third release (17efa9b; its functions are those of f755f5b), and one insert, update and delete on every table the archive guard sits on.
--- IT IS NOT THE WRITES OF THE SITE LIVE BEFORE ROUND 4 (43c61163). Of the 96 database functions that site calls, this file calls 40; it writes payments straight into the table, which that site does not do;
--- and its bookings carry no amount. A PASS here alone does not show that that site keeps working. That is shown by: `npm run test:db`, suite `oldsite` (43c61163's own contract suite, every function and
--- table write it makes, on the new migrations); and, on the database itself, by running payment_write_probe.sql and round4_write_probe.sql beside this file.
+-- THIRD RELEASE WRITE PROBE: the writes the front end that is live now (17efa9b; its functions are those of f755f5b) makes, and one insert, update and delete on every table the archive guard sits on.
 -- Run it in the SQL editor (not the read-only CLI) BEFORE the first migration and AFTER each one. It ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK: nothing is kept, nothing is sent.
 -- PASS is "PROBE PASS (n steps, 0 failed)". The number of steps is the same every time, except that calendar_feed_links adds 3 once 20261223100000 is in.
 -- After the money lockdown (20261223160000, a week later) the direct money writes of part A are refused by design: do not expect PASS then.
@@ -22,8 +19,8 @@ DO $$
 DECLARE
   k text;
 BEGIN
-  INSERT INTO _ids SELECT 'trip', '7e577e57-0000-4000-8000-000000000001';
-  INSERT INTO _ids SELECT 'src', '7e577e57-0000-4000-8000-000000000002';
+  INSERT INTO _ids SELECT 'trip', '17c173d4-4200-461c-bd1c-c34d995e2210';
+  INSERT INTO _ids SELECT 'src', 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
   INSERT INTO _ids SELECT 'me', id FROM public.users WHERE role::text = 'admin' ORDER BY id LIMIT 1;
   INSERT INTO _ids SELECT 'm', u.id FROM public.users u WHERE u.role::text <> 'admin'
      AND NOT EXISTS (SELECT 1 FROM public.trip_participants p WHERE p.user_id = u.id AND p.trip_id IN (pg_temp.id('trip'), pg_temp.id('src'))) ORDER BY u.id LIMIT 1;

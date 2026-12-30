@@ -1,7 +1,7 @@
 import type { Json } from '../../../types/database.types'
 import type { SectionWithOptions, OptionVote } from '../../../lib/queries/usePlanning'
 import { resolveWinner } from '../../decisions/lib/resolveDecision'
-import { answerVotes } from '../../decisions/lib/autoDecide'
+import { inScopeVotes } from '../../decisions/lib/autoDecide'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 
 /**
@@ -80,7 +80,7 @@ export function computeDatePollWinner(
   const candidates = (section.options ?? []).filter((o) => o.status !== 'cancelled' && optionDateRange(o.metadata))
   if (candidates.length === 0) return null
 
-  const counted = answerVotes(section, votes, participants) as OptionVote[]
+  const counted = participants ? inScopeVotes(votes, participants) : votes
   const resolved = resolveWinner({ ...section, options: candidates }, counted, { honourStampWhenOpen: true })
   let chosen = resolved.optionId ? candidates.find((o) => o.id === resolved.optionId) : undefined
   let source: DatePollWinner['source'] = resolved.source === 'none' ? 'earliest-candidate' : resolved.source

@@ -848,7 +848,7 @@ $rh$;
 -- ===== 2. somebody else got there first ==========================================================================================================================
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
+  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
   v_admin uuid; v_sec uuid; v_opt uuid; v_opt2 uuid; v_r jsonb; v_mine uuid := gen_random_uuid();
 BEGIN
   BEGIN
@@ -877,7 +877,7 @@ $rh$;
 -- ===== 3. abandoned sign-ups =====================================================================================================================================
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
+  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
   v_old constant timestamptz := now() - interval '11 years';
   v_gone uuid := gen_random_uuid(); v_member uuid := gen_random_uuid(); v_confirmed uuid := gen_random_uuid();
   v_j jsonb; v_r jsonb;

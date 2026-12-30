@@ -16,6 +16,7 @@
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import {
   answerCounts,
+  isAnswerer,
   indexAnswers,
   isAnswerTodoCandidate,
   isOwnChoice,
@@ -31,7 +32,7 @@ import { formatDeadline, tripZone } from '../../../lib/time'
 import { parseChaseSettings } from '../../organizer/lib/chaseSettings'
 import type { Json } from '../../../types/database.types'
 import { resolveWinner } from './resolveDecision'
-import { answerVotes, answersNeeded } from './autoDecide'
+import { answersNeeded, inScopeVotes } from './autoDecide'
 import { CLOSED_NO_DECISION, SHAPE_LABEL, INSTRUCTION } from './answerCopy'
 import { answerMode, isDateQuestion, isViewerOut, liveOptions, type ModelPass, type ModelSection, type ModelVote } from './answerModel'
 
@@ -93,8 +94,7 @@ export interface QuestionCardModel {
   deadline: { iso: string; label: string; passed: boolean } | null
   /**
    * "Decides automatically on Fri 12 Dec, 17:00 if there's a clear leader and at least 4 people have answered." Only on an open
-   * group choice whose answer-by time is still ahead, on a trip where the daily job is on; null otherwise. When it needs more answers than there are
-   * people being asked, it says that instead.
+   * group choice whose answer-by time is still ahead, on a trip where the daily job is on; null otherwise.
    */
   autoDecideNote: string | null
   /** Lifecycle strip; null when it would be noise (open own choice? no: shown for all non-closed). */
@@ -126,8 +126,8 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
   const index = indexAnswers([section as AnswerSection], { votes, passes })
   const viewerState = questionAnswerState(section as AnswerSection, userId ?? '', { index, tripFinished: finished, viewerOut })
   const counts = answerCounts(section.id, index, countedPeople('question', trip, participants, now))
-  // What the daily job waits for, out of the SAME people as "N of M answered" (the database's question_person_asked).
-  const needed = answersNeeded(section.quorum, counts.total)
+  // The daily job's own number (the database counts everybody still in the trip), so the note says what it will really wait for.
+  const inTrip = participants.filter(isAnswerer).length
 
   // ---- winner / booked (group choices) ----------------------------------
   const live = liveOptions(section)
@@ -138,7 +138,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
     // A booked option wins over the tally when the question was never stamped (display rule, proposal 2.3).
     const winner = resolveWinner(
       { status: 'completed', metadata: section.metadata ?? null, voting_method: section.voting_method ?? null, options: live.map((o) => ({ id: o.id, status: o.status ?? 'available', order_index: o.order_index, created_at: o.created_at, metadata: o.metadata })) },
-      answerVotes(section, votes, participants) as never,
+      inScopeVotes(votes, participants) as never,
       { honourStampWhenOpen: true }
     )
     const stamped = winner.source === 'stamp'
@@ -184,9 +184,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
   })()
   const autoDecideNote =
     stage === 'open' && !own && !isIdeasBucket(section) && !isDateQuestion(section) && section.vote_deadline && !deadlinePassed && autoOn
-      ? needed > counts.total
-        ? `Won't decide automatically yet: at least ${needed} ${needed === 1 ? 'person' : 'people'} must answer, and ${counts.total === 0 ? 'nobody is' : counts.total === 1 ? 'only 1 person is' : `only ${counts.total} people are`} being asked so far.`
-        : `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${needed} ${needed === 1 ? 'person has' : 'people have'} answered.`
+      ? `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${answersNeeded(section.quorum, inTrip)} ${answersNeeded(section.quorum, inTrip) === 1 ? 'person has' : 'people have'} answered.`
       : null
 
   const subtitleParts: string[] = [SHAPE_LABEL[shape]]

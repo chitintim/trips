@@ -4,7 +4,6 @@
  */
 import { readEventCost, withEventCost, type EventCost } from '../../../lib/cost/yourCost'
 import type { Json } from '../../../types/database.types'
-import { readMoneyBox, type StoredAmount } from '../../../lib/money/moneyBox'
 
 export type EventCostBasis = EventCost['basis']
 
@@ -27,13 +26,16 @@ export function costFormFromEvent(metadata: Json | null | undefined, fallbackCur
 }
 
 /** A message when the amount is unusable, else null. Blank is fine (no cost). */
-export function validateEventCost(v: EventCostFormValues, stored?: StoredAmount): string | null {
-  return readMoneyBox(v.costAmount, v.costCurrency, stored).problem
+export function validateEventCost(v: EventCostFormValues): string | null {
+  if (v.costAmount.trim() === '') return null
+  const n = Number(v.costAmount)
+  if (!Number.isFinite(n)) return 'Enter the cost as a number.'
+  if (n < 0) return 'The cost can’t be negative.'
+  return null
 }
 
 /** New metadata for the event: `cost` set (positive amount) or removed (blank / 0); other keys kept. */
 export function applyEventCost(existing: Json | null | undefined, v: EventCostFormValues): Json {
-  const saved = costFormFromEvent(existing, v.costCurrency)
-  const n = readMoneyBox(v.costAmount, v.costCurrency, { text: saved.costAmount, currency: saved.costCurrency }).value ?? 0
-  return withEventCost(existing, n > 0 ? { amount: n, currency: v.costCurrency, basis: v.costBasis } : null)
+  const n = v.costAmount.trim() === '' ? 0 : Number(v.costAmount)
+  return withEventCost(existing, n > 0 && Number.isFinite(n) ? { amount: n, currency: v.costCurrency, basis: v.costBasis } : null)
 }

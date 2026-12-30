@@ -8,7 +8,6 @@ import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { getReceiptUrl } from '../../../lib/receiptUpload'
-import { ReceiptLightbox } from '../../expenses/components/ReceiptLightbox'
 // Imported directly from its component file, not the `places` barrel: the
 // barrel deliberately omits PlaceMapThumb from its eager exports (it pulls
 // in leaflet, ~2.7MB) since the barrel itself is imported eagerly elsewhere.
@@ -65,20 +64,19 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
     () => (expensesData?.expenses ?? []).filter((e) => e.receipt_url).map((e) => ({ id: e.id, path: e.receipt_url as string, label: e.description })),
     [expensesData]
   )
-  const [receiptUrls, setReceiptUrls] = useState<Array<{ id: string; path: string; url: string; label: string }>>([])
-  const [openReceipt, setOpenReceipt] = useState<{ path: string; label: string } | null>(null)
+  const [receiptUrls, setReceiptUrls] = useState<Array<{ id: string; url: string; label: string }>>([])
   useEffect(() => {
     let cancelled = false
     Promise.all(
       receiptPaths.slice(0, 12).map(async ({ id, path, label }) => {
         try {
-          return { id, path, url: await getReceiptUrl(path), label }
+          return { id, url: await getReceiptUrl(path), label }
         } catch {
           return null
         }
       })
     ).then((urls) => {
-      if (!cancelled) setReceiptUrls(urls.filter((u): u is { id: string; path: string; url: string; label: string } => !!u))
+      if (!cancelled) setReceiptUrls(urls.filter((u): u is { id: string; url: string; label: string } => !!u))
     })
     return () => {
       cancelled = true
@@ -288,16 +286,14 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
           <Card>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
               {receiptUrls.map((r) => (
-                <button key={r.id} type="button" onClick={() => setOpenReceipt(r)} title={r.label} className="block overflow-hidden rounded-control border border-[var(--border-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]">
+                <a key={r.id} href={r.url} target="_blank" rel="noopener noreferrer" title={r.label} className="block overflow-hidden rounded-control border border-[var(--border-subtle)]">
                   <img src={r.url} alt={`Receipt: ${r.label}`} className="h-24 w-full object-cover" loading="lazy" />
-                </button>
+                </a>
               ))}
             </div>
           </Card>
         </Section>
       )}
-
-      {openReceipt && <ReceiptLightbox path={openReceipt.path} title={openReceipt.label} onClose={() => setOpenReceipt(null)} />}
 
       <div className="flex justify-center">
         <Button variant="quiet" size="sm" onClick={handleCopySummary}>

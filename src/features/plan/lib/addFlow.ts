@@ -9,7 +9,6 @@
  *                                  (a normal `planning_sections` row flagged with
  *                                  `metadata.ideas_bucket = true`), created on first use.
  */
-import { readMoneyBox } from '../../../lib/money/moneyBox'
 import { withScheme } from '../../../lib/externalLink'
 import { tripZone } from '../../../lib/time/tripToday'
 import { fromZonedInput, toInstant } from '../../../lib/time/zones'
@@ -142,11 +141,16 @@ export function validateHappening(v: HappeningValues): string | null {
   if (!v.title.trim()) return 'What is happening? Add a title.'
   if (!v.day) return 'Pick a day.'
   if (v.hasTime && v.startTime && v.endTime && v.endTime < v.startTime) return 'The end time is before the start time.'
-  return readMoneyBox(v.costAmount, v.costCurrency).problem
+  if (v.costAmount.trim() !== '') {
+    const n = Number(v.costAmount)
+    if (!Number.isFinite(n)) return 'Enter the cost as a number.'
+    if (n < 0) return 'The cost can’t be negative.'
+  }
+  return null
 }
 
 export function buildEventInsert(v: HappeningValues, tripId: string, userId: string): TablesInsert<'trip_timeline_events'> {
-  const amount = readMoneyBox(v.costAmount, v.costCurrency).value ?? 0
+  const amount = v.costAmount.trim() === '' ? 0 : Number(v.costAmount)
   const timed = v.hasTime && !!v.startTime
   return {
     trip_id: tripId,
@@ -240,12 +244,11 @@ export function validateQuestion(v: QuestionValues): string | null {
       const price = v.prices[o.toLowerCase()] ?? ''
       if (price.trim() === '') continue
       const err = validatePricing(pricingFormFor(v, price))
-      if (err) return `${o}: ${err}`
+      if (err) return Number(price) < 0 ? 'A price can’t be negative.' : `${o}: ${err}`
     }
     if (badNights(v)) return 'Nights must be a whole number, 1 or more.'
-  } else {
-    const bad = badOwnPrice(v)
-    if (bad !== null) return `${options[bad]}: ${readMoneyBox(v.prices[options[bad].toLowerCase()] ?? '', v.currency).problem}`
+  } else if (badOwnPrice(v) !== null) {
+    return 'A price can’t be negative.'
   }
   return null
 }
@@ -257,9 +260,12 @@ function badNights(v: QuestionValues): boolean {
   return !(Number.isInteger(n) && n >= 1)
 }
 
-/** The first own-choice option (by position) whose price cannot be read. */
+/** The first own-choice option (by position) whose price is not 0 or more. */
 function badOwnPrice(v: QuestionValues): number | null {
-  const i = parseOptionLines(v.optionsText).findIndex((o) => readMoneyBox(v.prices[o.toLowerCase()] ?? '', v.currency).problem !== null)
+  const i = parseOptionLines(v.optionsText).findIndex((o) => {
+    const price = (v.prices[o.toLowerCase()] ?? '').trim()
+    return price !== '' && !(Number(price) >= 0)
+  })
   return i < 0 ? null : i
 }
 
@@ -310,7 +316,7 @@ export function buildQuestionOptionRows(v: QuestionValues, sectionId: string): A
     const base = { section_id: sectionId, title, order_index: i }
     if (priceText === '') return { ...base, price: null, currency: null, price_type: 'per_person_fixed' as const, metadata: null }
     if (v.shape === 'personal') {
-      return { ...base, price: null, currency: v.currency, price_type: 'per_person_fixed' as const, metadata: { pricing: { flat: readMoneyBox(priceText, v.currency).value } } as Json }
+      return { ...base, price: null, currency: v.currency, price_type: 'per_person_fixed' as const, metadata: { pricing: { flat: Number(priceText) } } as Json }
     }
     const built = buildPricing(pricingFormFor(v, priceText), null)
     return { ...base, price: built.price, currency: built.currency, price_type: built.price_type, metadata: built.metadata }

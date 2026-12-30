@@ -50,7 +50,7 @@ import { inScopePeople } from './deps/inScopePeople.ts'
 import { withClosedSections } from './deps/actionStatus.ts'
 import { isMainTravelLeg, travelEventDirection } from './deps/travelDetails.ts'
 import { resolveWinner } from './deps/resolveDecision.ts'
-import { answerVotes } from '../decisions/autoDecide.ts'
+import { inScopeVotes } from '../decisions/autoDecide.ts'
 import {
   DEEP_LINKS,
   TODO_ACTION_LABEL,
@@ -204,6 +204,7 @@ function buildCtx(snapshot: TripSnapshot, now: Date): Ctx {
     s.participants.map((p) => p.user_id)
   )
   const organiserIds = new Set(s.participants.filter((p) => p.role === 'organizer').map((p) => p.user_id))
+  if (s.trip.created_by) organiserIds.add(s.trip.created_by)
   return {
     s,
     now,
@@ -972,7 +973,7 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
       // tally and tie rule as the Decide sheet and the auto-decide job. It
       // replaces org_decide for the question, never both.
       const winner = deadlinePassed
-        ? resolveWinner({ status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) }, answerVotes(section, ctx.s.votes, ctx.s.participants))
+        ? resolveWinner({ status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) }, inScopeVotes(ctx.s.votes, ctx.s.participants))
         : null
       if (winner?.tied) {
         const titles = winner.tiedOptionIds.map((id) => section.options.find((o) => o.id === id)?.title).filter((t): t is string => !!t)
@@ -1014,10 +1015,9 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
       if (linked && actionIds.has(linked)) continue
       const winner = resolveWinner(
         { status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) },
-        answerVotes(section, ctx.s.votes, ctx.s.participants)
+        inScopeVotes(ctx.s.votes, ctx.s.participants)
       )
-      // A closed question with no recorded winner and level votes: picking one would be a guess, so nobody is asked to book it.
-      const option = winner.tied ? undefined : section.options.find((o) => o.id === winner.optionId)
+      const option = section.options.find((o) => o.id === winner.optionId)
       if (option && !hasDateRange(option.metadata) && !optionIsBooked(ctx, option.id, option.status)) {
         bookTodos++
         out.push(

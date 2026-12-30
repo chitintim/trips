@@ -21,32 +21,17 @@ export let sb: PgSupabase
 /** The client the mocked `src/lib/supabase` hands out: every property is read from the current stand-in. */
 export const clientProxy = new Proxy({} as Record<string, unknown>, { get: (_t, k) => (sb as unknown as Record<string, unknown>)[k as string] })
 
-// no parameter and nothing returned: the files hand it to beforeAll, which would pass its own argument in and run what comes back as a clean-up
 export async function buildWorld() {
-  await build()
-}
-
-/** The same world with one migration (part of its file name) left out; the function returned applies it, so a test can look at the database on both sides of it. */
-export const buildWorldWithout = (part: string) => build(part)
-
-async function build(holdBack?: string) {
   const { db, problems } = await buildLiveDb()
   if (problems.length) throw new Error('stand-in: ' + problems.join('; '))
-  const apply = async (f: string) => {
+  for (const f of (migrations() as string[]).filter((m) => m.slice(0, 14) > LIVE_NEWEST && !m.includes('users_column_lockdown'))) {
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')
     await db.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${HOTFIX_AT}${sql}\n;COMMIT;`).catch((e: Error) => { throw new Error(`${f}: ${e.message}`) })
     await db.exec('RESET ROLE; SET search_path = public, extensions')
   }
-  const unapplied = (migrations() as string[]).filter((m) => m.slice(0, 14) > LIVE_NEWEST && !m.includes('users_column_lockdown'))
-  const held = holdBack ? unapplied.filter((m) => m.includes(holdBack)) : []
-  if (holdBack && held.length !== 1) throw new Error(`not one migration matches ${holdBack}: ${held.length}`)
-  for (const f of unapplied.filter((m) => !held.includes(m))) await apply(f)
   sb = new PgSupabase(db)
   const names: Array<[string, string]> = [[ORG, 'Olive Organiser'], [ANNA, 'Anna Able'], [BEN, 'Ben Baker'], [CAT, 'Cat Cole'], [DAN, 'Dan Dee'], [OUTSIDER, 'Otto Outside']]
   for (const [id, name] of names) await sb.admin(`update public.users set full_name = $2, first_name = split_part($2, ' ', 1) where id = $1`, [id, name])
-  return async () => {
-    for (const f of held) await apply(f)
-  }
 }
 
 export const iso = (daysFromToday: number) => new Date(Date.now() + daysFromToday * 86_400_000).toISOString().slice(0, 10)

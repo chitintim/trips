@@ -76,24 +76,6 @@ describe('RecordPaymentSheet', () => {
     h.settlements = []
   })
 
-  // review 181 ruling 1: the gate withholds the invitation to pay, never the record of money already sent. Keep Save working.
-  it('warns somebody on hold, and still records what they say they paid', async () => {
-    h.expenses = { expenses: [{ id: 'e1', trip_id: 't1', description: 'Dinner', amount: 100, currency: 'GBP', fx_rate: null, paid_by: 'sam', status: null, ai_parsed: false, payment_date: '2026-08-01', line_items: [], claims: [], splits: [{ user_id: 'me', amount: 100 }] }] }
-    h.settlements = ['10:00', '10:01'].map((at, i) => ({ id: `w${i}`, from_user_id: 'me', to_user_id: 'sam', amount: 10, currency: 'GBP', status: 'marked_paid', created_at: `2026-08-02T${at}:00Z` }))
-    supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's3', status: 'marked_paid', amount: 25, from_user_id: 'me', to_user_id: 'sam', replayed: false, owes_minor: 9000 }, error: null })
-    const onClose = vi.fn()
-    ui(false, onClose)
-    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('hold off paying'))
-    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
-    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '25' } })
-    expect(screen.getByRole('dialog').textContent).toContain('hold off paying')
-    fireEvent.click(screen.getByRole('button', { name: 'Record that I paid Sam £25.00' }))
-    await waitFor(() => expect(onClose).toHaveBeenCalled())
-    expect(supabaseMock.rpc.mock.calls[0][1]).toMatchObject({ p_to_user: 'sam', p_amount: 25, p_from_user: null })
-    h.expenses = { expenses: [] }
-    h.settlements = []
-  })
-
   it('says what it will record once a person and an amount are chosen, and records it with one tap', async () => {
     supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's1', status: 'marked_paid', amount: 40, from_user_id: 'me', to_user_id: 'sam', replayed: false, owes_minor: 4000 }, error: null })
     const onClose = vi.fn()
@@ -114,30 +96,6 @@ describe('RecordPaymentSheet', () => {
     const args = supabaseMock.rpc.mock.calls[0][1] as Record<string, unknown>
     expect(args).toMatchObject({ p_trip_id: 't1', p_to_user: 'sam', p_amount: 40, p_from_user: null, p_confirm_over: false, p_method: 'Bank transfer', p_ask_duplicate: true })
     expect(typeof args.p_client_id).toBe('string')
-  })
-
-  it('an amount that could be two asks which, and records the tapped one', async () => {
-    ui()
-    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
-    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '1,250' } })
-    expect(screen.queryByRole('button', { name: /^Record that I paid/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /^£1,250\.00/ }))
-    expect(screen.getByRole('button', { name: 'Record that I paid Sam £1,250.00' })).toBeTruthy()
-  })
-
-  it('a foreign amount that cannot be read takes back the figure worked out from it before', async () => {
-    h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
-    ui()
-    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Paid in another currency?' }))
-    const foreign = () => screen.getByLabelText(/^I paid/)
-    const amount = () => (screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value
-    fireEvent.change(foreign(), { target: { value: '2000' } })
-    expect(amount()).not.toBe('')
-    fireEvent.change(foreign(), { target: { value: '2.000' } })
-    expect(amount()).toBe('')
-    expect(screen.getByRole('group', { name: 'Which amount did you mean?' })).toBeTruthy()
-    h.expenses = { expenses: [] }
   })
 
   it('"They paid me" records the other person as the payer', async () => {
@@ -434,51 +392,5 @@ describe('while the balances carried from other trips are being read', () => {
       h.carryovers = []
       h.carriedLoading = false
     }
-  })
-})
-
-describe('"Paid in another currency?" with a note of the person\'s own (review 184, S1)', () => {
-  it.each(['2.000', '1.5'])('a foreign amount that becomes "%s" still takes the converted figure back, and nothing can be saved', (bad) => {
-    h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
-    ui()
-    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Paid in another currency?' }))
-    const foreign = () => screen.getByLabelText(/^I paid/)
-    const amount = () => (screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value
-    fireEvent.change(foreign(), { target: { value: '2000' } })
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'dinner' } })
-    expect(amount()).toBe('10.00')
-    fireEvent.change(foreign(), { target: { value: bad } })
-    expect(amount()).toBe('')
-    expect(screen.queryByRole('button', { name: /^Record that I paid Sam £/ })).toBeNull()
-    h.expenses = { expenses: [] }
-  })
-
-  it('the note written for the figure goes with it, so a figure then typed by hand is not saved with it; a note of the person\'s own stays', () => {
-    h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
-    ui()
-    fireEvent.click(screen.getByRole('button', { name: 'Paid in another currency?' }))
-    const note = () => (screen.getByLabelText('Note (optional)') as HTMLTextAreaElement).value
-    const foreign = (value: string) => fireEvent.change(screen.getByLabelText(/^I paid/), { target: { value } })
-    foreign('2000')
-    expect(note()).toMatch(/2,000 in cash$/)
-    foreign('2.000')
-    expect(note()).toBe('')
-    foreign('2000')
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'dinner' } })
-    foreign('1.5')
-    expect(note()).toBe('dinner')
-    h.expenses = { expenses: [] }
-  })
-
-  it('a figure the person has changed themselves stays', () => {
-    h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
-    ui()
-    fireEvent.click(screen.getByRole('button', { name: 'Paid in another currency?' }))
-    fireEvent.change(screen.getByLabelText(/^I paid/), { target: { value: '2000' } })
-    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '11' } })
-    fireEvent.change(screen.getByLabelText(/^I paid/), { target: { value: '2.000' } })
-    expect((screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value).toBe('11')
-    h.expenses = { expenses: [] }
   })
 })

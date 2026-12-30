@@ -1,7 +1,5 @@
 import { Button, Chip, Icon, Input, SegmentedControl, Select, TextArea, CheckRow } from '../../../../components/ui'
 import { PlaceChip } from '../../../places'
-import { MoneyField } from '../../../expenses/components/MoneyField'
-import { MoneyQuestion } from '../../../expenses/components/MoneyQuestion'
 import { FREQUENT_CURRENCIES } from '../../../../lib/money'
 import type { Tables } from '../../../../types/database.types'
 import { dateNote } from '../../../../lib/tripWindow'
@@ -75,7 +73,7 @@ export function HappeningForm({ values, onChange, pickedPlace, onPickPlace, onCl
         <div className="space-y-2">
           <span className="block text-meta font-semibold text-[var(--text-primary)]">Cost (optional)</span>
           <div className="grid grid-cols-[1fr_auto] gap-3">
-            <MoneyField id="add-cost" aria-label="Cost" currency={values.costCurrency} ask={false} value={values.costAmount} onValueChange={(costAmount) => onChange({ costAmount })} placeholder="0.00" />
+            <Input id="add-cost" aria-label="Cost" type="number" inputMode="decimal" min="0" value={values.costAmount} onChange={(e) => onChange({ costAmount: e.target.value })} placeholder="0.00" />
             <Select
               aria-label="Currency"
               value={values.costCurrency}
@@ -83,7 +81,6 @@ export function HappeningForm({ values, onChange, pickedPlace, onPickPlace, onCl
               options={Array.from(new Set([values.costCurrency, ...FREQUENT_CURRENCIES])).map((c) => ({ value: c, label: c }))}
             />
           </div>
-          <MoneyQuestion text={values.costAmount} currency={values.costCurrency} onPick={(costAmount) => onChange({ costAmount })} />
           {values.costAmount.trim() !== '' && (
             <SegmentedControl
               fullWidth

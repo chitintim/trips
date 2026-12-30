@@ -6,7 +6,7 @@ import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { WhichAmount } from '../editor/WhichAmount'
 import { readHeld, canonicalText } from '../editor/heldMoney'
-import { thirdDecimalMessage } from '../../../lib/money/thirdDecimal'
+import { thirdDecimalMessage } from '../editor/thirdDecimal'
 import { computeDraftReconciliation, setPrintedTotal, answerBox, answerAdjustment, type AdjustmentField, type ItemizedDraft } from './itemizedState'
 import type { AdjustmentMode } from '../lib/adjustmentDistribution'
 
@@ -60,7 +60,6 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
     return (
       <WhichAmount
         same
-        boxId={`adjust-${field}`}
         place="items"
         heading={HEADINGS[field]}
         text={text}
@@ -105,8 +104,8 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 
       {/* Tip + discount */}
       <div className="grid grid-cols-2 gap-3">
-        <FlatMinorInput id="adjust-tip" label="Tip" {...box('tip')} minor={draft.adjustments.tipMinor} onCommit={(tipMinor, text) => commit('tip', { ...draft, adjustments: { ...draft.adjustments, tipMinor } }, text)} />
-        <FlatMinorInput id="adjust-discount" label="Discount" {...box('discount')} minor={draft.adjustments.discountMinor} onCommit={(discountMinor, text) => commit('discount', { ...draft, adjustments: { ...draft.adjustments, discountMinor } }, text)} />
+        <FlatMinorInput label="Tip" {...box('tip')} minor={draft.adjustments.tipMinor} onCommit={(tipMinor, text) => commit('tip', { ...draft, adjustments: { ...draft.adjustments, tipMinor } }, text)} />
+        <FlatMinorInput label="Discount" {...box('discount')} minor={draft.adjustments.discountMinor} onCommit={(discountMinor, text) => commit('discount', { ...draft, adjustments: { ...draft.adjustments, discountMinor } }, text)} />
       </div>
 
       {which('tip')}
@@ -114,10 +113,9 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 
       {/* Flat amounts printed on the receipt (no percent): added on top of the items. */}
       <div className="grid grid-cols-2 gap-3">
-        <FlatMinorInput id="adjust-service" label="Service (amount)" {...box('service')} minor={draft.flatServiceMinor ?? 0} onCommit={(m, text) => commit('service', { ...draft, flatServiceMinor: m }, text)} />
-        <FlatMinorInput id="adjust-tax" label="Tax (amount)" {...box('tax')} minor={draft.flatTaxMinor ?? 0} onCommit={(m, text) => commit('tax', { ...draft, flatTaxMinor: m }, text)} />
+        <FlatMinorInput label="Service (amount)" {...box('service')} minor={draft.flatServiceMinor ?? 0} onCommit={(m, text) => commit('service', { ...draft, flatServiceMinor: m }, text)} />
+        <FlatMinorInput label="Tax (amount)" {...box('tax')} minor={draft.flatTaxMinor ?? 0} onCommit={(m, text) => commit('tax', { ...draft, flatTaxMinor: m }, text)} />
         <FlatMinorInput
-          id="adjust-rounding"
           label="Rounding"
           {...box('rounding')}
           minor={draft.roundingMinor ?? 0}
@@ -216,7 +214,6 @@ function PercentQuickSelects({ value, onChange }: { value: number; onChange: (pe
  * its currency) changes, e.g. by a one-tap fix.
  */
 function FlatMinorInput({
-  id,
   label,
   currency,
   minor,
@@ -225,7 +222,6 @@ function FlatMinorInput({
   allowNegative,
   helperText,
 }: {
-  id?: string
   label: string
   currency: string
   minor: number
@@ -246,7 +242,6 @@ function FlatMinorInput({
   if (held.minor !== minor || held.currency !== currency) setHeld({ text: unreadable ?? format(minor), minor, currency })
   return (
     <Input
-      id={id}
       label={label}
       inputMode={allowNegative ? 'text' : 'decimal'}
       value={held.text}

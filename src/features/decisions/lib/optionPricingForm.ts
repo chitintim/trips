@@ -11,7 +11,6 @@
  */
 import { applyPriceBasis, deriveNights, readExplicitNights, readPriceBasis, type PriceBasis } from '../../../lib/cost/priceBasis'
 import type { Json } from '../../../types/database.types'
-import { readMoneyBox, type StoredAmount } from '../../../lib/money/moneyBox'
 
 export type PriceTypeValue = 'per_person_fixed' | 'total_split' | 'per_person_tiered'
 
@@ -117,25 +116,12 @@ function parseNumber(s: string): number {
   return s.trim() === '' ? NaN : Number(s)
 }
 
-/** Why a money box cannot be saved as it stands, or null (blank included). `stored`: what it showed when the sheet opened. */
-export function moneyBoxProblem(text: string, currency: string, stored?: StoredAmount): string | null {
-  return readMoneyBox(text, currency, stored).problem
-}
-
-/**
- * A box that has passed `moneyBoxProblem`, as a number. Text the money rules refuse can only get here as a saved number nobody touched, which is kept;
- * anything else is NaN and never one of its readings.
- */
-export function moneyBoxValue(text: string, currency: string): number {
-  const read = readMoneyBox(text, currency)
-  return read.value ?? (/^\d+(\.\d+)?$/.test(text.trim()) ? Number(text) : NaN)
-}
-
-/** The first thing wrong with the pricing fields, or null. A missing price is never an error. `stored`: the form as the sheet opened it. */
-export function validatePricing(v: PricingFormValues, stored?: PricingFormValues): string | null {
-  if (v.basis !== 'by_group_size') {
-    const unread = moneyBoxProblem(v.price, v.currency, stored && { text: stored.price, currency: stored.currency })
-    if (unread) return unread
+/** The first thing wrong with the pricing fields, or null. A missing price is never an error. */
+export function validatePricing(v: PricingFormValues): string | null {
+  if (v.price.trim() !== '' && v.basis !== 'by_group_size') {
+    const p = parseNumber(v.price)
+    if (!Number.isFinite(p)) return 'Enter the price as a number.'
+    if (p < 0) return 'The price can’t be negative.'
   }
   if (v.basis === 'per_night' && v.nights.trim() !== '') {
     const n = parseNumber(v.nights)
@@ -148,10 +134,9 @@ export function validatePricing(v: PricingFormValues, stored?: PricingFormValues
       if (!hasMax && !hasTotal) continue
       if (!hasMax || !hasTotal) return 'Fill in both size and total, or remove it.'
       const max = parseNumber(row.maxPeople)
+      const total = parseNumber(row.total)
       if (!Number.isInteger(max) || max < 1) return 'Group sizes must be whole numbers, 1 or more.'
-      const kept = stored?.tiers.some((t) => t.total === row.total) ? { text: row.total, currency: stored.currency } : undefined
-      const unread = moneyBoxProblem(row.total, v.currency, kept)
-      if (unread) return unread
+      if (!Number.isFinite(total) || total < 0) return 'Group totals can’t be negative.'
     }
   }
   return null
@@ -161,10 +146,10 @@ export function validatePricing(v: PricingFormValues, stored?: PricingFormValues
 // Build what gets saved
 // ---------------------------------------------------------------------------
 
-export function parseTiers(rows: TierRow[], currency: string): Array<{ max_people: number; total: number }> {
+export function parseTiers(rows: TierRow[]): Array<{ max_people: number; total: number }> {
   return rows
     .filter((t) => t.maxPeople.trim() && t.total.trim())
-    .map((t) => ({ max_people: parseInt(t.maxPeople, 10), total: moneyBoxValue(t.total, currency) }))
+    .map((t) => ({ max_people: parseInt(t.maxPeople, 10), total: parseFloat(t.total) }))
 }
 
 export interface BuiltPricing {
@@ -248,7 +233,7 @@ export function buildPricing(v: PricingFormValues, existing: ExistingPricing | n
   applyGridFields(metadata, existing ? existing.metadata : undefined, v.gridRow, v.gridColumn)
 
   const tiersUnchanged = !!seed && basisUnchanged && JSON.stringify(v.tiers) === JSON.stringify(seed.tiers)
-  const tiers = v.basis === 'by_group_size' ? parseTiers(v.tiers, v.currency) : []
+  const tiers = v.basis === 'by_group_size' ? parseTiers(v.tiers) : []
   if (tiersUnchanged) {
     // keep price_tiers verbatim
   } else if (tiers.length > 0) metadata.price_tiers = tiers
@@ -260,7 +245,7 @@ export function buildPricing(v: PricingFormValues, existing: ExistingPricing | n
   if (v.basis === 'by_group_size') price = existing?.price ?? null
   else if (!hasPrice) price = null
   else if (existing?.price != null && seed && v.price === seed.price) price = existing.price
-  else price = moneyBoxValue(v.price, v.currency)
+  else price = parseFloat(v.price)
 
   // Legacy "per person (tiered/matrix)" rows keep their stored type while their basis is unchanged.
   if (existing?.price_type === 'per_person_tiered' && basisUnchanged) price_type = 'per_person_tiered'

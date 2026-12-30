@@ -2,7 +2,7 @@
 -- ONE batch that applies 20261223120000_data_rights.sql, then deletes temporary accounts and ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK.
 -- The migration puts nothing on the sign-in tables. This file only reads their catalogue and, inside the rolled-back transaction, imitates what Auth's soft delete writes.
 -- It holds brief locks on every public table (one trigger each): run it at a quiet hour.
--- Result: "REHEARSAL PASS [...]" or "REHEARSAL FAIL [...]". The people are created inside the transaction (auth.users -> handle_new_user). Only the planning test trip is touched.
+-- Result: "REHEARSAL PASS [...]" or "REHEARSAL FAIL [...]". The people are created inside the transaction (auth.users -> handle_new_user). Only the test trip 17c173d4-... is touched.
 -- No email is sent and no name or id is printed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -18,7 +18,7 @@ SELECT (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass) 
 
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000001';
+  v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
   a uuid := gen_random_uuid();
   b uuid := gen_random_uuid();
   c uuid := gen_random_uuid();

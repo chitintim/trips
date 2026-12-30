@@ -175,7 +175,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
             : kindWarning && !ackKindChange
               ? { text: 'Tick the box to confirm the change.', field: 'question-ack' }
               : badQuorum
-                ? { text: 'Answers needed must be a whole number.', field: 'question-quorum' }
+                ? { text: 'Quorum must be a whole number.', field: 'question-quorum' }
                 : null
         }
         autoFocusSingleField={false}
@@ -239,7 +239,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
         />
 
         {values.decisionShape === 'vote' && (
-          <Input id="question-quorum" label="Answers needed (optional)" type="number" value={values.quorum} onChange={(e) => updateField('quorum', e.target.value)} placeholder="e.g. 5 answers" />
+          <Input id="question-quorum" label="Quorum (optional)" type="number" value={values.quorum} onChange={(e) => updateField('quorum', e.target.value)} placeholder="e.g. 5 answers" />
         )}
 
         <CheckRow

@@ -62,7 +62,7 @@
   // ---- the people, the BEFORE record of the bug (BUG-PLAN-07), then the migration (twice: it must be re-runnable)
   const UU = n => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, '0')}`
   const OO = n => `cccccccc-0000-4000-8000-${String(n).padStart(12, '0')}`
-  for (let n = 1; n <= 12; n++) await dd.query(`insert into users(id, role, full_name) values ($1, 'member', $2)`, [UU(n), 'D' + n])
+  for (let n = 1; n <= 9; n++) await dd.query(`insert into users(id, role, full_name) values ($1, 'member', $2)`, [UU(n), 'D' + n])
   const mkTrip = async (i, extra = {}) => {
     const id = `10000000-0000-0000-0002-${String(i + 1).padStart(12, '0')}`
     await dd.query(`insert into trips(id, name, created_by, status, chase_settings, location) values ($1, $2, $3, 'booking_details', $4, 'nowhere')`, [id, 'decide ' + i, UU(1), extra.chase ?? null])
@@ -110,20 +110,9 @@
   await dfails('anon cannot decide', 'anon', `select decide_question('${UU(1)}', null)`, [], { code: '42501' })
 
   // ---- THE PARITY CORPUS: SQL tally, leaders and the job's decision equal the client's, for every case
-  // The job's quorum is 20261230130000's (the people asked), applied here on top; its own tests are in part 98zzz9_24.
-  await dd.exec(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS time_zone text;
-    CREATE TABLE IF NOT EXISTS selections (id uuid primary key default gen_random_uuid(), option_id uuid not null references options(id) on delete cascade, user_id uuid not null);
-    CREATE TABLE IF NOT EXISTS question_passes (section_id uuid not null references planning_sections(id) on delete cascade, user_id uuid not null, kind text not null, primary key (section_id, user_id))`)
-  await dd.exec(fs.readFileSync(M + '20261230130000_question_quorum_asked.sql', 'utf8'))
   await dasRole(null, 'select 1')
   for (const [i, c] of corpus.cases.entries()) {
     const t = await mkTrip(i); const sid = await mkSection(t, c, i); await fill(t, sid, c, i)
-    await dd.query(`update trips set confirmation_enabled = $2, start_date = current_date + $3::int, end_date = current_date + 40 where id = $1`, [t, c.replies === true, c.started ? -1 : 30])
-    for (const s of c.selections ?? []) await dd.query(`insert into selections(option_id, user_id) values ($1, $2)`, [remap(s.option, i), s.user])
-    for (const p of c.passes ?? []) await dd.query(`insert into question_passes(section_id, user_id, kind) values ($1, $2, $3)`, [sid, p.user, p.kind])
-    // answer-by time: after the rule arrived (so the current rule applies) and already passed
-    await dd.query(`update planning_sections set vote_deadline = now() where id = $1`, [sid])
-    eq(`[${c.name}] people asked`, (await dq1(`select count(*)::int n from trip_participants where trip_id = $1 and question_person_asked($1, user_id)`, [t])).n, c.expect.asked ?? c.expect.inScope)
     const rows = await dq(`select opt_id::text o, score s, first_places f, null_rank_votes nn from question_vote_tally($1, true)`, [sid])
     const live = c.options.filter(o => o.status !== 'cancelled')
     if (c.expect.scores) {
@@ -137,32 +126,6 @@
     else if (want.tied) { ok(`[${c.name}] job leaves a tie`, j.tied === true && JSON.stringify([...j.tied_option_ids].sort()) === JSON.stringify(want.tied.map(id => remap(id, i)).sort()), j) }
     else { eq(`[${c.name}] job skips`, j.skipped, want.skipped); if (want.skipped === 'not_enough_answers') eq(`[${c.name}] answered / needed`, [j.answered, j.needed], [c.expect.answered, c.expect.needed]) }
     if (want.decided) eq(`[${c.name}] answers reported`, j.answers, c.expect.answered)
-  }
-  // ---- the same table of "answers needed" the client and the edge copy run (answersNeededTable.json), through the job itself
-  { const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'supabase/functions/_shared/decisions/answersNeededTable.json'), 'utf8'))
-    for (let n = 13; n <= 20; n++) await dd.query(`insert into users(id, role, full_name) values ($1, 'member', $2) on conflict do nothing`, [UU(n), 'D' + n])
-    const held = UU(20)
-    let trip = 0
-    for (const row of table.rows) {
-      for (const [typed, needed] of row.needed) {
-        const got = [], want = []
-        for (let answers = 0; answers <= row.asked; answers++) {
-          const t = await mkTrip(300 + trip)
-          await dd.query(`update trips set confirmation_enabled = true, start_date = current_date + 30, end_date = current_date + 40 where id = $1`, [t])
-          const sid = crypto.randomUUID(), oid = crypto.randomUUID(); trip++
-          await dd.query(`insert into planning_sections(id, trip_id, voting_method, quorum, vote_deadline) values ($1, $2, 'single', $3, now())`, [sid, t, typed || null])
-          await dd.query(`insert into options(id, section_id) values ($1, $2)`, [oid, sid])
-          for (let p = 1; p <= row.asked; p++) await dd.query(`insert into trip_participants(trip_id, user_id, role, active, confirmation_status) values ($1, $2, 'participant', true, 'confirmed')`, [t, UU(p)])
-          await dd.query(`insert into trip_participants(trip_id, user_id, role, active, confirmation_status) values ($1, $2, 'participant', true, 'pending')`, [t, held])
-          const voters = row.asked === 0 ? [held] : Array.from({ length: answers }, (_, k) => UU(k + 1))
-          for (const v of voters) await dd.query(`insert into option_votes(option_id, user_id) values ($1, $2)`, [oid, v])
-          const j = (await dcall('svc', `select auto_decide_question($1) j`, [sid])).r.j
-          got.push(j.decided ? [true] : [false, j.skipped, j.answered ?? null, j.needed ?? null])
-          want.push(voters.length === 0 ? [false, 'no_answers', null, null] : answers >= needed ? [true] : [false, 'not_enough_answers', answers, needed])
-        }
-        eq(`needed table (database): ${row.asked} asked, typed ${typed}`, got, want)
-      }
-    }
   }
   // the raw (everyone) tally still exists for callers that ask for it, and shows what the old rule saw
   { const c = corpus.cases[bugCase]; const sid = `20000000-0000-0000-0002-${String(bugCase + 1).padStart(12, '0')}`
@@ -184,7 +147,7 @@
   await dd.close?.()
 
   // ---- the rollback-only rehearsal (supabase/rehearsal/20261222110000_questions_one_scope_rule_rehearsal.sql) dry-runs here, on a fresh database in the pre-migration state with the live test trip's shape
-  { const TT = '7e577e57-0000-4000-8000-000000000002'
+  { const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
     const dr = await openDb()
     await prepare(dr)
     await dr.query(`insert into trips(id, name, created_by, base_currency, status, location) values ($1, 'TEST payment email - delete me', $2, 'GBP', 'trip_completed', 'nowhere')`, [TT, U(10)])

@@ -1708,14 +1708,8 @@ SELECT enum_range(NULL::public.participant_role) AS participant_roles;   -- must
 SELECT count(*) AS site_admins FROM public.users WHERE role::text = 'admin';
 
 -- 26c. The private test trip the seed switches actions ON for (the seed row is only written if it exists). Expected: one row; at least one active organizer and one other active participant.
---      The id written here is made up: fill the real one in first (scripts/with-test-trips.mjs). Unfilled, or a wrong id, stops with an error instead of answering with no rows.
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.trips WHERE id = '7e577e57-0000-4000-8000-000000000002') THEN
-    RAISE EXCEPTION 'check 26c: there is no such trip. Fill the test trip id in first: node scripts/with-test-trips.mjs supabase/PRE_APPLY_CHECKS.sql';
-  END IF;
-END $$;
-SELECT t.id, t.name, t.start_date, t.end_date, t.settlement_snapshot IS NOT NULL AS frozen FROM public.trips t WHERE t.id = '7e577e57-0000-4000-8000-000000000002';
-SELECT tp.user_id, tp.role, tp.active FROM public.trip_participants tp WHERE tp.trip_id = '7e577e57-0000-4000-8000-000000000002' ORDER BY tp.role, tp.user_id;
+SELECT t.id, t.name, t.start_date, t.end_date, t.settlement_snapshot IS NOT NULL AS frozen FROM public.trips t WHERE t.id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+SELECT tp.user_id, tp.role, tp.active FROM public.trip_participants tp WHERE tp.trip_id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4' ORDER BY tp.role, tp.user_id;
 -- how many trips the "upcoming" scope would count today (informational; the admin screen shows the same per trip)
 SELECT count(*) AS trips, count(*) FILTER (WHERE coalesce(end_date, start_date) IS NULL OR coalesce(end_date, start_date) >= (now() AT TIME ZONE 'UTC')::date - 30) AS upcoming FROM public.trips;
 

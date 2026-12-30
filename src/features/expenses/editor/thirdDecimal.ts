@@ -1,5 +1,5 @@
 /** Money columns are numeric(10,2) (review 143 item 9 as corrected): a third decimal is refused in words, never rounded by the database. */
-import { getCurrencyExponent } from './currencyExponent'
+import { getCurrencyExponent } from '../../../lib/money'
 
 export function thirdDecimalMessage(minor: number, currency: string): string | null {
   const exp = getCurrencyExponent(currency)

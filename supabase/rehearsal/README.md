@@ -1,15 +1,13 @@
 # Receipt claims v2: migration rehearsal
 
 `20261124090000_receipt_claims_rehearsal.sql` applies `supabase/migrations/20261124090000_receipt_claims_v2.sql` and exercises it on the
-private test trip `7e577e57-0000-4000-8000-000000000002` ("TEST payment email - delete me"), then **ends in an error so that everything rolls
+private test trip `be551bc4-a524-4b6a-a0c9-b74a7168ced4` ("TEST payment email - delete me"), then **ends in an error so that everything rolls
 back**. Nothing is kept: no migration, no test expense, no claims. It does not send email, call `pg_net` or write to any other trip (other trips
 are only read by the guard helpers).
 
 ## How to run
 
-The test-trip ids in these files are made up. Fill in the real ones first, from the environment: `TEST_TRIP_ID=<planning test trip> FINISHED_TRIP_ID=<finished test trip> node scripts/with-test-trips.mjs <file>` writes a filled-in copy to a new file in the system temp directory, readable by you only, and prints its path (`--out <path>` chooses the place; a path inside any git checkout is refused, and the text is never written to the terminal). For the command line: `F=$(... node scripts/with-test-trips.mjs <file>) && { <command> --file "$F"; rm -f "$F"; }`. To paste: `pbcopy < "$F"; rm -f "$F"`.
-
-Paste the whole filled-in copy into the Supabase dashboard SQL editor and run it **as ONE batch** (never in pieces, never with a `COMMIT` added). The
+Paste the whole file into the Supabase dashboard SQL editor and run it **as ONE batch** (never in pieces, never with a `COMMIT` added). The
 batch is `BEGIN; ...; <final DO block raising an exception>; ROLLBACK;`, so the result pane shows an error whose message is the report:
 
     REHEARSAL PASS (27 steps, 0 failed) [{"ok": true, "step": "...", "detail": "..."}, ...]
@@ -123,65 +121,6 @@ nothing but names and pictures from `users` (`src/lib/queries/usersColumns.test.
 
 
 The live app's writes are checked before the batch and after each of its migrations by `third_release_write_probe.sql` (it now includes the old email switch setting both switches).
-For the round-4 migrations run `payment_write_probe.sql` (`PROBE PASS (101 steps, 0 failed)`) and `round4_write_probe.sql` (`PROBE PASS (59 steps, 0 failed)`: bookings with amounts,
-prices, the rough cost, carry-over, decisions, the dashboard, booking delete) too, before the first and after each. These two make the calls of the site live before round 4; the older probe does not.
-The whole of that site's contract is the `oldsite` database suite (`supabase/tests/README.md`).
 `…130000` also replaces `join_trip_via_link`, `redeem_invitation`, `list_addable_people`, `_leave_blockers`, `_account_blockers`, `guard_participant_removal`, `shares_trip_with`
 and `_can_read_trip_private` (the rollback puts each back).
 Release order for the functions: `email-unsubscribe` first (new reminder links stop reminders only; an older function reads them as "stop everything").
-
----
-
-# `20261230090000_making_a_trip_grants_nothing`
-
-Having made a trip grants no power on it and no sight of it (review 182). It goes to live FIRST and ALONE, before the new site; it needs nothing else of this batch.
-Run the pre-flight (one query: every true/false column true; read the three counts, and give a trip with no organiser one first), the rehearsal
-(`REHEARSAL PASS (9 steps, 0 failed)`), then the migration, then the write probe. Undo: `…_rollback.sql`.
-
----
-
-# `20261230100000_booking_delete_for_managers`
-
-The delete rule covers an active organiser and a site admin (it covered organisers only). One policy, no data.
-Run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (9 steps, 0 failed)`), then the migration. The live site works before and after it. It needs neither
-lockdown. Undo: `…_rollback.sql`.
-
----
-
-# `20261230100300_money_decimals_refused`
-
-A booking amount, option price or rough cost with more decimals than can be kept is refused in words, not rounded. Run the pre-flight, the rehearsal
-(`REHEARSAL PASS (6 steps, 0 failed)`), then the migration. The live site works before and after it. Undo: `…_rollback.sql`.
-
----
-
-# `20261230150000_proposal_doors_for_people_on_the_trip`
-
-Somebody who has left a trip can no longer claim, release or record on their own assistant suggestion. One function, no data; the live site works before and after it.
-Run the pre-flight (`known` true), the rehearsal (`REHEARSAL PASS (7 steps, 0 failed)`; `node scripts/build-rehearsal-proposal-doors.mjs` rebuilds it), then the migration.
-Undo: `…_rollback.sql`.
-
----
-
-# Undoing a round 4 migration (`20261230…`)
-
-Run its `…_rollback.sql`, then delete its row from `supabase_migrations.schema_migrations` (the files do not touch that record). Undo newest first. Each file that could do
-harm out of turn checks the database itself before changing anything and stops with a sentence starting `NOT RUN, nothing was changed`:
-
-| Rollback | Refuses while |
-| --- | --- |
-| `090000` creator rule | the contacts lockdown (`20261224190000`) is applied |
-| `130000` answers needed | `130300` is applied, or its function has been changed since |
-| `130100` dashboard, cancelled options | `130200` is applied, or `my_dashboard` has been changed since |
-| `140100` confirmed payment set back | `140200` is applied, or the guard has been changed since |
-| `140200` payment powers | `140300` is applied, or one of its three functions has been changed since |
-| `130200`, `130300`, `140000`, `140300` | their function has been changed since |
-
-`100000`, `100300`, `120000` and `090000` stand on nothing else of this batch. After the MONEY lockdown's rollback, where `140200` is applied, run `140200` and then `140300`
-again: the file prints this at its end. `supabase/tests/pglite/rollback_order.mjs` proves all of it.
-
-**Rollbacks from before round 4** that put back something round 4 redefines refuse the same way while the later definition is in place (run the round-4 rollbacks first):
-`20261221090000` api surface, `20261222180000` money ux, `20261223090000` known gaps, `20261223140000` removed member policies, `20261223150000` money rpcs and
-`20261224090000` needs you. The public trips hotfix (`20261223148000`) already refused.
-
-`20261230130000_question_quorum_asked_count_before.sql` (read only): run before applying `130000`; it counts the open questions that would decide themselves under the new rule. Its first figure is how many questions the role running it can see: 0 there means it cannot see the table, so do not trust the other counts.

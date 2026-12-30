@@ -43,13 +43,14 @@ describe('parseMoneyInput: the decimal point', () => {
 })
 
 describe('parseMoneyInput: thousands', () => {
-  it('a lone mark followed by exactly three digits is AMBIGUOUS (thousands or decimals) in a currency with 2 decimals', () => {
+  it('a lone mark followed by exactly three digits is AMBIGUOUS (thousands or decimals) unless the currency has 0 or 3 decimals', () => {
     for (const [text, currency] of [['1,234', 'GBP'], ['1.234', 'GBP'], ['12,345', 'EUR'], ['123,456', 'USD'], ['1.000', 'GBP'], ['12.500', 'HKD']] as const) {
       const r = parseMoneyInput(text, currency)
       expect(r.ok, `${text} ${currency}`).toBe(false)
       expect(r.ok === false && r.ambiguous, `${text} ${currency}`).toBe(true)
     }
-    ok('1,234', 'JPY', 1234) // the app's own thousands mark, in a currency with no decimals
+    ok('1,234', 'JPY', 1234) // no decimals at all: can only be thousands
+    ok('1.234', 'JPY', 1234)
   })
   it('the ambiguous result names both readings, with the text to put in the field for each', () => {
     const r = parseMoneyInput('12.505', 'GBP')
@@ -81,8 +82,8 @@ describe('parseMoneyInput: thousands', () => {
     ok('1.234.567', 'EUR', 123456700)
     ok('1,234,567', 'JPY', 1234567)
   })
-  it('a currency with 3 decimals reads a dot and three digits as the decimals', () => {
-    ok('1.234', 'KWD', 1234)
+  it('a currency with 3 decimals reads a lone mark and three digits as the decimals', () => {
+    ok('1,234', 'KWD', 1234)
     ok('1.234', 'BHD', 1234)
     ok('1,5', 'KWD', 1500)
   })
@@ -96,67 +97,6 @@ describe('parseMoneyInput: thousands', () => {
   it('does not call "0,123" thousands', () => {
     bad('0,123', 'GBP', /GBP has 2 decimal places/)
     bad('0.125', 'GBP', /GBP has 2 decimal places/)
-  })
-})
-
-/**
- * A money box never quietly takes one reading of what could be two. Each row: what was typed, the currency, and what must happen: the amount in minor units,
- * the two amounts it asks about (as the text each would put in the box), or the plain sentence that refuses it.
- */
-const NONE = (code: string) => `${code} has no decimal places.`
-const TWO = (code: string) => `${code} has 2 decimal places.`
-type Outcome = number | [string, string] | string
-const TABLE: Array<[string, string, Outcome]> = [
-  // no decimals
-  ['500.125', 'JPY', ['500125', '500']],
-  ['500,125', 'JPY', 500125],
-  ['1.000', 'JPY', ['1000', '1']],
-  ['1,000', 'JPY', 1000],
-  ['500.5', 'JPY', NONE('JPY')],
-  ['500,5', 'JPY', NONE('JPY')],
-  ['500.50', 'JPY', NONE('JPY')],
-  ['500.00', 'JPY', 500],
-  ['500.125', 'KRW', ['500125', '500']],
-  ['1.000', 'ISK', ['1000', '1']],
-  ['500,125', 'VND', 500125],
-  ['1.234.567', 'JPY', 1234567],
-  ['1,000.50', 'JPY', NONE('JPY')],
-  ['0.125', 'JPY', NONE('JPY')],
-  // two decimals
-  ['500.125', 'GBP', ['500125.00', '500.13']],
-  ['500,125', 'GBP', ['500125.00', '500.13']],
-  ['1.000', 'GBP', ['1000.00', '1.00']],
-  ['1,000', 'GBP', ['1000.00', '1.00']],
-  ['500.5', 'GBP', 50050],
-  ['500.50', 'GBP', 50050],
-  ['500,50', 'EUR', 50050],
-  ['0.125', 'GBP', TWO('GBP')],
-  // three decimals
-  ['500.125', 'KWD', 500125],
-  ['500,125', 'KWD', ['500125.000', '500.125']],
-  ['1.000', 'KWD', 1000],
-  ['1,000', 'KWD', ['1000.000', '1.000']],
-  ['500.5', 'KWD', 500500],
-  ['500.50', 'BHD', 500500],
-  ['500,50', 'OMR', 500500],
-  ['1.2345', 'KWD', 'KWD has 3 decimal places.'],
-]
-
-describe('parseMoneyInput: the table for amounts that could mean two things', () => {
-  it.each(TABLE)('%s in %s', (text, currency, outcome) => {
-    const r = parseMoneyInput(text, currency)
-    if (typeof outcome === 'number') expect(r).toMatchObject({ ok: true, minor: outcome })
-    else if (typeof outcome === 'string') expect(r).toMatchObject({ ok: false, reason: outcome })
-    else {
-      expect(r).toMatchObject({ ok: false, ambiguous: true })
-      if (r.ok || !r.ambiguous) return
-      expect(r.choices.map((c) => c.text)).toEqual(outcome)
-      // each choice, put back into the box, reads one way only
-      for (const c of r.choices) expect(parseMoneyInput(c.text, currency).ok, c.text).toBe(true)
-    }
-  })
-  it('names both amounts in the question', () => {
-    expect(parseMoneyInput('500.125', 'JPY')).toMatchObject({ reason: 'Did you mean ¥500,125 or ¥500?' })
   })
 })
 

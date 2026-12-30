@@ -7,11 +7,11 @@ type TripLike = Pick<Trip, 'id' | 'status' | 'start_date' | 'end_date' | 'is_pub
 
 /**
  * Is this trip one of "your trips"? RLS shows a person their own trips plus every public trip, so a trip that
- * is not public is theirs by definition. A PUBLIC trip is theirs only when they are on its roster
- * (`is_member`, from useTrips; having made it is not enough); a public trip they merely can see is "other public trips".
+ * is not public is theirs by definition. A PUBLIC trip is theirs only when they made it or are on its roster
+ * (`is_member`, from useTrips); a public trip they merely can see is "other public trips".
  */
-export function isMyTrip(trip: Pick<TripLike, 'is_public' | 'is_member'>): boolean {
-  return !trip.is_public || trip.is_member === true
+export function isMyTrip(trip: Pick<TripLike, 'is_public' | 'created_by' | 'is_member'>, userId: string): boolean {
+  return !trip.is_public || trip.is_member === true || trip.created_by === userId
 }
 
 export interface OrderedDashboardTrips<T> {

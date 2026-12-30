@@ -61,10 +61,9 @@ export function heldNumber(value: number, currency: string): Held {
   return unread(String(value), currency)
 }
 
-/** Text that stays unread in `currency`: a trailing 0 stops "12.505" being taken (or offered) as twelve thousand where there are no decimals. */
+/** Text that stays unread in `currency`: a trailing 0 stops "12.505" being taken for twelve thousand where there are no decimals. */
 export function unread(text: string, currency: string): Held {
-  const read = parseMoneyInput(text, currency)
-  const safe = read.ok || (read.ambiguous && getCurrencyExponent(currency) === 0) ? `${text}0` : text
+  const safe = parseMoneyInput(text, currency).ok ? `${text}0` : text
   return { text: safe, currency, exp: getCurrencyExponent(currency), minor: null }
 }
 

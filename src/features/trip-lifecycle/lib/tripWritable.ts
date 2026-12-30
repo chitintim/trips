@@ -12,6 +12,7 @@ export interface TripWriteViewer {
   isSiteAdmin?: boolean
   /** Active participant with role 'organizer'. */
   isTripOrganizer?: boolean
+  isTripCreator?: boolean
 }
 
 export interface TripWriteState {
@@ -23,7 +24,7 @@ export interface TripWriteState {
   moneyLocked: WriteBlock | null
   /** May mark a listed payment as paid. Confirming one already marked as paid is always allowed. */
   canMarkPaid: boolean
-  /** Runs the trip (organiser or site admin) and the trip can be changed. */
+  /** Runs the trip (organiser, creator or site admin) and the trip can be changed. */
   canManage: boolean
   /** May unarchive: the same people who get the menu entry (lifecycleMenu). */
   canUnarchive: boolean
@@ -39,7 +40,7 @@ export function tripWriteState(trip: object | null | undefined, viewer: TripWrit
     readOnly: archived ? 'archived' : null,
     moneyLocked: archived ? 'archived' : frozen ? 'frozen' : null,
     canMarkPaid: !archived,
-    canManage: !archived && manages,
+    canManage: !archived && (manages || !!viewer.isTripCreator),
     canUnarchive: archived && manages,
   }
 }

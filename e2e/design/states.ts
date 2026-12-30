@@ -352,7 +352,7 @@ const LONG_MESSAGE =
 
 const STEPS: Record<string, Step> = {
   'stand-offer-live': { before: ({ mock }) => offered(mock) },
-  'today-add-expense-no-signal': { act: async (c) => { await see(c, /You owe/); await offline(c); await into(c, 'A new expense is saved on this phone. Add it to the trip later.') } },
+  'today-add-expense-no-signal': { act: async (c) => { await see(c, /You owe/); await offline(c); await into(c, 'It is kept on this phone until you add it.') } },
   'profile-emails-from-link': { act: sheet },
   'organise-emails-group-message': {
     before: ({ mock }) => void mock.db.notifications.push({ ...mock.db.notifications[0], id: uid(30), kind: 'group_update', dedupe_key: 'gu', sent_at: at(-0.01), channel: 'email', status: 'sent', detail: null }),
@@ -377,7 +377,7 @@ const STEPS: Record<string, Step> = {
       await c.page.route(`${SUPABASE_URL}/**`, (route) => route.abort())
       await c.page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false, configurable: true }))
       await c.page.goto(`/${D.dolomites}`)
-      await see(c, "This trip isn't saved on this phone.")
+      await see(c, "This trip isn't saved on this phone yet.")
     },
   },
   'sign-in-signed-out-offline': {
@@ -801,7 +801,7 @@ const STEPS: Record<string, Step> = {
       await press(c, /add a booking/i)
       await sheet(c)
       await dialog(c.page).getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Paid' })
-      await dialog(c.page).getByRole('textbox', { name: /^Amount/ }).fill('120')
+      await dialog(c.page).getByRole('spinbutton').first().fill('120')
       await into(c, 'Paid by')
     },
   },

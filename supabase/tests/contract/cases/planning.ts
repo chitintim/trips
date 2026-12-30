@@ -11,7 +11,7 @@ import { createTodo, useCreateAction } from '../../../../src/lib/queries/useActi
 import { executeAnswerPlan, useCreateOption, useCreateSection, useDeleteOption, useUpdateOption, useUpdateSection } from '../../../../src/lib/queries/usePlanning'
 import { planAnswer, answerGate, type AnswerAction } from '../../../../src/features/decisions/lib/answerModel'
 import { decideQuestionFallback, useDecideQuestion } from '../../../../src/lib/queries/useDecide'
-import { markBookedFallback, unmarkBookedFallback, useDeleteBooking, useMarkBooked, useUnmarkBooked } from '../../../../src/lib/queries/useBookings'
+import { markBookedFallback, unmarkBookedFallback, useMarkBooked, useUnmarkBooked } from '../../../../src/lib/queries/useBookings'
 import { useSuggestOption, useWithdrawSuggestion } from '../../../../src/lib/queries/useSuggestions'
 import { addIdea, createHappening, createQuestionWithOptions } from '../../../../src/features/plan/lib/useAddToPlanSave'
 import { emptyHappening, emptyQuestion } from '../../../../src/features/plan/lib/addFlow'
@@ -22,7 +22,7 @@ import { buildEventFields } from '../../../../src/features/timeline/lib/eventFie
 import { useCreatePlace, useUpdatePlace } from '../../../../src/lib/queries/usePlaces'
 import { placeFromLink, placeFromName, placeFromSearch } from '../../../../src/features/places/lib/placeRows'
 import { buildBookingColumns, buildBookingEvent, buildLinkedExpense } from '../../../../src/features/organizer/lib/bookingSave'
-import { ADMIN, ANNA, BEN, ORG, OUTSIDER, iso, one, sb, seedTrip, uuid } from '../world'
+import { ANNA, BEN, ORG, iso, one, sb, seedTrip, uuid } from '../world'
 import { mutate } from '../harness'
 import { liveOf } from '../live'
 
@@ -254,67 +254,5 @@ describe('the plan, places and bookings', () => {
       options: { remove_expense: true, remove_event: true },
     })
     expect((await row('bookings', clientId)).status).toBe('cancelled')
-  })
-
-  it('deletes a booking, also while balances are frozen: the expense stays unlinked, the plan entry stays and the file is queued', async () => {
-    const trip = await seedTrip()
-    sb.signIn(ORG)
-    const form = { title: 'Twice by mistake', vendor: 'Host', confirmationRef: '', amount: '40', currency: 'GBP', bookingDate: iso(40), endDate: '', cancellationDeadline: '', refundable: false, status: 'reserved', notes: '', optionId: '', placeId: null }
-    const clientId = uuid()
-    const eventId = uuid()
-    const expenseId = uuid()
-    await saveBooking({
-      clientId,
-      booking: buildBookingColumns(form, { baseCurrency: 'GBP', tripZone: 'Europe/London', tripId: trip, editing: false, seedDeadline: '' }),
-      event: buildBookingEvent(eventId, form, 'The place'),
-      expense: buildLinkedExpense({ id: expenseId, description: 'Twice', amount: 40, currency: 'GBP', date: iso(0), placeId: null, vendor: null, paidBy: ORG, splitUserIds: [ORG, ANNA] }),
-    })
-    const path = `${ORG}/bookings/${uuid()}.pdf`
-    await sb.admin(`insert into storage.objects (bucket_id, name, owner) values ('receipts', $1, $2)`, [path, ORG])
-    await sb.admin(`update public.bookings set document_url = $1 where id = $2`, [path, clientId])
-    await sb.admin(`update public.trips set settlement_snapshot = '{"balances":[]}'::jsonb where id = $1`, [trip])
-    const direct = () => one<{ n: number }>(`select count(*)::int as n from public.client_direct_writes`)
-    const before = await direct()
-
-    // somebody who is not an organiser removes nothing
-    sb.signIn(ANNA)
-    await expect(mutate(() => useDeleteBooking(), clientId)).rejects.toThrow(/permission/i)
-    sb.signIn(ORG)
-    await mutate(() => useDeleteBooking(), clientId)
-
-    expect(await one(`select count(*)::int as n from public.bookings where id = $1`, [clientId])).toEqual({ n: 0 })
-    expect(await one(`select booking_id, amount::float as amount from public.expenses where id = $1`, [expenseId])).toEqual({ booking_id: null, amount: 40 })
-    expect((await row('trip_timeline_events', eventId)).title).toBe('Twice by mistake')
-    expect(await one(`select reason, done_at from public.storage_cleanup_queue where path = $1`, [path])).toEqual({ reason: 'booking_deleted', done_at: null })
-    // the database unlinking the expense is not counted as the browser writing money
-    expect(await direct()).toEqual(before)
-  })
-
-  it('an organiser and a site admin can delete a booking; nobody else, whoever made the trip included', async () => {
-    const trip = await seedTrip([ANNA, BEN])
-    // ORG made the trip. They book, then stop organising; ANNA organises.
-    const made = async (title: string) => {
-      sb.signIn(ORG)
-      const id = uuid()
-      await saveBooking({ clientId: id, booking: { trip_id: trip, title } })
-      return id
-    }
-    const left = async (id: string) => (await one<{ n: number }>(`select count(*)::int as n from public.bookings where id = $1`, [id])).n
-    const [first, second, third] = [await made('One'), await made('Two'), await made('Three')]
-    // the database's role guard reads the signed-in person, so the change is made as the site admin
-    await sb.admin(`select set_config('request.jwt.claims', $1, false), set_config('request.jwt.claim.sub', $2, false)`, [JSON.stringify({ sub: ADMIN, role: 'authenticated' }), ADMIN])
-    await sb.admin(`update public.trip_participants set role = 'organizer' where trip_id = $1 and user_id = $2`, [trip, ANNA])
-    await sb.admin(`update public.trip_participants set role = 'participant' where trip_id = $1 and user_id = $2`, [trip, ORG])
-    await sb.admin(`select set_config('request.jwt.claims', '', false), set_config('request.jwt.claim.sub', '', false)`)
-    for (const who of [BEN, OUTSIDER, ORG]) {
-      sb.signIn(who)
-      await expect(mutate(() => useDeleteBooking(), first)).rejects.toThrow(/permission/i)
-    }
-    expect(await left(first)).toBe(1)
-    for (const [who, id] of [[ANNA, first], [ADMIN, second], [ANNA, third]]) {
-      sb.signIn(who)
-      await mutate(() => useDeleteBooking(), id)
-      expect(await left(id)).toBe(0)
-    }
   })
 })

@@ -4,9 +4,6 @@ import { emptyWizardDraft, draftFromExpense, seedParticipantIds, participantSele
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { ExpenseFxFields } from '../../../lib/fx/resolveExpenseFxFields'
 
-/** A saved expense as the wizard is given it; the records below carry only what it reads. */
-type Saved = Parameters<typeof draftFromExpense>[0]
-
 /**
  * Characterisation of the rows the old four-step wizard saved. Expected values
  * are pinned literals (derived from the old handleSubmit), so the one-screen
@@ -90,7 +87,7 @@ describe('expense save payload (characterisation)', () => {
   })
 
   it('edit: a saved record seeds the draft and re-saves identical rows', () => {
-    const rec: unknown = {
+    const rec: any = {
       description: 'Dinner', vendor_name: null, amount: 60, currency: 'GBP', payment_date: '2026-11-17', category: 'food', participant_ids: ids,
       receipt_url: null, paid_by: 'u2', rate_source: null, fx_rate: null, line_items: [],
       splits: [
@@ -99,7 +96,7 @@ describe('expense save payload (characterisation)', () => {
         { user_id: 'u3', split_type: 'percentage', percentage: 25, shares: null, amount: 15 },
       ],
     }
-    const d = draftFromExpense(rec as Saved, ids)
+    const d = draftFromExpense(rec, ids)
     expect(d.splitMode).toBe('percentage')
     expect(d.paidBy).toBe('u2')
     expect(buildSplitRows(d, 60, NO_FX).map((r) => [r.user_id, r.amount, r.percentage])).toEqual([['u1', 30, 50], ['u2', 15, 25], ['u3', 15, 25]])
@@ -107,16 +104,16 @@ describe('expense save payload (characterisation)', () => {
   })
 
   it('edit of a manual-rate foreign expense restores the override', () => {
-    const rec: unknown = { description: 'x', vendor_name: 'V', amount: 5, currency: 'EUR', payment_date: '2026-11-01', category: 'food', participant_ids: null, receipt_url: 'p', paid_by: 'u1', rate_source: 'manual', fx_rate: 0.8, line_items: [], splits: [] }
-    const d = draftFromExpense(rec as Saved, ids)
+    const rec: any = { description: 'x', vendor_name: 'V', amount: 5, currency: 'EUR', payment_date: '2026-11-01', category: 'food', participant_ids: null, receipt_url: 'p', paid_by: 'u1', rate_source: 'manual', fx_rate: 0.8, line_items: [], splits: [] }
+    const d = draftFromExpense(rec, ids)
     expect(d.fxRateOverride).toBe('0.8')
     expect(d.participantIds).toEqual(ids)
     expect(d.splitMode).toBe('equal')
   })
 
   it('edit of an itemised record seeds itemised mode', () => {
-    const rec: unknown = { description: 'x', vendor_name: null, amount: 5, currency: 'GBP', payment_date: '2026-11-01', category: 'food', participant_ids: ids, receipt_url: null, paid_by: 'u1', rate_source: null, fx_rate: null, line_items: [{}], splits: [] }
-    expect(draftFromExpense(rec as Saved, ids).splitMode).toBe('itemized')
+    const rec: any = { description: 'x', vendor_name: null, amount: 5, currency: 'GBP', payment_date: '2026-11-01', category: 'food', participant_ids: ids, receipt_url: null, paid_by: 'u1', rate_source: null, fx_rate: null, line_items: [{}], splits: [] }
+    expect(draftFromExpense(rec, ids).splitMode).toBe('itemized')
   })
 })
 

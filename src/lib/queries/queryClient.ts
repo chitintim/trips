@@ -21,24 +21,9 @@ function isBenignQueryError(error: unknown): boolean {
   return BENIGN_QUERY_ERROR_PATTERNS.some((pattern) => pattern.test(message))
 }
 
-/**
- * A single row asked for by an id or code from an address, and the database says there is none: deleted, never there, or not this person's to see. The screen
- * says "we can't find it", which is the right answer and not a fault. Only for a query that says so (`meta: { mayBeGone: true }`): anywhere else a missing row
- * (the person's own profile, the row just written) is a real fault. Two or more rows (same code) is one too.
- */
-function isGone(error: unknown): boolean {
-  const e = error as { code?: unknown; details?: unknown } | null
-  return e?.code === 'PGRST116' && /\b0 rows\b/.test(String(e.details ?? ''))
-}
-
 function onQueryOrMutationError(error: unknown): void {
   if (isBenignQueryError(error)) return
   reportError(error, 'query-cache')
-}
-
-function onQueryError(error: unknown, query: { meta?: Record<string, unknown> }): void {
-  if (query.meta?.mayBeGone && isGone(error)) return
-  onQueryOrMutationError(error)
 }
 
 /**
@@ -61,7 +46,7 @@ function onQueryError(error: unknown, query: { meta?: Record<string, unknown> })
  * of expected failures this skips.
  */
 export const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: onQueryError }),
+  queryCache: new QueryCache({ onError: onQueryOrMutationError }),
   mutationCache: new MutationCache({ onError: onQueryOrMutationError }),
   defaultOptions: {
     queries: {

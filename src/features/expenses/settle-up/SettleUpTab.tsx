@@ -51,16 +51,12 @@ import { computeBalances, findFreezeBlockingReceipts, partitionCarryovers } from
 import { countedOfGroup, positions } from '../../../lib/money/position'
 import { payGate, UNKNOWN_PAY_GATE, type PayPermit } from '../../../lib/money/payGate'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
-import { isDeletedMember } from '../../../lib/deletedMember'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
 import { settleUnavailable } from '../../../lib/money/settleSupport'
 import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { focusOn, scrollBehaviour, useHoldFocus } from '../lib/focus'
 import {
   buildSettleAllList,
-  settleAllSkipReason,
-  SKIPPED,
-  type SettleAllRow,
   canOfferSettleAll,
   isEverythingSettled,
   onBehalfRecordsBySettlement,
@@ -71,7 +67,6 @@ import {
 import { paymentNoticeBySettlement } from './paymentNoticeStatus'
 import { DISPUTED_PAYMENT_PAUSE, disputedPayments, disputeSupported } from './paymentDispute'
 import { SettleAllDialog } from './SettleAllDialog'
-import { mayRecordByHand } from './paymentPowers'
 import { UnclaimedReceiptsNotice } from './UnclaimedReceiptsNotice'
 import { FreezeUnclaimedDialog, type ReceiptCandidate } from './FreezeUnclaimedDialog'
 import { describeWriteError } from '../../../lib/writeRefusals'
@@ -238,10 +233,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // is_trip_organizer() only, so a site admin who is not on the roster can freeze but
   // may be rejected on those writes; we deliberately do not add UI for them.
   // Folding in is organiser-only in the database, so it follows isTripOrganizer, not canManageTrip.
-  const { canManageTrip, isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
+  const { canManageTrip, isTripOrganizer } = useTripPermissions(trip)
 
   const isFrozen = !!trip.settlement_snapshot
-  const mayRecordPayment = mayRecordByHand(user?.id, participants, { moneyLocked: !!tripWriteState(trip).moneyLocked })
   // An archived trip is read-only: no paying or recording is offered (confirming a payment already marked as paid still is).
   const { archived, moneyLocked } = tripWriteState(trip)
   // A currency the database cannot hold exactly: everything here can be read, nothing paid, frozen or carried over.
@@ -287,21 +281,24 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { current: currentSettlements, fromLastFreeze } = useMemo(() => partitionStaleSuggested(settlements, isFrozen), [settlements, isFrozen])
 
   const settleAllList = useMemo(
-    () => buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, gateOf, user?.id),
+    () => {
+      const notAsked = new Set(settlements.map((s) => s.from_user_id).filter((id) => gateOf(id).kind === 'held'))
+      return buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, notAsked)
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen, user?.id, isTripOrganizer, isSiteAdmin]
+    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen]
   )
   const onBehalfRecords = useMemo(() => onBehalfRecordsBySettlement(activityEntries), [activityEntries])
-  // Who may legitimately have asked for a receipt: active organizers (the payer is checked per payment).
+  // Who may legitimately have asked for a receipt: active organizers and the trip creator (the payer is checked per payment).
   const managerIds = useMemo(
-    () => new Set<string>(participants.filter((p) => p.role === 'organizer' && p.active).map((p) => p.user_id)),
-    [participants]
+    () => new Set<string>([...participants.filter((p) => p.role === 'organizer' && p.active).map((p) => p.user_id), ...(trip.created_by ? [trip.created_by] : [])]),
+    [participants, trip.created_by]
   )
   const noticeInfo = useMemo(() => paymentNoticeBySettlement(activityEntries, settlements, managerIds), [activityEntries, settlements, managerIds])
   const disputeOn = disputeSupported(settlements)
   const everythingSettled = isEverythingSettled(currentSettlements) && (isFrozen || suggested.length === 0)
 
-  const recordOnBehalf = async (s: Settlement, to: 'marked_paid' | 'confirmed', listed?: SettleAllRow) => {
+  const recordOnBehalf = async (s: Settlement, to: 'marked_paid' | 'confirmed', batch = false) => {
     if (!user) throw new Error('Not signed in')
     return settleOnBehalf.mutateAsync({
       settlement: s,
@@ -309,8 +306,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       actorId: user.id,
       payerName: nameById[s.from_user_id] ?? 'Someone',
       receiverName: nameById[s.to_user_id] ?? 'someone',
-      batch: !!listed,
-      listed: listed && { amount: listed.amount, disputed: listed.disputed },
+      batch,
     })
   }
 
@@ -327,31 +323,21 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     }
   }
 
-  /** Records the rows the person was shown, and no others: each only if it is still what they saw and still asked for (the database refuses one that moves meanwhile). */
-  const handleSettleAll = async (shown: SettleAllRow[]) => {
+  const handleSettleAll = async () => {
     setSettleAllRunning(true)
-    const outcome: BatchOutcome = { done: [], failed: [], skipped: [] }
+    const outcome: BatchOutcome = { done: [], failed: [] }
     try {
-      // Re-read first so each row is compared with the live one, not a stale screen.
+      // Re-read first so the list acted on is the live one, not a stale screen.
       const fresh = await fetchSettlements(trip.id)
       queryClient.setQueryData(queryKeys.settlements(trip.id), fresh)
       const twins = largestGroup(unresolvedDuplicateGroups(fresh, trip.base_currency))
       if (twins) throw new Error(freezeBlockedByLookAlikes(twins))
-      const money = { expenses, settlements: fresh, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen }
-      for (const row of shown) {
-        const now = fresh.find((r) => r.id === row.id)
-        const reason = settleAllSkipReason(row, now, (id) => payGate(money, id), trip.base_currency)
-        if (reason || !now) {
-          outcome.skipped.push({ row, reason: reason ?? SKIPPED.gone })
-          continue
-        }
+      for (const s of fresh.filter((r) => r.status === 'suggested' || r.status === 'marked_paid')) {
         try {
-          const res = await recordOnBehalf(now, 'confirmed', row)
-          if (res.changed) outcome.done.push(row.id)
-          else outcome.skipped.push({ row, reason: SKIPPED.recorded })
+          await recordOnBehalf(s, 'confirmed', true)
+          outcome.done.push(s.id)
         } catch (err) {
-          if ((err as { hint?: string } | null)?.hint === 'payment_changed') outcome.skipped.push({ row, reason: SKIPPED.changed })
-          else outcome.failed.push({ id: row.id, message: friendlyMessage(err) })
+          outcome.failed.push({ id: s.id, message: friendlyMessage(err) })
         }
       }
     } catch (err) {
@@ -361,10 +347,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     }
     setSettleAllRunning(false)
     setSettleAllOutcome(outcome)
-    const summary = summariseBatch(outcome, settleAllList)
-    showToast({ type: summary.tone, message: summary.message, description: summary.description })
-    // Left open whenever something was left out: the message sends the person to the list.
-    if (summary.notRecorded === 0) setSettleAllOpen(false)
+    const summary = summariseBatch(outcome)
+    showToast({ type: summary.tone, message: summary.message })
+    if (outcome.failed.length === 0) setSettleAllOpen(false)
   }
 
   // Same partition computeBalances/computeSuggestedPayments apply
@@ -832,21 +817,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     notice?.scrollIntoView({ block: 'center', behavior: scrollBehaviour() })
   }
 
-  // Somebody who has left the trip, or deleted their account, can confirm and remove nothing: no sentence says they can.
-  const canAct = (id: string) => participants.some((p) => p.user_id === id && p.active !== false && !isDeletedMember(p))
-
   const context: PaymentContext = {
     tripId: trip.id,
     baseCurrency: trip.base_currency,
     viewerId: user?.id,
     canManageTrip,
-    roles: { organiser: isTripOrganizer, siteAdmin: isSiteAdmin },
-    otherConfirmer: (from, to) => {
-      const aside = (id: string) => id !== from && id !== to
-      if ([...managerIds].some((id) => aside(id) && canAct(id))) return 'organiser'
-      return participants.some((p) => aside(p.user_id) && canAct(p.user_id)) ? 'could-be-made' : 'none'
-    },
-    canAct,
     archived: !!archived,
     settleOff: !!settleOff,
     moneyLocked: !!moneyLocked,
@@ -947,7 +922,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       {settleOff && <Banner tone="warn">{settleOff}</Banner>}
 
       {/* Directly under what you owe, before the suggested payments, so it is on the first screen. */}
-      {primary === 'record' && mayRecordPayment && (
+      {primary === 'record' && (
         <Button write fullWidth isLoading={saving} onClick={() => setRecordOpen(true)}>
           Record a payment
           {saving && <span className="sr-only"> {SAVING_PAYMENT}</span>}
@@ -1137,7 +1112,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       <Card noPadding>
         {askable().length > 0 && <Row title="Copy who pays whom" onClick={copyWhoPaysWhom} aria-haspopup="dialog" />}
-        {mayRecordPayment && !settleOff && primary !== 'record' && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
+        {!moneyLocked && !settleOff && primary !== 'record' && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
         {user && <Row title="My statement" onClick={() => setStatementOpen(true)} aria-haspopup="dialog" />}
         <Row
           title="My payment details"
@@ -1185,8 +1160,6 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         isOpen={settleAllOpen}
         onClose={() => setSettleAllOpen(false)}
         list={settleAllList}
-        anotherOrganiser={settleAllList.ownTo.every((to) => [...managerIds].some((id) => id !== to && id !== user?.id && canAct(id)))}
-        receiverGone={!settleAllList.ownTo.every(canAct)}
         isWorking={settleAllRunning}
         outcome={settleAllOutcome}
         onConfirm={handleSettleAll}

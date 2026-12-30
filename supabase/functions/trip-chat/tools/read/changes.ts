@@ -3,8 +3,7 @@
  * activity_feed. Rows are written by the client and any participant can forge
  * one (actor = themselves), so every line is presented as "X did Y", member
  * text (the thing's name) goes through tripData, and metadata is never shown
- * as it stands (a vote row's metadata can name the option, which could be hidden):
- * a line reads only the fixed words and ids it names.
+ * (a vote row's metadata can name the option, which could be hidden).
  */
 import type { ToolModule } from '../types.ts'
 import { isMissingSchemaError } from '../../../_shared/todos/snapshot.ts'
@@ -22,29 +21,6 @@ const PHRASES: Record<string, (label: string | null) => string> = {
   option_added: (e) => `added the option ${e ? `"${e}"` : ''}`.trim(),
   option_suggested: (e) => `suggested ${e ? `"${e}"` : 'an option'}`,
   expense_added: (e) => (e ? `added the expense "${e}"` : 'added an expense'),
-  // Never an amount or anything else about an expense or a receipt: its name only (the feed's own words, src/features/organizer/lib/activity.ts).
-  expense_edited: (e) => (e ? `edited the expense "${e}"` : 'edited an expense'),
-  expense_deleted: (e) => (e ? `deleted the expense "${e}"` : 'deleted an expense'),
-  expense_reitemised: (e) => `changed the items on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_sent_to_table: (e) => `asked people to pick their items on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_claims_set: (e) => `updated who had what on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_claims_done: (e) => `finished picking items on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_claims_not_there: (e) => `said they weren't there for${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_claims_undone: (e) => `is picking items again on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_deadline_set: (e) => `set a new time to pick items on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_deadline_extended: (e) => `gave more time to pick items on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_deadline_shortened: (e) => `gave less time to pick items on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_deadline_applied: (e) => `closed item picking on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_leftovers_shared: (e) => `shared out the unpicked items on${e ? ` "${e}"` : ' a receipt'}`,
-  receipt_reopened: (e) => `reopened item picking on${e ? ` "${e}"` : ' a receipt'}`,
-  froze_settlement: () => 'froze the balances to settle up',
-  unfroze_settlement: () => 'unfroze the balances',
-  // waitlist_offered and role_changed name their person below.
-  waitlist_offered: () => 'offered a place from the waitlist',
-  role_changed: () => 'changed who organises the trip',
-  participant_left: () => 'left the trip',
-  trip_archived: () => 'archived the trip',
-  trip_unarchived: () => 'took the trip out of the archive',
   settlement_confirmed: () => 'confirmed a payment',
   settlement_marked_paid: () => 'recorded a payment as sent',
   settlement_duplicate_removed: () => 'removed a duplicate payment',
@@ -56,7 +32,6 @@ const PHRASES: Record<string, (label: string | null) => string> = {
   settlement_retracted: () => 'took back a sent payment',
   booking_added: (e) => `marked ${e ? `"${e}"` : 'an item'} as booked`,
   booking_updated: (e) => `updated the booking details${e ? ` for "${e}"` : ''}`,
-  booking_deleted: (e) => `deleted the booking${e ? ` "${e}"` : ''}`,
   event_added: (e) => `added ${e ? `"${e}"` : 'something'} to the plan`,
   event_updated: (e) => `updated ${e ? `"${e}"` : 'something'} on the plan`,
   proposal_applied: () => 'approved AI-proposed changes',
@@ -128,24 +103,11 @@ export const getChangesTool: ToolModule = readTool({
         did = `${label ? `"${label}"` : 'A question'} was decided automatically when answers closed${winner ? `: ${winner}` : ''}`
         return { when: dateWords(r.created_at.slice(0, 10)), line: did }
       }
-      // The daily job closes a receipt with nobody as the actor.
-      if (r.verb === 'receipt_deadline_applied' && !r.actor) return { when: dateWords(r.created_at.slice(0, 10)), line: `Item picking closed${label ? ` on "${label}"` : ' on a receipt'}` }
       // An organiser wrote down somebody else's reply: only the person is read from metadata, and the status is one of four fixed words.
       if (r.verb === 'rsvp_changed' && typeof meta?.for === 'string') {
         const word = REPLY_WORDS[typeof r.entity?.label === 'string' ? r.entity.label : ''] ?? null
         const name = personName(ctx, meta.for)
         did = word === 'waitlist' ? `put ${name} down for the waitlist` : word ? `put ${name} down as ${word}` : `put down a reply for ${name}`
-      } else if (r.verb === 'settlement_retracted' && meta?.was_status === 'confirmed') {
-        // No amount: the feed is read by some who cannot read payments.
-        did = `removed a payment that had been received${label ? ` (${label})` : ''}`
-      } else if (r.verb === 'option_added' && (r.entity as { type?: string } | null)?.type === 'section' && (meta?.question === true || meta?.via === 'assistant')) {
-        // A new question is stored as option_added on the section: the flag (or the assistant) tells it from an idea added to one.
-        did = `asked ${label ? `the question "${label}"` : 'a question'}`
-      } else if (r.verb === 'expense_added' && meta?.restored === true) {
-        did = `put back ${label ? `the expense "${label}"` : 'an expense'}`
-      } else if ((r.verb === 'waitlist_offered' || r.verb === 'role_changed') && r.entity?.id) {
-        const name = personName(ctx, r.entity.id)
-        did = r.verb === 'waitlist_offered' ? `offered ${name} a place` : r.entity.label === 'organizer' ? `made ${name} an organiser` : `removed ${name} as an organiser`
       } else if (r.verb === 'participant_joined' && r.entity?.id && r.actor && r.entity.id !== r.actor) {
         did = `added ${personName(ctx, r.entity.id)} to the trip`
       } else {

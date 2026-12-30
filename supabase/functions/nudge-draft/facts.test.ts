@@ -23,7 +23,7 @@ function reader(over: Partial<NudgeReader> = {}): NudgeReader {
     settlement: () => Promise.resolve(st({})),
     expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: 'Dinner', amount: 80, currency: 'EUR', status: 'unallocated' }),
     section: () => Promise.resolve({ trip_id: TRIP, title: 'Where to eat?', status: 'in_progress', vote_deadline: '2026-12-05' }),
-    hasAnswered: () => Promise.resolve(false),
+    answersBy: () => Promise.resolve(0),
     booking: () => Promise.resolve({ trip_id: TRIP }),
     ...over,
   }
@@ -63,7 +63,7 @@ Deno.test('receipt: on this trip, the target is on it, and items are still uncla
 
 Deno.test('poll: on this trip, still open, and the target has not voted, passed or picked', async () => {
   assertEquals((await ask('unvoted_poll', reader())).detail, 'Question "Where to eat?" needs their answer before 2026-12-05.')
-  await refuses(ask('unvoted_poll', reader({ hasAnswered: () => Promise.resolve(true) })))
+  await refuses(ask('unvoted_poll', reader({ answersBy: () => Promise.resolve(1) })))
   await refuses(ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: TRIP, title: 'x', status: 'completed', vote_deadline: null }) })))
   await refuses(ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: OTHER, title: 'x', status: 'in_progress', vote_deadline: null }) })))
   assertEquals((await ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: TRIP, title: 'Q', status: 'in_progress', vote_deadline: null }) }))).detail, 'Question "Q" needs their answer.')
@@ -104,7 +104,7 @@ Deno.test('every blocker type has a rule: accepted when the thing is waiting on 
   const BLOCKER_TYPES = ['pending_rsvp', 'unvoted_poll', 'unclaimed_items', 'unpaid_settlement', 'unbooked_won_poll', 'expiring_cancellation_window'] as const
   const table: Record<(typeof BLOCKER_TYPES)[number], { ok: NudgeReader; no: NudgeReader }> = {
     pending_rsvp: { ok: reader(), no: reader({ participant: () => Promise.resolve({ active: true, confirmation_status: 'confirmed' }) }) },
-    unvoted_poll: { ok: reader(), no: reader({ hasAnswered: () => Promise.resolve(true) }) },
+    unvoted_poll: { ok: reader(), no: reader({ answersBy: () => Promise.resolve(2) }) },
     unclaimed_items: { ok: reader(), no: reader({ expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: [ME], description: 'D', amount: 1, currency: 'EUR', status: 'unallocated' }) }) },
     unpaid_settlement: { ok: reader(), no: reader({ settlement: () => Promise.resolve(st({ status: 'confirmed' })) }) },
     unbooked_won_poll: { ok: reader(), no: reader({ section: () => Promise.resolve({ trip_id: OTHER, title: 'x', status: null, vote_deadline: null }) }) },

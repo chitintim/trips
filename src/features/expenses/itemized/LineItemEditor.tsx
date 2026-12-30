@@ -77,7 +77,6 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
               error={problemFor(line.lineNumber, 'quantity')}
             />
             <Input
-              id={`line-${line.lineNumber}-unitPrice`}
               label="Unit price"
               inputMode="decimal"
               value={line.unitPrice}
@@ -86,7 +85,6 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
               helperText={asPrinted(line, 'unitPrice')}
             />
             <Input
-              id={`line-${line.lineNumber}-lineTotal`}
               label="Line total"
               inputMode="decimal"
               value={line.lineTotal}
@@ -102,7 +100,6 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
               <WhichAmount
                 key={field}
                 same
-                boxId={`line-${line.lineNumber}-${field}`}
                 place="items"
                 heading={`Which ${field === 'unitPrice' ? 'unit price' : 'line total'} did you mean for ${line.nameEnglish || line.nameOriginal || `Item ${line.lineNumber}`}?`}
                 text={line[field]}

@@ -6,7 +6,7 @@
 --   * save_question / put_on_plan make one question with its options and one plan entry
 --   * the old calls (mark_invitation_used, assign_user_to_trip) still work; no table policy changed; nothing was sent
 -- then ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK. Result: "REHEARSAL PASS [...]" or "REHEARSAL FAIL [...]". Impersonation is claims + SET LOCAL ROLE (authenticated / anon).
--- The people are created INSIDE the transaction (auth.users -> the handle_new_user trigger makes the public.users row). The live finished test trip is only read (it must be unchanged at the end).
+-- The people are created INSIDE the transaction (auth.users -> the handle_new_user trigger makes the public.users row). The live test trip be551bc4-... is only read (it must be unchanged at the end).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
@@ -46,7 +46,7 @@ $f$;
 -- ===== 0a. BEFORE: nothing of the migration is there; the policies and the test trip are recorded ===========================================================
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
+  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
 BEGIN
   BEGIN
     PERFORM pg_temp.rh_rec('pre.absent', (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('redeem_invitation', 'create_trip_v2', 'save_booking', 'save_question', 'put_on_plan', '_can_manage_trip')) = 0,
@@ -268,8 +268,8 @@ BEGIN
   IF pg_temp.rh_ctx('notif0') IS NULL THEN PERFORM pg_temp.rh_rec('side_effects', false, 'no baseline (setup did not run)'); RETURN; END IF;
   PERFORM pg_temp.rh_rec('side_effects.no_messages', (SELECT count(*) FROM public.notifications) = pg_temp.rh_ctx('notif0')::integer AND (SELECT count(*) FROM public.activity_feed) = pg_temp.rh_ctx('act0')::integer,
     'no notification and no activity row was written (nothing sends mail)');
-  PERFORM pg_temp.rh_rec('side_effects.test_trip_untouched', pg_temp.rh_ctx('trip0') <> 'none' AND coalesce((SELECT md5(t::text) FROM public.trips t WHERE t.id = '7e577e57-0000-4000-8000-000000000002'), 'none') = pg_temp.rh_ctx('trip0')
-    AND (SELECT count(*) FROM public.trip_participants WHERE trip_id = '7e577e57-0000-4000-8000-000000000002') = pg_temp.rh_ctx('tp0')::integer, 'the live test trip and its people are exactly as they were');
+  PERFORM pg_temp.rh_rec('side_effects.test_trip_untouched', pg_temp.rh_ctx('trip0') <> 'none' AND coalesce((SELECT md5(t::text) FROM public.trips t WHERE t.id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'), 'none') = pg_temp.rh_ctx('trip0')
+    AND (SELECT count(*) FROM public.trip_participants WHERE trip_id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4') = pg_temp.rh_ctx('tp0')::integer, 'the live test trip and its people are exactly as they were');
 END
 $rh$;
 

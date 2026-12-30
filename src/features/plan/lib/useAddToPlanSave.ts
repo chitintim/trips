@@ -143,7 +143,7 @@ export function useAddToPlanSave(tripId: string, userId: string | undefined, asP
     mutationFn: (v: QuestionValues): Promise<{ id: string }> => createQuestionWithOptions(tripId, v, ids.question, zone),
     onSuccess: (row, v) => {
       fresh('question')
-      logActivity({ verb: 'option_added', entity: { type: 'section', id: row.id, label: v.title.trim() }, metadata: { question: true } })
+      logActivity({ verb: 'option_added', entity: { type: 'section', id: row.id, label: v.title.trim() } })
       return invalidateAfterCreateQuestion(queryClient, tripId)
     },
   })

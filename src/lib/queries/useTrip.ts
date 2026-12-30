@@ -166,8 +166,6 @@ export function useTrip(tripId: string | undefined) {
       return data
     },
     enabled: !!tripId,
-    // "No such row" is an answer here (a deleted trip, a wrong link), not a browser error: queryClient.ts.
-    meta: { mayBeGone: true },
   })
 }
 

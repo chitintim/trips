@@ -64,7 +64,7 @@ $rh$;
 -- The temporary rows are plain INSERTs by the owner (no JWT); side_effects.no_notifications at the end proves no notification (and so no mail) came out of them.
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
+  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
   v_admin uuid; v_org uuid; v_mem uuid; v_out uuid; v_cand uuid; v_added text := ''; v_tpl public.trip_participants; v_n integer; v_cnt_n integer; v_cnt_a integer;
 BEGIN
   BEGIN

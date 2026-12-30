@@ -31,7 +31,7 @@
 import { readableTitle } from '../../../lib/readableTitle'
 import { areVotesVisible } from './voting'
 import { resolveWinner } from './resolveDecision'
-import { inScopeUserIds, answerVotes } from './autoDecide'
+import { inScopeUserIds, inScopeVotes } from './autoDecide'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import {
   buildOrderItemMetadata,
@@ -46,7 +46,6 @@ import {
 import { formatMoney } from '../../../lib/money'
 import {
   answersFor,
-  outvotedPickers,
   isOwnChoice,
   isTripFinished,
   liveOptionCount,
@@ -429,7 +428,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
   const answers = answersFor(section as AnswerSection, { votes: secVotes, passes: sectionPasses })
   const mine: UserAnswer | undefined = userId ? answers.get(userId) : undefined
   // Everyone else's answers, tallies and the leader: only people who still count (autoDecide.ts has the one rule).
-  const scopedVotes = answerVotes(section, secVotes, input.participants) as ModelVote[]
+  const scopedVotes = input.participants ? inScopeVotes(secVotes, input.participants) : secVotes
   const scopedIds = input.participants ? inScopeUserIds(input.participants) : null
   const scopedAnswers = scopedIds ? new Map([...answers].filter(([id]) => scopedIds.has(id))) : answers
   const myPass = myPassFor(section, userId, passes)
@@ -925,8 +924,7 @@ export function planAnswer(input: PlanInput, action: AnswerAction): PlanResult {
       if (option.locked) return { ok: false, reason: GATE_REASON.locked }
       const myVote = myVotes.find((v) => v.option_id === option.id)
       const mySel = mySels.find((s) => s.optionId === option.id)
-      // On one choice my vote wins over an old pick left elsewhere: that row is not shown as chosen, so tapping it chooses it.
-      const selected = !!myVote || (!!mySel && !outvotedPickers(section, myVotes).has(userId))
+      const selected = !!myVote || !!mySel
 
       // Toggle off.
       if (selected) {

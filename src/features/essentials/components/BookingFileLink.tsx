@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Button } from '../../../components/ui'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useBookingFiles, type BookingFile } from '../../../lib/queries/useBookingFile'
 
 const LINK =
@@ -11,7 +10,7 @@ export function BookingFileLink({ tripId, file, link }: { tripId: string; file: 
   const { available, open } = useBookingFiles(tripId)
   const [shown, setShown] = useState<{ path: string; url: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
 
   if (link) {
     return (
@@ -24,11 +23,11 @@ export function BookingFileLink({ tripId, file, link }: { tripId: string; file: 
 
   const load = async () => {
     setBusy(true)
-    setFailed(null)
+    setFailed(false)
     try {
       setShown({ path: file.path, url: await open(file.path) })
-    } catch (err) {
-      setFailed(friendlyMessage(err))
+    } catch {
+      setFailed(true)
     } finally {
       setBusy(false)
     }
@@ -39,7 +38,7 @@ export function BookingFileLink({ tripId, file, link }: { tripId: string; file: 
     <div>
       {!url && (
         <Button variant="secondary" size="sm" isLoading={busy} onClick={load}>
-          {failed ? 'Try the file again' : file.isPdf ? 'Get the PDF' : 'Show the file'}
+          {file.isPdf ? 'Get the PDF' : 'Show the file'}
         </Button>
       )}
       {url && file.isPdf && (
@@ -50,7 +49,7 @@ export function BookingFileLink({ tripId, file, link }: { tripId: string; file: 
       {url && !file.isPdf && <img src={url} alt="The booking’s file" className="max-w-full rounded-control" />}
       {failed && (
         <p role="alert" className="mt-2 text-meta text-[var(--text-danger)]">
-          {failed}
+          Couldn’t open the file. Check your connection.
         </p>
       )}
     </div>

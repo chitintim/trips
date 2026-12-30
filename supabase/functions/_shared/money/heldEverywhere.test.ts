@@ -106,11 +106,8 @@ Deno.test('the to-do line does not invite paying while the payment looks recorde
   const apart = [spent('e1', 'ben', 'anna', 100), spent('e2', 'dee', 'cal', 10)]
   assertEquals(payOnHold(world(apart, [sent('a', 'cal', 'dee', 10), sent('b', 'cal', 'dee', 10)]), 'anna'), 0)
   // after a freeze the listed payments stand: only the payer's own
-  const listed = { ...sent('l', 'anna', 'ben', 60), status: 'suggested' }
-  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40), listed], true), 'anna'), 0)
-  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40), listed], true), 'cal'), 2)
-  // nothing listed for her and she still owes: asked from the fewest payments, so anybody's question can move it (181 ruling 4)
-  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)], true), 'anna'), 2)
+  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)], true), 'anna'), 0)
+  assertEquals(payOnHold(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)], true), 'cal'), 2)
   const gate = payGate(world(payee, [sent('a', 'cal', 'ben', 40), sent('b', 'cal', 'ben', 40)]), 'anna')
   assert(gate.kind === 'onHold')
   assertEquals(holdWords(gate.hold, 'anna', 'anna', (id) => id), "cal's two £40.00 payments to ben look the same, so hold off paying. ben sorts that out, and there's nothing for you to do until then.")

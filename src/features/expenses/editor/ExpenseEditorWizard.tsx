@@ -575,12 +575,7 @@ export function ExpenseEditorWizard({
     if (!user || question) return showQuestion()
     // A kept expense keeps the day it was written down on.
     if (!keepExpense(user.id, trip.id, { ...asSeen(datedNow(), allowed), clientId, followsToday: undefined })) return setNotKept(true)
-    showToast(
-      online
-        // No answer to a save: it may be in the trip already, so "only here" is not said.
-        ? { type: 'success', message: 'Kept on this phone', description: "Add it when you have signal. It won't be added twice." }
-        : { type: 'success', message: 'On this phone only', description: 'Add it when you have signal.' },
-    )
+    showToast({ type: 'success', message: 'Kept on this phone' })
     clearDraft()
     handleClosed()
   }
@@ -1348,10 +1343,11 @@ export function ExpenseEditorWizard({
     )
   }
 
+  const money = (value: number, currency: string) => formatMoney(value, currency).replace(/\.00$/, '')
   const alreadyAdded = already && (
     <AlreadyAdded
-      was={formatMoney(Number(already.stored.expense.amount), already.stored.expense.currency)}
-      now={formatMoney(already.sent.expense.amount, already.sent.expense.currency)}
+      was={money(Number(already.stored.expense.amount), already.stored.expense.currency)}
+      now={money(already.sent.expense.amount, already.sent.expense.currency)}
       differs={replayDifference(already.stored.expense, already.sent)}
       blocked={already.items && ((already.stored.expense.claims ?? []).length > 0 || already.stored.expense.line_items.length === 0) ? 'People have already picked what they had, or it is split another way now. Change it from the expense itself.' : undefined}
       isSaving={changingStored}

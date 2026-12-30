@@ -121,27 +121,14 @@ export function recordPaymentErrorMessage(err: unknown): string {
   }
 }
 
-/** Under a confirmed hand-recorded payment, for the person who paid and cannot remove it (ruling 181/2). */
-export const confirmedRemovalLine = (receiverName: string, receiverCanAct = true, anOrganiser = true) => {
-  const who = receiverCanAct ? `${receiverName} or an organiser can remove it.` : anOrganiser ? 'An organiser can remove it.' : 'There is no organiser to remove it.'
-  return `${receiverName} has received it. ${who}`
-}
-
-/**
- * A refusal to remove a hand-recorded payment. `receiverName` is given when the viewer is not the receiver: the usual reason they are refused is that the receiver has
- * confirmed it. The receiver is told to ask an organiser (all a database without 20261230140000 lets them do for a payment they did not record).
- */
-export function removePaymentErrorMessage(err: unknown, receiverName?: string): string {
+/** A refusal to remove a hand-recorded payment. */
+export function removePaymentErrorMessage(err: unknown): string {
   const e = err as { hint?: string; message?: string } | null
   switch (e?.hint) {
     case 'frozen':
       return 'Balances are frozen, so this payment is part of what people are settling. An organiser can unfreeze them first.'
     case 'not_allowed':
-      // The same hint covers somebody who has been taken off the trip.
-      if (e.message?.includes('not on this trip')) return 'You are not on this trip. Ask an organiser to add you.'
-      return receiverName ? `${receiverName} has received it. Ask ${receiverName} or an organiser to remove it.` : "You can't remove this payment. Ask an organiser."
-    case 'archived':
-      return ARCHIVED_REFUSAL
+      return "You can't remove this payment. Ask an organiser."
     case 'not_recorded':
       return 'This one is from the list of who pays whom. Use "Take it back, I haven\'t sent it" on it instead.'
     case 'reload':
@@ -152,7 +139,7 @@ export function removePaymentErrorMessage(err: unknown, receiverName?: string): 
 }
 
 export const REMOVE_PAYMENT_TITLE = 'Remove this payment?'
-export const removePaymentBody = (receiverName: string, confirmed: boolean, toReceiver = false) =>
+export const removePaymentBody = (receiverName: string, confirmed: boolean) =>
   confirmed
-    ? `It was recorded by hand and ${toReceiver ? 'you have' : `${receiverName} has`} already received it. Removing it means it is no longer counted.`
+    ? `It was recorded by hand and ${receiverName} has already received it. Removing it means it is no longer counted.`
     : `It was recorded by hand, so there is no suggestion to go back to. ${receiverName} is no longer asked to confirm it.`

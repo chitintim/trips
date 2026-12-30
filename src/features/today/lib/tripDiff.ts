@@ -4,7 +4,7 @@
  * person's other device cannot be told apart.
  */
 import { resolveWinner } from '../../decisions/lib/resolveDecision'
-import { answerVotesForAll } from '../../decisions/lib/autoDecide'
+import { inScopeVotes } from '../../decisions/lib/autoDecide'
 import { isPersonalOrderSection } from '../../decisions/lib/decisionShapes'
 import { composePlanItems } from '../../plan/lib/planItems'
 import { computeBalances } from '../../expenses/lib/balances'
@@ -104,7 +104,7 @@ export function buildParts(input: PictureInputs): Partial<TripPictureParts> {
   }
 
   if (participants && sections && votes) {
-    const counted = answerVotesForAll(sections, votes, participants) as typeof votes
+    const counted = inScopeVotes(votes, participants)
     const decided: TripPictureParts['decided'] = {}
     for (const s of sections) {
       if (s.status !== 'completed' || isPersonalOrderSection(s.metadata)) continue

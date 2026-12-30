@@ -4,15 +4,6 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
--- GUARD (round 4), before anything is changed: round 4 redefines something this file puts back. It refuses while that later definition is in place; run the round-4
--- rollbacks first, newest first. Judged by the database itself, not by the record of applied files.
-DO $guard$
-BEGIN
-  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.decide_question(uuid,uuid,jsonb,jsonb)')) = 'd2d981ba8556ec88c411d62ad052a72a' THEN
-    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230130300_decide_tied_counts_answers is still applied on top of this one (public.decide_question). Run 20261230130300_decide_tied_counts_answers_rollback.sql first.';
-  END IF;
-END
-$guard$;
 
 DROP FUNCTION IF EXISTS public.purge_abandoned_signups(boolean, integer);
 

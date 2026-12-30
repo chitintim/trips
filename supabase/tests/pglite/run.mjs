@@ -40,11 +40,7 @@ const suites = {
   rehearsalmoneyux: () => path.join(here, 'rehearsal_dry_money_ux.mjs'),
   userslockdown: () => path.join(here, 'users_lockdown.mjs'),   // the LAST step of the fourth batch: its pre-flight, rehearsal, probes and rollback
   contract: () => path.join(here, 'contract.mjs'),   // the app's real payload builders against the real functions (vitest; supabase/tests/contract)
-  selfconfirm: () => path.join(here, 'self_confirm.mjs'),   // nobody confirms their own payment: each of the three guards, apart from phase2's part
-  oldsite: () => path.join(here, 'old_site.mjs'),   // the live site's own contract suite, pinned by commit, on this checkout's migrations (four states)
   livethird: () => path.join(here, 'live_third.mjs'),   // third release on a live-shaped database: every rehearsal from 20261221 on, the write probe, rollbacks
-  creatorrule: () => path.join(here, 'creator_rule.mjs'),   // review 182: having made a trip grants nothing: 20261230090000 alone on live's state, the table, the sweep
-  rollbackorder: () => path.join(here, 'rollback_order.mjs'),   // review 184: round 4's rollbacks in order, out of order (they refuse), the 120000 pre-flight, the count before 130000
   contacthotfix: () => path.join(here, 'contact_hotfix.mjs'),   // 20261223147000 on the database exactly as live has it: the attack before and after, rehearsal, rollback
   publichotfix: () => path.join(here, 'public_hotfix.mjs'),   // 20261223148000 on live's database: public trips and the invite code lock, before and after, rehearsal, rollback
   publichotfixlater: () => { process.env.PUBLIC_HOTFIX_LATER = '1'; return path.join(here, 'public_hotfix.mjs') },   // the same attacks after EVERY later migration; the rollback refuses there

@@ -962,7 +962,7 @@ NOTIFY pgrst, 'reload schema';
 -- ===== the people: five EXISTING users who are on no trip. O organises and owns the details; G is going; N said no and has no money; M is only added and has a payment; X stays off the trip =====
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000001';
+  v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
   v_ids uuid[]; v_n integer;
 BEGIN
   BEGIN

@@ -1,8 +1,6 @@
 -- ROLLBACK of 20261223160000_money_lockdown.sql: signed-in people can write the money tables directly again (under the policies live had before).
 -- The removed-member policies are a separate migration (20261223140000) with its own rollback.
 -- Policy texts were read from the live project on 2026-12-22 (after the second release). Re-runnable. Part A's functions stay (the front end uses them).
--- WHERE 20261230140200 (payment powers) IS APPLIED: run 20261230140200, and then 20261230140300, AGAIN after this file. The rules it puts back are older than them. This file
--- closes the gap itself in the same transaction, and ends by printing what to run.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
@@ -167,27 +165,6 @@ CREATE POLICY "Participants can create settlements" ON public.settlements FOR IN
    FROM trip_participants
   WHERE ((trip_participants.user_id = auth.uid()) AND trip_participants.active))) AND (created_by = auth.uid())));
 
--- The two settlement rules above are the ones live had before the lockdown, with "whoever wrote the row". Where the payment powers (20261230140200) are applied, that would
--- hand the writer of a row its powers back without a word, so they are put back as 20261230140200 has them, in this same transaction, so that there is no gap however
--- long the two files take to be run again (the last statement of this file asks for that).
-DO $payment_powers$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()') AND md5(replace(p.prosrc, E'\r', '')) = '4d287974cb1dff9b11143e28725f2b05') THEN
-    ALTER POLICY "Creator, organizer, payer or payee can update settlement" ON public.settlements
-      USING (public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid())
-      WITH CHECK (public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid());
-    ALTER POLICY "Creator, organizer or admin can delete settlement" ON public.settlements
-      USING ((public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid())) AND status = 'suggested');
-    RAISE WARNING 'money lockdown rollback: 20261230140200 (payment powers) is applied, so the two settlement write rules were put back as it has them, not as they were before it.';
-  END IF;
-END
-$payment_powers$;
-
 DROP FUNCTION IF EXISTS public.refuse_direct_money_write();
 NOTIFY pgrst, 'reload schema';
 COMMIT;
--- READ WHAT THIS PRINTS.
-SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()') AND md5(replace(p.prosrc, E'\r', '')) = '4d287974cb1dff9b11143e28725f2b05')
-  THEN 'NOT FINISHED. Now run 20261230140200_payment_powers.sql again, and then 20261230140300_payment_as_listed.sql, in that order. (The two settlement write rules have already been put back as 140200 has them.)'
-  ELSE 'Done. The payment powers (20261230140200) are not applied, so there is nothing to run after this.'
-END AS read_this;

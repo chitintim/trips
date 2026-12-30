@@ -12,10 +12,7 @@ import type { Hold, NothingOwed, PayGate, PayPermit, PayRow } from './payGateTyp
 
 export type { Hold, NothingOwed, PayGate, PayPermit, PayRow } from './payGateTypes.ts'
 
-/**
- * May the app fill in or invite a payment of theirs? Not while it cannot be told, nor while they are held or on hold. It does not decide whether they may
- * write down money they have already sent: they always may, and the database takes it (review 181 ruling 1).
- */
+/** May this person write down money they have already sent? Not while it cannot be told, nor while they are held or on hold. */
 export type MayRecord = PayPermit | NothingOwed
 export const mayRecord = (gate: PayGate): gate is MayRecord => gate.kind === 'pay' || gate.kind === 'nothing'
 

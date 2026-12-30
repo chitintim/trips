@@ -32,7 +32,7 @@ await db.exec(`
   GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
   GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
 `)
-const TT = '7e577e57-0000-4000-8000-000000000002'
+const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
 await db.query(`insert into trips(id,name,created_by,base_currency, location) values ($1,'TEST payment email - delete me',$2,'GBP', 'nowhere')`, [TT, U(1)])
 await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true)`, [TT, U(10), U(2)])
 await db.query(`insert into notifications(trip_id,user_id,kind,dedupe_key) values ($1,$2,'action_due_7d','existing:1')`, [TT, U(1)])
@@ -74,11 +74,6 @@ ok('nothing left behind (rows, functions, columns, tables, triggers, constraints
   ok('needs you, after the lockdown: REHEARSAL PASS', !!m && m.startsWith('REHEARSAL PASS'), m?.slice(0, 1500))
   ok('needs you: the message is under ~6,200 chars', !!m && m.length < 6300, m?.length)
   ok('needs you: nothing left behind', start === await counts())
-  // A live database may hold a public trip that the rehearsal's people are not on: its card on the dashboard is shorter than a member's (no attention list).
-  const open = (await live.query(`insert into trips (name, created_by, location, is_public, start_date, end_date) select 'Public walk', id, 'nowhere', true, current_date + 30, current_date + 33 from users limit 1 returning id`)).rows[0].id
-  const withPublic = await rehearse(live, '20261224090000_needs_you_rehearsal.sql')
-  ok('needs you: it passes with a public trip that nobody in the rehearsal is on', !!withPublic && withPublic.startsWith('REHEARSAL PASS'), withPublic?.slice(0, 1500))
-  await live.query(`delete from trips where id = $1`, [open])
   await apply('20261224090000_needs_you.sql')
   const again = await rehearse(live, '20261224090000_needs_you_rehearsal.sql')
   ok('needs you: the rehearsal also passes once the migration is in', !!again && again.startsWith('REHEARSAL PASS'), again?.slice(0, 1500))

@@ -12,12 +12,10 @@ describe('computeTripPermissions', () => {
     expect(p.isTripOrganizer).toBe(true)
     expect(p.canManageTrip).toBe(true)
   })
-  it('having made the trip grants nothing: stepped down or off the roster, the maker manages nothing', () => {
-    for (const participantRole of ['participant', null] as const) {
-      const p = computeTripPermissions({ ...base, participantRole, tripCreatedBy: 'u1' })
-      expect(p.isTripCreator).toBe(true)
-      expect(p.canManageTrip).toBe(false)
-    }
+  it('trip creator who is not on the roster can manage', () => {
+    const p = computeTripPermissions({ ...base, participantRole: null, tripCreatedBy: 'u1' })
+    expect(p.isTripCreator).toBe(true)
+    expect(p.canManageTrip).toBe(true)
   })
   it('site admin who is not on the trip can manage', () => {
     expect(computeTripPermissions({ ...base, participantRole: undefined, isSiteAdmin: true }).canManageTrip).toBe(true)

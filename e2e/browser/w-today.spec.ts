@@ -78,8 +78,7 @@ test('an offered place: its end and "Take the place" are near the top, and it is
 test('the offer runs out while the page is open: the card changes by itself', async ({ page, mock }) => {
   const p = await sessionPage(page, mock, P.tom, 'before', undefined, undefined, true)
   await p.goto(J)
-  // The driven clock paints late in WebKit (e2e/support/clock.ts).
-  await expect(card(p).getByRole('button', { name: 'Take the place' })).toBeVisible({ timeout: 20_000 })
+  await expect(card(p).getByRole('button', { name: 'Take the place' })).toBeVisible()
   await p.waitForLoadState('networkidle')
   await p.clock.fastForward('48:00:00')
   await expect(card(p).getByRole('button', { name: 'Take the place' })).toHaveCount(0)
@@ -90,8 +89,7 @@ test('the offer runs out while the page is open: the card changes by itself', as
 test('the offer is withdrawn while the page is open: the card follows', async ({ page, mock }) => {
   const p = await sessionPage(page, mock, P.tom, 'before', undefined, undefined, true)
   await p.goto(J)
-  // The driven clock paints late in WebKit (e2e/support/clock.ts).
-  await expect(card(p).getByRole('button', { name: 'Take the place' })).toBeVisible({ timeout: 20_000 })
+  await expect(card(p).getByRole('button', { name: 'Take the place' })).toBeVisible()
   await p.waitForLoadState('networkidle')
   mock.db.trip_participants.find((x) => x.trip_id === D.japow && x.user_id === P.tom)!.waitlist_offer_expires_at = null
   await later(p)
@@ -102,8 +100,7 @@ test('the offer is withdrawn while the page is open: the card follows', async ({
 test('a tap on an old "Take the place" says what happened', async ({ page, mock }) => {
   const p = await sessionPage(page, mock, P.tom)
   await p.goto(J)
-  // The driven clock paints late in WebKit (e2e/support/clock.ts).
-  await expect(card(p).getByRole('button', { name: 'Take the place' })).toBeVisible({ timeout: 20_000 })
+  await expect(card(p).getByRole('button', { name: 'Take the place' })).toBeVisible()
   await p.waitForLoadState('networkidle')
   // Somebody else has the place by now: the database stores the waitlist whatever was asked (the capacity trigger).
   mock.override({
@@ -163,7 +160,6 @@ test('a payment to confirm is the next thing, and goes when it is confirmed else
   await p.goto(J)
   // The driven clock paints late in WebKit (e2e/support/clock.ts), and this test has to move time on.
   await expect(card(p)).toContainText(/Did Jun's £150\.00 arrive\?/, { timeout: 20_000 })
-  await expect(card(p)).toBeVisible({ timeout: 20_000 })
   expect(await filled(p)).toEqual(['Answer'])
   for (const s of mock.db.settlements.filter((x) => x.trip_id === D.japow && x.status === 'marked_paid')) s.status = 'confirmed'
   await later(p)

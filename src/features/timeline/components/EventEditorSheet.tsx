@@ -14,9 +14,6 @@ import { useAllParticipants, useParticipants } from '../../../lib/queries/useTri
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { PlacePicker, PlaceChip } from '../../places'
 import { formatMoney } from '../../../lib/money'
-import { MoneyField } from '../../expenses/components/MoneyField'
-import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
-import { readMoneyBox } from '../../../lib/money/moneyBox'
 import { EVENT_COST_BASES, costFormFromEvent, validateEventCost, type EventCostFormValues } from '../lib/eventCostForm'
 import { CATEGORY_OPTIONS } from '../lib/categoryConfig'
 import type { Trip, TimelineEvent, TimelineEventCategory } from '../../../types'
@@ -180,11 +177,9 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         .map((id) => ({ user_id: id, name: everyone?.find((p) => p.user_id === id)?.user?.full_name || 'Former member' }))
     : []
   const currencyChoices = Array.from(new Set([values.costCurrency, tripCurrency, 'GBP', 'EUR', 'USD', 'JPY', 'CHF', 'AUD', 'CAD']))
-  // A saved cost nobody has touched is kept as it is.
-  const storedCost = isEditing ? { text: seed.costAmount, currency: seed.costCurrency } : undefined
-  const costAmountNumber = readMoneyBox(values.costAmount, values.costCurrency, storedCost).value ?? 0
+  const costAmountNumber = Number(values.costAmount)
   const costPreview =
-    costAmountNumber > 0
+    Number.isFinite(costAmountNumber) && costAmountNumber > 0
       ? values.costBasis === 'each'
         ? `${formatMoney(costAmountNumber, values.costCurrency)} each`
         : `${formatMoney(costAmountNumber, values.costCurrency)} total, split between everyone going`
@@ -204,7 +199,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   }
 
   // What still has to be filled in, in the order of the form: the button says it and goes there.
-  const costProblem = validateEventCost(values, storedCost)
+  const costProblem = validateEventCost(values)
   const missing = !values.title.trim()
     ? { text: 'Add a title.', field: 'event-title' }
     : !values.eventDate
@@ -451,14 +446,15 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         {!memberMode && (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
-            <MoneyField
+            <Input
               id="event-cost"
               label="Cost (optional)"
-              currency={values.costCurrency}
-              stored={storedCost}
-              ask={false}
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="any"
               value={values.costAmount}
-              onValueChange={(v) => updateField('costAmount', v)}
+              onChange={(e) => updateField('costAmount', e.target.value)}
               placeholder="0.00"
             />
             <Select
@@ -468,8 +464,6 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
               options={currencyChoices.map((c) => ({ value: c, label: c }))}
             />
           </div>
-          {/* Under the whole row: the two readings are too wide for half of it. */}
-          <MoneyQuestion boxId="event-cost" text={values.costAmount} currency={values.costCurrency} stored={storedCost} onPick={(v) => updateField('costAmount', v)} />
           {values.costAmount.trim() !== '' && (
             <>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Who pays this cost">

@@ -89,7 +89,7 @@ describe('pricing form <-> metadata round trips', () => {
 describe('validation', () => {
   const base = emptyPricing('each')
   it('allows no price', () => expect(validatePricing(base)).toBeNull())
-  it('rejects negative price', () => expect(validatePricing({ ...base, price: '-3' })).toMatch(/minus sign/))
+  it('rejects negative price', () => expect(validatePricing({ ...base, price: '-3' })).toMatch(/negative/))
   it('rejects nights below 1', () => expect(validatePricing({ ...base, basis: 'per_night', nights: '0' })).toMatch(/Nights/))
   it('rejects half-filled tier rows', () =>
     expect(validatePricing({ ...base, basis: 'by_group_size', tiers: [{ maxPeople: '6', total: '' }] })).toMatch(/both/))

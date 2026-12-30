@@ -20,7 +20,6 @@ import { buildSettleUpPeople } from './settleUpPeople'
 import { inTripCurrencyMinor, tripForeignRates } from './foreignPaid'
 import { amountText as moneyText } from './pay/providers'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
-import { MoneyQuestion } from '../components/MoneyQuestion'
 import { currencySymbol, formatMoney } from '../lib/formatMoney'
 import { SAVING_PAYMENT, useSavingPayment } from '../../../lib/queries/moneySaving'
 import { useRecordPayment, overDebtFigures, duplicateOf, isOnRecord, readPaymentsNow, type RecordPaymentResult } from '../../../lib/queries/useRecordPayment'
@@ -89,7 +88,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const holdFocus = useHoldFocus()
   const trip = useTrip(isOpen ? tripId : undefined).data
   const tripName = trip?.name ?? 'Trip'
-  const organises = participants.some((p) => p.user_id === user?.id && p.role === 'organizer' && p.active !== false)
+  const organises = (!!trip?.created_by && trip.created_by === user?.id) || participants.some((p) => p.user_id === user?.id && p.role === 'organizer' && p.active !== false)
   const online = useOnline()
 
   const initial = useRef(blankForm(presetOtherUserId, presetAmountText))
@@ -115,7 +114,6 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       setSuggestionUsed(false)
       setForeign(null)
       autoNote.current = ''
-      autoAmount.current = ''
       initial.current = seeded
       setForm(seeded)
       dispatch({ type: 'open', key: draftKey(seeded, baseCurrency), clientId: newExpenseClientId() })
@@ -176,32 +174,21 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const rates = useMemo(() => tripForeignRates(expenses, baseCurrency), [expenses, baseCurrency])
   const [foreign, setForeign] = useState<{ currency: string; text: string } | null>(null)
   const autoNote = useRef('')
-  const autoAmount = useRef('')
   const foreignRate = foreign ? rates.find((r) => r.currency === foreign.currency) : undefined
   const foreignRefusal = (f: { currency: string; text: string }) => {
     const parsed = parseMoneyInput(f.text, f.currency)
-    if (parsed.ok) return thirdDecimalRefusal(parsed.value, f.currency) ?? undefined
-    // a box with two readings has the question under it instead
-    return parsed.empty || parsed.ambiguous ? undefined : parsed.reason
+    return parsed.ok ? (thirdDecimalRefusal(parsed.value, f.currency) ?? undefined) : undefined
   }
   const paidForeign = (next: { currency: string; text: string }) => {
     setForeign(next)
     const rate = rates.find((r) => r.currency === next.currency)
     const parsed = parseMoneyInput(next.text, next.currency)
-    if (!rate || !parsed.ok || parsed.minor <= 0 || thirdDecimalRefusal(parsed.value, next.currency)) {
-      // what was worked out from the box before this is no longer what was paid, so it cannot be recorded
-      // told by the figure itself, not by the note: the person may have written their own
-      if (autoAmount.current && form.amountText === autoAmount.current) patch({ amountText: '' })
-      // nor is the note written for it, so it must not go with a figure typed by hand
-      if (autoNote.current && form.note === autoNote.current) patch({ note: '' })
-      return
-    }
+    if (!rate || !parsed.ok || parsed.minor <= 0 || thirdDecimalRefusal(parsed.value, next.currency)) return
     const minor = inTripCurrencyMinor(parsed.value, rate, baseCurrency)
     const note = `${formatMoney(parsed.value, next.currency)} in cash`
     const keepNote = form.note !== '' && form.note !== autoNote.current
     autoNote.current = note
-    autoAmount.current = minor > 0 ? moneyText(minor, baseCurrency) : ''
-    patch({ amountText: autoAmount.current, method: 'Cash', ...(keepNote ? {} : { note }) })
+    patch({ amountText: minor > 0 ? moneyText(minor, baseCurrency) : '', method: 'Cash', ...(keepNote ? {} : { note }) })
   }
 
   // a changed payment is a new one: the question goes and a new id is chosen (before the next tap can be handled)
@@ -405,7 +392,6 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             error={showQuietAmountError && !check.ok ? check.reason : undefined}
             placeholder="0.00"
           />
-          <MoneyQuestion text={form.amountText} currency={baseCurrency} onPick={(amountText) => patch({ amountText })} />
 
           {rates.length > 0 &&
             (foreign && foreignRate ? (
@@ -423,7 +409,6 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
                   error={foreignRefusal(foreign)}
                   helperText={`At the trip's latest rate, ${Number(foreignRate.rate.toPrecision(6))}. Change the amount or the note if you agreed otherwise.`}
                 />
-                <MoneyQuestion text={foreign.text} currency={foreign.currency} onPick={(text) => paidForeign({ currency: foreign.currency, text })} />
               </div>
             ) : (
               <Button type="button" variant="quiet" onClick={() => setForeign({ currency: rates[0].currency, text: '' })}>

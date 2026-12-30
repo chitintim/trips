@@ -1251,21 +1251,6 @@ describe('the four questions, word for word', () => {
     expect([amountBox().value, question(), screen.queryByRole('button', { name: /^Currency: GBP/ }) !== null]).toEqual(['12.51', null, true])
   })
 
-  it('500.125 typed in yen asks which amount, and saves only the one tapped', async () => {
-    editor()
-    await pickCurrency('GBP', 'JPY')
-    await type(amountBox(), '500.125')
-    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Lunch')
-    expect(screen.getAllByRole('group', { name: ambiguous })).toHaveLength(1)
-    expect(titles(ambiguous)).toEqual(['¥500,125', '¥500'])
-    await submit()
-    expect(writes.plain).not.toHaveBeenCalled()
-    await click(/^¥500(?!,)/)
-    expect(amountBox().value).toBe('500')
-    await submit()
-    expect(writes.plain.mock.calls[0][1]).toMatchObject({ amountMajor: 500, draft: { currency: 'JPY' } })
-  })
-
   it('a currency that holds the decimal reading: one group, two amounts', async () => {
     editor()
     await type(amountBox(), '12.505')

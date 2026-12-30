@@ -29,8 +29,6 @@ function toRpcError(err: unknown, fallback = "Couldn't do that"): Error {
   return e
 }
 
-export const BOOKING_GONE = "Somebody has deleted this booking, so your changes weren't saved. Close this and add it again if you still need it."
-
 const UPDATING = 'Saving is being updated. Wait a minute, reload the page and try again.'
 
 type Rpc = { data: unknown; error: { message?: string; code?: string; hint?: string; details?: string } | null }
@@ -157,10 +155,6 @@ export async function saveBooking(args: SaveBookingArgs): Promise<SaveBookingRes
     p_expected_updated_at: args.expectedUpdatedAt ?? null,
     p_options: args.options ?? null,
   })
-  // An edit names no trip (the database reads it off the stored booking), so "not linked to a trip" there means the booking has gone.
-  if (args.expectedUpdatedAt && res.error?.hint === 'bad_booking' && /not linked to a trip/.test(res.error.message ?? '')) {
-    throw toRpcError({ ...res.error, message: BOOKING_GONE })
-  }
   return unwrap<SaveBookingResult>('save_booking', res)
 }
 

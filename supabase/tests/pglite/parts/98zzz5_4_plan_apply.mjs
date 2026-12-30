@@ -218,7 +218,7 @@
 
   // ---- the rollback-only rehearsal: dry-run on this database (live shape + the test trip), it must PASS and leave nothing behind
   {
-    const TT = '7e577e57-0000-4000-8000-000000000002'
+    const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
     await db.query(`insert into trips(id,name,created_by,base_currency,start_date,end_date, location) values ($1,'TEST payment email - delete me',$2,'GBP','2026-11-01','2026-11-03', 'nowhere') on conflict do nothing`, [TT, U(1)])
     await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true) on conflict do nothing`, [TT, U(10), U(2)])
     // back to the pre-migration state for the dry run (the rehearsal applies the migration itself)

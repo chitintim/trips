@@ -26,7 +26,6 @@ import { useCarriedBalances } from '../../../lib/queries/useCarriedBalances'
 import { useMoneyRead } from '../../../lib/queries/useHeld'
 import { MoneyUnread } from '../components/MoneyUnread'
 import { useParticipants, useAllParticipants } from '../../../lib/queries/useTrip'
-import { mayRecordByHand } from '../settle-up/paymentPowers'
 import { effectiveTripStage } from '../../../lib/tripStage'
 import { MoneyPositionHeader } from './MoneyPositionHeader'
 import { useMoneyInputsSettled } from './useMoneyInputsSettled'
@@ -305,7 +304,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
           confirm={toConfirmCards}
           tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
           saving={savingPayment}
-          onRecordPayment={settleUnavailable(trip.base_currency) || !mayRecordByHand(user?.id, participants, { moneyLocked: !!moneyLocked }) ? null : () => setRecordOpen(true)}
+          onRecordPayment={moneyLocked || settleUnavailable(trip.base_currency) ? null : () => setRecordOpen(true)}
           onSettleUp={() => {
             setFocusDuplicates(false)
             setSettleUpOpen(true)

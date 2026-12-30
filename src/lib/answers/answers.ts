@@ -1,7 +1,7 @@
 /**
  * The ONE definition of "has this person answered this question?".
  *
- * A person has answered a question when they have ANY of (on options that are not cancelled):
+ * A person has answered a question when they have ANY of:
  *   - an `option_votes` row on one of its options (Group choice), or
  *   - a `selections` row on one of its options (Own choice, plus v1 / Grid
  *     leftovers on vote-shaped questions), or
@@ -46,7 +46,7 @@ export type PassKind = 'no_preference' | 'none_for_me'
 
 export interface AnswerOption {
   id: string
-  /** A 'cancelled' option is gone: it does not make a question answerable, and a vote or pick left on it is not an answer. */
+  /** 'cancelled' options do not make a question answerable but old answers on them still count. */
   status?: string | null
   /** Selections nested on the option (the shape `useSections` returns). */
   selections?: ReadonlyArray<{ user_id: string }> | null
@@ -55,8 +55,6 @@ export interface AnswerOption {
 export interface AnswerSection {
   id: string
   status?: string | null
-  /** Absent or null = one choice. */
-  voting_method?: string | null
   metadata?: Json | null
   options: ReadonlyArray<AnswerOption>
 }
@@ -112,26 +110,11 @@ function emptyAnswer(userId: string): UserAnswer {
 export type AnswerIndex = Map<string, Map<string, UserAnswer>>
 
 /**
- * A person is one answer. On a one-choice group question somebody with a vote on a live option has answered with that vote, so an old-style
- * selection they left behind counts nowhere. These are the people whose selections are set aside; nobody on any other kind of question.
- */
-export function outvotedPickers(
-  section: { voting_method?: string | null; metadata?: Json | null; options: ReadonlyArray<{ id: string; status?: string | null }> },
-  votes: ReadonlyArray<{ option_id: string; user_id: string }>
-): Set<string> {
-  if ((section.voting_method ?? 'single') !== 'single' || isOwnChoice({ metadata: section.metadata ?? null })) return new Set()
-  const live = new Set(section.options.filter((o) => o.status !== 'cancelled').map((o) => o.id))
-  return new Set(votes.filter((v) => live.has(v.option_id)).map((v) => v.user_id))
-}
-
-/**
  * Every answer on ONE question: the union of votes, selections and passes.
  * People with no answer are absent from the map.
  */
 export function answersFor(section: AnswerSection, inputs: AnswerInputs): Map<string, UserAnswer> {
-  // Only options still on the question: the database's daily job counts the same way (auto_decide_question).
-  const liveOptions = section.options.filter((o) => o.status !== 'cancelled')
-  const optionIds = new Set(liveOptions.map((o) => o.id))
+  const optionIds = new Set(section.options.map((o) => o.id))
   const result = new Map<string, UserAnswer>()
   const get = (userId: string) => {
     let a = result.get(userId)
@@ -162,14 +145,12 @@ export function answersFor(section: AnswerSection, inputs: AnswerInputs): Map<st
     if (v.rank != null) a.ranks.set(v.option_id, v.rank)
   }
 
-  const outvoted = outvotedPickers(section, inputs.votes)
   const addSelection = (optionId: string, userId: string) => {
-    if (outvoted.has(userId)) return
     const a = get(userId)
     a.optionIds.add(optionId)
     a.sources.add('selection')
   }
-  for (const o of liveOptions) {
+  for (const o of section.options) {
     for (const s of o.selections ?? []) addSelection(o.id, s.user_id)
   }
   for (const s of inputs.selections ?? []) {
@@ -344,6 +325,7 @@ export function answerCounts(
   index: AnswerIndex,
   participants: ReadonlyArray<InScopeCandidate>,
   // Kept for call-site compatibility: the scope no longer depends on it.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _confirmationEnabled?: boolean
 ): AnswerCounts {
   const people = participants.filter(isAnswerer)

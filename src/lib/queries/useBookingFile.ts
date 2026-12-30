@@ -33,7 +33,6 @@ export const BOOKING_FILE_MAX_BYTES = 3 * 1024 * 1024
 export const BOOKING_LINK_SECONDS = 300
 export const KEPT_FILES_MAX = 20
 const LINK_WAIT_MS = 6000
-const NOT_OPENED = "Couldn't open the file. Check your connection and try again."
 
 const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', heic: 'image/heic', heif: 'image/heif', pdf: 'application/pdf' }
 
@@ -106,18 +105,16 @@ export async function openBookingFile(tripId: string, path: string): Promise<str
     throw new Error("You can't open this file any more, or it has been removed.")
   }
   if (kept) return URL.createObjectURL(await kept.blob())
-  if (!link.url) throw new Error(NOT_OPENED)
-  // The signed link stays in here: whoever holds it can read the file, so it is never handed to a tab, a picture or an address bar.
-  let file: Blob
+  if (!link.url) throw new Error("Couldn't open the file. Check your connection and try again.")
   try {
     const res = await fetch(link.url)
-    if (!res.ok) throw new Error(`fetch failed: ${res.status}`)
-    file = await res.blob()
+    if (!res.ok) return link.url
+    const file = await res.blob()
+    if (store) await keep(store, key, file)
+    return URL.createObjectURL(file)
   } catch {
-    throw new Error(NOT_OPENED)
+    return link.url
   }
-  if (store) await keep(store, key, file)
-  return URL.createObjectURL(file)
 }
 
 export function useBookingFiles(tripId: string | undefined): UseBookingFilesResult {

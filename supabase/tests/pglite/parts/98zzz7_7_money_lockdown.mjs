@@ -74,7 +74,7 @@
 
   // ---- the two rollback-only rehearsals, on the shared database as live will be when they are run (A in, B not yet)
   {
-    const TZZ = '7e577e57-0000-4000-8000-000000000001', TBE = '7e577e57-0000-4000-8000-000000000002'
+    const TZZ = '17c173d4-4200-461c-bd1c-c34d995e2210', TBE = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
     await run(`INSERT INTO trips(id,created_by,base_currency,location) VALUES ('${TZZ}','${U(10)}','GBP','nowhere'), ('${TBE}','${U(10)}','GBP','nowhere') ON CONFLICT DO NOTHING`)
     await run(`INSERT INTO trip_participants(trip_id,user_id,role,active) VALUES ('${TZZ}','${U(10)}','organizer',true), ('${TBE}','${U(10)}','organizer',true) ON CONFLICT DO NOTHING`)
     const snap = async () => JSON.stringify([

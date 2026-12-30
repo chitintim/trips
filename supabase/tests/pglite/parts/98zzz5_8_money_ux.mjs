@@ -172,7 +172,7 @@
     const again = await DEL(3, sid)
     ok('removing it again is a calm no-op', !again.e && again.r.j.removed === false && again.r.j.already === true, again.e?.message)
     eq('the feed says it', await ow(`select verb, (metadata->>'removed_recorded_payment') x from activity_feed where trip_id=$1 and entity->>'id'=$2 and verb='settlement_retracted'`, [TA, sid]), [{ verb: 'settlement_retracted', x: 'true' }])
-    // the receiver's own record (confirmed). This is the body of 20261222180000: 20261230140000 (part 98zzz9_25) lets the receiver remove it at any time, and not the payer
+    // the receiver's own record (confirmed): the person who made it, within 24 hours
     const c = await REC(2, TA, 2, 2, cid(41), { from: 3, over: true })
     eq('the person who recorded a confirmed payment can remove it within 24 hours', (await DEL(2, c.r.j.id)).r?.j.removed, true)
     const c2 = await REC(2, TA, 2, 2, cid(42), { from: 3, over: true })

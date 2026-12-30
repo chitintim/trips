@@ -23,7 +23,7 @@ import {
   type UserAnswer,
 } from '../../../_shared/answers/answers.ts'
 import { isIdeasBucket } from '../../../_shared/ideasBucket.ts'
-import { inScopeUserIds, answerVotes } from '../../../_shared/decisions/autoDecide.ts'
+import { inScopeUserIds, inScopeVotes } from '../../../_shared/decisions/autoDecide.ts'
 import { resolveWinner } from '../../../_shared/todos/deps/resolveDecision.ts'
 import { readOrderItemMetadata } from '../../../_shared/todos/deps/decisionShapes.ts'
 import { closesLabel, DEEP_LINKS } from '../../../_shared/todos/copy.ts'
@@ -84,7 +84,7 @@ export function stageOf(env: QuestionEnv, section: SectionRow): { stage: Questio
         voting_method: section.voting_method ?? null,
         options: live.map((o) => ({ id: o.id, status: o.status ?? 'available', order_index: o.order_index, created_at: o.created_at, metadata: o.metadata ?? null })),
       },
-      answerVotes(section, env.data.votes, env.data.participants),
+      inScopeVotes(env.data.votes, env.data.participants),
       { honourStampWhenOpen: true }
     )
     const stamped = winner.source === 'stamp'
@@ -186,7 +186,7 @@ export function questionDetail(env: QuestionEnv, section: SectionRow): Record<st
   const mine = allAnswers.get(ctx.userId)
   // Everyone else's answers, the leader and the counts: only people who still count (declined, cancelled and gone people do not).
   const scopeIds = inScopeUserIds(data.participants)
-  const scopedVotes = answerVotes(section, data.votes, data.participants) as typeof data.votes
+  const scopedVotes = inScopeVotes(data.votes, data.participants)
   const answers = new Map([...allAnswers].filter(([id]) => scopeIds.has(id)))
   // In the shared (legacy) thread even your own pick of a still-hidden question would be shown to the group.
   const showMine = ctx.private !== false || !vis.hiddenFromParticipants

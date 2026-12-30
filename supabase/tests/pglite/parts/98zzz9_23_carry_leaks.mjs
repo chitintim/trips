@@ -163,22 +163,6 @@
     eq('held: somebody who is not on the trip is told nothing is held', (await as(P(9), `select my_pay_held($1) h`, [F])).rows?.[0]?.h, false)
     await own(`delete from settlement_carryovers`)
   }
-  // ------------------------------------------------------------------------------------------------- held and on hold payers may still record (review 181 ruling 1)
-  // The database takes a payment from somebody the app would not ask to pay, and marks nothing: it is money already sent. Do not add a check here.
-  {
-    const record = (who, t, amount, to) => as(P(who), `select record_payment($1,$2,$3,null,$4) j`, [t, P(to), amount, crypto.randomUUID()])
-    const row = async x => x.e ? said(x) : (await own(`select status, from_user_id::text f, amount::float a from settlements where id = $1`, [x.rows[0].j.id]))[0]
-    // held: 2 owes only because 3 says 40 was sent to them
-    const H = await mk([1, 2, 3], { done: false })
-    await payment(H, 3, 2, 40, 'marked_paid')
-    eq('record: the payer is held', (await as(P(2), `select my_pay_held($1) h`, [H])).rows?.[0]?.h, true)
-    eq('record: a held payer’s payment is recorded, with no error', await row(await record(2, H, 40, 3)), { status: 'marked_paid', f: P(2), a: 40 })
-    // on hold (only the app works that out): 2 owes 3, and 1 has written a payment to 3 down twice
-    const Q = await mk([1, 2, 3], { done: false })
-    await expense(Q, 3, 100, 2); await expense(Q, 3, 40, 1)
-    await payment(Q, 1, 3, 40, 'marked_paid'); await payment(Q, 1, 3, 40, 'marked_paid')
-    eq('record: an on-hold payer’s payment is recorded, with no error', await row(await record(2, Q, 100, 3)), { status: 'marked_paid', f: P(2), a: 100 })
-  }
   // ------------------------------------------------------------------------------------------------- the same kind of leak in the deleted-account guard
   {
     const F = await mk([1, 2, 3]); await expense(F, 3, 137.42, 2)

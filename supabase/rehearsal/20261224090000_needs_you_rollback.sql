@@ -1,18 +1,5 @@
-BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
--- GUARD (round 4), before anything is changed: round 4 redefines something this file puts back. It refuses while that later definition is in place; run the round-4
--- rollbacks first, newest first. Judged by the database itself, not by the record of applied files.
-DO $guard$
-BEGIN
-  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_dashboard()')) = 'c3253b1694cdb3ad7df0586cecc6103c' THEN
-    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230130200_dashboard_creator_column is still applied on top of this one (public.my_dashboard). Run 20261230130200_dashboard_creator_column_rollback.sql first.';
-  END IF;
-  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_dashboard()')) = '8a488169a2f2981256a6a1a7be210f0b' THEN
-    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230130100_dashboard_live_answers is still applied on top of this one (public.my_dashboard). Run 20261230130100_dashboard_live_answers_rollback.sql first.';
-  END IF;
-END
-$guard$;
 
 -- ROLLBACK of 20261224090000_needs_you: my_dashboard() exactly as 20261223110000_trip_lifecycle defines it (md5 67412c9d721dedd3b51d931650559fb7). The helper my_pay_held(), which only the newer my_dashboard() calls, is dropped. No table,
 -- index or other function changed. The front end works with either version (without "attention_items" a card says only "Needs you"). RE-RUNNABLE.
@@ -158,4 +145,3 @@ GRANT EXECUTE ON FUNCTION public.my_dashboard() TO authenticated, service_role;
 COMMENT ON FUNCTION public.my_dashboard() IS 'The dashboard in one call: every trip the caller can see with their own place, head counts and a simplified "needs you" number (not the full to-do engine). Runs with the caller''s rights.';
 
 NOTIFY pgrst, 'reload schema';
-COMMIT;

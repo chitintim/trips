@@ -125,9 +125,6 @@ const WAVE1 = [
   ['20261223100000_calendar_links.sql', 'rehearsal_calendar_links.template.sql', '20261223100000_calendar_links_rehearsal.sql'],   // T2: calendar-subscribe links
   ['20261223140000_removed_member_policies.sql', 'rehearsal_removed_member_policies.template.sql', '20261223140000_removed_member_policies_rehearsal.sql'],
   ['20261223145000_profile_email_guard.sql', 'rehearsal_profile_email_guard.template.sql', '20261223145000_profile_email_guard_rehearsal.sql'],
-  ['20261230100000_booking_delete_for_managers.sql', 'rehearsal_booking_delete.template.sql', '20261230100000_booking_delete_for_managers_rehearsal.sql'],
-  ['20261230090000_making_a_trip_grants_nothing.sql', 'rehearsal_maker_grants_nothing.template.sql', '20261230090000_making_a_trip_grants_nothing_rehearsal.sql'],
-  ['20261230100300_money_decimals_refused.sql', 'rehearsal_money_decimals.template.sql', '20261230100300_money_decimals_refused_rehearsal.sql'],
 ]
 for (const [migName, tplName, outName] of WAVE1) {
   const m = fs.readFileSync(rel('supabase/migrations/' + migName), 'utf8')
@@ -141,4 +138,4 @@ for (const [migName, tplName, outName] of WAVE1) {
 // api surface: the builder reads the grant lists out of the migration, so it stays its own file and is run from here
 execFileSync(process.execPath, [rel('scripts/build-rehearsal-api-surface.mjs')], { stdio: 'inherit' })
 // the second release: each has its own builder (the questions one reads the live md5s out of the baseline)
-for (const name of ['atomic-creates', 'admin-health', 'questions', 'plan-apply', 'people', 'money-ux', 'trip-lifecycle', 'data-rights', 'pay-handles', 'money-lockdown', 'needs-you', 'emails', 'essentials', 'replies', 'contacts', 'money-rules', 'users-lockdown', 'question-quorum', 'question-followups', 'expense-activity', 'payment-removal', 'payment-reopen', 'payment-powers', 'payment-as-listed', 'proposal-doors']) execFileSync(process.execPath, [rel(`scripts/build-rehearsal-${name}.mjs`)], { stdio: 'inherit' })
+for (const name of ['atomic-creates', 'admin-health', 'questions', 'plan-apply', 'people', 'money-ux', 'trip-lifecycle', 'data-rights', 'pay-handles', 'money-lockdown', 'needs-you', 'emails', 'essentials', 'replies', 'contacts', 'money-rules', 'users-lockdown']) execFileSync(process.execPath, [rel(`scripts/build-rehearsal-${name}.mjs`)], { stdio: 'inherit' })

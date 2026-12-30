@@ -5,7 +5,6 @@ import { answersNeeded, autoDecideOutcome, inScopeUserIds, inScopeVotes, scoreVo
 import { tallyVotes, type VotingMethod } from './voting'
 import { resolveWinner, type ResolverVote } from './resolveDecision'
 import { buildAnswerControlModel } from './answerModel'
-import { countedPeople } from '../../../lib/todos/counted'
 import { section as fixtureSection, option as fixtureOption, vote as fixtureVote } from './answerFixtures'
 
 /**
@@ -17,7 +16,6 @@ import { section as fixtureSection, option as fixtureOption, vote as fixtureVote
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any
 const corpus = JSON.parse(readFileSync(resolve(__dirname, '../../../../supabase/functions/_shared/decisions/decisionParityCases.json'), 'utf8')) as { cases: Any[] }
-const table = JSON.parse(readFileSync(resolve(__dirname, '../../../../supabase/functions/_shared/decisions/answersNeededTable.json'), 'utf8')) as { rows: Any[] }
 const NOW = new Date('2026-11-18T12:00:00Z')
 
 function build(c: Any) {
@@ -26,38 +24,6 @@ function build(c: Any) {
   const votes = c.votes.map((v: Any) => ({ option_id: v.option, user_id: v.user, rank: v.rank }))
   return { participants, options, votes }
 }
-
-/** The corpus' "replies" / "started" as the trip the app reads. */
-function replyTrip(c: Any) {
-  return { confirmation_enabled: c.replies === true, start_date: c.started ? '2026-11-01' : '2026-12-20', end_date: '2026-12-27' }
-}
-
-describe('the number of answers needed (client)', () => {
-  // every number asked against every number of answers (answersNeededTable.json, also run against the database by pglite 96a)
-  for (const row of table.rows as Any[]) {
-    for (const [typed, needed] of row.needed as Array<[number, number]>) {
-      it(`needed table (client): ${row.asked} asked, typed ${typed}`, () => {
-        expect(answersNeeded(typed || null, row.asked)).toEqual(needed)
-        // one invited person who has not replied is on every trip; they vote only when nobody is asked
-        const participants = [...Array(row.asked).keys()].map((n) => ({ user_id: `p${n}`, active: true, confirmation_status: 'confirmed' }))
-        participants.push({ user_id: 'held', active: true, confirmation_status: 'pending' })
-        for (let answers = 0; answers <= row.asked; answers++) {
-          const voters = row.asked === 0 ? ['held'] : participants.slice(0, answers).map((p) => p.user_id)
-          const got = autoDecideOutcome({
-            section: { title: 'Where to stay', status: 'in_progress', metadata: null, voting_method: 'single', vote_deadline: '2026-11-10T00:00:00Z', quorum: typed || null, options: [{ id: 'a', status: 'available', order_index: 0, created_at: '2026-11-01T00:00:00Z' }] },
-            participants,
-            tripStatus: 'booking_details',
-            chaseSettings: null,
-            votes: voters.map((user_id) => ({ option_id: 'a', user_id, rank: null })),
-            trip: { confirmation_enabled: true, start_date: '2026-12-20', end_date: '2026-12-27' },
-            now: NOW,
-          })
-          expect(got).toEqual(voters.length === 0 ? { decided: false, skipped: 'no_answers' } : answers >= needed ? { decided: true, optionId: 'a' } : { decided: false, skipped: 'not_enough_answers', answered: answers, needed })
-        }
-      })
-    }
-  }
-})
 
 describe('decision parity corpus (client)', () => {
   it('has the cases the plan names', () => {
@@ -87,9 +53,6 @@ describe('decision parity corpus (client)', () => {
       tripStatus: 'booking_details',
       chaseSettings: null,
       votes,
-      passes: (c.passes ?? []).map((p: Any) => ({ user_id: p.user, kind: p.kind })),
-      selections: (c.selections ?? []).map((s: Any) => ({ option_id: s.option, user_id: s.user })),
-      trip: replyTrip(c),
       now: NOW,
     }
     const got = autoDecideOutcome(input)
@@ -97,10 +60,7 @@ describe('decision parity corpus (client)', () => {
     if (want.decided) expect(got).toEqual({ decided: true, optionId: want.decided })
     else if (want.tied) expect('tiedOptionIds' in got ? [...got.tiedOptionIds].sort() : got).toEqual(want.tied)
     else expect('skipped' in got ? got.skipped : got).toEqual(want.skipped)
-    const asked = countedPeople('question', { ...replyTrip(c), status: 'booking_details' }, participants, NOW)
-    expect(asked.length).toBe(c.expect.asked ?? c.expect.inScope)
-    expect(answersNeeded(c.quorum, asked.length)).toBe(c.expect.needed)
-    if ('skipped' in got && got.skipped === 'not_enough_answers') expect([got.answered, got.needed]).toEqual([c.expect.answered, c.expect.needed])
+    expect(answersNeeded(c.quorum, c.expect.inScope)).toBe(c.expect.needed)
   })
 
   it('the card (answer control) counts the same people as the corpus, with and without the roster', () => {

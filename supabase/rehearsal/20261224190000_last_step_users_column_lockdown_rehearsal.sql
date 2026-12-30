@@ -120,8 +120,8 @@ BEGIN
     ('trip_participants', 'Update participant roles', a || ' OR public.is_trip_organizer(trip_id, auth.uid())', NULL),
     ('trip_participants', 'trip_participants_insert_policy', NULL, a || ' OR public.is_trip_organizer(trip_id, auth.uid())'),
     ('trip_participants', 'View trip participants', a || ' OR (user_id = auth.uid()) OR public.is_trip_participant(trip_id, auth.uid())', NULL),
-    ('trips', 'Organizers can update confirmation settings', 'public.is_trip_organizer(id, auth.uid()) OR ' || a, NULL),
-    ('trips', 'Trip creators can update their trips', a, NULL)
+    ('trips', 'Organizers can update confirmation settings', '(created_by = auth.uid()) OR public.is_trip_organizer(id, auth.uid()) OR ' || a, NULL),
+    ('trips', 'Trip creators can update their trips', a || ' OR (auth.uid() = created_by)', NULL)
   ) AS x(t, p, u, c)
   LOOP
     SELECT qual, with_check INTO p FROM pg_policies WHERE schemaname = 'public' AND tablename = r.t AND policyname = r.p;
@@ -186,7 +186,7 @@ NOTIFY pgrst, 'reload schema';
 -- ===== the people: four EXISTING users who are on no trip. O organises; G is going; R was removed; X stays off the trip =====
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000001';
+  v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
   v_ids uuid[]; v_n integer;
 BEGIN
   BEGIN

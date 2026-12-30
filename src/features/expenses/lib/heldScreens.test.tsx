@@ -318,7 +318,7 @@ describe('S5: sentences to organisers', () => {
 
 describe('"Mark everything as settled" records nothing for a held person', () => {
   it('leaves out the listed payment of a held person, and keeps the waiting one and a real debt', () => {
-    const ids = (s: Scene) => buildSettleAllList(s.settlements, (id) => id, 'GBP', (id) => payGate({ expenses: s.expenses, settlements: s.settlements, carryovers: [], participantIds: ['anna', 'ben', 'cat'], baseCurrency: 'GBP', frozen: s.frozen }, id)).rows.map((r) => r.id)
+    const ids = (s: Scene) => buildSettleAllList(s.settlements, (id) => id, 'GBP', held(s)).rows.map((r) => r.id)
     expect(ids(SCENES.tooMuch)).toEqual(['w'])
     expect(ids(SCENES.debtor)).toEqual(['row'])
   })

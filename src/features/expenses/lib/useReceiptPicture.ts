@@ -46,15 +46,14 @@ export function useReceiptPicture(path: string): ReceiptPicture {
   useEffect(() => {
     let cancelled = false
     const timer = window.setTimeout(() => !cancelled && patch({ slow: true }), RECEIPT_WAIT_MS)
-    // Another go after a failure asks for a new link: the kept one may be what failed.
-    ;(attempt > 0 ? getReceiptUrl(path, { fresh: true }) : getReceiptUrl(path))
+    getReceiptUrl(path)
       .then((url) => !cancelled && patch({ url }))
       .catch(() => !cancelled && patch({ failed: true }))
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [path, attempt, patch])
+  }, [path, patch])
 
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
 

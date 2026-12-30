@@ -2,14 +2,12 @@ import { useId, useState, type ReactNode } from 'react'
 import { offerable } from '../../../lib/deletedMember'
 import { Banner, Button, Chip, Icon, Input, Row, SheetFooter, UserAvatar, type IconName, type MissingField } from '../../../components/ui'
 import { AmountCurrencyInput } from '../components/AmountCurrencyInput'
-import { MoneyQuestion } from '../components/MoneyQuestion'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { SplitStep } from './SplitStep'
 import { WhichAmount } from './WhichAmount'
 import { NOBODY_CHOSEN } from './people'
 import { isAmbiguous, readHeld, askedOf } from './heldMoney'
-import { getCurrencyExponent } from '../../../lib/money'
 import type { AnswerId, Question } from './readCurrency'
 import { FxCard } from './FxCard'
 import { everyoneGoing } from './whoWasThere'
@@ -180,12 +178,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
     </div>
   )
 
-  // A number typed in another currency keeps that currency's reading. Yen and dinars ask about marks that pounds do not (and the other way round), so in
-  // them the box is not asked about a second time as if it had been typed there.
-  const typedElsewhere = !!draft.money && draft.money.text === draft.amount && draft.money.currency !== draft.currency && [0, 3].includes(getCurrencyExponent(draft.currency))
-  const twoWaysHere = !typedElsewhere && isAmbiguous(readHeld(draft.amount, draft.currency))
   /** The amount's two readings are on the screen: they say what is wrong, so the box does not repeat it. */
-  const asking = !props.currencyQuestion && !lockNote && (twoWaysHere || !!askedOf(draft.amount, draft.money, draft.currency))
+  const asking = !props.currencyQuestion && !lockNote && (isAmbiguous(readHeld(draft.amount, draft.currency)) || !!askedOf(draft.amount, draft.money, draft.currency))
   const amountBlock = (
     <div ref={stayPut} data-stay="" className="space-y-2">
       <AmountCurrencyInput
@@ -201,7 +195,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onBlur={() => draft.amount.trim() && setTouched((t) => ({ ...t, amount: true }))}
         error={asking || props.currencyQuestion ? undefined : errors.amount}
         askId={asking ? `${formId}-which` : undefined}
-        noAsk={!!props.currencyQuestion || typedElsewhere}
+        noAsk={!!props.currencyQuestion}
       />
       {!lockNote && !!props.currencyChips?.length && (
         <div className="flex flex-wrap justify-end gap-2">
@@ -218,7 +212,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         </div>
       )}
       {/* Where the box could mean two amounts in this currency too, it offers its own two readings: one set of choices, not two. */}
-      {!props.currencyQuestion && !twoWaysHere && (
+      {!props.currencyQuestion && !isAmbiguous(readHeld(draft.amount, draft.currency)) && (
         <WhichAmount
           id={`${formId}-which`}
           text={draft.amount}
@@ -247,11 +241,9 @@ export function OneScreenForm(props: OneScreenFormProps) {
               autoFocus
               value={props.moneyBack.text}
               onChange={(e) => props.moneyBack!.onChange(e.target.value)}
-              // two readings: the question under the box, not an error
-              error={refused?.startsWith('Did you mean') ? undefined : (refused ?? undefined)}
+              error={refused ?? undefined}
               leftAddon={draft.currency}
             />
-            <MoneyQuestion text={props.moneyBack.text} currency={draft.currency} onPick={(text) => props.moneyBack!.onChange(text)} />
             {'sum' in props.moneyBack.result && (
               <p role="status" className="text-body tabular-nums text-[var(--text-primary)]">
                 {props.moneyBack.result.sum}

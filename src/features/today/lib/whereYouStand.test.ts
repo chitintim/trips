@@ -62,18 +62,6 @@ describe('line 2: the next thing', () => {
     expect(kind({ todos: [todo('claim', 'x:payer'), todo('org_book', 'o', { group: 'organiser' })] })).toBe('nothing')
   })
 
-  it('never says nothing needs you over a to-do that is still listed', () => {
-    const everyone = todo('task', 'passports', { subtitle: 'Everyone · due Fri 5 Mar' })
-    for (const todos of [[everyone], [todo('travel')], [todo('claim', 'x:payer')]]) {
-      expect(nextThing({ ...none, todos, willEmail: true })).toEqual({ kind: 'nothing', title: 'Nothing is late.', meta: 'Your to-do is below.', ids: [] })
-    }
-    expect(nextThing({ ...none, todos: [everyone, todo('task', 'kit')] }).meta).toBe('Your 2 to-dos are below.')
-    // Somebody else's list is not theirs.
-    expect(nextThing({ ...none, todos: [todo('org_book', 'o', { group: 'organiser' })] }).title).toBe('Nothing needs you right now.')
-    // A late one is the card's own step.
-    expect(nextThing({ ...none, todos: [{ ...everyone, overdue: true }] }).kind).toBe('overdue')
-  })
-
   it('shows the organiser’s job only with nothing of their own to do', () => {
     const organiser = { id: 'cancel:b', title: 'Villa: free cancellation ends', button: 'Open bookings' }
     expect(kind({ organiser })).toBe('organiser')

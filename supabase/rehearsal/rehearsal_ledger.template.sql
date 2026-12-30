@@ -195,7 +195,7 @@ $rh$;
 -- ===== 3. the people and the money on the test trip (only this trip is written to; all of it rolls back) ====================================================
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
+  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
   v_base text; v_foreign text; v_org uuid; v_mem uuid; v_new uuid; v_other uuid; v_src uuid; v_tpl public.trip_participants; v_e1 uuid; v_frozen boolean; v_n integer;
 BEGIN
   BEGIN

@@ -67,8 +67,7 @@ function main() {
   rows = loadRows(dir)
   if (!rows.functions.length) { console.error(`no functions found in ${dir}: wrong folder?`); return 2 }
   const only = opt('--only')?.split(',')
-  let fresh
-  try { fresh = fingerprints(rows) } catch (e) { console.error(e.message); return 2 }
+  const fresh = fingerprints(rows)
   if (flag('--live')) delete fresh.tables
   const diffs = diffFingerprints(flag('--live') ? { ...base, tables: undefined } : base, fresh, only)
 

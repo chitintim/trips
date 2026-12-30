@@ -46,7 +46,7 @@ $f$;
 
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000001';
+  v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
   v_ids uuid[]; i integer;
 BEGIN
   SELECT array_agg(x.id) INTO v_ids FROM (SELECT u.id FROM public.users u WHERE u.role::text <> 'admin'

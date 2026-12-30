@@ -1650,8 +1650,8 @@ NOTIFY pgrst, 'reload schema';
 -- ===== the people =====
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000001';
-  v_src constant uuid := '7e577e57-0000-4000-8000-000000000002';
+  v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
+  v_src constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
   v_ids uuid[]; i integer;
 BEGIN
   SELECT array_agg(x.id) INTO v_ids FROM (SELECT u.id FROM public.users u WHERE u.role::text <> 'admin'
@@ -1760,7 +1760,7 @@ BEGIN
   v_pay := (j ->> 'id')::uuid;
   PERFORM pg_temp.good('pay.dispute', pg_temp.rh_call(p, format('select public.dispute_payment(%L::uuid)', v_pay)));
   j := pg_temp.rh_call(b, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed'));
-  PERFORM pg_temp.rh_rec('pay.payer_cannot_confirm', NOT (j ->> 'ok')::boolean AND (j ->> 'hint' = 'not_allowed' OR (j ->> 'code' = 'P0001' AND starts_with(j ->> 'msg', 'Payer may only mark')))   -- the words of 20261230140200, or the older ones
+  PERFORM pg_temp.rh_rec('pay.payer_cannot_confirm', NOT (j ->> 'ok')::boolean AND j ->> 'code' = 'P0001' AND starts_with(j ->> 'msg', 'Payer may only mark')
     AND (SELECT status::text = 'marked_paid' FROM public.settlements WHERE id = v_pay), j::text);
   PERFORM pg_temp.good('pay.confirm', pg_temp.rh_call(p, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed')));
   -- the same payment again: a screen that asks first is refused and nothing is written; a tab open on today's front end (nine named arguments) is not asked and writes, as today

@@ -34,7 +34,6 @@ import { daysToStart, nextThing, remindersReach, standingLine, type NextThing } 
 import { useSetupListShown } from '../lib/setupList'
 import { useTickTodo } from '../lib/useTickTodo'
 import { useUrgentOrganiserRow } from '../lib/useUrgentOrganiserRow'
-import { useShownTogether } from '../lib/useShownTogether'
 import { WhereYouStandCard } from './WhereYouStandCard'
 import type { Trip, TripStatus } from '../../../types'
 import { areYouComing } from '../lib/areYouComing'
@@ -99,9 +98,6 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const { data: sections = [] } = useSections(trip.id)
   const { data: votes = [] } = useVotes(trip.id)
   const setupListShown = useSetupListShown(trip)
-  const shown = useShownTogether(trip.id)
-  // The shell scrolls to this as soon as it exists, so it is given only once it can be scrolled to.
-  const todosAnchor = shown ? YOUR_TODOS_ANCHOR : undefined
 
   const me = brief.myParticipant
   // What changed while the page was open: an offer that went away, and an "I'm in" just said.
@@ -221,7 +217,6 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const todos = (
     <YourTodosCard
       tripId={trip.id}
-      hidden={!shown}
       onOpenAll={() => onOpenActions('actions')}
       asking={asking}
       cardAbove={hasCard || asking}
@@ -246,7 +241,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
 
   const whereCard = hasCard && (
     // ?open=todos lands here: the card is the top of the to-dos.
-    <div id={todosAnchor} className="empty:hidden">
+    <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
       <WhereYouStandCard
         standing={standing}
         note={offerEnded ? 'The offer of a place has ended.' : null}
@@ -265,7 +260,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   if (asking) {
     first = (
       // ?open=todos lands on the question: it is the to-do.
-      <div id={todosAnchor} className="empty:hidden">
+      <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
         {firstRun.show ? (
           <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} places={placesWords} free={places.free} youSaid={datesYouSaid(trip, sections, votes, user?.id)} onAnswer={ask} />
         ) : (
@@ -302,7 +297,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
               Add expense
             </Button>
             {/* The banner over the page says "No signal", so this line does not say it again (142 section 5.1). */}
-            {!online && <p className="text-center text-meta text-[var(--text-muted)]">A new expense is saved on this phone. Add it to the trip later.</p>}
+            {!online && <p className="text-center text-meta text-[var(--text-muted)]">It is kept on this phone until you add it.</p>}
           </div>
         )}
         {!readOnly && <KeptExpensesRow trip={trip} />}
@@ -365,32 +360,29 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   }
 
   return (
-    <>
-      {!shown && <TodaySkeleton />}
-      <div className="mx-auto max-w-2xl space-y-6" hidden={!shown}>
-        <TripTop trip={trip} stage={effectiveStage} setOff={setOff} onChangeTravel={readOnly ? undefined : () => navigate({ search: DEEP_LINKS.travelDetails() })} undecided={undecided} />
-        {first}
-        <SinceYouLooked trip={trip} />
-        {!readOnly && <LeftoverNoticeCard tripId={trip.id} />}
-        {/* On the trip it sits under "Add expense"; at every other stage here, so a deposit written down early is seen. */}
-        {!readOnly && !underway && <KeptExpensesRow trip={trip} />}
-        {body}
+    <div className="mx-auto max-w-2xl space-y-6">
+      <TripTop trip={trip} stage={effectiveStage} setOff={setOff} onChangeTravel={readOnly ? undefined : () => navigate({ search: DEEP_LINKS.travelDetails() })} undecided={undecided} />
+      {first}
+      <SinceYouLooked trip={trip} />
+      {!readOnly && <LeftoverNoticeCard tripId={trip.id} />}
+      {/* On the trip it sits under "Add expense"; at every other stage here, so a deposit written down early is seen. */}
+      {!readOnly && !underway && <KeptExpensesRow trip={trip} />}
+      {body}
 
-        {me && (
-          <StatusModalLater
-            isOpen={rsvpOpen}
-            onClose={() => setRsvpOpen(false)}
-            tripId={trip.id}
-            participant={me}
-            participants={brief.participants}
-            capacityLimit={trip.capacity_limit}
-            confirmedCount={brief.confirmedCount}
-            initialAnswer={rsvpPreset}
-          />
-        )}
-        <TellTheGroup tripId={trip.id} />
-      </div>
-    </>
+      {me && (
+        <StatusModalLater
+          isOpen={rsvpOpen}
+          onClose={() => setRsvpOpen(false)}
+          tripId={trip.id}
+          participant={me}
+          participants={brief.participants}
+          capacityLimit={trip.capacity_limit}
+          confirmedCount={brief.confirmedCount}
+          initialAnswer={rsvpPreset}
+        />
+      )}
+      <TellTheGroup tripId={trip.id} />
+    </div>
   )
 }
 

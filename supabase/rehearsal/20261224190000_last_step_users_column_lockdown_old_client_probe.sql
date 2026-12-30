@@ -37,7 +37,7 @@ $f$;
 -- the people: three EXISTING users who are on no trip, added to the private test trip inside this transaction (never named or printed)
 DO $rh$
 DECLARE
-  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000001';
+  v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
   v_ids uuid[];
 BEGIN
   SELECT array_agg(x.id) INTO v_ids FROM (SELECT u.id FROM public.users u WHERE u.deleted_at IS NULL AND u.role::text <> 'admin' AND NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.user_id = u.id) ORDER BY u.id LIMIT 2) x;

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildWhosIn, firstNameOf } from './whosIn'
 
-const p = (id: string, name: string, status: Parameters<typeof buildWhosIn>[0][number]['status'], active = true) => ({ id, name, status, active })
+const p = (id: string, name: string, status: any, active = true) => ({ id, name, status, active })
 
 describe('buildWhosIn', () => {
   const people = [

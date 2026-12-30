@@ -124,7 +124,7 @@ for (const scheme of ['light', 'dark'] as const) {
       const button = scope.getByRole('button', { name: form.button }).last()
       await expect.poll(() => button.evaluate(paint)).toBe(form.danger ? 'outlined' : 'filled')
       await expect(scope.getByText(form.line).first()).toBeVisible()
-      if (form.danger) await expect(top(page).getByRole('button', { name: 'Keep it', exact: true })).toBeVisible()
+      if (form.danger) await expect(top(page).getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
       expect(await page.evaluate(softButtons)).toEqual([])
       const before = await button.evaluate(look)
       await expect(button).toBeEnabled()

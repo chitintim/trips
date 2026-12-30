@@ -86,7 +86,7 @@ export async function loadTripAndRoster(client: SupabaseClient, tripId: string, 
   return { trip, roster, viewer: computeViewer(userId, { full_name: me?.full_name, role: adminRes.data === true ? 'admin' : null }, trip, roster) }
 }
 
-/** Same rules as src/hooks/useTripPermissions: canManageTrip = site admin OR active organiser. */
+/** Same rules as src/hooks/useTripPermissions: canManageTrip = site admin OR active organiser OR creator. */
 export function computeViewer(userId: string, user: { full_name?: string | null; role?: string | null } | null, trip: Pick<ChatTrip, 'created_by'>, roster: RosterPerson[]): ChatViewer {
   const mine = roster.find((p) => p.userId === userId)
   const isSiteAdmin = user?.role === 'admin'
@@ -95,7 +95,7 @@ export function computeViewer(userId: string, user: { full_name?: string | null;
   return {
     userId,
     name: user?.full_name || mine?.name || 'You',
-    canManageTrip: isSiteAdmin || isOrganiser,
+    canManageTrip: isSiteAdmin || isOrganiser || trip.created_by === userId,
     isSiteAdmin,
     isOnRoster: !!mine,
     isComing: !!mine && !out,

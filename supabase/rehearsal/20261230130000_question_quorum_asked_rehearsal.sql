@@ -24,8 +24,9 @@ SET LOCAL statement_timeout = '60s';
 -- THE RULE. Asked = the people in "N of M answered" (countedPeople('question', ...), src/lib/todos/counted.ts): on the roster, active, not declined or
 -- cancelled, and not still unanswered on the invitation of a trip that tracks replies and has not started. "Maybe", conditional and waitlisted people are asked.
 -- Answered = an asked person with a vote or an old-style selection on a live option, or a "No preference"; nothing left on a cancelled option is an answer.
--- A selection also counts for its option (not on a ranked question), as the card's tally and "Leading" already did. Needed = the question's own quorum exactly as typed, else
--- GREATEST(1, LEAST(asked, GREATEST(2, ceil(asked / 2)))). The TALLY is unchanged: the vote of somebody not yet counted still counts for its option.
+-- A selection also counts for its option (not on a ranked question, and not once the question is completed), as the card's tally and "Leading" already did. On a one-choice
+-- question a person is one answer: with a vote on a live option, their left-over selections count nowhere. Needed = the question's own quorum exactly as typed, else
+-- GREATEST(2, ceil(asked / 2)): one person's answer never decides a question by itself (review 186). The vote of somebody not yet counted still counts for its option.
 --
 -- QUESTIONS OPEN WHEN THIS IS APPLIED. The job looks at questions whose answer-by time passed in the last 48 hours. Under the new numbers one of those could
 -- decide at the next run with no new answer. So a question whose answer-by time passed BEFORE this migration was first applied keeps the old rule; the new one
@@ -100,7 +101,8 @@ COMMENT ON FUNCTION public.question_person_asked(uuid, uuid) IS 'Is this person 
 COMMENT ON FUNCTION public.question_quorum_rule_since() IS 'When the quorum began to be measured against the people asked; questions whose answer-by time passed before this keep the older rule.';
 
 -- How the options stand, as the card, the Decide sheet and the job all read it: the votes of people still in the trip (question_vote_tally), plus, except on a
--- ranked question, each old-style selection of theirs on a live option as one approval, once per person and option.
+-- ranked or completed question, each old-style selection of theirs on a live option as one approval, once per person and option. On a one-choice question a vote on a
+-- live option wins: that person's selections are not added.
 CREATE OR REPLACE FUNCTION public.question_answer_tally(p_section_id uuid)
  RETURNS TABLE(opt_id uuid, score integer, first_places integer, null_rank_votes integer)
  LANGUAGE sql
@@ -108,10 +110,13 @@ CREATE OR REPLACE FUNCTION public.question_answer_tally(p_section_id uuid)
  SET search_path TO 'public', 'pg_temp'
 AS $function$
   SELECT t.opt_id,
-         t.score + CASE WHEN s.voting_method IS DISTINCT FROM 'ranked' THEN (
+         t.score + CASE WHEN s.voting_method IS DISTINCT FROM 'ranked' AND s.status IS DISTINCT FROM 'completed' THEN (
            SELECT count(DISTINCT x.user_id)::integer FROM public.selections x
             WHERE x.option_id = t.opt_id AND public.question_voter_in_scope(s.trip_id, x.user_id)
-              AND NOT EXISTS (SELECT 1 FROM public.option_votes v WHERE v.option_id = x.option_id AND v.user_id = x.user_id)) ELSE 0 END,
+              AND NOT EXISTS (SELECT 1 FROM public.option_votes v WHERE v.option_id = x.option_id AND v.user_id = x.user_id)
+              AND (COALESCE(s.voting_method, 'single') <> 'single' OR NOT EXISTS (
+                SELECT 1 FROM public.option_votes v2 JOIN public.options o2 ON o2.id = v2.option_id
+                 WHERE o2.section_id = s.id AND o2.status <> 'cancelled' AND v2.user_id = x.user_id))) ELSE 0 END,
          t.first_places, t.null_rank_votes
     FROM public.planning_sections s CROSS JOIN LATERAL public.question_vote_tally(s.id, true) t
    WHERE s.id = p_section_id;
@@ -260,10 +265,10 @@ BEGIN
   END IF;
 
   -- Enough people must have answered: the question's own number when it has one (exactly as typed), otherwise half of the people asked (rounded up),
-  -- never fewer than two unless only one person is asked. The outer 1: nobody asked but a vote present must not decide.
+  -- never fewer than two, so one person asked (or nobody) is not enough for the job to decide by itself.
   v_needed := CASE
     WHEN COALESCE(v_quorum, 0) > 0 THEN v_quorum
-    WHEN v_new_rule THEN GREATEST(1, LEAST(v_in_scope, GREATEST(2, ceil(v_in_scope / 2.0)::integer)))
+    WHEN v_new_rule THEN GREATEST(2, ceil(v_in_scope / 2.0)::integer)
     ELSE GREATEST(1, ceil(v_in_scope / 2.0)::integer)
   END;
   IF v_answers < v_needed THEN

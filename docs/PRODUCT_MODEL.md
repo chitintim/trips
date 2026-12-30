@@ -105,7 +105,7 @@ Open  --decide-->  Decided  --mark booked-->  Booked
 - the deadline passed in the last 48 hours (older ones surface to organisers as a Decide to-do instead)
 - the trip is not Finished and the trip has chase emails switched on (`chase_settings.enabled`), and `chase_settings.auto_decide` is not explicitly off
 - not an Own choice, not the Ideas list, not a date poll, no booked option, ranked votes all have ranks
-- enough in-scope people answered: the question's own quorum, otherwise at least half of the people in scope (rounded up). Only real answers (votes) count toward this; a "No preference" pass does not
+- enough of the people asked (the M of "N of M answered") have answered: the question's own "Answers needed" number when typed (1 included), otherwise half of them rounded up and never fewer than two, so one person's answer alone decides nothing. A vote, an old-style selection or "No preference" is an answer; a person counts once
 - reminders are off by default for every trip (`chase_settings.enabled` absent or false), so auto-decide is off by default too; it only runs while a trip's reminders are on
 - exactly one option has the top score. Ties and zero answers are never auto-decided
 

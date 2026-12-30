@@ -250,6 +250,7 @@ const BLOCKED_BY = {
   const five = await trip(1)                        // five asked
   const four = await trip(2, { pending: [5] })      // five in the trip, four asked
   const quiet = await trip(3, { reminders: false }) // the job never looks here
+  const one = await trip(4, { pending: [2, 3, 4, 5] }) // one asked: one answer is not enough, and the job leaves it
   const jobs = [
     await question(five, { votes: [[1, 0], [2, 0], [3, 1]] }),                       // both rules decide
     await question(four, { votes: [[1, 0], [2, 0]] }),                               // only the new one: 2 of 4, not 3 of 5
@@ -260,6 +261,8 @@ const BLOCKED_BY = {
     await question(five, { votes: [[1, 0], [2, 0], [3, 0]], quorum: 4 }),            // the question's own number is not reached
     await question(five, { method: 'ranked', votes: [[1, 0, 1], [1, 1, 2], [2, 0, 1], [3, 1, 1], [3, 0, 2]] }),
     await question(five, { method: 'ranked', votes: [[1, 0, 1], [2, 0], [3, 0, 1]] }), // a vote with no rank stops both
+    await question(one, { votes: [[1, 0]] }),                                       // one asked, one answer: neither decides
+    await question(five, { votes: [[1, 1], [2, 1], [3, 0]], picks: [[1, 0], [2, 0]] }), // old picks left behind a vote count nowhere: both decide
     await question(five, { votes: [[1, 0], [2, 0], [3, 0]], days: 20 }),             // later than a week
   ]
   await question(quiet, { votes: [[1, 0], [2, 0], [3, 0]] })
@@ -283,7 +286,7 @@ const BLOCKED_BY = {
     of_those_only_because_of_it: now.filter((x, i) => x && !old[i]).length,
     of_those_within_7_days: now.filter((x, i) => x && i !== later).length,
   })
-  eq('... the seeded cases', counted, { would_decide_new_rule: 7, of_those_only_because_of_it: 3, of_those_within_7_days: 6 })
+  eq('... the seeded cases', counted, { would_decide_new_rule: 8, of_those_only_because_of_it: 3, of_those_within_7_days: 7 })
   await d.db.close?.()
 }
 

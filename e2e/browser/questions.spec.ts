@@ -301,3 +301,24 @@ test('"Pull details from a link" takes "www.villa.com" and refuses what is not a
   await expect(sheet.getByText("That isn't a web address. Try one like www.example.com.")).toBeVisible()
   expect(asked).toHaveLength(1)
 })
+
+// review 186: one person's answer never decides a question by itself; the card says why it is waiting
+for (const [asked, sentence] of [
+  [1, /^Won't decide automatically yet: at least 2 people must answer, and only 1 person is being asked so far\.$/],
+  [2, /^Decides automatically on Sat 9 Jan, 09:00 if there's a clear leader and at least 2 people have answered\.$/],
+] as const) {
+  test(`automatic deciding with ${asked} asked: the card says what will happen`, async ({ page, mock }) => {
+    const NOW = new Date('2027-01-07T12:00:00.000Z')
+    mock.clock = NOW.toISOString()
+    await page.clock.setFixedTime(NOW)
+    Object.assign(mock.db.trips.find((t) => t.id === ID.tripPlan)!, { start_date: '2027-03-01', end_date: '2027-03-08', confirmation_deadline: null, chase_settings: { enabled: true } })
+    const mine = mock.db.trip_participants.filter((p) => p.trip_id === ID.tripPlan)
+    const keep = new Set([ID.olive, ID.pat].slice(0, asked) as string[])
+    mock.db.trip_participants = mock.db.trip_participants.filter((p) => !mine.includes(p) || keep.has(p.user_id as string))
+    mock.db.planning_sections.find((s) => s.id === ID.qStay)!.vote_deadline = '2027-01-09T09:00:00.000Z'
+    await signIn(page, mock)
+    await openList(page)
+    await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
+    await expect(dialog(page).getByText(sentence)).toBeVisible()
+  })
+}

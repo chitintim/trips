@@ -1,0 +1,12 @@
+{
+ "_comment": "How many answers a question needs before the job may decide it (review 186), written out by hand. rows[].needed = [typed \"Answers needed\" (0 = none), needed]. Each layer (vitest, Deno, pglite 96a) runs every row with every number of answers from 0 to asked: no votes = no_answers; answers >= needed decides; fewer is not_enough_answers. With nobody asked one invited person who has not replied has voted, so the number needed is still reported.",
+ "rows": [
+  {"asked": 0, "needed": [[0, 2], [1, 1], [2, 2], [1, 1]]},
+  {"asked": 1, "needed": [[0, 2], [1, 1], [2, 2], [2, 2]]},
+  {"asked": 2, "needed": [[0, 2], [1, 1], [2, 2], [3, 3]]},
+  {"asked": 3, "needed": [[0, 2], [1, 1], [2, 2], [4, 4]]},
+  {"asked": 4, "needed": [[0, 2], [1, 1], [2, 2], [5, 5]]},
+  {"asked": 5, "needed": [[0, 3], [1, 1], [2, 2], [6, 6]]},
+  {"asked": 9, "needed": [[0, 5], [1, 1], [2, 2], [10, 10]]}
+ ]
+}

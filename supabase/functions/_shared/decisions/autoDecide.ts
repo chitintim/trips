@@ -32,7 +32,7 @@
  *     chase_settings.auto_decide = false are skipped;
  *   - an old-style `selections` row on a group choice is an answer too, and counts for its option except on a ranked question, as on the card;
  *   - enough of the people ASKED must have answered (a live vote or selection, or "No preference"): the question's own `quorum` when it has one, otherwise
- *     half of them (rounded up), never fewer than two unless only one person is asked.
+ *     half of them (rounded up), never fewer than two.
  *   - (SQL only: a question whose answer-by time passed before migration 20261230130000 keeps the older rule; this file is the current one.)
  * Whenever it DOES decide, resolveWinner (on in-scope votes) returns the same option with tied = false.
  *
@@ -127,10 +127,10 @@ export function answerVotesForAll<V extends { option_id: string; user_id: string
 
 /**
  * How many answers a question needs before the job may decide it: its own quorum exactly as typed, else half the people asked (rounded up), never
- * fewer than two unless only one is asked. With nobody asked it is 1, which nobody can meet.
+ * fewer than two. So with one person asked, or nobody, it waits for an organiser: one answer is not a group's answer.
  */
 export function answersNeeded(quorum: number | null | undefined, askedCount: number): number {
-  return quorum && quorum > 0 ? quorum : Math.max(1, Math.min(askedCount, Math.max(2, Math.ceil(askedCount / 2))))
+  return quorum && quorum > 0 ? quorum : Math.max(2, Math.ceil(askedCount / 2))
 }
 
 export interface AutoDecideInput {

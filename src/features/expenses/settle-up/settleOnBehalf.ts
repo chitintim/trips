@@ -1,4 +1,5 @@
 import type { Settlement } from '../../../lib/queries/useSettlements'
+import type { PayGate } from '../../../lib/money/payGate'
 import type { ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
 
 /**
@@ -59,6 +60,8 @@ export interface SettleAllRow {
   amount: number
   currency: string
   status: 'suggested' | 'marked_paid'
+  /** The receiver has said it hasn't arrived. */
+  disputed: boolean
 }
 
 export interface SettleAllList {
@@ -66,19 +69,31 @@ export interface SettleAllList {
   count: number
   /** The viewer's own unfinished payments, left out: somebody else has to confirm those. */
   own: number
+  /** Unfinished payments left out because the pay gate does not ask their payer for them now (held, on hold, or not asked for). */
+  notAsked: number
   /** One entry per currency (a trip's payments are normally all in the base currency). */
   totals: Array<{ currency: string; amount: number }>
 }
 
 /**
- * Every unfinished payment (suggested or marked paid), oldest first, with the count and total per currency. A listed payment whose payer is `held`
- * is nothing they owe, and is not offered to be recorded. Nor are the viewer's own payments (`viewerId` is their payer), only counted.
+ * May "Mark everything as settled" record this unfinished payment? The pay gate's answer for its payer: nothing of somebody held or on hold, and a payment
+ * still to be made only where it is one of the rows they are asked to pay.
  */
-export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, held: ReadonlySet<string> = new Set(), viewerId?: string): SettleAllList {
-  const open = settlements.filter((s) => (s.status === 'suggested' && !held.has(s.from_user_id)) || s.status === 'marked_paid')
-  const rows: SettleAllRow[] = open
-    .filter((s) => s.from_user_id !== viewerId)
-    .slice()
+export function settleAllMayRecord(s: Pick<Settlement, 'id' | 'status' | 'from_user_id'>, gateOf: (userId: string) => PayGate): boolean {
+  const gate = gateOf(s.from_user_id)
+  if (gate.kind === 'held' || gate.kind === 'onHold') return false
+  return s.status === 'marked_paid' || (gate.kind === 'pay' && gate.rows.some((r) => r.listedId === s.id))
+}
+
+/**
+ * Every unfinished payment (suggested or marked paid) that may be recorded (`settleAllMayRecord`), oldest first, with the count and total per currency.
+ * Not the viewer's own (`viewerId` is their payer). What is left out is counted. The action records these rows and no others.
+ */
+export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, gateOf: (userId: string) => PayGate, viewerId?: string): SettleAllList {
+  const open = settlements.filter((s) => s.status === 'suggested' || s.status === 'marked_paid')
+  const others = open.filter((s) => s.from_user_id !== viewerId)
+  const rows: SettleAllRow[] = others
+    .filter((s) => settleAllMayRecord(s, gateOf))
     .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))
     .map((s) => ({
       id: s.id,
@@ -89,10 +104,26 @@ export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: s
       amount: s.amount,
       currency: s.currency ?? baseCurrency,
       status: s.status as 'suggested' | 'marked_paid',
+      disputed: !!s.receipt_disputed_at,
     }))
   const byCurrency = new Map<string, number>()
   for (const r of rows) byCurrency.set(r.currency, Math.round(((byCurrency.get(r.currency) ?? 0) + r.amount) * 100) / 100)
-  return { rows, count: rows.length, own: open.filter((s) => s.from_user_id === viewerId).length, totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
+  return { rows, count: rows.length, own: open.length - others.length, notAsked: others.length - rows.length, totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
+}
+
+export const SKIPPED = {
+  gone: 'It has been removed.',
+  recorded: 'It was already recorded.',
+  changed: 'It changed after you saw the list.',
+  notAsked: "It isn't being asked for any more.",
+} as const
+
+/** Why a row the person was shown is not recorded after all, against the payments as they are now; null when it is still what they saw and may be recorded. */
+export function settleAllSkipReason(shown: SettleAllRow, now: Settlement | undefined, gateOf: (userId: string) => PayGate, baseCurrency: string): string | null {
+  if (!now) return SKIPPED.gone
+  if (now.status === 'confirmed') return SKIPPED.recorded
+  if (now.status !== shown.status || now.amount !== shown.amount || (now.currency ?? baseCurrency) !== shown.currency || now.from_user_id !== shown.fromUserId || now.to_user_id !== shown.toUserId || !!now.receipt_disputed_at !== shown.disputed) return SKIPPED.changed
+  return settleAllMayRecord(now, gateOf) ? null : SKIPPED.notAsked
 }
 
 /** "Mark everything as settled…" is for a frozen trip, for people who can manage it, when something is unfinished and no duplicate is unresolved. */
@@ -103,6 +134,10 @@ export function canOfferSettleAll(opts: { canManageTrip: boolean; isFrozen: bool
 export function settleAllConfirmLabel(count: number): string {
   return `Mark ${count} ${count === 1 ? 'payment' : 'payments'} as settled`
 }
+
+/** Said where listed payments are left out because their payer is not asked for them now. */
+export const settleAllNotAskedLine = (count: number) =>
+  `${count === 1 ? '1 payment is left out: it isn\'t' : `${count} payments are left out: they aren't`} being asked for yet. Settle up says why.`
 
 /** Said where payments of the viewer's own are left out of "Mark everything as settled". */
 export const settleAllOwnLine = (own: number) =>
@@ -179,16 +214,25 @@ export function onBehalfLabel(
   return `Recorded as paid by ${actorName}${when}, not by the payer.`
 }
 
-/** Result of settling a list one by one: successes stay, failures are listed per row. */
+/** Result of settling a list one by one: successes stay; failures, and rows left because they were no longer what was shown, are listed per row. */
 export interface BatchOutcome {
   done: string[]
   failed: Array<{ id: string; message: string }>
+  skipped: Array<{ row: SettleAllRow; reason: string }>
 }
 
-export function summariseBatch(outcome: BatchOutcome): { tone: 'success' | 'warning' | 'error'; message: string } {
+const payments = (n: number) => `${n} ${n === 1 ? 'payment' : 'payments'}`
+
+/** The result line. `leftOut`: what the list never offered (the viewer's own, and what is not being asked for). */
+export function summariseBatch(outcome: BatchOutcome, leftOut: { own: number; notAsked: number } = { own: 0, notAsked: 0 }): { tone: 'success' | 'warning' | 'error'; message: string } {
   const d = outcome.done.length
   const f = outcome.failed.length
-  if (f === 0) return { tone: 'success', message: `${d} ${d === 1 ? 'payment' : 'payments'} marked as settled` }
-  if (d === 0) return { tone: 'error', message: `Couldn't settle ${f === 1 ? 'the payment' : `any of the ${f} payments`}` }
-  return { tone: 'warning', message: `${d} settled, ${f} failed` }
+  const k = outcome.skipped.length
+  const not = leftOut.own + leftOut.notAsked
+  const parts = [d > 0 ? `${payments(d)} marked as settled` : 'Nothing was recorded']
+  if (f > 0) parts.push(`${f} failed`)
+  if (k > 0) parts.push(`${k} left because ${k === 1 ? 'it' : 'they'} changed`)
+  if (leftOut.own > 0) parts.push(`${leftOut.own} of your own left out`)
+  if (leftOut.notAsked > 0) parts.push(`${leftOut.notAsked} not asked for yet`)
+  return { tone: f > 0 && d === 0 ? 'error' : f + k + not > 0 ? 'warning' : 'success', message: parts.join(', ') }
 }

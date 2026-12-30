@@ -15,7 +15,7 @@ SET LOCAL statement_timeout = '60s';
 --   NOT here (another migration, 20261230100200): settlement_assert_can_manage (freeze, unfreeze, duplicate removal) and _settlement_can_manage.
 --
 -- THE MONEY LOCKDOWN (20261223160000): not needed. Applied first, it has dropped the two rules of point 4, which are then left dropped. Its ROLLBACK creates them again
---   with their old text: run this file again after that.
+--   with their old text: run this file again after that, and 20261230140300 after it.
 --
 -- DEPENDS ON: 20261223150000 (set_payment_status), 20261222180000 (the insert guard). Written on the guard of 20261230140100 and includes it.
 -- ROLLBACK: supabase/rehearsal/20261230140200_payment_powers_rollback.sql. RE-RUNNABLE.

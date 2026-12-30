@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import type { PayGate } from '../../../lib/money/payGate'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import type { ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
 import {
@@ -12,6 +13,8 @@ import {
   onBehalfRecordsBySettlement,
   onBehalfLabel,
   summariseBatch,
+  settleAllSkipReason,
+  SKIPPED,
 } from './settleOnBehalf'
 
 const row = (o: Partial<Settlement>): Settlement => ({
@@ -57,17 +60,23 @@ describe('onBehalfActions', () => {
   })
 })
 
+/** Every payer is asked for every listed row of theirs, unless said otherwise. */
+const asked = (rows: Settlement[], other: Record<string, PayGate['kind']> = {}) => (id: string): PayGate => {
+  const kind = other[id] ?? 'pay'
+  return (kind === 'pay' ? { kind, rows: rows.filter((r) => r.from_user_id === id && r.status === 'suggested').map((r) => ({ to: r.to_user_id, minor: 1000, currency: 'GBP', listedId: r.id })) } : { kind }) as PayGate
+}
+const build = (rows: Settlement[], name: (id: string) => string, held?: Record<string, PayGate['kind']>, viewer?: string) => buildSettleAllList(rows, name, 'GBP', asked(rows, held), viewer)
+
 describe('buildSettleAllList', () => {
   const name = (id: string) => id.toUpperCase()
   it('lists unfinished rows only, oldest first, with count and total', () => {
-    const list = buildSettleAllList(
+    const list = build(
       [
         row({ id: 'x', status: 'confirmed' }),
         row({ id: 'm', status: 'marked_paid', amount: 5.5, created_at: '2026-11-02T00:00:00Z' }),
         row({ id: 's', amount: 4.5 }),
       ],
-      name,
-      'GBP'
+      name
     )
     expect(list.rows.map((r) => r.id)).toEqual(['s', 'm'])
     expect(list.count).toBe(2)
@@ -75,14 +84,14 @@ describe('buildSettleAllList', () => {
     expect(list.rows[0]).toMatchObject({ fromName: 'A', toName: 'B', status: 'suggested' })
   })
   it('uses the base currency for rows without one and totals per currency', () => {
-    const list = buildSettleAllList([row({ id: '1', currency: null }), row({ id: '2', currency: 'EUR', amount: 3 })], name, 'GBP')
+    const list = build([row({ id: '1', currency: null }), row({ id: '2', currency: 'EUR', amount: 3 })], name)
     expect(list.totals).toEqual([
       { currency: 'GBP', amount: 10 },
       { currency: 'EUR', amount: 3 },
     ])
   })
   it('sums without float drift', () => {
-    const list = buildSettleAllList([row({ id: '1', amount: 0.1 }), row({ id: '2', amount: 0.2 })], name, 'GBP')
+    const list = build([row({ id: '1', amount: 0.1 }), row({ id: '2', amount: 0.2 })], name)
     expect(list.totals[0].amount).toBe(0.3)
   })
 })
@@ -104,9 +113,12 @@ describe('batch gating and labels', () => {
     expect(isEverythingSettled([{ status: 'confirmed' }, { status: 'confirmed' }])).toBe(true)
   })
   it('summarises a batch', () => {
-    expect(summariseBatch({ done: ['a', 'b'], failed: [] })).toEqual({ tone: 'success', message: '2 payments marked as settled' })
-    expect(summariseBatch({ done: ['a'], failed: [{ id: 'b', message: 'x' }] })).toEqual({ tone: 'warning', message: '1 settled, 1 failed' })
-    expect(summariseBatch({ done: [], failed: [{ id: 'b', message: 'x' }] }).tone).toBe('error')
+    expect(summariseBatch({ done: ['a', 'b'], failed: [], skipped: [] })).toEqual({ tone: 'success', message: '2 payments marked as settled' })
+    expect(summariseBatch({ done: ['a'], failed: [{ id: 'b', message: 'x' }], skipped: [] })).toEqual({ tone: 'warning', message: '1 payment marked as settled, 1 failed' })
+    expect(summariseBatch({ done: [], failed: [{ id: 'b', message: 'x' }], skipped: [] }).tone).toBe('error')
+    const left = { row: build([row({})], (id) => id).rows[0]!, reason: SKIPPED.changed }
+    expect(summariseBatch({ done: [], failed: [], skipped: [left] })).toEqual({ tone: 'warning', message: 'Nothing was recorded, 1 left because it changed' })
+    expect(summariseBatch({ done: ['a'], failed: [], skipped: [] }, { own: 1, notAsked: 2 })).toEqual({ tone: 'warning', message: '1 payment marked as settled, 1 of your own left out, 2 not asked for yet' })
   })
 })
 
@@ -149,7 +161,7 @@ describe('on-behalf records and label', () => {
 describe('"Mark everything as settled" and the viewer\'s own payments (ruling 182)', () => {
   const rows = [row({ id: 'mine', from_user_id: 'o', to_user_id: 'b', status: 'marked_paid' }), row({ id: 'theirs' })]
   it('leaves them out and counts them', () => {
-    const list = buildSettleAllList(rows, (id) => id, 'GBP', new Set(), 'o')
+    const list = build(rows, (id) => id, {}, 'o')
     expect(list.rows.map((r) => r.id)).toEqual(['theirs'])
     expect(list.own).toBe(1)
     expect(list.totals).toHaveLength(1)
@@ -159,5 +171,23 @@ describe('"Mark everything as settled" and the viewer\'s own payments (ruling 18
     expect(settleAllOwnLine(2)).toMatch(/^Your own 2 payments are left out\./)
     expect(ownPaymentLine('Sam', true)).toBe("You can't confirm your own payment: Sam or another organiser does.")
     expect(ownPaymentLine('Sam', false)).toBe("You can't confirm your own payment: Sam does. If they can't, make somebody else an organiser and they can.")
+  })
+})
+
+describe('"Mark everything as settled": what is listed, and what is recorded after all', () => {
+  const rows = [row({ id: 'due' }), row({ id: 'sent', from_user_id: 'c', status: 'marked_paid' })]
+  it('lists nothing of a payer who is held or on hold, and no payment still to be made that is not asked for', () => {
+    for (const kind of ['held', 'onHold'] as const) expect(build(rows, (id) => id, { a: kind, c: kind })).toMatchObject({ rows: [], count: 0, notAsked: 2 })
+    for (const kind of ['nothing', 'unknown'] as const) expect(build(rows, (id) => id, { a: kind, c: kind }).rows.map((r) => r.id)).toEqual(['sent'])
+  })
+  it('records a listed row only while it is what was shown and still asked for', () => {
+    const [due] = build(rows, (id) => id).rows
+    const why = (now: Partial<Settlement> | null, kind: PayGate['kind'] = 'pay') => settleAllSkipReason(due!, now ? row({ id: 'due', ...now }) : undefined, asked([rows[0]!], { a: kind }), 'GBP')
+    expect(why({})).toBeNull()
+    expect(why(null)).toBe(SKIPPED.gone)
+    expect(why({ status: 'confirmed' })).toBe(SKIPPED.recorded)
+    for (const moved of [{ status: 'marked_paid' }, { amount: 11 }, { currency: 'EUR' }, { to_user_id: 'z' }, { receipt_disputed_at: '2026-11-03T00:00:00Z' }]) expect(why(moved)).toBe(SKIPPED.changed)
+    expect(why({}, 'held')).toBe(SKIPPED.notAsked)
+    expect(why({}, 'onHold')).toBe(SKIPPED.notAsked)
   })
 })

@@ -39,19 +39,18 @@ export interface PaymentPowers {
 
 export function paymentPowers(viewer: PaymentViewer, payment: PaymentState, trip: PaymentTripState = {}): PaymentPowers {
   const { payer, receiver, organiser, siteAdmin } = viewer
+  // the database's organiser rules: an organiser, or a site admin, who has exactly an organiser's payment powers, also where they are a side of the payment
   const manages = organiser || siteAdmin
-  // the database's organiser rules: an organiser, or a site admin who is neither side (a side acts as a side)
-  const privileged = organiser || (siteAdmin && !payer && !receiver)
   const waiting = payment.status === 'marked_paid'
   const confirmed = payment.status === 'confirmed'
   const locked = !!(trip.moneyLocked || trip.archived)
   return {
     confirmReceived: waiting && receiver,
-    recordForPayer: payment.status === 'suggested' && !trip.archived && !payer && privileged,
-    confirmForReceiver: waiting && !trip.archived && !payer && !receiver && manages,
-    // One recorded by hand is taken back by removing it: that asks for less of an organiser, and a frozen or archived trip refuses it. A listed one goes back
-    // to "to pay", which a frozen trip takes from anybody who may, and an archived one only from the two sides and the organisers (offered to the payer alone).
-    takeBack: waiting && (payment.byHand ? !locked && (payer || manages) : payer || (!trip.archived && privileged)),
+    recordForPayer: payment.status === 'suggested' && !trip.archived && !payer && manages,
+    confirmForReceiver: waiting && !payer && !receiver && manages,
+    // One recorded by hand is taken back by removing it: a frozen or archived trip refuses that. A listed one goes back to "to pay", which frozen and
+    // archived trips still take, like the confirming of a payment already marked as paid.
+    takeBack: waiting && (payer || manages) && !(payment.byHand && locked),
     removeConfirmed: confirmed && !!payment.byHand && !locked && (receiver || manages),
     setBack: confirmed && !locked && (receiver || manages),
   }

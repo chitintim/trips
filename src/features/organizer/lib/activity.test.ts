@@ -42,12 +42,10 @@ describe('describeNotificationKind', () => {
     expect(renderActivity(e('settlement_retracted'), 'Sam').text).toContain('took back a sent payment')
   })
 
-  it('says that a removed payment had been confirmed, with the amount', () => {
+  it('says that a removed payment had been confirmed, and never the amount', () => {
     const e = (metadata: unknown) => ({ verb: 'settlement_retracted', entity: { type: 'settlement', id: 's', label: 'Ana → Ben' }, actor: 'u', metadata }) as never
-    expect(renderActivity(e({ was_status: 'confirmed', amount: 12.5, currency: 'GBP' }), 'Sam').text).toBe('Sam removed a payment that had been confirmed (Ana → Ben), £12.50')
+    expect(renderActivity(e({ was_status: 'confirmed', amount: 12.5, currency: 'GBP' }), 'Sam').text).toBe('Sam removed a payment that had been confirmed (Ana → Ben)')
     expect(renderActivity(e({ was_status: 'marked_paid', amount: 12.5, currency: 'GBP' }), 'Sam').text).toBe('Sam took back a sent payment (Ana → Ben)')
-    // anyone on the trip can write a feed row: a broken amount or currency is left out, never thrown on
-    expect(renderActivity(e({ was_status: 'confirmed', amount: '12', currency: 'nonsense' }), 'Sam').text).toBe('Sam removed a payment that had been confirmed (Ana → Ben)')
   })
 })
 

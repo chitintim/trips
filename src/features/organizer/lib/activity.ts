@@ -262,8 +262,8 @@ export function renderActivity(entry: ActivityFeedEntry, actorName: string, name
   }
   // A payment the receiver had confirmed, removed (`delete_recorded_payment` writes what it was): the other side learns of it here.
   if (entry.verb === 'settlement_retracted' && meta?.was_status === 'confirmed') {
-    const amount = typeof meta.amount === 'number' && typeof meta.currency === 'string' && /^[A-Z]{3}$/.test(meta.currency) ? `, ${formatMoneyExact(meta.amount, meta.currency)}` : ''
-    return { icon: 'delete', text: `${actorName} removed a payment that had been confirmed${label ? ` (${label})` : ''}${amount}`, actorName }
+    // No amount: the feed is read by people who cannot read payments (the trip's creator after leaving, a site admin who is not on the trip).
+    return { icon: 'delete', text: `${actorName} removed a payment that had been confirmed${label ? ` (${label})` : ''}`, actorName }
   }
   const template = VERB_TEMPLATES[entry.verb as ActivityVerb]
   if (!template) {

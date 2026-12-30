@@ -48,12 +48,11 @@ export const retractedNoticeKey = (settlementId: string, receiverId: string, n =
 export interface ManagerFacts {
   isSiteAdmin: boolean
   isActiveOrganizer: boolean
-  isTripCreator: boolean
 }
 
-/** Same rule as settlement_assert_can_manage (20261118100000): site admin, ACTIVE organiser, or trip creator. */
+/** Site admin or ACTIVE organiser. Having made the trip counts for nothing (ruling 182). */
 export function canManageTripFacts(f: ManagerFacts): boolean {
-  return f.isSiteAdmin || f.isActiveOrganizer || f.isTripCreator
+  return f.isSiteAdmin || f.isActiveOrganizer
 }
 
 /** "paid": the payer, or someone who can manage the trip (recording it on the payer's behalf). */

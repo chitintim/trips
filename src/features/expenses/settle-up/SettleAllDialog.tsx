@@ -1,6 +1,6 @@
 import { Button, Modal } from '../../../components/ui'
 import { formatMoney } from '../lib/formatMoney'
-import { SETTLE_ALL_WARNING, STATUS_PHRASE, settleAllConfirmLabel, type SettleAllList, type BatchOutcome } from './settleOnBehalf'
+import { SETTLE_ALL_WARNING, STATUS_PHRASE, settleAllConfirmLabel, settleAllOwnLine, type SettleAllList, type BatchOutcome } from './settleOnBehalf'
 
 interface SettleAllDialogProps {
   isOpen: boolean
@@ -47,6 +47,7 @@ export function SettleAllDialog({ isOpen, onClose, list, isWorking, outcome, onC
             <p className="text-body font-medium text-[var(--text-primary)]">{SETTLE_ALL_WARNING}</p>
           </>
         )}
+        {list.own > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllOwnLine(list.own)}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose} disabled={isWorking}>
             {list.count === 0 ? 'Close' : 'Not now'}

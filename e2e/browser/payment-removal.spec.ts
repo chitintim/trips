@@ -49,3 +49,14 @@ test('a refusal from the database is a sentence', async ({ page, mock }) => {
   await page.getByRole('dialog', { name: 'Remove this payment?' }).getByRole('button', { name: 'Remove payment' }).click()
   await expect(card(page).getByRole('alert')).toHaveText("You can't remove this payment. Ask an organiser.")
 })
+
+test('an organiser is offered no way to confirm a payment they paid, and is told who confirms it (ruling 182)', async ({ page, mock }) => {
+  const at = new Date().toISOString()
+  mock.db.settlements.push({ id: PAYMENT, trip_id: ID.tripPlan, from_user_id: ID.olive, to_user_id: ID.pat, amount: 7, currency: 'GBP', status: 'marked_paid', notes: null, payment_method: 'Cash', recorded_adhoc: true, receipt_disputed_at: null, last_retracted_at: null, settled_at: at, created_at: at, created_by: ID.olive })
+  await signIn(page, mock, 'organiser')
+  await page.goto(`/${ID.tripPlan}/money`)
+  await page.getByRole('button', { name: 'Settle up', exact: true }).click()
+  await expect(card(page)).toContainText("You can't confirm your own payment: Pat")
+  await expect(card(page).getByRole('button', { name: /behalf|received/i })).toHaveCount(0)
+  await expect(card(page).getByRole('button', { name: /Olive Organiser to Pat/ })).toHaveCount(0)
+})

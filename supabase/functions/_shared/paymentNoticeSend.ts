@@ -163,14 +163,13 @@ async function noticeTimes(admin: SupabaseClient, settlementId: string, kinds: s
   return ((data ?? []) as Array<{ kind: string; sent_at: string | null }>).map((r) => ({ kind: r.kind, at: r.sent_at ?? new Date(0).toISOString() }))
 }
 
-/** Can this user manage the trip (site admin, ACTIVE organiser, trip creator)? */
+/** Can this user manage the trip (site admin or ACTIVE organiser)? Having made the trip counts for nothing (ruling 182). */
 export async function userCanManageTrip(admin: SupabaseClient, tripId: string, userId: string): Promise<boolean> {
-  const [{ data: u }, { data: org }, { data: trip }] = await Promise.all([
+  const [{ data: u }, { data: org }] = await Promise.all([
     admin.from('users').select('role').eq('id', userId).maybeSingle(),
     admin.from('trip_participants').select('user_id').eq('trip_id', tripId).eq('user_id', userId).eq('role', 'organizer').eq('active', true).maybeSingle(),
-    admin.from('trips').select('created_by').eq('id', tripId).maybeSingle(),
   ])
-  return canManageTripFacts({ isSiteAdmin: u?.role === 'admin', isActiveOrganizer: !!org, isTripCreator: trip?.created_by === userId })
+  return canManageTripFacts({ isSiteAdmin: u?.role === 'admin', isActiveOrganizer: !!org })
 }
 
 /**

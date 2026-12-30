@@ -5,6 +5,8 @@ import {
   onBehalfActions,
   buildSettleAllList,
   canOfferSettleAll,
+  ownPaymentLine,
+  settleAllOwnLine,
   settleAllConfirmLabel,
   isEverythingSettled,
   onBehalfRecordsBySettlement,
@@ -40,7 +42,9 @@ describe('onBehalfActions', () => {
     ])
   })
   it('skips "Record as paid" when the viewer is the payer (they have Mark paid)', () => {
-    expect(onBehalfActions(row({}), ctx({ viewerId: 'a' })).map((a) => a.kind)).toEqual(['record_paid_and_received'])
+    // the payer: nothing, above all nothing that confirms their own payment (ruling 182)
+    expect(onBehalfActions(row({}), ctx({ viewerId: 'a' }))).toEqual([])
+    expect(onBehalfActions(row({ status: 'marked_paid' }), ctx({ viewerId: 'a' }))).toEqual([])
   })
   it('marked_paid row: confirm on the receiver\'s behalf', () => {
     const a = onBehalfActions(row({ status: 'marked_paid' }), ctx())
@@ -139,5 +143,21 @@ describe('on-behalf records and label', () => {
     const conf = onBehalfRecordsBySettlement([entry({ metadata: { from_status: 'marked_paid', to_status: 'confirmed' } })]).get('s1')
     expect(onBehalfLabel({ status: 'confirmed', to_user_id: 'b' }, conf, 'Tim', 'Sam', fmt)).toBe("Receipt confirmed on Sam's behalf by Tim on 16 Nov 2026.")
     expect(onBehalfLabel({ status: 'suggested', to_user_id: 'b' }, undefined, 'Tim', 'Sam', fmt)).toBeNull()
+  })
+})
+
+describe('"Mark everything as settled" and the viewer\'s own payments (ruling 182)', () => {
+  const rows = [row({ id: 'mine', from_user_id: 'o', to_user_id: 'b', status: 'marked_paid' }), row({ id: 'theirs' })]
+  it('leaves them out and counts them', () => {
+    const list = buildSettleAllList(rows, (id) => id, 'GBP', new Set(), 'o')
+    expect(list.rows.map((r) => r.id)).toEqual(['theirs'])
+    expect(list.own).toBe(1)
+    expect(list.totals).toHaveLength(1)
+  })
+  it('says who confirms, one or several, with another organiser or none', () => {
+    expect(settleAllOwnLine(1)).toMatch(/^Your own payment is left out\./)
+    expect(settleAllOwnLine(2)).toMatch(/^Your own 2 payments are left out\./)
+    expect(ownPaymentLine('Sam', true)).toBe("You can't confirm your own payment: Sam or another organiser does.")
+    expect(ownPaymentLine('Sam', false)).toBe("You can't confirm your own payment: Sam does. If they can't, make somebody else an organiser and they can.")
   })
 })

@@ -283,16 +283,16 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const settleAllList = useMemo(
     () => {
       const notAsked = new Set(settlements.map((s) => s.from_user_id).filter((id) => gateOf(id).kind === 'held'))
-      return buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, notAsked)
+      return buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, notAsked, user?.id)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen]
+    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen, user?.id]
   )
   const onBehalfRecords = useMemo(() => onBehalfRecordsBySettlement(activityEntries), [activityEntries])
-  // Who may legitimately have asked for a receipt: active organizers and the trip creator (the payer is checked per payment).
+  // Who may legitimately have asked for a receipt: active organizers (the payer is checked per payment).
   const managerIds = useMemo(
-    () => new Set<string>([...participants.filter((p) => p.role === 'organizer' && p.active).map((p) => p.user_id), ...(trip.created_by ? [trip.created_by] : [])]),
-    [participants, trip.created_by]
+    () => new Set<string>(participants.filter((p) => p.role === 'organizer' && p.active).map((p) => p.user_id)),
+    [participants]
   )
   const noticeInfo = useMemo(() => paymentNoticeBySettlement(activityEntries, settlements, managerIds), [activityEntries, settlements, managerIds])
   const disputeOn = disputeSupported(settlements)
@@ -332,7 +332,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       queryClient.setQueryData(queryKeys.settlements(trip.id), fresh)
       const twins = largestGroup(unresolvedDuplicateGroups(fresh, trip.base_currency))
       if (twins) throw new Error(freezeBlockedByLookAlikes(twins))
-      for (const s of fresh.filter((r) => r.status === 'suggested' || r.status === 'marked_paid')) {
+      // not my own: nobody confirms what they paid
+      for (const s of fresh.filter((r) => (r.status === 'suggested' || r.status === 'marked_paid') && r.from_user_id !== user?.id)) {
         try {
           await recordOnBehalf(s, 'confirmed', true)
           outcome.done.push(s.id)
@@ -823,6 +824,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     viewerId: user?.id,
     canManageTrip,
     organiserOrAdmin: isTripOrganizer || isSiteAdmin,
+    anotherOrganiser: (from, to) => [...managerIds].some((id) => id !== from && id !== to),
     archived: !!archived,
     settleOff: !!settleOff,
     moneyLocked: !!moneyLocked,

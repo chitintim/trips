@@ -167,3 +167,23 @@ describe('removing a confirmed payment recorded by hand (ruling 181/2)', () => {
     expect(see('ben', false, true)).toEqual({ button: 0, line: false })
   })
 })
+
+describe('a payment you paid yourself (ruling 182)', () => {
+  const twoOrganisers = 'another organiser'
+  it('an organiser who is the payer is offered no confirm, and told who does', () => {
+    state.me = 'ben'
+    show([row('w', 'ben', 'anna', 'marked_paid')], false)
+    expect(screen.queryByRole('button', { name: /ben person to anna person/i })).toBeNull()
+    expect(screen.queryByText(/Confirm received/)).toBeNull()
+    expect(document.body.textContent).toContain("You can't confirm your own payment: Anna Person does. If they can't, make somebody else an organiser")
+    expect(document.body.textContent).not.toContain(twoOrganisers)
+  })
+  it('frozen: "Mark everything as settled" leaves your own out and says so', () => {
+    state.me = 'ben'
+    show([row('w', 'ben', 'anna', 'marked_paid'), row('o', 'anna', 'ben', 'marked_paid')], true)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' })
+    expect(dialog.textContent).toContain('1 payment, £40.00 in total')
+    expect(dialog.textContent).toContain('Your own payment is left out.')
+  })
+})

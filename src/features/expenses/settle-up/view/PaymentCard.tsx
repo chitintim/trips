@@ -14,7 +14,7 @@ import type { Settlement } from '../../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../../lib/queries/useTrip'
 import type { ActivityFeedEntry } from '../../../../lib/queries/useActivityFeed'
 import { formatMoney } from '../../lib/formatMoney'
-import { onBehalfActions, onBehalfLabel, type OnBehalfAction, type OnBehalfRecord } from '../settleOnBehalf'
+import { onBehalfActions, onBehalfLabel, ownPaymentLine, type OnBehalfAction, type OnBehalfRecord } from '../settleOnBehalf'
 import { paymentNoticeLines, type PaymentNoticeInfo } from '../paymentNoticeStatus'
 import { archivedDisputeView, disputeView, reAsksUsed } from '../paymentDispute'
 import type { Blocked } from '../../../../components/ui/blocked'
@@ -39,6 +39,8 @@ export interface PaymentContext {
   canManageTrip: boolean
   /** An organiser or a site admin: not the trip's creator as such, whom the database does not let remove a confirmed payment. */
   organiserOrAdmin: boolean
+  /** There is an organiser who is neither the payer nor the receiver. */
+  anotherOrganiser: (from: string, to: string) => boolean
   archived: boolean
   moneyLocked: boolean
   /** The trip's currency cannot be stored exactly (see settleSupport): no paying. */
@@ -137,6 +139,9 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       )}
       {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
+      {!saving && fromMe && c.organiserOrAdmin && s.status !== 'confirmed' && (
+        <p className="text-meta text-[var(--text-muted)]">{ownPaymentLine(toName, c.anotherOrganiser(s.from_user_id, s.to_user_id))}</p>
+      )}
       <ConfirmBody words={receiver} />
       {variant === 'confirm' && toMe && s.status === 'marked_paid' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onConfirm(s)}>

@@ -2,15 +2,10 @@ import type { Settlement } from '../../../lib/queries/useSettlements'
 import type { ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
 
 /**
- * Pure rules for "Settle on their behalf": people who can manage the trip
- * (active organiser, trip creator or site admin) closing out payments that
- * the parties never came back to record. Nothing here talks to the server.
- *
- * Server note: no migration is needed for organisers on the roster. The live
- * guard trigger (guard_settlement_party_update) returns early for
- * is_trip_organizer(), and the UPDATE policy admits them, so their direct
- * status update is allowed. A creator or site admin who is NOT on the roster
- * is refused by that same policy; the UI reports that per row.
+ * Pure rules for "Settle on their behalf": organisers and site admins closing
+ * out payments that the parties never came back to record. Nothing here talks
+ * to the server; the database decides (guard_settlement_party_update).
+ * Nobody confirms a payment they are the payer of (ruling 182).
  */
 
 export const ON_BEHALF_VERB = 'settlement_recorded_on_behalf'
@@ -33,19 +28,20 @@ export interface OnBehalfContext {
 
 /**
  * Which on-behalf actions the "..." menu offers on one payment row.
- * - suggested: "Record as paid" (skipped for the payer, who has their own
- *   Mark paid button) and "Record as paid and received".
+ * - nothing at all for the payer: they have their own Mark paid button, and may
+ *   not confirm their own payment.
+ * - suggested: "Record as paid" and "Record as paid and received".
  * - marked_paid: "Confirm received on <receiver>'s behalf" (skipped for the
  *   receiver, who has their own Confirm received button).
  * - confirmed or anything else: nothing.
  */
 export function onBehalfActions(s: Pick<Settlement, 'status' | 'from_user_id' | 'to_user_id'>, ctx: OnBehalfContext): OnBehalfAction[] {
-  if (!ctx.canManageTrip) return []
+  if (!ctx.canManageTrip || s.from_user_id === ctx.viewerId) return []
   if (s.status === 'suggested') {
-    const out: OnBehalfAction[] = []
-    if (s.from_user_id !== ctx.viewerId) out.push({ kind: 'record_paid', to: 'marked_paid', label: 'Record as paid' })
-    out.push({ kind: 'record_paid_and_received', to: 'confirmed', label: 'Record as paid and received' })
-    return out
+    return [
+      { kind: 'record_paid', to: 'marked_paid', label: 'Record as paid' },
+      { kind: 'record_paid_and_received', to: 'confirmed', label: 'Record as paid and received' },
+    ]
   }
   if (s.status === 'marked_paid') {
     if (s.to_user_id === ctx.viewerId) return []
@@ -68,17 +64,20 @@ export interface SettleAllRow {
 export interface SettleAllList {
   rows: SettleAllRow[]
   count: number
+  /** The viewer's own unfinished payments, left out: somebody else has to confirm those. */
+  own: number
   /** One entry per currency (a trip's payments are normally all in the base currency). */
   totals: Array<{ currency: string; amount: number }>
 }
 
 /**
  * Every unfinished payment (suggested or marked paid), oldest first, with the count and total per currency. A listed payment whose payer is `held`
- * is nothing they owe, and is not offered to be recorded.
+ * is nothing they owe, and is not offered to be recorded. Nor are the viewer's own payments (`viewerId` is their payer), only counted.
  */
-export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, held: ReadonlySet<string> = new Set()): SettleAllList {
-  const rows: SettleAllRow[] = settlements
-    .filter((s) => (s.status === 'suggested' && !held.has(s.from_user_id)) || s.status === 'marked_paid')
+export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, held: ReadonlySet<string> = new Set(), viewerId?: string): SettleAllList {
+  const open = settlements.filter((s) => (s.status === 'suggested' && !held.has(s.from_user_id)) || s.status === 'marked_paid')
+  const rows: SettleAllRow[] = open
+    .filter((s) => s.from_user_id !== viewerId)
     .slice()
     .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))
     .map((s) => ({
@@ -93,7 +92,7 @@ export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: s
     }))
   const byCurrency = new Map<string, number>()
   for (const r of rows) byCurrency.set(r.currency, Math.round(((byCurrency.get(r.currency) ?? 0) + r.amount) * 100) / 100)
-  return { rows, count: rows.length, totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
+  return { rows, count: rows.length, own: open.filter((s) => s.from_user_id === viewerId).length, totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
 }
 
 /** "Mark everything as settled…" is for a frozen trip, for people who can manage it, when something is unfinished and no duplicate is unresolved. */
@@ -104,6 +103,16 @@ export function canOfferSettleAll(opts: { canManageTrip: boolean; isFrozen: bool
 export function settleAllConfirmLabel(count: number): string {
   return `Mark ${count} ${count === 1 ? 'payment' : 'payments'} as settled`
 }
+
+/** Said where payments of the viewer's own are left out of "Mark everything as settled". */
+export const settleAllOwnLine = (own: number) =>
+  `${own === 1 ? 'Your own payment is' : `Your own ${own} payments are`} left out. You can't confirm what you paid: whoever receives it, or another organiser, does.`
+
+/** Under a payment of their own, to somebody who could confirm other people's. `anotherOrganiser`: there is one who is neither side of it. */
+export const ownPaymentLine = (receiverName: string, anotherOrganiser: boolean) =>
+  anotherOrganiser
+    ? `You can't confirm your own payment: ${receiverName} or another organiser does.`
+    : `You can't confirm your own payment: ${receiverName} does. If they can't, make somebody else an organiser and they can.`
 
 export const SETTLE_ALL_WARNING =
   "Only do this if these have really been paid. It records each as paid and received on their behalf, and it's logged under your name."

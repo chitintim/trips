@@ -148,7 +148,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const logActivity = useTripActivityLog(tripId)
   const unmarkBooked = useUnmarkBooked(tripId)
   const deleteBooking = useDeleteBooking()
-  // The trip's maker may delete a booking without being an organiser, but the linked expense and plan entry are an organiser's (or site admin's) to remove.
+  // The trip's maker may add, change and delete a booking without being an organiser, but the linked expense and plan entry are an organiser's (or site admin's) to remove.
   const { isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
   const mayRemoveLinked = isTripOrganizer || isSiteAdmin
   const files = useBookingFiles(tripId)
@@ -344,6 +344,8 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       !followUps &&
       values.status === 'cancelled' &&
       booking!.status !== 'cancelled' &&
+      // nothing to tick for somebody who may not remove the linked records: they stay, and the save goes straight through
+      mayRemoveLinked &&
       cancelStepNeeded(booking!, isFrozen)
     ) {
       setRemoveExpense(false)

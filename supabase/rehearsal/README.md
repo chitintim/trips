@@ -132,3 +132,12 @@ Release order for the functions: `email-unsubscribe` first (new reminder links s
 Whoever can edit a booking can delete it: the delete rule covers an active organiser, a site admin and the trip's maker (it covered organisers only). One policy, no data.
 Run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (8 steps, 0 failed)`), then the migration. The live site works before and after it. It needs neither
 lockdown. Undo: `…_rollback.sql`.
+
+---
+
+# `20261230100100_booking_write_for_trip_maker`
+
+Who may add, change and delete a booking: an active organiser, a site admin, and the trip's maker while still on the trip (the screens already offered it; Save refused).
+After `20261230100000`: run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (10 steps, 0 failed)`), then the migration. The live site works before and
+after it. It needs neither lockdown. Undo: `…_rollback.sql` (before `…100000`'s, if both).
+

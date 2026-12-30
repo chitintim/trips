@@ -281,6 +281,35 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   await refused('archived: not even the organiser', P(3), 'archived', `delete from bookings where id=$1`, [bk(4)])
 }
 
+// ---------------------------------------------------------------------------------------------------------------- adding and changing a booking: the maker too, while on the trip (20261230100100)
+{
+  const pre = (await db.query(read('rehearsal/20261230100100_booking_write_for_trip_maker_preflight.sql').replace(/^--.*\n/gm, ''))).rows[0]
+  eq('booking write: every pre-flight column is true (applied)', Object.values(pre), [true, true, true, true])
+  const t = await trip(61, [1, 4, 3]) // P(1) made it
+  const id = n => `b1000000-0000-0000-0000-${String(n).padStart(12, '0')}`
+  const save = (uid, n, body, expected = null, options = null) => as(uid, `select save_booking($1::jsonb, null, null, $2::uuid, $3::timestamptz, $4::jsonb)`,
+    [JSON.stringify(body), id(n), expected, options && JSON.stringify(options)])
+  const stamp = async n => (await one(`select updated_at::text as at from bookings where id=$1`, [id(n)])).at
+  await good('booking write: another organiser', P(1), `update trip_participants set role = 'organizer' where trip_id=$1 and user_id=$2`, [t, P(3)])
+  await good('... and the maker steps down', P(3), `update trip_participants set role = 'participant' where trip_id=$1 and user_id=$2`, [t, P(1)])
+  eq('the maker, not an organiser, adds with the form', (await save(P(1), 1, { trip_id: t, title: 'x' })).e, undefined)
+  eq('... and changes it', (await save(P(1), 1, { title: 'y' }, await stamp(1))).e, undefined)
+  eq('... and the same add sent twice is a replay', (await save(P(1), 1, { trip_id: t, title: 'y' })).e, undefined)
+  eq('... but removes nothing linked to it', (await save(P(1), 1, { status: 'cancelled' }, await stamp(1), { remove_event: true })).e?.hint, 'not_organizer')
+  eq('a participant adds none', (await save(P(4), 2, { trip_id: t, title: 'x' })).e?.hint, 'not_organizer')
+  eq('... and changes none', (await save(P(4), 1, { title: 'z' }, await stamp(1))).e?.hint, 'not_organizer')
+  eq('a site admin off the trip adds one', (await save(ADMIN, 3, { trip_id: t, title: 'x' })).e, undefined)
+  const row = (uid, n) => as(uid, `insert into bookings(id,trip_id,title,booked_by) values ($1,$2,'x',$3)`, [id(n), t, uid])
+  eq('the row rules agree: the maker inserts', (await row(P(1), 4)).n, 1)
+  eq('... a participant does not', (await row(P(4), 5)).e?.code, '42501')
+  eq('... nor somebody off the trip', (await row(P(9), 6)).e?.code, '42501')
+  await good('the maker is taken off the trip', P(3), `update trip_participants set active = false where trip_id=$1 and user_id=$2`, [t, P(1)])
+  eq('taken off: the form is refused', (await save(P(1), 1, { title: 'after' }, await stamp(1))).e?.hint, 'not_organizer')
+  eq('... and so is an add', (await save(P(1), 7, { trip_id: t, title: 'x' })).e?.hint, 'not_organizer')
+  eq('... and the row rule', (await as(P(1), `update bookings set title='after' where id=$1 returning id`, [id(1)])).n, 0)
+  eq('... and delete', (await as(P(1), `delete from bookings where id=$1 returning id`, [id(1)])).n, 0)
+}
+
 // ---------------------------------------------------------------------------------------------------------------- roll back newest first, then apply everything again
 {
   const roll = [...release].reverse()

@@ -2,6 +2,23 @@
 -- (only where they exist). No data is involved.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- GUARD, before anything is changed: run only while what this file undoes is what is there (or the file has already been run). Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)')) = '871702ae361e5034f7dee5149d074b90' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230140300_payment_as_listed is still applied on top of this one. Run 20261230140300_payment_as_listed_rollback.sql first.';
+  END IF;
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)')), '') NOT IN ('b28136f5100f503b06bc70d0d2649965', '8c62a5fa56d178d3854fd4ef4fc03a35') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: public.set_payment_status is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)'));
+  END IF;
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')), '') NOT IN ('a86731b21782b5701bfaa86007418096', 'f762dc87445e5c324ddc16ad00e00881') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: public.guard_settlement_party_update is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()'));
+  END IF;
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_insert()')), '') NOT IN ('1ab028015135aedbc917ed1e26b8508b', '2e16c4102133355c537cbbcefc4ca971') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: public.guard_settlement_insert is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_insert()'));
+  END IF;
+END
+$guard$;
 CREATE OR REPLACE FUNCTION public.guard_settlement_party_update()
  RETURNS trigger
  LANGUAGE plpgsql

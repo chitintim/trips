@@ -3,6 +3,7 @@
  * `cron.job` (or `cron.job_run_details`, which has the same column). Allowed: testing it inside the database (`command ~ '...'`, `command = '...'`),
  * hashing it there (`md5(... command ...)`), and editing it in place (`cron.alter_job`). Tests with a made-up cron table are not checked.
  */
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -12,6 +13,10 @@ import { describe, expect, it } from 'vitest'
 const ROOT = resolve(__dirname, '../..')
 const CHECKED = ['scripts', 'tools', 'supabase', 'docs', '.github']
 const SKIPPED = ['supabase/tests', 'node_modules']
+// ONE FILE, ALREADY RUN ON LIVE, is kept word for word as it was run, although its steps 8e and 8g read the command into a variable. The exception is that exact
+// text and nothing else: change one byte of it and the file is checked like any other. Do not run those two steps again (an error there can quote the command).
+const AS_RUN: Record<string, string> = { 'supabase/rehearsal/20261222150000_reminders_cron_cutover.sql': '6a9f56ea789fb3f9477934996418c23bb2ddaad2d7b672b835c550d4e3c4b815' }
+const asRun = (file: string, text: string) => AS_RUN[file] === createHash('sha256').update(text).digest('hex')
 
 /** Takes out every `name(...)`, brackets and quoted text included. */
 function without(text: string, name: RegExp): string {
@@ -69,8 +74,20 @@ describe("a scheduled job's command is never read out of the database", () => {
     const all = CHECKED.flatMap(files)
     expect(all).toContain('supabase/baseline/build-baseline.mjs')
     expect(all).toContain('scripts/check-live-drift.mjs')
-    const found = all.flatMap((file) => offences(file, readFileSync(join(ROOT, file), 'utf8')).map((s) => `${file}: ${s.trim().slice(0, 120)}`))
+    const found = all.flatMap((file) => {
+      const text = readFileSync(join(ROOT, file), 'utf8')
+      return asRun(file, text) ? [] : offences(file, text).map((s) => `${file}: ${s.trim().slice(0, 120)}`)
+    })
     expect(found).toEqual([])
+  })
+
+  it('excepts the one file that was run on live only as long as it reads exactly as it was run', () => {
+    for (const file of Object.keys(AS_RUN)) {
+      const text = readFileSync(join(ROOT, file), 'utf8')
+      expect(asRun(file, text), file).toBe(true)
+      expect(offences(file, text).length, file).toBeGreaterThan(0)
+      expect(asRun(file, `${text}\n`), file).toBe(false)
+    }
   })
 
   it('knows the ways of reading it', () => {

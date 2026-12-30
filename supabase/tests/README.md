@@ -19,6 +19,12 @@ tree; `cases/coverage.ts` fails when a site has not been reached (or is not list
 nested ones too). For a new site: keep the call in a function the screen and the case share, add a case, then `UPDATE_SHAPES=1 npx vitest run --config
 supabase/tests/contract/vitest.config.ts` and read the diff.
 
+## The old site on the new database
+`pglite/old_site.mjs` (suite `oldsite`) runs the contract suite of the site that is live (commit `43c61163`, taken from git, so it cannot drift) on this checkout's migrations,
+four times: live's state plus `20261230090000` alone; plus every later migration; plus the money lockdown; plus both lockdowns. A migration that breaks a call that site makes
+turns it red. It proves the calls that succeed; the intended refusals are in the write probes. A shallow clone (CI) fetches that one commit. When a later release is live,
+move `OLD_SITE`, `LIVE_STATE` and `TESTS` at the top of the file to it. About a minute and a half.
+
 ## Live-shaped database
 `lib/base.mjs` is deliberately small, and fixtures passed on it that live refuses. `lib/liveDb.mjs` builds a second stand-in from the committed baseline (live functions, constraints, policies, triggers,
 enums), every migration applied on live since, and `lib/live-shape.json` (every column's type and NOT NULL, every check and enum, read from the live catalogue). The `livethird` suite dry-runs every rehearsal

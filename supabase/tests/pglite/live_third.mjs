@@ -32,14 +32,15 @@ ok('the second release\'s rehearsals were all run', dry >= 13, dry)
 const reset = () => db.exec('RESET ROLE; SET search_path = public, extensions')
 const apply = async sql => { try { await db.exec(`BEGIN;\n${HOTFIX_AT}${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await db.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
 // the old site's writes; the payment ones are a probe of their own, and take the same number of steps on every state
-const paymentSteps = new Set()
+const paymentSteps = new Set(), round4Steps = new Set()
 const probe = async label => {
   // the payment probe is about the site that calls the money functions (20261223150000): before them there is nothing for it to call
   const money = (await db.query(`select to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)') is not null y`)).rows[0].y
-  for (const file of ['third_release_write_probe.sql', ...(money ? ['payment_write_probe.sql'] : [])]) {
+  for (const file of ['third_release_write_probe.sql', ...(money ? ['payment_write_probe.sql', 'round4_write_probe.sql'] : [])]) {
     const msg = await rehearse(db, file)
     ok(`${file} ${label}: PROBE PASS`, !!msg && msg.startsWith('PROBE PASS'), msg?.slice(0, 1500))
     if (file === 'payment_write_probe.sql') paymentSteps.add(msg?.match(/\((\d+) steps/)?.[1])
+    if (file === 'round4_write_probe.sql') round4Steps.add(msg?.match(/\((\d+) steps/)?.[1])
   }
 }
 const third = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST)
@@ -58,7 +59,8 @@ for (const f of release) {
   await probe(`after ${f.slice(0, 14)}`)
 }
 eq('the payment probe takes the same steps before and after every migration', paymentSteps.size, 1)
-console.log(`payment write probe: ${[...paymentSteps]} steps`)
+eq('and so does the round-4 probe', round4Steps.size, 1)
+console.log(`payment write probe: ${[...paymentSteps]} steps; round-4 write probe: ${[...round4Steps]} steps`)
 { const msg = await rehearse(db, rehearsalOf(lockdown)); ok('money lockdown: REHEARSAL PASS', !!msg && msg.startsWith('REHEARSAL PASS'), msg?.slice(0, 700)) }
 
 // ---------------------------------------------------------------------------------------------------------------- helpers

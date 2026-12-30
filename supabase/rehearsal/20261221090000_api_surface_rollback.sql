@@ -1,6 +1,24 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
+-- GUARD (round 4), before anything is changed: round 4 redefines something this file puts back. It refuses while that later definition is in place; run the round-4
+-- rollbacks first, newest first. Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')) = '6bc3e4615b0b81f83cf5661923472bf3' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230140200_payment_powers is still applied on top of this one (public.guard_settlement_party_update). Run 20261230140200_payment_powers_rollback.sql first.';
+  END IF;
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')) = 'f762dc87445e5c324ddc16ad00e00881' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230140100_confirmed_payment_reopen is still applied on top of this one (public.guard_settlement_party_update). Run 20261230140100_confirmed_payment_reopen_rollback.sql first.';
+  END IF;
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.can_view_trip(uuid,uuid)')) = 'a23d447c85904559fb4b0d09bc74e55b' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230090000_making_a_trip_grants_nothing is still applied on top of this one (public.can_view_trip). Run 20261230090000_making_a_trip_grants_nothing_rollback.sql first.';
+  END IF;
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public._caller_related_to_trip(uuid)')) = 'd584d6530061ae070fc18ac603d8a426' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230090000_making_a_trip_grants_nothing is still applied on top of this one (public._caller_related_to_trip). Run 20261230090000_making_a_trip_grants_nothing_rollback.sql first.';
+  END IF;
+END
+$guard$;
 
 -- ROLLBACK of 20261221090000_api_surface_hardening.sql: puts back the previous function bodies, policies and grants exactly as they were on 2026-12-21 (from the live dump).
 -- Run it only if the migration has to be undone. It is re-runnable. What it does NOT do: it does not restore rows (the migration deleted none), and it leaves the new index on client_errors.

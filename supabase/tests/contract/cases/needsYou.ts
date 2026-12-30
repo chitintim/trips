@@ -419,14 +419,17 @@ describe('needs you: other people at the same time', () => {
   it('the app before the database has it: no attention_items, the number as before', async () => {
     const id = await trip({}, {}, payments({ from: BOSS, to: ME, status: 'marked_paid' }))
     const file = (f: string) => fs.readFileSync(path.join(process.cwd(), 'supabase', f), 'utf8')
-    await sb.db.exec(`BEGIN;\n${file('rehearsal/20261224090000_needs_you_rollback.sql')}\n;COMMIT;`)
+    // the later definitions of my_dashboard come off first, newest first: the older rollback refuses while one is in place
+    const LATER = ['20261230130100_dashboard_live_answers', '20261230130200_dashboard_creator_column']
+    for (const name of [...LATER].reverse()) await sb.db.exec(file(`rehearsal/${name}_rollback.sql`))
+    await sb.db.exec(file('rehearsal/20261224090000_needs_you_rollback.sql'))
     await sb.db.exec('RESET ROLE; SET search_path = public, extensions')
     try {
       const row = (await dashboard(ME)).get(id)!
       expect('attention_items' in row).toBe(false)
       expect(row.attention_count).toBe(0) // the old rule: confirm only on a frozen trip
     } finally {
-      await sb.db.exec(`BEGIN;\n${file('migrations/20261224090000_needs_you.sql')}\n;COMMIT;`)
+      for (const name of ['20261224090000_needs_you', ...LATER]) await sb.db.exec(`BEGIN;\n${file(`migrations/${name}.sql`)}\n;COMMIT;`)
       await sb.db.exec('RESET ROLE; SET search_path = public, extensions')
     }
     expect((await one<{ n: number }>(`select count(*)::int as n from pg_proc where proname = 'my_dashboard'`)).n).toBe(1)

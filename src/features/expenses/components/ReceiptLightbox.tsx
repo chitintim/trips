@@ -90,7 +90,7 @@ export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) 
           </p>
         )}
         <Button variant="secondary" size="sm" onClick={handleDownload} disabled={!url} isLoading={downloading}>
-          {downloadFailed ? 'Try download again' : 'Download'}
+          {downloadFailed ? 'Download again' : 'Download'}
         </Button>
       </div>
     </Modal>

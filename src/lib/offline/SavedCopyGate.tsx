@@ -259,7 +259,7 @@ function NotSaved({ onRetry }: { onRetry: () => void }) {
             <EmptyState
               icon={<Icon name="offline" />}
               title="This trip isn't saved on this phone."
-              description={online ? "It didn't load. Tap Try again." : 'It loads by itself when your phone has signal.'}
+              description={online ? "We couldn't load it. Check your connection and try again." : 'Open it with signal to see it.'}
               action={
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {online && <Button variant="primary" onClick={onRetry}>Try again</Button>}

@@ -185,7 +185,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
   const autoDecideNote =
     stage === 'open' && !own && !isIdeasBucket(section) && !isDateQuestion(section) && section.vote_deadline && !deadlinePassed && autoOn
       ? needed > counts.total
-        ? `Won't decide automatically as things stand: it needs ${needed} ${needed === 1 ? 'answer' : 'answers'} and ${counts.total === 0 ? 'nobody is' : counts.total === 1 ? 'only 1 person is' : `only ${counts.total} people are`} being asked.`
+        ? `Won't decide automatically yet: it needs ${needed} ${needed === 1 ? 'answer' : 'answers'}, but ${counts.total === 0 ? 'nobody is' : counts.total === 1 ? 'only 1 person is' : `only ${counts.total} people are`} being asked.`
         : `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${needed} ${needed === 1 ? 'person has' : 'people have'} answered.`
       : null
 

@@ -72,7 +72,7 @@ describe('wording', () => {
     expect(recordPaymentErrorMessage({ hint: 'not_party' })).toContain('you made or one you received')
     expect(recordPaymentErrorMessage({ message: 'duplicate key value violates unique constraint "settlements_trip_client_id_key"' })).not.toContain('constraint')
     expect(removePaymentErrorMessage({ hint: 'not_allowed' })).toContain('Ask an organiser')
-    expect(removePaymentErrorMessage({ hint: 'not_allowed' }, 'Sam')).toBe('It has been confirmed. Ask Sam or an organiser to remove it.')
+    expect(removePaymentErrorMessage({ hint: 'not_allowed' }, 'Sam')).toBe('Sam has received it. Ask Sam or an organiser to remove it.')
     expect(removePaymentErrorMessage({ hint: 'archived' })).toContain('archived')
     expect(removePaymentErrorMessage({ message: 'boom' })).toBe("Couldn't remove the payment. Check your connection and try again.")
   })

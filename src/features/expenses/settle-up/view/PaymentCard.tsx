@@ -139,8 +139,8 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       )}
       {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
-      {/* On an archived trip nothing can be marked paid any more: there is only a sent payment to confirm, and only its receiver can. */}
-      {!saving && fromMe && c.organiserOrAdmin && s.status !== 'confirmed' && !(c.archived && s.status === 'suggested') && (
+      {/* Only under a sent payment: there is nothing to confirm before that. On an archived trip only its receiver can. */}
+      {!saving && fromMe && c.organiserOrAdmin && s.status === 'marked_paid' && (
         <p className="text-meta text-[var(--text-muted)]">{ownPaymentLine(toName, c.archived ? 'none' : c.otherConfirmer(s.from_user_id, s.to_user_id))}</p>
       )}
       <ConfirmBody words={receiver} />

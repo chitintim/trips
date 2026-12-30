@@ -119,8 +119,8 @@ describe('who is told that Safari may clear it', () => {
     const { HomeScreenHelp } = await import('../../components/HomeScreenHelp')
     render(<HomeScreenHelp />)
     screen.getByRole('button', { name: 'Add Trips to your Home Screen' }).click()
-    expect(await screen.findByText(/Trips saved in Safari don.t move across/)).toBeTruthy()
-    expect(screen.queryByText("Add the expense on this phone first. It doesn't move across either.") !== null).toBe(said)
+    expect(await screen.findByText(/What Safari has saved/)).toBeTruthy()
+    expect(screen.queryByText('First, add the expense that is waiting on this phone. It does not move across.') !== null).toBe(said)
   })
 })
 

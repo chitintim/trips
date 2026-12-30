@@ -302,7 +302,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
               Add expense
             </Button>
             {/* The banner over the page says "No signal", so this line does not say it again (142 section 5.1). */}
-            {!online && <p className="text-center text-meta text-[var(--text-muted)]">Write it down now. Add it to the trip when you have signal.</p>}
+            {!online && <p className="text-center text-meta text-[var(--text-muted)]">A new expense is saved on this phone. Add it to the trip later.</p>}
           </div>
         )}
         {!readOnly && <KeptExpensesRow trip={trip} />}

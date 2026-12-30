@@ -122,7 +122,7 @@ export function recordPaymentErrorMessage(err: unknown): string {
 }
 
 /** Under a confirmed hand-recorded payment, for the person who paid and cannot remove it (ruling 181/2). */
-export const confirmedRemovalLine = (receiverName: string) => `It has been confirmed. ${receiverName} or an organiser can remove it.`
+export const confirmedRemovalLine = (receiverName: string) => `${receiverName} has received it. ${receiverName} or an organiser can remove it.`
 
 /**
  * A refusal to remove a hand-recorded payment. `receiverName` is given when the viewer is not the receiver: the usual reason they are refused is that the receiver has
@@ -134,7 +134,9 @@ export function removePaymentErrorMessage(err: unknown, receiverName?: string): 
     case 'frozen':
       return 'Balances are frozen, so this payment is part of what people are settling. An organiser can unfreeze them first.'
     case 'not_allowed':
-      return receiverName ? `It has been confirmed. Ask ${receiverName} or an organiser to remove it.` : "You can't remove this payment. Ask an organiser."
+      // The same hint covers somebody who has been taken off the trip.
+      if (e.message?.includes('not on this trip')) return 'You are not on this trip. Ask an organiser to add you.'
+      return receiverName ? `${receiverName} has received it. Ask ${receiverName} or an organiser to remove it.` : "You can't remove this payment. Ask an organiser."
     case 'archived':
       return ARCHIVED_REFUSAL
     case 'not_recorded':

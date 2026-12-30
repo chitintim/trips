@@ -360,7 +360,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     setSettleAllOutcome(outcome)
     const summary = summariseBatch(outcome, settleAllList)
     showToast({ type: summary.tone, message: summary.message, description: summary.description })
-    if (outcome.failed.length === 0 && outcome.skipped.length === 0) setSettleAllOpen(false)
+    // Left open whenever something was left out: the message sends the person to the list.
+    if (summary.notRecorded === 0) setSettleAllOpen(false)
   }
 
   // Same partition computeBalances/computeSuggestedPayments apply

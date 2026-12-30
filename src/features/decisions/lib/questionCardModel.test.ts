@@ -119,11 +119,11 @@ describe('QuestionCard model: four states', () => {
     })
     it('says so when it needs more answers than there are people being asked', () => {
       expect(card({ section: { ...rankedStay, vote_deadline: future, quorum: 6 }, trip: on }).autoDecideNote).toBe(
-        "Won't decide automatically as things stand: it needs 6 answers and only 4 people are being asked."
+        "Won't decide automatically yet: it needs 6 answers, but only 4 people are being asked."
       )
       const nobody = people.map((p) => ({ ...p, confirmation_status: 'pending' }))
       expect(card({ section: { ...rankedStay, vote_deadline: future }, participants: nobody, trip: { ...on, confirmation_enabled: true } }).autoDecideNote).toBe(
-        "Won't decide automatically as things stand: it needs 1 answer and nobody is being asked."
+        "Won't decide automatically yet: it needs 1 answer, but nobody is being asked."
       )
     })
     it('uses the question\'s own quorum', () => {

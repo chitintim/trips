@@ -192,6 +192,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       // what was worked out from the box before this is no longer what was paid, so it cannot be recorded
       // told by the figure itself, not by the note: the person may have written their own
       if (autoAmount.current && form.amountText === autoAmount.current) patch({ amountText: '' })
+      // nor is the note written for it, so it must not go with a figure typed by hand
+      if (autoNote.current && form.note === autoNote.current) patch({ note: '' })
       return
     }
     const minor = inTripCurrencyMinor(parsed.value, rate, baseCurrency)

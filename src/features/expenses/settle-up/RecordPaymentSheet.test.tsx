@@ -454,6 +454,23 @@ describe('"Paid in another currency?" with a note of the person\'s own (review 1
     h.expenses = { expenses: [] }
   })
 
+  it('the note written for the figure goes with it, so a figure then typed by hand is not saved with it; a note of the person\'s own stays', () => {
+    h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
+    ui()
+    fireEvent.click(screen.getByRole('button', { name: 'Paid in another currency?' }))
+    const note = () => (screen.getByLabelText('Note (optional)') as HTMLTextAreaElement).value
+    const foreign = (value: string) => fireEvent.change(screen.getByLabelText(/^I paid/), { target: { value } })
+    foreign('2000')
+    expect(note()).toMatch(/2,000 in cash$/)
+    foreign('2.000')
+    expect(note()).toBe('')
+    foreign('2000')
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'dinner' } })
+    foreign('1.5')
+    expect(note()).toBe('dinner')
+    h.expenses = { expenses: [] }
+  })
+
   it('a figure the person has changed themselves stays', () => {
     h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
     ui()

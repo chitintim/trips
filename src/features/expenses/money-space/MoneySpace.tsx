@@ -305,7 +305,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
           confirm={toConfirmCards}
           tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
           saving={savingPayment}
-          onRecordPayment={moneyLocked || settleUnavailable(trip.base_currency) || !mayRecordByHand(user?.id, participants) ? null : () => setRecordOpen(true)}
+          onRecordPayment={settleUnavailable(trip.base_currency) || !mayRecordByHand(user?.id, participants, { moneyLocked: !!moneyLocked }) ? null : () => setRecordOpen(true)}
           onSettleUp={() => {
             setFocusDuplicates(false)
             setSettleUpOpen(true)

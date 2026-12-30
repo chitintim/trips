@@ -18,7 +18,7 @@ export interface PaymentState {
 
 export interface PaymentTripState {
   archived?: boolean
-  /** Archived or frozen: nothing recorded by hand is removed. */
+  /** Archived or frozen: nothing recorded by hand is written or removed, and a confirmed payment is not set back. */
   moneyLocked?: boolean
 }
 
@@ -33,6 +33,8 @@ export interface PaymentPowers {
   takeBack: boolean
   /** "Remove this payment" on a confirmed one recorded by hand. */
   removeConfirmed: boolean
+  /** A confirmed payment set back to waiting. No screen offers it; it is here so that the whole rule is in one place. */
+  setBack: boolean
 }
 
 export function paymentPowers(viewer: PaymentViewer, payment: PaymentState, trip: PaymentTripState = {}): PaymentPowers {
@@ -41,16 +43,20 @@ export function paymentPowers(viewer: PaymentViewer, payment: PaymentState, trip
   // the database's organiser rules: an organiser, or a site admin who is neither side (a side acts as a side)
   const privileged = organiser || (siteAdmin && !payer && !receiver)
   const waiting = payment.status === 'marked_paid'
+  const confirmed = payment.status === 'confirmed'
+  const locked = !!(trip.moneyLocked || trip.archived)
   return {
     confirmReceived: waiting && receiver,
     recordForPayer: payment.status === 'suggested' && !trip.archived && !payer && privileged,
     confirmForReceiver: waiting && !trip.archived && !payer && !receiver && manages,
-    // removing one recorded by hand asks for less than taking a listed one back
-    takeBack: waiting && (payer || (!trip.archived && (payment.byHand ? manages : privileged))),
-    removeConfirmed: payment.status === 'confirmed' && !!payment.byHand && !trip.moneyLocked && (receiver || manages),
+    // One recorded by hand is taken back by removing it: that asks for less of an organiser, and a frozen or archived trip refuses it. A listed one goes back
+    // to "to pay", which a frozen trip takes from anybody who may, and an archived one only from the two sides and the organisers (offered to the payer alone).
+    takeBack: waiting && (payment.byHand ? !locked && (payer || manages) : payer || (!trip.archived && privileged)),
+    removeConfirmed: confirmed && !!payment.byHand && !locked && (receiver || manages),
+    setBack: confirmed && !locked && (receiver || manages),
   }
 }
 
-/** "Record a payment" is for people on the trip: the database refuses everybody else, a site admin included. */
-export const mayRecordByHand = (viewerId: string | undefined, onTrip: ReadonlyArray<{ user_id: string; active?: boolean | null }>): boolean =>
-  onTrip.some((p) => p.user_id === viewerId && p.active !== false)
+/** "Record a payment" is for people on the trip, a site admin included only when on it, and not once it is frozen or archived: the database refuses the rest. */
+export const mayRecordByHand = (viewerId: string | undefined, onTrip: ReadonlyArray<{ user_id: string; active?: boolean | null }>, trip: PaymentTripState = {}): boolean =>
+  !trip.archived && !trip.moneyLocked && onTrip.some((p) => p.user_id === viewerId && p.active !== false)

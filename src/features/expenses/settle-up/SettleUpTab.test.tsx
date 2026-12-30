@@ -276,3 +276,21 @@ describe('what a site admin who does not organise the trip is offered (review 18
     expect(screen.getByRole('button', { name: /Record a payment/ })).toBeTruthy()
   })
 })
+
+describe('a frozen trip offers no removal of a waiting payment recorded by hand', () => {
+  const recorded = { ...row('h', 'ben', 'anna', 'marked_paid'), recorded_adhoc: true, created_by: 'ben' }
+  it('to its payer: there before the freeze, gone after it', () => {
+    canManage = false
+    show([recorded], false)
+    expect(screen.getByRole('button', { name: "Take it back, I haven't sent it" })).toBeTruthy()
+    cleanup()
+    show([recorded], true)
+    expect(screen.queryByRole('button', { name: "Take it back, I haven't sent it" })).toBeNull()
+  })
+  it('to an organiser, on one said not to have arrived', () => {
+    state.me = 'ben'
+    show([{ ...recorded, from_user_id: 'cat', receipt_disputed_at: '2027-03-11T00:00:00Z' }], true)
+    expect(screen.getByText(/says this hasn't arrived/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Remove this payment' })).toBeNull()
+  })
+})

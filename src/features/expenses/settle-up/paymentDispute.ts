@@ -96,9 +96,9 @@ export function disputeView(
   const disputed = isDisputed(row)
   if (!disputed) {
     if (isReceiver) return { statusLine: null, actions: ['not_arrived'], helpText: null }
-    // The payer may always take back a payment they marked paid (the database allows it), flagged or not:
+    // The payer may take back a payment they marked paid wherever the database allows it (`mayTakeBack`), flagged or not:
     // "I marked it paid by mistake". Quiet: no status line.
-    return isPayer ? { statusLine: null, actions: ['retract'], helpText: null } : NONE
+    return isPayer && opts.mayTakeBack !== false ? { statusLine: null, actions: ['retract'], helpText: null } : NONE
   }
   const statusLine = isReceiver ? `You said this hasn't arrived. ${opts.payerName} has been told.` : `${opts.receiverName} says this hasn't arrived`
   const mayAct = isPayer || viewer.canManageTrip

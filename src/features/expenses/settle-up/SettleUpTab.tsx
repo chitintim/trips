@@ -240,7 +240,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { canManageTrip, isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
 
   const isFrozen = !!trip.settlement_snapshot
-  const onTrip = mayRecordByHand(user?.id, participants)
+  const mayRecordPayment = mayRecordByHand(user?.id, participants, { moneyLocked: !!tripWriteState(trip).moneyLocked })
   // An archived trip is read-only: no paying or recording is offered (confirming a payment already marked as paid still is).
   const { archived, moneyLocked } = tripWriteState(trip)
   // A currency the database cannot hold exactly: everything here can be read, nothing paid, frozen or carried over.
@@ -937,7 +937,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       {settleOff && <Banner tone="warn">{settleOff}</Banner>}
 
       {/* Directly under what you owe, before the suggested payments, so it is on the first screen. */}
-      {primary === 'record' && onTrip && (
+      {primary === 'record' && mayRecordPayment && (
         <Button write fullWidth isLoading={saving} onClick={() => setRecordOpen(true)}>
           Record a payment
           {saving && <span className="sr-only"> {SAVING_PAYMENT}</span>}
@@ -1127,7 +1127,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       <Card noPadding>
         {askable().length > 0 && <Row title="Copy who pays whom" onClick={copyWhoPaysWhom} aria-haspopup="dialog" />}
-        {!moneyLocked && !settleOff && onTrip && primary !== 'record' && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
+        {mayRecordPayment && !settleOff && primary !== 'record' && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
         {user && <Row title="My statement" onClick={() => setStatementOpen(true)} aria-haspopup="dialog" />}
         <Row
           title="My payment details"

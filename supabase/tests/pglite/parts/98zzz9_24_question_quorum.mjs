@@ -54,6 +54,8 @@
   { let msg = null; try { await d.exec(file('migrations/' + MIGQ)) } catch (e) { msg = e.message } ok('quorum pre-flight: a missing column is a clear failure', !!msg && msg.includes('question_passes.kind'), msg) }
   await d.exec('ROLLBACK'); await reset()
   eq('quorum: a failed pre-flight changed nothing', await src(), before)
+  { const reh = await live.rehearse(d, '20261230130000_question_quorum_asked_rehearsal.sql'); ok('quorum: REHEARSAL PASS', !!reh && reh.startsWith('REHEARSAL PASS'), reh?.slice(0, 900)); await reset() }
+  eq('quorum: the rehearsal left nothing', await src(), before)
   eq('quorum: applies', await apply(file('migrations/' + MIGQ)), null)
   const since = (await own(`select question_quorum_rule_since()::text s`))[0].s
   const after = await src()
@@ -78,6 +80,39 @@
     const s = await question([1, 2], [1], past)
     await own(`update planning_sections set vote_deadline = now() where id = $1`, [s])
     eq('quorum: a moved answer-by time takes the new rule', await job(s), [false, 'not_enough_answers', 1, 2])
+  }
+
+  // ---- one person asked: one answer is not a group's answer (review 186); a typed 1 is used as typed
+  eq('quorum: one asked, one answered: it waits', await job(await question([1], [1], 'now()')), [false, 'not_enough_answers', 1, 2])
+  { const s = await question([1], [1], 'now()')
+    await own(`update planning_sections set quorum = 1 where id = $1`, [s])
+    eq('quorum: one asked, typed 1: it decides', await job(s), [true, null, 1, null]) }
+
+  // ---- a person is one answer on a one-choice question: the vote wins over a selection left behind; a multiple-choice question counts both; a completed one adds none
+  { // two asked; person 1 votes for B and has an old pick on A; person 2 says "No preference"
+    const made = async (method) => {
+      const s = await question([1, 2], [], 'now()', { passes: [2] })
+      await own(`update planning_sections set voting_method = $2 where id = $1`, [s, method])
+      const [{ id: a }] = await own(`select id from options where section_id = $1`, [s])
+      const b = crypto.randomUUID()
+      await own(`insert into options(id,section_id,title) values ($1,$2,'B')`, [b, s])
+      await own(`insert into option_votes(option_id,user_id) values ($1,$2)`, [b, U(201)])
+      await own(`insert into selections(option_id,user_id) values ($1,$2)`, [a, U(201)])
+      return { s, a, b }
+    }
+    const tally = async ({ s, a, b }) => { const rows = await own(`select opt_id, score from question_answer_tally($1)`, [s]); return [a, b].map(o => rows.find(r => r.opt_id === o).score) }
+    const single = await made('single')
+    eq('one answer: one choice: the vote for B counts, the old pick on A does not', await tally(single), [0, 1])
+    { const x = await as('service_role', `select auto_decide_question($1) j`, [single.s])
+      eq('one answer: one choice: the job decides B, no tie', [x.r.j.decided, x.r.j.option_id], [true, single.b]) }
+    eq('one answer: a completed question adds no old picks', await tally(single), [0, 1])
+    eq('one answer: multiple choice: both count', await tally(await made('approval')), [1, 1])
+    const done = await made('approval')
+    await own(`update planning_sections set status = 'completed' where id = $1`, [done.s])
+    eq('one answer: a completed multiple-choice question is votes only', await tally(done), [0, 1])
+    const gone = await made('single')
+    await own(`update options set status = 'cancelled' where id = $1`, [gone.b])
+    eq('one answer: a vote left on a cancelled option sets nothing aside', (await own(`select opt_id, score from question_answer_tally($1)`, [gone.s])).map(r => [r.opt_id === gone.a, r.score]), [[true, 1]])
   }
 
   // ---- the dashboard badge (20261230130100): a vote left on a cancelled option is no answer

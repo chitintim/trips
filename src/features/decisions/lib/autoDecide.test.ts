@@ -38,7 +38,8 @@ interface Fixture {
 
 const fixtures: Fixture[] = [
   { name: 'clear leader (choose one)', input: input({ votes: [v('a', 'u1'), v('a', 'u2'), v('b', 'u3')] }), expected: { decided: true, optionId: 'a' } },
-  { name: 'single answer', input: input({ votes: [v('c', 'u1')] }), expected: { decided: true, optionId: 'c' } },
+  { name: 'one person, one answer: not enough to decide by itself', input: input({ votes: [v('c', 'u1')] }), expected: { decided: false, skipped: 'not_enough_answers', answered: 1, needed: 2 } },
+  { name: 'one person, typed 1: that answer decides', input: input({ quorum: 1, votes: [v('c', 'u1')] }), expected: { decided: true, optionId: 'c' } },
   { name: 'tie at the top', input: input({ votes: [v('a', 'u1'), v('b', 'u2')] }), expected: { decided: false, tied: true, tiedOptionIds: ['a', 'b'] } },
   { name: 'three-way tie', input: input({ votes: [v('a', 'u1'), v('b', 'u2'), v('c', 'u3')] }), expected: { decided: false, tied: true, tiedOptionIds: ['a', 'b', 'c'] } },
   { name: 'nobody answered', input: input({ votes: [] }), expected: { decided: false, skipped: 'no_answers' } },
@@ -140,7 +141,7 @@ const fixtures: Fixture[] = [
     expected: { decided: true, optionId: 'a' },
   },
   { name: 'tie with enough answers still goes to the organizer', input: input({ votes: [v('a', 'u1'), v('b', 'u2')] }), expected: { decided: false, tied: true, tiedOptionIds: ['a', 'b'] } },
-  { name: 'auto_decide absent in other chase settings = on', input: input({ chaseSettings: { enabled: true }, votes: [v('a', 'u1')] }), expected: { decided: true, optionId: 'a' } },
+  { name: 'auto_decide absent in other chase settings = on', input: input({ chaseSettings: { enabled: true }, votes: [v('a', 'u1'), v('a', 'u2')] }), expected: { decided: true, optionId: 'a' } },
 ]
 
 describe('auto-decide rule (reference of public.auto_decide_question)', () => {

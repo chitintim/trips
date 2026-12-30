@@ -138,6 +138,32 @@
     else { eq(`[${c.name}] job skips`, j.skipped, want.skipped); if (want.skipped === 'not_enough_answers') eq(`[${c.name}] answered / needed`, [j.answered, j.needed], [c.expect.answered, c.expect.needed]) }
     if (want.decided) eq(`[${c.name}] answers reported`, j.answers, c.expect.answered)
   }
+  // ---- the same table of "answers needed" the client and the edge copy run (answersNeededTable.json), through the job itself
+  { const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'supabase/functions/_shared/decisions/answersNeededTable.json'), 'utf8'))
+    for (let n = 13; n <= 20; n++) await dd.query(`insert into users(id, role, full_name) values ($1, 'member', $2) on conflict do nothing`, [UU(n), 'D' + n])
+    const held = UU(20)
+    let trip = 0
+    for (const row of table.rows) {
+      for (const [typed, needed] of row.needed) {
+        const got = [], want = []
+        for (let answers = 0; answers <= row.asked; answers++) {
+          const t = await mkTrip(300 + trip)
+          await dd.query(`update trips set confirmation_enabled = true, start_date = current_date + 30, end_date = current_date + 40 where id = $1`, [t])
+          const sid = crypto.randomUUID(), oid = crypto.randomUUID(); trip++
+          await dd.query(`insert into planning_sections(id, trip_id, voting_method, quorum, vote_deadline) values ($1, $2, 'single', $3, now())`, [sid, t, typed || null])
+          await dd.query(`insert into options(id, section_id) values ($1, $2)`, [oid, sid])
+          for (let p = 1; p <= row.asked; p++) await dd.query(`insert into trip_participants(trip_id, user_id, role, active, confirmation_status) values ($1, $2, 'participant', true, 'confirmed')`, [t, UU(p)])
+          await dd.query(`insert into trip_participants(trip_id, user_id, role, active, confirmation_status) values ($1, $2, 'participant', true, 'pending')`, [t, held])
+          const voters = row.asked === 0 ? [held] : Array.from({ length: answers }, (_, k) => UU(k + 1))
+          for (const v of voters) await dd.query(`insert into option_votes(option_id, user_id) values ($1, $2)`, [oid, v])
+          const j = (await dcall('svc', `select auto_decide_question($1) j`, [sid])).r.j
+          got.push(j.decided ? [true] : [false, j.skipped, j.answered ?? null, j.needed ?? null])
+          want.push(voters.length === 0 ? [false, 'no_answers', null, null] : answers >= needed ? [true] : [false, 'not_enough_answers', answers, needed])
+        }
+        eq(`needed table (database): ${row.asked} asked, typed ${typed}`, got, want)
+      }
+    }
+  }
   // the raw (everyone) tally still exists for callers that ask for it, and shows what the old rule saw
   { const c = corpus.cases[bugCase]; const sid = `20000000-0000-0000-0002-${String(bugCase + 1).padStart(12, '0')}`
     const raw = await dq(`select score s from question_vote_tally($1, false) order by opt_id`, [sid])

@@ -57,7 +57,8 @@ tally AS (
               ELSE (SELECT count(*) FROM votes v JOIN people p ON p.id = v.id AND p.user_id = v.user_id WHERE v.id = q.id AND v.option_id = o.id) END AS old_score,
          CASE WHEN q.voting_method IS DISTINCT FROM 'ranked' THEN
               (SELECT count(*) FROM picks x JOIN people p ON p.id = x.id AND p.user_id = x.user_id
-                WHERE x.id = q.id AND x.option_id = o.id AND NOT EXISTS (SELECT 1 FROM votes v WHERE v.id = x.id AND v.option_id = x.option_id AND v.user_id = x.user_id))
+                WHERE x.id = q.id AND x.option_id = o.id AND NOT EXISTS (SELECT 1 FROM votes v WHERE v.id = x.id AND v.option_id = x.option_id AND v.user_id = x.user_id)
+                  AND (coalesce(q.voting_method, 'single') <> 'single' OR NOT EXISTS (SELECT 1 FROM votes v WHERE v.id = x.id AND v.user_id = x.user_id)))
               ELSE 0 END AS picked
     FROM q JOIN public.options o ON o.section_id = q.id AND o.status <> 'cancelled'
 ),
@@ -86,7 +87,7 @@ counted AS (
 verdict AS (
   SELECT c.id, c.vote_deadline,
          NOT c.unranked AND coalesce(n.top, 0) > 0 AND n.leaders = 1
-           AND c.new_answered >= CASE WHEN coalesce(c.quorum, 0) > 0 THEN c.quorum ELSE greatest(1, least(c.asked, greatest(2, ceil(c.asked / 2.0)))) END AS new_decides,
+           AND c.new_answered >= CASE WHEN coalesce(c.quorum, 0) > 0 THEN c.quorum ELSE greatest(2, ceil(c.asked / 2.0)) END AS new_decides,
          NOT c.unranked AND coalesce(o.top, 0) > 0 AND o.leaders = 1
            AND c.old_answered >= CASE WHEN coalesce(c.quorum, 0) > 0 THEN c.quorum ELSE greatest(1, ceil(c.in_scope / 2.0)) END AS old_decides
     FROM counted c

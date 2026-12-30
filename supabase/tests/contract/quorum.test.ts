@@ -13,6 +13,7 @@ import { countedPeople, type HoldTrip } from '../../../src/lib/todos/counted'
 import { buildQuestionCardModel } from '../../../src/features/decisions/lib/questionCardModel'
 import { buildAnswerControlModel } from '../../../src/features/decisions/lib/answerModel'
 import { answerVotes } from '../../../src/features/decisions/lib/autoDecide'
+import { autoDecidePass } from '../../functions/auto-chase/runAutoDecide.ts'
 import { resolveTieInfo } from '../../../src/features/decisions/lib/closeDecision'
 import { tallyVotes } from '../../../src/features/decisions/lib/voting'
 import { questionAnswerState, indexAnswers, type AnswerSection } from '../../../src/lib/answers/answers'
@@ -115,7 +116,7 @@ describe('who is asked: the app and the database agree', () => {
       if (!card.autoDecideNote) continue // the trip's dates are over: no sentence, nothing to compare
       const job = (await sb.admin<{ j: { decided: boolean; skipped?: string; answers?: number; answered?: number; needed?: number } }>(`select public.auto_decide_question($1) j`, [section]))[0].j
       const why = JSON.stringify({ trip, participants, quorum, votes: votes.map((v) => v.user_id), passes: passes.map((p) => p.user_id), job, note: card.autoDecideNote })
-      const said = /at least (\d+) /.exec(card.autoDecideNote) ?? /it needs (\d+) /.exec(card.autoDecideNote)
+      const said = /at least (\d+) /.exec(card.autoDecideNote)
       const needed = Number(said![1])
       if (job.decided) {
         seen.decided++
@@ -237,5 +238,51 @@ describe('who is asked: the app and the database agree', () => {
     const { control, job, ids } = await madeQuestion({ votes: [[ORG, 0]], picks: [[ANNA, 1], [BEN, 1]] })
     expect(control.results.leaderLabel).toBe('Leading: Place 1 (2)')
     expect([job.decided, job.option_id]).toEqual([true, ids[1]])
+  })
+})
+
+// The scheduled job's own pass (auto-chase) over a question whose answer-by time has just passed: each person answers as themselves first.
+describe('one person asked: the question waits; two who both answered: it decides (review 186)', () => {
+  /** The job's client: it reads as ORG and calls the database function as the service role, as the deployed job does. */
+  const job = {
+    from: (table: string) => sb.from(table),
+    rpc: async (_fn: string, args: Record<string, unknown>) => {
+      await sb.admin(`begin`)
+      try {
+        await sb.admin(`select set_config('request.jwt.claims', '{"role":"service_role"}', true), set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claim.role', 'service_role', true)`)
+        await sb.admin(`set local role service_role`)
+        const data = (await sb.admin<{ j: unknown }>(`select public.auto_decide_question($1) j`, [args.p_section_id]))[0].j
+        await sb.admin(`commit`)
+        return { data, error: null }
+      } catch (e) {
+        await sb.admin(`rollback`)
+        return { data: null, error: { message: String(e) } }
+      }
+    },
+  }
+
+  it.each([
+    { people: [] as string[], status: 'not_started', decided: 0 },
+    { people: [ANNA], status: 'completed', decided: 1 },
+  ])('$decided decided with $people.length other people', async ({ people, status, decided }) => {
+    const trip = await seedTrip(people)
+    await sb.admin(`update public.trips set chase_settings = '{"enabled": true, "auto_decide": true}' where id = $1`, [trip])
+    const [section, option] = [uuid(), uuid()]
+    await sb.admin(`insert into public.planning_sections(id, trip_id, section_type, title, voting_method, vote_deadline) values ($1, $2, 'accommodation', 'Where to stay', 'single', now() + interval '1 day')`, [section, trip])
+    await sb.admin(`insert into public.options(id, section_id, title) values ($1, $2, 'The villa')`, [option, section])
+    for (const user of [ORG, ...people]) {
+      sb.signIn(user)
+      const saved = await sb.from('option_votes').insert({ option_id: option, user_id: user })
+      sb.signIn(null)
+      expect(saved.error).toBeNull()
+    }
+    // now(), not earlier: a time before the migration was applied to this database would keep the older rule
+    await sb.admin(`update public.planning_sections set vote_deadline = now() where id = $1`, [section])
+    const [row] = await sb.admin<{ id: string; status: string; end_date: string; chase_settings: unknown; time_zone: string | null }>(`select id, status::text, end_date::text, chase_settings, time_zone from public.trips where id = $1`, [trip])
+    sb.signIn(ORG)
+    const report = await autoDecidePass(job as never, new Date(Date.now() + 1000), [row as never])
+    sb.signIn(null)
+    expect([report.candidates, report.decided, report.errors]).toEqual([1, decided, 0])
+    expect((await sb.admin<{ s: string }>(`select status::text s from public.planning_sections where id = $1`, [section]))[0].s).toBe(status)
   })
 })

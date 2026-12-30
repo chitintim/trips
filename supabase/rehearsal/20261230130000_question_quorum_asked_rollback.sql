@@ -13,7 +13,7 @@ $$;
 -- GUARD, before anything is changed: run only while what this file undoes is what is there (or the file has already been run). Judged by the database itself, not by the record of applied files.
 DO $guard$
 BEGIN
-  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.auto_decide_question(uuid)')), '') NOT IN ('253e65592d47c19fa3a9b70cee0d649f', '079bee5561ca2152767df500d8f8b44f') THEN
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.auto_decide_question(uuid)')), '') NOT IN ('77bc3e958fc9ecb35a8dc18cb993a1c1', '079bee5561ca2152767df500d8f8b44f') THEN
     RAISE EXCEPTION 'NOT RUN, nothing was changed: public.auto_decide_question is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.auto_decide_question(uuid)'));
   END IF;
 END

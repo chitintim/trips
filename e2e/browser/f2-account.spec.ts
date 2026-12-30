@@ -170,7 +170,7 @@ test.describe('signing up from a trip link', () => {
       await page.getByRole('button', { name: 'Send my code' }).click()
       // The request first, so that a failure says which half was lost: the tap, or the drawing of the answer (seen in CI, cause not known).
       await expect.poll(() => mock.writesTo('functions/invite-signup').filter((w) => (w.body as { action?: string }).action === 'signup').length).toBe(1)
-      await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Check your email' })).toBeFocused()
       await expect(page.getByText(`Sent to ${me.email}.`)).toBeVisible()
       await page.getByRole('textbox', { name: '6-digit code' }).fill('123456')
       await page.getByRole('button', { name: 'Verify and create my account' }).click()

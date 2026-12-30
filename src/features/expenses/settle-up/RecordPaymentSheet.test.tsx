@@ -76,6 +76,24 @@ describe('RecordPaymentSheet', () => {
     h.settlements = []
   })
 
+  // review 181 ruling 1: the gate withholds the invitation to pay, never the record of money already sent. Keep Save working.
+  it('warns somebody on hold, and still records what they say they paid', async () => {
+    h.expenses = { expenses: [{ id: 'e1', trip_id: 't1', description: 'Dinner', amount: 100, currency: 'GBP', fx_rate: null, paid_by: 'sam', status: null, ai_parsed: false, payment_date: '2026-08-01', line_items: [], claims: [], splits: [{ user_id: 'me', amount: 100 }] }] }
+    h.settlements = ['10:00', '10:01'].map((at, i) => ({ id: `w${i}`, from_user_id: 'me', to_user_id: 'sam', amount: 10, currency: 'GBP', status: 'marked_paid', created_at: `2026-08-02T${at}:00Z` }))
+    supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's3', status: 'marked_paid', amount: 25, from_user_id: 'me', to_user_id: 'sam', replayed: false, owes_minor: 9000 }, error: null })
+    const onClose = vi.fn()
+    ui(false, onClose)
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('hold off paying'))
+    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '25' } })
+    expect(screen.getByRole('dialog').textContent).toContain('hold off paying')
+    fireEvent.click(screen.getByRole('button', { name: 'Record that I paid Sam £25.00' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(supabaseMock.rpc.mock.calls[0][1]).toMatchObject({ p_to_user: 'sam', p_amount: 25, p_from_user: null })
+    h.expenses = { expenses: [] }
+    h.settlements = []
+  })
+
   it('says what it will record once a person and an amount are chosen, and records it with one tap', async () => {
     supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's1', status: 'marked_paid', amount: 40, from_user_id: 'me', to_user_id: 'sam', replayed: false, owes_minor: 4000 }, error: null })
     const onClose = vi.fn()

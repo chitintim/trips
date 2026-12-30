@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { hashKey, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { useAuth } from '../../hooks/useAuth'
+import { useOnline } from '../useOnline'
 import { Button, Card, EmptyState, Icon, IconButton, Skeleton } from '../../components/ui'
 import { OfflineBanner } from '../../components/layout/OfflineBanner'
 import { friendlyError } from '../errors/friendlyError'
@@ -207,7 +208,7 @@ function Gate({ page, userId, tripId, children }: SavedCopyGateProps & { userId:
       </div>
     )
   }
-  if (view === 'unsaved') return <NotSaved />
+  if (view === 'unsaved') return <NotSaved onRetry={() => setView('pass')} />
   return (
     <>
       {/* The trip page has its own banner (AppShell); Your trips has none. */}
@@ -236,9 +237,14 @@ function Parts({ tripId }: { tripId: string }) {
   return null
 }
 
-/** No copy of this trip and no way to fetch one. */
-function NotSaved() {
+/**
+ * No copy of this trip and no way to fetch one. It may never have been saved, or the phone may have cleared it: the app cannot tell which, so
+ * it says only what is so. When the phone finds signal the trip loads by itself (the `online` listener above); with signal that gets no answer,
+ * "Try again" asks once more.
+ */
+function NotSaved({ onRetry }: { onRetry: () => void }) {
   const navigate = useNavigate()
+  const online = useOnline()
   return (
     <div className="min-h-screen bg-[var(--surface-page)]">
       <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-safe">
@@ -252,9 +258,14 @@ function NotSaved() {
           <Card.Content>
             <EmptyState
               icon={<Icon name="offline" />}
-              title="This trip isn't saved on this phone yet."
-              description="Open it once with signal and it will be here next time."
-              action={<Button variant="primary" onClick={() => navigate('/')}>Your trips</Button>}
+              title="This trip isn't saved on this phone."
+              description="Open it with signal to see it."
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {online && <Button variant="primary" onClick={onRetry}>Try again</Button>}
+                  <Button variant={online ? 'secondary' : 'primary'} onClick={() => navigate('/')}>Your trips</Button>
+                </div>
+              }
             />
           </Card.Content>
         </Card>

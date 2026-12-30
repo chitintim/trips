@@ -61,7 +61,7 @@ const during: Extra = { db: 'during' }
 export const WANTED: Wanted[] = [
   // ------------------------------------------------------------- integration additions, wave 1
   w('today-plan-the-next-one', 'organiser', DOLOMITES, 'the finished trip, its organiser', ['Plan the next one'], '120 integration, P10'),
-  w('today-add-expense-no-signal', 'participant', J, 'under way, signal lost on Today', ['It is kept on this phone until you add it.', 'Add expense'], '120 integration', during),
+  w('today-add-expense-no-signal', 'participant', J, 'under way, signal lost on Today', ['On this phone only. Add it when you have signal.', 'Add expense'], '120 integration', during),
   w('profile-emails-from-link', 'participant', '/?profile=emails', 'the link in an email', ['Emails and reminders'], '120 integration, P2'),
   w('organise-emails-group-message', 'organiser', `${J}?tab=console`, 'a group message among what was sent', ['Message from an organiser'], '120 integration, 124 W5'),
   w('today-activity-put-down-as-going', 'participant', J, 'an organiser wrote a reply for somebody', ['put Nora down as going'], '120 integration'),
@@ -74,7 +74,7 @@ export const WANTED: Wanted[] = [
   w('offline-saved-your-trips', 'participant', '/', 'opened once, then no signal', ['No signal. This is your saved copy from 09:12.', 'Your trips'], '120 P1', { db: 'during', now: '2027-01-25T09:12:00.000Z' }),
   w('offline-server-unreachable', 'participant', J, 'the phone says online, the server cannot be reached', ['Getting the latest. This is your copy from 09:12.'], '120 P1', { db: 'during', now: '2027-01-25T09:12:00.000Z' }),
   w('offline-page-already-open', 'participant', J, 'signal lost under an open page', ['No signal. What you see may be out of date.'], '120 P1', during),
-  w('offline-trip-not-saved', 'participant', DOLOMITES, 'a trip never opened on this phone', ["This trip isn't saved on this phone yet.", 'Open it once with signal and it will be here next time.', 'Your trips'], '120 P1'),
+  w('offline-trip-not-saved', 'participant', DOLOMITES, 'a trip never opened on this phone', ["This trip isn't saved on this phone.", 'Open it with signal to see it.', 'Your trips'], '120 P1'),
   w('sign-in-signed-out-offline', 'participant', J, 'signed out with no signal', ["You're signed out on this phone."], '120 P1'),
   w('sign-in-ended', 'participant', J, 'the sign-in can no longer be renewed, on an open page', ['Your sign-in has ended.'], '120 P1'),
   w('loading-before-the-code', 'participant', J, 'the page before its code has run', [], '120 P1', { busy: true }),
@@ -107,7 +107,7 @@ export const WANTED: Wanted[] = [
   w('search-forty-results', 'organiser', J, '40 expenses match', [/Show all 4\d/], '120 P3'),
   w('search-nothing', 'organiser', J, 'nothing matches', ['Nothing on this trip matches "xyz".'], '120 P3'),
   w('search-no-signal', 'organiser', J, 'results with no signal', ['dinner'], '120 P3'),
-  w('add-sheet-no-signal', 'participant', J, 'under way, no signal', ['Kept on this phone until you add it', 'Needs signal'], '120 P3, 124 W6', during),
+  w('add-sheet-no-signal', 'participant', J, 'under way, no signal', ['On this phone only. Add it when you have signal.', 'Needs signal'], '120 P3, 124 W6', during),
   w('skip-link-focused', 'organiser', `${J}/plan`, 'Tab once', ['Skip to the content'], '120 P3'),
   w('archive-money-owed', 'organiser', J, 'money still owed', ['Some money isn', 'pays'], '120 P3, 124 W1'),
   w('archive-somebody-else-did', 'organiser', J, 'another organiser archived while the sheet was open', ['Already archived', 'Somebody did it just before you'], '120 P3'),

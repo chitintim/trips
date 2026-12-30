@@ -30,7 +30,7 @@ test('without signal the Add sheet says the expense is kept on this phone, and t
   await formFetched(page)
   await page.context().setOffline(true)
   const sheet = await addSheet(page)
-  await expect(sheet.getByRole('button', { name: /^Expense/ })).toContainText('Kept on this phone until you add it')
+  await expect(sheet.getByRole('button', { name: /^Expense/ })).toContainText('On this phone only. Add it when you have signal.')
   await sheet.getByRole('button', { name: /^Expense/ }).click()
   const scan = page.getByRole('button', { name: /^Scan or attach a receipt/ })
   await expect(scan).toContainText('Needs signal')
@@ -268,3 +268,30 @@ test('without signal the stay’s address is there when it is saved on the booki
   await page.goto(T)
   await expect(page.getByText(ADDRESS).first()).toBeVisible()
 })
+
+const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
+const ANDROID = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36'
+for (const [where, userAgent, told] of [['Safari on an iPhone', SAFARI, 1], ['an Android phone', ANDROID, 0]] as const) {
+  test.describe(where, () => {
+    test.use({ userAgent })
+    test(`a kept expense: the phone is asked to keep it, and ${told ? 'the one sentence about Safari is said' : 'nothing is said about Safari'}`, async ({ page, mock }) => {
+      await page.addInitScript(() => {
+        const asks = window as unknown as { asks: number }
+        asks.asks = 0
+        Object.defineProperty(navigator, 'storage', { value: { persist: async () => { asks.asks++; return false } }, configurable: true })
+      })
+      await opened(page, mock, T)
+      await formFetched(page)
+      await page.context().setOffline(true)
+      await openAddExpense(page)
+      await page.getByRole('textbox', { name: 'Amount' }).fill('1200')
+      await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift pass')
+      const before = await page.evaluate(() => (window as unknown as { asks: number }).asks)
+      await page.getByRole('button', { name: 'Keep on this phone' }).click()
+      await expect(page.getByText('On this phone only', { exact: true })).toBeVisible()
+      await expect(page.getByText('1 expense on this phone, not added yet')).toBeVisible()
+      await expect(page.getByText("Safari may clear it if you don't open Trips for about a week, so add it when you have signal.")).toHaveCount(told)
+      expect(await page.evaluate(() => (window as unknown as { asks: number }).asks)).toBe(before + 1)
+    })
+  })
+}

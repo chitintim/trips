@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Banner, Button, Card, Icon, Modal, Row } from '../../../components/ui'
 import { MetaText } from '../../../components/ui/MetaText'
 import { useAuth } from '../../../hooks/useAuth'
+import { isSafariTabOnIos } from '../../../lib/offline/phone'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useAllParticipants, useParticipants } from '../../../lib/queries/useTrip'
 import { formatDay } from '../../../lib/time/format'
@@ -151,6 +152,13 @@ export function KeptExpensesRow({ trip }: { trip: Trip }) {
             }
             onClick={() => (kept.length === 1 && !blocked ? setOpened(kept[0]!) : setListing(true))}
           />
+          {/* Said here and nowhere else: a Safari tab is the one place where what is waiting can be cleared by not coming back. */}
+          {!blocked && isSafariTabOnIos() && (
+            <p className="px-[16px] pb-3 text-meta text-[var(--text-secondary)]">
+              Safari may clear {kept.length === 1 ? 'it' : 'them'} if you don&apos;t open Trips for about a week, so add {kept.length === 1 ? 'it' : 'them'} when you have
+              signal.
+            </p>
+          )}
         </Card>
       )}
       {listing && (

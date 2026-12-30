@@ -39,9 +39,11 @@
   ok('cron cut-over: a long random secret was made inside the database', typeof first === 'string' && first.length === 64)
   ok('cron cut-over: the secret is not written into either job', after.every(j => !j.command.includes(first) && !j.command.includes('chase-secret-for-tests')))
 
+  eq('cron cut-over: the section sends nothing itself and leaves the rates job on its own schedule', [await qa(`select count(*)::int n from net.sent`), after.find(j => j.jobname === 'refresh-fx-rates-daily').schedule], [[{ n: 0 }], '30 16 * * 1-5'])
+  await db.exec(after.find(j => j.jobname === 'refresh-fx-rates-daily').command)
   const sent = await qa(`select url, headers, body, timeout_ms from net.sent order by n`)
-  eq('cron cut-over: the dry run goes first, then the real run, both with the new secret and the long wait', sent.map(s => [s.url.split('/').pop(), s.body, s.headers['x-cron-secret'] === first, s.timeout_ms]),
-    [['refresh-fx-rates', { dry_run: true }, true, 150000], ['refresh-fx-rates', {}, true, 150000]])
+  eq('cron cut-over: the rates job sends the new secret and waits long enough', sent.map(s => [s.url.split('/').pop(), s.body, s.headers['x-cron-secret'] === first, s.timeout_ms]),
+    [['refresh-fx-rates', {}, true, 150000]])
   ok('cron cut-over: the job keeps the headers it already had', sent.every(s => s.headers['Content-Type'] === 'application/json' && /^Bearer /.test(s.headers.Authorization)))
 
   await db.exec(section)

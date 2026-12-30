@@ -62,24 +62,11 @@ select cron.alter_job(jobid, command := regexp_replace(command, 'body\s*:=\s*', 
 --    8d. Check. Booleans only: never select the command itself, it holds a key. Expected: both rows true, true.
 select jobname, schedule, active, command ~ 'x-cron-secret' as sends_secret, command ~ 'timeout_milliseconds := 150000' as long_timeout
   from cron.job where jobname in ('auto-chase-daily', 'refresh-fx-rates-daily') order by jobname;
---    8e. A dry run through the job's own request (writes nothing). Refuses to run anything if it cannot make it a dry run.
-do $$
-declare c text; d text;
-begin
-  select command into c from cron.job where jobname = 'refresh-fx-rates-daily';
-  d := replace(c, 'body := ''{}''::jsonb', 'body := ''{"dry_run": true}''::jsonb');
-  if d is null or d = c then raise exception 'could not turn the job command into a dry run; nothing was sent'; end if;
-  execute d;
-end $$;
---    8f. About a minute later. Expected: status_code 200 and "dryRun":true with the number it would change. 401 = the secret or the deploy is wrong.
+--    8e. One real run now, by the job itself, so that its command is never read (do not wait for 16:30 UTC): every minute, for one run.
+select cron.alter_job((select jobid from cron.job where jobname = 'refresh-fx-rates-daily'), schedule := '* * * * *');
+--    8f. About a minute later. Expected: status_code 200. 401 = the secret or the deploy is wrong.
 select id, status_code, timed_out, error_msg, left(content, 600) as answer, created from net._http_response order by created desc limit 3;
---    8g. Only if 8f looked right: one real run now (do not wait for 16:30 UTC), then check that a rate was stored today (and read the answer as in 8f).
-do $$
-declare c text;
-begin
-  select command into c from cron.job where jobname = 'refresh-fx-rates-daily';
-  if c is null or c !~ 'x-cron-secret' then raise exception 'the job does not send the secret; nothing was sent'; end if;
-  execute c;
-end $$;
+--    8g. Put the schedule back AT ONCE, whatever 8f said, then check that a rate was stored.
+select cron.alter_job((select jobid from cron.job where jobname = 'refresh-fx-rates-daily'), schedule := '30 16 * * 1-5');
 select max(fetched_at) as last_rate_stored, count(*) filter (where fetched_at > now() - interval '10 minutes') as stored_just_now from public.fx_rates;
 --    Rollback: none needed. The old function ignores the extra header. To undo anyway, cron.alter_job with the two added pieces removed by regexp_replace.

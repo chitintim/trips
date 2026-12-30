@@ -222,7 +222,7 @@ The exchange-rate job's cron secret needs no command here: cron section 8a (step
 | 2 | `parse-receipt` | | **real request** A: one synthetic multi-line receipt photo and one one-page PDF, one with a total that does not add up. Lines and category shown, one `ai_usage` row each, no `API error` | Extra fields are ignored. A very long scan may take longer than the old screen waits |
 | 3 | `reorganize-plan` | | **real request** C: Organise with AI, "add one question about dinner": 200, one proposal; discard it | Works as before |
 | 4 | `trip-chat` | | **real request** D (at most 3 messages): (1) "Who is coming, and are there places left? Then what are my to-dos?" (2) "Propose a to-do for me: book the transfer, tomorrow", discard the card. Keep the third for a retry. Streams, `ai_usage` row, no `Stream API error` | Works as before |
-| 5 | `refresh-fx-rates` | | no-token call 401; the dry run is cron section 8e in step (6) | Nothing |
+| 5 | `refresh-fx-rates` | | no-token call 401; the first real run is cron sections 8e to 8g in step (6) | Nothing |
 | 6 | `email-unsubscribe` (**new**) | `--no-verify-jwt` | `curl -si "$F/email-unsubscribe?t=bad"` 302 to `https://trips.fontem.ai/unsubscribe#t=bad`; `curl -si -X POST -H 'content-type: application/json' -d '{"t":"bad","action":"check"}' "$F/email-unsubscribe"` 400 `{"ok":false,"state":"invalid"}` | Not used yet |
 | 7 | `invite-signup` (**new**) | `--no-verify-jwt` | preflight from `https://trips.fontem.ai` 204; POST with no Origin 403; `{"action":"check","code":"ZZZZNOPE"}` with that Origin `invalid_code`; a real code `valid` | Not used yet |
 | 8 | `payment-notice` | | boots: no token 401 | Emails now link with `#t=` (live pages accept it since wave 1) |
@@ -250,7 +250,7 @@ File `supabase/rehearsal/20261222150000_reminders_cron_cutover.sql`; run its sta
 1. Deploy `auto-chase`. Unauthenticated call: 401. At once run statement 1b (`mode = 'digest_preview'`), then statements 1 and 2 (hourly).
    *Users:* waitlist offers, receipt notices and "We have an answer" are sent as usual; the rest of the daily email pauses and is only logged. *Rollback:* statement 7, in its order.
 2. Send one test digest to the owner: `{"test_digest":{"trip_id":"<test trip>","user_id":"<owner>","to_email":"<owner>"}}` (needs one open dated to-do; writes nothing). The sender reads "Tim's Trip Planner". Open "Stop all reminder emails": the page asks, stops, and can turn them back on. The mail has the one-click unsubscribe header. Turn the owner's reminder emails back on in the profile.
-3. Section 8, the exchange rates and both timeouts: 8a, 8b, 8c, 8d (both rows `true, true`), 8e, wait, 8f (200, `"dryRun":true`; note how many it would change), then 8g only if that looked right (200, and a rate stored just now).
+3. Section 8, the exchange rates and both timeouts: 8a, 8b, 8c, 8d (both rows `true, true`), 8e, wait a minute, 8f (200), then 8g at once whatever 8f said (it puts the schedule back; a rate should show as stored just now).
    *Users:* foreign-currency expenses with no rate or a provisional one get one; frozen trips and typed rates are never touched. *Rollback:* none needed for the job (the old function ignores the header).
 4. After about 24 hours read what would have been sent (statement 3). If right: statement 4 (`live`), then at once statement 5 (new trips start with reminders on; write down the time it prints).
    *Users:* one daily email at 08:00 their own time. *Rollback:* statement 6 (kill switch) or 7.
@@ -673,7 +673,7 @@ from net._http_response order by created desc limit 5;
 - `status = 'succeeded'` in 1 only means the request was **sent**. The answer is in 2: `200` is good; `401` means the token or `x-cron-secret` no longer matches (see 6); `5xx` or a timeout means the function failed.
 - Then open Edge Functions, `auto-chase`, **Logs** for 09:00 UTC. A healthy run logs how many reminders, auto-decisions and stage changes it made. A run that did nothing on a day with open questions is worth a look.
 - Provider side: the Resend dashboard (Emails) shows what was actually accepted and bounced. The function counting an email as sent does not prove it was delivered.
-- Not seeing a run at all: `select jobname, active from cron.job;` (was it switched off, 3.2?), then `select * from cron.job_run_details order by start_time desc limit 3;` (is pg_cron running anything?).
+- Not seeing a run at all: `select jobname, active from cron.job;` (was it switched off, 3.2?), then `select jobid, status, start_time from cron.job_run_details order by start_time desc limit 3;` (is pg_cron running anything?). Never `select *` from `cron.job` or `cron.job_run_details`: the `command` column holds a key.
 - To run it now, on purpose, you need the cron secret, which is not in the repo; do not do this casually: it can email real people. On the test trip, enable reminders for that trip only first.
 
 From the second release the Health tab does this check: the "Reminders" card turns amber when the scheduler queued a request but the function recorded no finished run (its row in `job_runs`), and red after a day without one.

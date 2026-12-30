@@ -575,7 +575,12 @@ export function ExpenseEditorWizard({
     if (!user || question) return showQuestion()
     // A kept expense keeps the day it was written down on.
     if (!keepExpense(user.id, trip.id, { ...asSeen(datedNow(), allowed), clientId, followsToday: undefined })) return setNotKept(true)
-    showToast({ type: 'success', message: 'Kept on this phone' })
+    showToast(
+      online
+        // No answer to a save: it may be in the trip already, so "only here" is not said.
+        ? { type: 'success', message: 'Kept on this phone', description: "Add it when you have signal. It won't be added twice." }
+        : { type: 'success', message: 'On this phone only', description: 'Add it when you have signal.' },
+    )
     clearDraft()
     handleClosed()
   }

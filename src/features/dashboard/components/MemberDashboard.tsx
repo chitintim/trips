@@ -5,6 +5,7 @@ import { useAuth } from '../../../hooks/useAuth'
 import { Banner, Button, Card, EmptyState, Section, Skeleton, useToast } from '../../../components/ui'
 import { loadView } from '../../../lib/queries/loadView'
 import { useTrips } from '../../../lib/queries/useTrip'
+import { useOnline } from '../../../lib/useOnline'
 import { TripCard } from './TripCard'
 import { TripRow } from './TripRow'
 import { PutAwayTrips } from './PutAwayTrips'
@@ -25,6 +26,7 @@ const CreateTripWizard = lazyWithRetry(() => importWizard().then((m) => ({ defau
  */
 export function MemberDashboard() {
   const { user } = useAuth()
+  const online = useOnline()
   const tripsQuery = useTrips()
   const { data: trips, refetch } = tripsQuery
   const load = loadView(tripsQuery)
@@ -109,7 +111,7 @@ export function MemberDashboard() {
               </Button>
             }
           >
-            Couldn't load your trips.
+            {online ? "Couldn't load your trips." : "Your trips aren't saved on this phone. Open Trips with signal to see them."}
           </Banner>
         ) : noTrips && putAway ? (
           <Card>

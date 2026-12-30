@@ -1,10 +1,11 @@
 /**
- * Expenses written down without signal and kept on this phone until the person sends them. Nothing is ever sent by itself.
+ * Expenses written down without signal. They are on this phone only, and nothing is ever sent by itself: the person adds each one.
  * `trips.kept-expense.<user>.<trip>.<clientId>` = `{ v, savedAt, draft }`: under the person's id, wiped at sign-out with the rest of `trips.`, and never
  * touched by the sweep of old form drafts.
  */
 import { useMemo, useSyncExternalStore } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
+import { askToPersist } from '../../../lib/offline/phone'
 import type { ExpenseWizardDraft } from '../editor/wizardState'
 
 export const KEPT_LIMIT = 20
@@ -66,6 +67,8 @@ export function keepExpense(userId: string, tripId: string, draft: ExpenseWizard
     const text = JSON.stringify({ v: 1, savedAt: before.find((k) => k.clientId === draft.clientId)?.savedAt ?? now, draft })
     window.localStorage.setItem(key, text)
     if (window.localStorage.getItem(key) !== text) return false
+    // Now there is something on this phone that exists nowhere else.
+    askToPersist('unsent')
     changed()
     return true
   } catch {

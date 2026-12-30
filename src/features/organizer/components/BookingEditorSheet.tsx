@@ -129,7 +129,12 @@ export interface BookingEditorSheetProps {
  * populates three systems consistently, via the shared src/lib/queries
  * hooks (never reaching into the expenses feature's internals).
  */
-export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOptionId = null, initialLogExpense = false, place }: BookingEditorSheetProps) {
+export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, initialOptionId = null, initialLogExpense = false, place }: BookingEditorSheetProps) {
+  // The booking being edited is held while the sheet is open: a caller that looks it up in the live list loses it (or finds another one) when somebody
+  // deletes it, and the form must not turn into "Add a booking" under the person's hands.
+  const [held, setHeld] = useState(given)
+  if (isOpen ? !!given && given !== held && (!held || given.id === held.id) : given !== held) setHeld(given)
+  const booking = isOpen ? (held ?? given) : given
   const { user } = useAuth()
   const { showToast } = useToast()
   const tripId = trip.id
@@ -192,11 +197,14 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const [placePickerOpen, setPlacePickerOpen] = useState(false)
   const [pickedPlace, setPickedPlace] = useState<Tables<'places'> | null>(null)
 
+  // A new booking may start on an option; one being edited has its own.
+  const startOption = booking ? null : initialOptionId
+
   useEffect(() => {
     if (isOpen) {
       const seeded = fromBooking(booking, baseCurrency, tz)
       setIds({ event: newClientId(), expense: newClientId(), booking: newClientId() })
-      setValues(!booking && initialOptionId ? { ...seeded, optionId: initialOptionId } : seeded)
+      setValues(startOption ? { ...seeded, optionId: startOption } : seeded)
       setPickedPlace(null)
       setPicked(null)
       setFileProblem(null)
@@ -205,7 +213,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       setDeleteStep(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, booking?.id, initialOptionId])
+  }, [isOpen, booking?.id, startOption])
 
   const seed = fromBooking(booking, baseCurrency, tz)
   const isDirty = !!picked || JSON.stringify(values) !== JSON.stringify(seed)
@@ -213,6 +221,27 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const handleClose = () => confirmClose(onClose)
 
   const isSaving = saving || unmarkBooked.isPending || deleteBooking.isPending
+  // The booking was in the list and is not any more: somebody deleted it (here, or elsewhere and the list has been read again). Say so and close.
+  // Not while this sheet is saving or deleting it: its own delete finishes first and closes by itself.
+  const listed = useRef<string | null>(null)
+  useEffect(() => {
+    if (!isOpen || !booking) {
+      listed.current = null
+      return
+    }
+    if (!allBookings) return
+    if (allBookings.some((b) => b.id === booking.id)) listed.current = booking.id
+    else if (listed.current === booking.id && !isSaving) {
+      listed.current = null
+      clearDraft()
+      setCancelStep(false)
+      setDeleteStep(false)
+      showToast({ type: 'info', message: 'That booking was already deleted' })
+      onClose()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, booking?.id, allBookings, isSaving])
+
   // Optional parts open by themselves when they already hold something (read once, as the sheet opens).
   const [filled] = useState(() => {
     const v = booking ? seed : values

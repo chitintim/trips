@@ -1,6 +1,17 @@
 -- ROLLBACK of 20261230140100_confirmed_payment_reopen: the body of 20261221090000 again (a payer who made the trip can set a confirmed payment back for 24 hours). No data is involved.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- GUARD, before anything is changed: run only while what this file undoes is what is there (or the file has already been run). Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')) = 'a86731b21782b5701bfaa86007418096' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230140200_payment_powers is still applied on top of this one. Run 20261230140200_payment_powers_rollback.sql first.';
+  END IF;
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')), '') NOT IN ('f762dc87445e5c324ddc16ad00e00881', 'e72f35c9e7c8603ac9f098b2522dad29') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: public.guard_settlement_party_update is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()'));
+  END IF;
+END
+$guard$;
 CREATE OR REPLACE FUNCTION public.guard_settlement_party_update()
  RETURNS trigger
  LANGUAGE plpgsql

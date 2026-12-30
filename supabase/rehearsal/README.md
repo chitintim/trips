@@ -7,9 +7,9 @@ are only read by the guard helpers).
 
 ## How to run
 
-The test-trip ids in these files are made up. Fill in the real ones first, from the environment: `TEST_TRIP_ID=<planning test trip> FINISHED_TRIP_ID=<finished test trip> node scripts/with-test-trips.mjs <file>` prints the file ready to paste.
+The test-trip ids in these files are made up. Fill in the real ones first, from the environment: `TEST_TRIP_ID=<planning test trip> FINISHED_TRIP_ID=<finished test trip> node scripts/with-test-trips.mjs <file>` writes a filled-in copy to a new file in the system temp directory, readable by you only, and prints its path (`--out <path>` chooses the place; a path inside any git checkout is refused, and the text is never written to the terminal). For the command line: `F=$(... node scripts/with-test-trips.mjs <file>) && { <command> --file "$F"; rm -f "$F"; }`. To paste: `pbcopy < "$F"; rm -f "$F"`.
 
-Paste the whole file (filled in) into the Supabase dashboard SQL editor and run it **as ONE batch** (never in pieces, never with a `COMMIT` added). The
+Paste the whole filled-in copy into the Supabase dashboard SQL editor and run it **as ONE batch** (never in pieces, never with a `COMMIT` added). The
 batch is `BEGIN; ...; <final DO block raising an exception>; ROLLBACK;`, so the result pane shows an error whose message is the report:
 
     REHEARSAL PASS (27 steps, 0 failed) [{"ok": true, "step": "...", "detail": "..."}, ...]
@@ -150,3 +150,23 @@ lockdown. Undo: `…_rollback.sql`.
 A booking amount, option price or rough cost with more decimals than can be kept is refused in words, not rounded. Run the pre-flight, the rehearsal
 (`REHEARSAL PASS (6 steps, 0 failed)`), then the migration. The live site works before and after it. Undo: `…_rollback.sql`.
 
+---
+
+# Undoing a round 4 migration (`20261230…`)
+
+Run its `…_rollback.sql`, then delete its row from `supabase_migrations.schema_migrations` (the files do not touch that record). Undo newest first. Each file that could do
+harm out of turn checks the database itself before changing anything and stops with a sentence starting `NOT RUN, nothing was changed`:
+
+| Rollback | Refuses while |
+| --- | --- |
+| `090000` creator rule | the contacts lockdown (`20261224190000`) is applied |
+| `130000` answers needed | `130300` is applied, or its function has been changed since |
+| `130100` dashboard, cancelled options | `130200` is applied, or `my_dashboard` has been changed since |
+| `140100` confirmed payment set back | `140200` is applied, or the guard has been changed since |
+| `140200` payment powers | `140300` is applied, or one of its three functions has been changed since |
+| `130200`, `130300`, `140000`, `140300` | their function has been changed since |
+
+`100000`, `100300`, `120000` and `090000` stand on nothing else of this batch. After the MONEY lockdown's rollback, where `140200` is applied, run `140200` and then `140300`
+again: the file prints this at its end. `supabase/tests/pglite/rollback_order.mjs` proves all of it.
+
+`20261230130000_question_quorum_asked_count_before.sql` (read only): run before applying `130000`; it counts the open questions that would decide themselves under the new rule.

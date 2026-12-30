@@ -1,6 +1,14 @@
 -- ROLLBACK of 20261230140300_payment_as_listed: set_payment_status as 20261230140200 left it. A site built for this migration keeps working (its "listed" is then ignored). No data is involved.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- GUARD, before anything is changed: run only while what this file undoes is what is there (or the file has already been run). Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)')), '') NOT IN ('871702ae361e5034f7dee5149d074b90', 'b28136f5100f503b06bc70d0d2649965') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: public.set_payment_status is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)'));
+  END IF;
+END
+$guard$;
 CREATE OR REPLACE FUNCTION public.set_payment_status(p_settlement_id uuid, p_from text, p_to text, p_details jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql

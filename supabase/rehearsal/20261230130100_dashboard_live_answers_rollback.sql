@@ -1,6 +1,17 @@
 -- ROLLBACK of 20261230130100_dashboard_live_answers.sql: my_dashboard() as 20261224090000 left it. No data is changed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- GUARD, before anything is changed: run only while what this file undoes is what is there (or the file has already been run). Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_dashboard()')) = 'c3253b1694cdb3ad7df0586cecc6103c' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230130200_dashboard_creator_column is still applied on top of this one. Run 20261230130200_dashboard_creator_column_rollback.sql first.';
+  END IF;
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_dashboard()')), '') NOT IN ('8a488169a2f2981256a6a1a7be210f0b', '3476f3ad9878965298e29975ce20b2a3') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: public.my_dashboard is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_dashboard()'));
+  END IF;
+END
+$guard$;
 
 CREATE OR REPLACE FUNCTION public.my_dashboard()
 RETURNS jsonb

@@ -1,6 +1,14 @@
 -- ROLLBACK of 20261230130300_decide_tied_counts_answers.sql: decide_question as 20261223090000 left it. No data is changed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- GUARD, before anything is changed: run only while what this file undoes is what is there (or the file has already been run). Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.decide_question(uuid,uuid,jsonb,jsonb)')), '') NOT IN ('d2d981ba8556ec88c411d62ad052a72a', 'ded1f8d4b5bf6b5b87e8b1b75c92b2a6') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: public.decide_question is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.decide_question(uuid,uuid,jsonb,jsonb)'));
+  END IF;
+END
+$guard$;
 
 CREATE OR REPLACE FUNCTION public.decide_question(p_section_id uuid, p_option_id uuid DEFAULT NULL::uuid, p_put_on_plan jsonb DEFAULT NULL::jsonb, p_book_todo jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb

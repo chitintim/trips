@@ -3,6 +3,14 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
+-- GUARD, before anything is changed: run only while what this file undoes is what is there (or the file has already been run). Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF NOT has_column_privilege('authenticated', 'public.users', 'role', 'SELECT') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: the contacts lockdown (20261224190000) is applied, and the two older update rules this file puts back would then refuse every change to a trip. Run 20261224190000_last_step_users_column_lockdown_rollback.sql first, or leave the creator rule in place.';
+  END IF;
+END
+$guard$;
 CREATE OR REPLACE FUNCTION public.can_view_trip(p_trip_id uuid, p_user_id uuid)
  RETURNS boolean
  LANGUAGE sql

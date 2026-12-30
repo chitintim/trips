@@ -2,6 +2,14 @@
 -- if they recorded it). No data is involved: a payment removed in between stays removed, with its activity line.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- GUARD, before anything is changed: run only while what this file undoes is what is there (or the file has already been run). Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.delete_recorded_payment(uuid)')), '') NOT IN ('8e25ef85e62afab84aa9338feb6bcefb', '4f44cd14302b8646d7ca47261b436851') THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: public.delete_recorded_payment is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.delete_recorded_payment(uuid)'));
+  END IF;
+END
+$guard$;
 CREATE OR REPLACE FUNCTION public.delete_recorded_payment(p_settlement_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql

@@ -145,6 +145,9 @@ export function PlanItemSheet({
   const updateOption = useUpdateOption(tripId)
   const share = usePlanShare(trip, item ? [item] : [])
 
+  // Closed with its item (deleted elsewhere): the booking editor must not come back with the next item.
+  if (!item && editBookingOpen) setEditBookingOpen(false)
+
   if (!item) return null
 
   const place = item.placeId ? (places || []).find((p) => p.id === item.placeId) : undefined
@@ -506,7 +509,8 @@ export function PlanItemSheet({
       {showing && <ShowSheet tripId={tripId} thing={showing} onClose={() => setShowing(null)} />}
       {pickingPlace && <PlacePicker isOpen onClose={() => setPickingPlace(false)} tripId={tripId} title="Where is it?" onPicked={addPlace} />}
 
-      {booking && <BookingEditorSheet isOpen={editBookingOpen} onClose={() => setEditBookingOpen(false)} trip={trip} booking={booking} />}
+      {/* Kept while open even if the booking goes: the editor says it was deleted and closes itself. */}
+      {(booking || editBookingOpen) && <BookingEditorSheet isOpen={editBookingOpen} onClose={() => setEditBookingOpen(false)} trip={trip} booking={booking ?? null} />}
 
       {isOrganizer && decisionSection && (
         <QuestionManageSheet isOpen={manageOpen} onClose={() => setManageOpen(false)} tripId={tripId} sectionId={decisionSection.id} />

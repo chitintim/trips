@@ -41,7 +41,7 @@ export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) 
     setDownloadFailed(false)
     try {
       // After a failure a new link is asked for.
-      const response = await fetch(downloadFailed ? await getReceiptUrl(path) : url)
+      const response = await fetch(downloadFailed ? await getReceiptUrl(path, { fresh: true }) : url)
       if (!response.ok) throw new Error(`fetch failed: ${response.status}`)
       const blob = await response.blob()
       const blobUrl = URL.createObjectURL(blob)

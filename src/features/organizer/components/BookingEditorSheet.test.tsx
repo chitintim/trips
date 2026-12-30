@@ -17,7 +17,7 @@ vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } 
 vi.mock('../lib/activity', () => ({ useTripActivityLog: () => h.log }))
 vi.mock('../../../lib/queries/useTrip', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useTrip')>()), useCurrentUserRow: () => ({ data: { role: h.siteRole } }), useParticipants: () => ({ data: [{ user_id: 'u1', active: true, confirmation_status: 'confirmed', role: h.role }, { user_id: 'u2', active: true, confirmation_status: 'confirmed', role: 'participant' }] }) }))
 vi.mock('../../../lib/queries/usePlanning', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/usePlanning')>()), useSections: () => ({ data: h.sections }) }))
-vi.mock('../../../lib/queries/useBookings', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useBookings')>()), useBookings: () => ({ data: [] }), useUnmarkBooked: () => ({ mutateAsync: h.unmark, isPending: false }) }))
+vi.mock('../../../lib/queries/useBookings', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useBookings')>()), useBookings: () => ({ data: [], refetch: async () => ({ isSuccess: true, data: [{ id: 'b1' }] }) }), useUnmarkBooked: () => ({ mutateAsync: h.unmark, isPending: false }) }))
 vi.mock('../../places', () => ({ PlacePicker: () => null, PlaceChip: () => null }))
 vi.mock('../../../lib/fx/resolveExpenseFxFields', async (orig) => ({
   ...(await orig<typeof import('../../../lib/fx/resolveExpenseFxFields')>()),

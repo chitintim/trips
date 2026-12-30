@@ -60,6 +60,7 @@ describe('ReceiptLightbox download', () => {
     expect(opened).not.toHaveBeenCalled()
     expect(saved).toEqual([])
     await download('Try download again')
+    expect(link).toHaveBeenLastCalledWith('u/a.png', { fresh: true })
     expect(fetched).toHaveBeenLastCalledWith('https://files.invalid/second')
     expect(saved).toEqual(['blob:made-here'])
     expect(screen.queryByRole('alert')).toBeNull()

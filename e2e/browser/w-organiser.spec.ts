@@ -422,6 +422,42 @@ test('a booking added by mistake can be deleted: it asks first, the ticked plan 
   expect(new URL(page.url()).pathname).toBe(T)
 })
 
+// Somebody else deletes the booking while its editor is open. Each way in does the same: the sheet closes and says so, and is never "Add a booking".
+for (const from of ['Bookings', 'a plan item', 'a question'] as const) {
+  test(`a booking already deleted, edited from ${from}: the sheet closes and says so`, async ({ page, mock }) => {
+    const stamp = new Date().toISOString()
+    mock.db.bookings.splice(0, mock.db.bookings.length, { id: uid(830), trip_id: ID.tripPlan, title: 'Minibus', status: 'reserved', vendor: null, confirmation_ref: null, amount: null, currency: 'GBP', booking_date: day(60), end_date: null, notes: null, option_id: from === 'a question' ? ID.optA : null, expense_id: null, timeline_event_id: from === 'a plan item' ? ID.event : null, place_id: null, document_url: null, refundable: false, cancellation_deadline: null, created_at: stamp, updated_at: stamp })
+    if (from === 'a question') Object.assign(mock.db.planning_sections.find((s) => s.id === ID.qStay)!, { status: 'completed', metadata: { decision_shape: 'group', decided_option_id: ID.optA } })
+    await signIn(page, mock)
+    if (from === 'Bookings') {
+      await page.goto(`${T}?tab=console`)
+      const tools = named(page, 'Organiser tools')
+      await tools.getByRole('radio', { name: 'Bookings' }).or(tools.getByRole('tab', { name: 'Bookings' })).or(tools.getByRole('button', { name: 'Bookings' })).first().click()
+      await tools.getByRole('button', { name: 'Edit Minibus' }).click()
+    } else if (from === 'a plan item') {
+      await page.goto(`${T}/plan`)
+      await page.getByRole('tab', { name: /^Days/ }).click()
+      await page.getByRole('button', { name: /Fly out/ }).first().click()
+      await named(page, 'Fly out').getByRole('button', { name: 'Edit booking', exact: true }).click()
+    } else {
+      await page.goto(`${T}/plan?open=question:${ID.qStay}`)
+      await page.getByRole('button', { name: /^Manage question/ }).click()
+      await page.getByRole('button', { name: /^Booking details/ }).click()
+    }
+    const form = named(page, 'Edit booking')
+    await expect(form).toBeVisible()
+    mock.db.bookings.length = 0
+    await form.getByRole('button', { name: 'Delete', exact: true }).click()
+    mock.override({ match: (target, method) => target === 'rest/bookings' && method === 'DELETE', body: [] })
+    await named(page, 'Delete this booking?').getByRole('button', { name: 'Delete booking' }).click()
+    await expect(page.getByText('That booking was already deleted')).toBeVisible()
+    await expect(page.getByText(/couldn't delete the booking|already gone/i)).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Edit booking' })).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Delete this booking?' })).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Add a booking' })).toHaveCount(0)
+  })
+}
+
 test('a booking file that cannot be fetched is never opened by its signed link: the form says so and it can be tried again', async ({ page, mock, context }) => {
   const stamp = new Date().toISOString()
   mock.override({ match: (t) => t === 'rpc/get_trip_essentials', body: [] })

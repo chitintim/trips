@@ -106,7 +106,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       return {
         icon: 'ticket',
         title: 'Add a booking',
-        summary: `"${action.title}"${action.vendor ? ` via ${action.vendor}` : ''}${action.amount != null ? ` — ${action.currency ? formatMoney(action.amount, action.currency) : action.amount}` : ''}`,
+        summary: `"${action.title}"${action.vendor ? ` via ${action.vendor}` : ''}${action.amount != null ? ` — ${action.currency ? formatMoney(action.amount, action.currency, { mode: 'exact' }) : action.amount}` : ''}`,
         target: 'Bookings',
         isDelete: false,
       }

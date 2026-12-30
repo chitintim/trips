@@ -19,6 +19,6 @@ describe('event cost form', () => {
   })
   it('validates', () => {
     expect(validateEventCost({ costAmount: '', costCurrency: 'GBP', costBasis: 'each' })).toBeNull()
-    expect(validateEventCost({ costAmount: '-1', costCurrency: 'GBP', costBasis: 'each' })).toMatch(/negative/)
+    expect(validateEventCost({ costAmount: '-1', costCurrency: 'GBP', costBasis: 'each' })).toMatch(/minus sign/)
   })
 })

@@ -124,3 +124,27 @@ The live app's writes are checked before the batch and after each of its migrati
 `…130000` also replaces `join_trip_via_link`, `redeem_invitation`, `list_addable_people`, `_leave_blockers`, `_account_blockers`, `guard_participant_removal`, `shares_trip_with`
 and `_can_read_trip_private` (the rollback puts each back).
 Release order for the functions: `email-unsubscribe` first (new reminder links stop reminders only; an older function reads them as "stop everything").
+
+---
+
+# `20261230100000_booking_delete_for_managers`
+
+The delete rule covers an active organiser and a site admin (it covered organisers only). One policy, no data.
+Run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (9 steps, 0 failed)`), then the migration. The live site works before and after it. It needs neither
+lockdown. Undo: `…_rollback.sql`.
+
+---
+
+# `20261230100200_making_a_trip_grants_nothing`
+
+Having made a trip grants no power on it and no sight of it (review 182). It goes to live FIRST and ALONE, before the new site; it needs nothing else of this batch.
+Run the pre-flight (one query: every true/false column true; read the three counts, and give a trip with no organiser one first), the rehearsal
+(`REHEARSAL PASS (9 steps, 0 failed)`), then the migration, then the write probe. Undo: `…_rollback.sql`.
+
+---
+
+# `20261230100300_money_decimals_refused`
+
+A booking amount, option price or rough cost with more decimals than can be kept is refused in words, not rounded. Run the pre-flight, the rehearsal
+(`REHEARSAL PASS (6 steps, 0 failed)`), then the migration. The live site works before and after it. Undo: `…_rollback.sql`.
+

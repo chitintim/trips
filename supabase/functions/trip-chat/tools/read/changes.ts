@@ -32,6 +32,7 @@ const PHRASES: Record<string, (label: string | null) => string> = {
   settlement_retracted: () => 'took back a sent payment',
   booking_added: (e) => `marked ${e ? `"${e}"` : 'an item'} as booked`,
   booking_updated: (e) => `updated the booking details${e ? ` for "${e}"` : ''}`,
+  booking_deleted: (e) => `deleted the booking${e ? ` "${e}"` : ''}`,
   event_added: (e) => `added ${e ? `"${e}"` : 'something'} to the plan`,
   event_updated: (e) => `updated ${e ? `"${e}"` : 'something'} on the plan`,
   proposal_applied: () => 'approved AI-proposed changes',

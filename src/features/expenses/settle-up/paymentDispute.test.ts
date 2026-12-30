@@ -39,11 +39,12 @@ describe('disputeView', () => {
     expect(retractConfirmBody('Tim', true)).toContain('An organiser wrote this down for you')
     expect(retractConfirmBody('Tim', true)).toContain('Tim will be told')
   })
-  it('D7: trip creators and site admins who are not on the roster get the same actions as organizers', () => {
+  it('D7: site admins who are not on the roster get the same actions as organizers; whoever made the trip does not', () => {
     const creator = computeTripPermissions({ userId: 'c', tripCreatedBy: 'c', participantRole: null, isSiteAdmin: false })
     const admin = computeTripPermissions({ userId: 'a', tripCreatedBy: 'c', participantRole: null, isSiteAdmin: true })
     const plain = computeTripPermissions({ userId: 'p', tripCreatedBy: 'c', participantRole: 'participant', isSiteAdmin: false })
-    for (const [id, perms] of [['c', creator], ['a', admin]] as const) expect(view(row('marked_paid', 't'), id, perms.canManageTrip).actions).toEqual(['ask_again', 'retract'])
+    expect(view(row('marked_paid', 't'), 'a', admin.canManageTrip).actions).toEqual(['ask_again', 'retract'])
+    expect(view(row('marked_paid', 't'), 'c', creator.canManageTrip).actions).toEqual([])
     expect(view(row('marked_paid', 't'), 'p', plain.canManageTrip).actions).toEqual([])
   })
   it('disputed: receiver waits but can still confirm (no extra actions)', () => {

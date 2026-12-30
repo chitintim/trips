@@ -4,13 +4,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
+const h = vi.hoisted(() => ({
+  log: vi.fn(),
+  unmark: vi.fn(async (_vars: unknown) => ({})),
+  sections: [] as unknown[],
+  role: 'organizer',
+  siteRole: 'member',
+}))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../lib/reportError', () => ({ reportError: vi.fn() }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
-vi.mock('../lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
-vi.mock('../../../lib/queries/useTrip', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useTrip')>()), useParticipants: () => ({ data: [{ user_id: 'u1', active: true, confirmation_status: 'confirmed', role: 'organizer' }, { user_id: 'u2', active: true, confirmation_status: 'confirmed', role: 'participant' }] }) }))
-vi.mock('../../../lib/queries/usePlanning', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/usePlanning')>()), useSections: () => ({ data: [] }) }))
-vi.mock('../../../lib/queries/useBookings', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useBookings')>()), useBookings: () => ({ data: [] }), useUnmarkBooked: () => ({ mutateAsync: vi.fn(), isPending: false }) }))
+vi.mock('../lib/activity', () => ({ useTripActivityLog: () => h.log }))
+vi.mock('../../../lib/queries/useTrip', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useTrip')>()), useCurrentUserRow: () => ({ data: { role: h.siteRole } }), useParticipants: () => ({ data: [{ user_id: 'u1', active: true, confirmation_status: 'confirmed', role: h.role }, { user_id: 'u2', active: true, confirmation_status: 'confirmed', role: 'participant' }] }) }))
+vi.mock('../../../lib/queries/usePlanning', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/usePlanning')>()), useSections: () => ({ data: h.sections }) }))
+vi.mock('../../../lib/queries/useBookings', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useBookings')>()), useBookings: () => ({ data: [] }), useUnmarkBooked: () => ({ mutateAsync: h.unmark, isPending: false }) }))
 vi.mock('../../places', () => ({ PlacePicker: () => null, PlaceChip: () => null }))
 vi.mock('../../../lib/fx/resolveExpenseFxFields', async (orig) => ({
   ...(await orig<typeof import('../../../lib/fx/resolveExpenseFxFields')>()),
@@ -41,6 +48,11 @@ const saveCalls = () => supabaseMock.rpc.mock.calls.filter((c) => c[0] === 'save
 
 beforeEach(() => {
   resetSupabaseMock()
+  h.log.mockClear()
+  h.unmark.mockClear()
+  h.sections = []
+  h.role = 'organizer'
+  h.siteRole = 'member'
   // the "is the trip frozen right now?" read the sheet makes before an expense write
   supabaseMock.from.mockImplementation(() => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settlement_snapshot: null }, error: null }) }) }) }))
 })
@@ -124,5 +136,152 @@ describe('BookingEditorSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: /add booking/i }))
     await waitFor(() => expect(saveCalls()).toHaveLength(1))
     expect(saveCalls()[0][1].p_booking.end_date).toBe('2027-01-14')
+  })
+})
+
+describe('BookingEditorSheet: the amount box reads money as the expense editor does', () => {
+  it('asks which of two amounts was meant, saves the tapped one, and never reads it unasked', async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: RESULT, error: null })
+    renderSheet()
+    fill(/what did you book/i, 'Chalet')
+    fill(/^amount$/i, '1,250')
+    fireEvent.click(screen.getByRole('button', { name: /add booking/i }))
+    expect(saveCalls()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: /^£1,250\.00/ }))
+    expect((screen.getByLabelText(/^amount$/i) as HTMLInputElement).value).toBe('1250.00')
+    fireEvent.click(screen.getByRole('button', { name: /add booking/i }))
+    await waitFor(() => expect(saveCalls()).toHaveLength(1))
+    expect(saveCalls()[0][1].p_booking.amount).toBe(1250)
+  })
+
+  it('a comma decimal is saved as typed', async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: RESULT, error: null })
+    renderSheet()
+    fill(/what did you book/i, 'Chalet')
+    fill(/^amount$/i, '12,50')
+    fireEvent.click(screen.getByRole('button', { name: /add booking/i }))
+    await waitFor(() => expect(saveCalls()).toHaveLength(1))
+    expect(saveCalls()[0][1].p_booking.amount).toBe(12.5)
+  })
+})
+
+describe('BookingEditorSheet: deleting a booking added by mistake', () => {
+  const booking = (extra: Partial<Booking> = {}) =>
+    ({
+      id: 'b1', trip_id: 'trip-1', title: 'Chalet', vendor: null, confirmation_ref: null, booked_by: 'u1', amount: 300, currency: 'GBP', booking_date: '2027-01-10', status: 'reserved',
+      cancellation_deadline: null, refundable: false, notes: null, option_id: null, place_id: null, expense_id: null, timeline_event_id: null, document_url: null,
+      created_at: 'c', updated_at: '2026-12-20T10:00:00+00:00', ...extra,
+    }) as Booking
+  /** The tables: the frozen-flag read, and the delete (`rows` = what the database says it removed). */
+  let deletes: string[]
+  const tables = (rows: { id: string }[] = [{ id: 'b1' }], frozen = false) => {
+    deletes = []
+    supabaseMock.from.mockImplementation((name: string) => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settlement_snapshot: frozen ? {} : null }, error: null }) }) }),
+      delete: () => ({ eq: (_column: string, id: string) => ({ select: async () => (deletes.push(`${name}:${id}`), { data: rows, error: null }) }) }),
+    }))
+  }
+  const ask = () => fireEvent.click(screen.getByRole('button', { name: /^delete$/i }))
+  const confirm = () => fireEvent.click(screen.getByRole('button', { name: /^delete booking$/i }))
+
+  it('a new booking has no Delete', () => {
+    renderSheet()
+    expect(screen.queryByRole('button', { name: /^delete$/i })).toBeNull()
+  })
+
+  it('asks first and says what goes; "Keep it" writes nothing', () => {
+    tables()
+    renderSheet({ booking: booking({ document_url: 'u1/bookings/x.pdf' }) })
+    ask()
+    expect(screen.getByText(/will be deleted for everyone, with its reference and notes, and the file attached to it\. this can.t be undone/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /keep it/i }))
+    expect(deletes).toEqual([])
+    expect(saveCalls()).toHaveLength(0)
+  })
+
+  it('deletes the row only, records it and closes; the linked expense and plan entry stay unless ticked', async () => {
+    tables()
+    const onClose = renderSheet({ booking: booking({ expense_id: 'e1', timeline_event_id: 'v1' }) })
+    ask()
+    confirm()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(deletes).toEqual(['bookings:b1'])
+    expect(saveCalls()).toHaveLength(0)
+    expect(h.log).toHaveBeenCalledWith({ verb: 'booking_deleted', entity: { type: 'booking', id: 'b1', label: 'Chalet' } })
+    expect(h.unmark).not.toHaveBeenCalled()
+  })
+
+  it('ticked records are removed by one save_booking call before the row goes', async () => {
+    tables()
+    supabaseMock.rpc.mockImplementation(async () => (expect(deletes).toEqual([]), { data: RESULT, error: null }))
+    const onClose = renderSheet({ booking: booking({ expense_id: 'e1', timeline_event_id: 'v1' }) })
+    ask()
+    fireEvent.click(screen.getByRole('checkbox', { name: /remove the linked expense/i }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /remove the linked entry from the plan/i }))
+    confirm()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(saveCalls()).toHaveLength(1)
+    expect(saveCalls()[0][1]).toMatchObject({ p_booking: { status: 'cancelled' }, p_client_id: 'b1', p_expected_updated_at: '2026-12-20T10:00:00+00:00', p_options: { remove_expense: true, remove_event: true } })
+    expect(deletes).toEqual(['bookings:b1'])
+  })
+
+  it('if that first call is refused, nothing is deleted and the sheet stays', async () => {
+    tables()
+    supabaseMock.rpc.mockResolvedValue({ data: null, error: { message: 'Someone else changed this booking.', code: 'P0001', hint: 'stale' } })
+    const onClose = renderSheet({ booking: booking({ timeline_event_id: 'v1' }) })
+    ask()
+    fireEvent.click(screen.getByRole('checkbox', { name: /remove the linked entry/i }))
+    confirm()
+    expect(await screen.findByText(/couldn't delete the booking/i)).toBeTruthy()
+    expect(deletes).toEqual([])
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('says so when the database removes no row', async () => {
+    tables([])
+    const onClose = renderSheet({ booking: booking() })
+    ask()
+    confirm()
+    expect(await screen.findByText(/you don't have permission to delete this booking, or it is already gone/i)).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(h.log).not.toHaveBeenCalled()
+  })
+
+  it('a site admin off the trip is offered both ticks', () => {
+    tables()
+    h.role = 'participant'
+    h.siteRole = 'admin'
+    renderSheet({ booking: booking({ expense_id: 'e1', timeline_event_id: 'v1' }) })
+    ask()
+    expect(screen.getAllByRole('checkbox', { name: /remove the linked/i })).toHaveLength(2)
+  })
+
+  it('a database that does not let this person delete yet says so in a sentence, and what a tick did remove', async () => {
+    tables([])
+    supabaseMock.rpc.mockResolvedValue({ data: RESULT, error: null })
+    const onClose = renderSheet({ booking: booking({ timeline_event_id: 'v1' }) })
+    ask()
+    fireEvent.click(screen.getByRole('checkbox', { name: /remove the linked entry/i }))
+    confirm()
+    expect(await screen.findByText(/what you ticked was removed and the booking is now marked cancelled\. you don.t have permission to delete this booking/i)).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('a frozen trip keeps the expense: no tick is offered', () => {
+    tables()
+    renderSheet({ booking: booking({ expense_id: 'e1' }), trip: { ...trip, settlement_snapshot: {} } as unknown as Trip })
+    ask()
+    expect(screen.queryByRole('checkbox', { name: /remove the linked expense/i })).toBeNull()
+    expect(screen.getByText(/the linked expense stays/i)).toBeTruthy()
+  })
+
+  it('clears Booked on the option when this was its only live booking', async () => {
+    tables()
+    h.sections = [{ id: 's1', title: 'Stay', status: 'completed', metadata: {}, options: [{ id: 'o1', title: 'Chalet', status: 'booked' }] }]
+    const onClose = renderSheet({ booking: booking({ option_id: 'o1' }) })
+    ask()
+    confirm()
+    await waitFor(() => expect(h.unmark).toHaveBeenCalledWith({ optionId: 'o1', cancelBooking: false, reopenQuestion: false }))
+    expect(onClose).toHaveBeenCalled()
   })
 })

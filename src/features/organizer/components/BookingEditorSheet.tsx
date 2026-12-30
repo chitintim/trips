@@ -5,14 +5,16 @@ import { supabase } from '../../../lib/supabase'
 import { Modal, Button, Disclosure, Icon, Input, SheetForm, TextArea, Select, useToast, ConfirmDiscardSheet, CheckRow, CheckGroup } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useQueryClient } from '@tanstack/react-query'
-import { useUnmarkBooked, useBookings, type Booking } from '../../../lib/queries/useBookings'
+import { useUnmarkBooked, useBookings, useDeleteBooking, type Booking } from '../../../lib/queries/useBookings'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { saveBooking } from '../../../lib/queries/atomicSaves'
 import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
 import { resolveExpenseFxFields, FX_LOOKUP_MESSAGE } from '../../../lib/fx/resolveExpenseFxFields'
 import { toZonedInput, tripZone, todayLocal, zoneTimeLabel } from '../../../lib/time'
 import { buildBookingColumns, buildBookingEvent, buildLinkedExpense, endDateProblem } from '../lib/bookingSave'
-import { moreThanTwoDecimals } from '../../../lib/money/decimalPlaces'
+import { readMoneyBox } from '../../../lib/money/moneyBox'
+import { MoneyField } from '../../expenses/components/MoneyField'
+import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { bookingFileOf, useBookingFiles } from '../../../lib/queries/useBookingFile'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
@@ -146,10 +148,12 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const { data: participants } = useParticipants(tripId)
   const logActivity = useTripActivityLog(tripId)
   const unmarkBooked = useUnmarkBooked(tripId)
+  const deleteBooking = useDeleteBooking()
   const files = useBookingFiles(tripId)
   // A file picked now is uploaded when the booking is saved; a retry reuses what was already uploaded.
   const [picked, setPicked] = useState<File | null>(null)
   const [fileProblem, setFileProblem] = useState<string | null>(null)
+  const [openProblem, setOpenProblem] = useState<string | null>(null)
   const uploaded = useRef<{ file: File; path: string } | null>(null)
   const { data: allBookings } = useBookings(tripId)
   const { data: sections } = useSections(tripId)
@@ -169,6 +173,8 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const [removeExpense, setRemoveExpense] = useState(false)
   const [removeEvent, setRemoveEvent] = useState(false)
   const [logExpense, setLogExpense] = useState(false)
+  // Delete (for a booking added by mistake): its own confirm step, with the same two ticks as cancelling.
+  const [deleteStep, setDeleteStep] = useState(false)
   // After cancelling the booking of a decided option: offer to reopen the question.
   const [reopenOffer, setReopenOffer] = useState<{ sectionId: string; optionTitle: string } | null>(null)
   const [reopenOpen, setReopenOpen] = useState(false)
@@ -194,7 +200,9 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       setPickedPlace(null)
       setPicked(null)
       setFileProblem(null)
+      setOpenProblem(null)
       setLogExpense(initialLogExpense)
+      setDeleteStep(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, booking?.id, initialOptionId])
@@ -204,14 +212,18 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
-  const isSaving = saving || unmarkBooked.isPending
+  const isSaving = saving || unmarkBooked.isPending || deleteBooking.isPending
   // Optional parts open by themselves when they already hold something (read once, as the sheet opens).
   const [filled] = useState(() => {
     const v = booking ? seed : values
     return { reference: !!(v.vendor || v.confirmationRef), cancellation: !!(v.cancellationDeadline || v.refundable), links: !!(v.placeId || v.optionId || initialOptionId), notes: !!v.notes }
   })
-  const amountNumber = values.amount ? parseFloat(values.amount) : null
-  const canCreateExpense = amountNumber != null && !Number.isNaN(amountNumber) && amountNumber > 0
+  // The amount is read in the booking's own currency, the way the expense editor reads one. A saved amount nobody touched is kept as it is.
+  const amountCurrency = values.currency || baseCurrency
+  const storedAmount = booking ? { text: seed.amount, currency: seed.currency || baseCurrency } : undefined
+  const amount = readMoneyBox(values.amount, amountCurrency, storedAmount)
+  const amountNumber = amount.value
+  const canCreateExpense = amountNumber != null && amountNumber > 0
   const canCreateEvent = !!values.bookingDate
   const canLogExpenseOnEdit = isEditing && !booking!.expense_id && canCreateExpense && !isFrozen && values.status !== 'cancelled'
   const cancelling = isEditing && values.status === 'cancelled' && booking!.status !== 'cancelled'
@@ -236,6 +248,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     setPicked(file)
   }
   const openFile = async (path: string) => {
+    setOpenProblem(null)
     // the tab is opened inside the tap, or the browser blocks it
     const tab = window.open('', '_blank')
     try {
@@ -244,9 +257,9 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         tab.opener = null
         tab.location.href = url
       } else window.location.assign(url)
-    } catch {
+    } catch (err) {
       tab?.close()
-      showToast({ type: 'error', message: "Couldn't open the file", description: 'Check your connection and try again.' })
+      setOpenProblem(friendlyMessage(err))
     }
   }
 
@@ -281,14 +294,11 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const dateProblem = endDateProblem(values.bookingDate, values.endDate ?? '')
   const missing = !values.title.trim()
     ? { text: 'Say what you booked.', field: 'booking-title' }
-    : values.amount && !(Number(values.amount) >= 0)
-      ? { text: 'The amount can’t be negative.', field: 'booking-amount' }
-      : // Only for an amount typed now: a stored one must not stop the rest of the booking being saved.
-        values.amount !== seed.amount && moreThanTwoDecimals(values.amount)
-        ? { text: 'Use at most 2 decimal places.', field: 'booking-amount' }
-        : dateProblem
-          ? { text: dateProblem, field: values.bookingDate ? 'booking-end-date' : 'booking-date' }
-          : null
+    : amount.problem
+      ? { text: amount.problem, field: 'booking-amount' }
+      : dateProblem
+        ? { text: dateProblem, field: values.bookingDate ? 'booking-end-date' : 'booking-date' }
+        : null
 
   const handleSave = async (followUps?: { removeExpense: boolean; removeEvent: boolean }) => {
     if (!user || missing) return
@@ -307,7 +317,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       setSaving(false)
     }
 
-    const bookingFields = buildBookingColumns({ ...values, documentPath }, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate, seedDocumentPath: seed.documentPath })
+    const bookingFields = buildBookingColumns({ ...values, amount: amountNumber == null ? '' : String(amountNumber), documentPath }, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate, seedDocumentPath: seed.documentPath })
     const title = values.title.trim()
     const vendor = values.vendor.trim() || null
     const currency = values.currency || baseCurrency
@@ -414,6 +424,62 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     }
   }
 
+  /** Is this the only live booking behind an option that shows as Booked? Then deleting it clears Booked, as cancelling it does. */
+  const clearsBooked = () => {
+    const optionId = booking?.option_id
+    if (!optionId || booking.status === 'cancelled') return false
+    if ((allBookings ?? []).some((b) => b.option_id === optionId && b.id !== booking.id && b.status !== 'cancelled')) return false
+    return (sections ?? []).some((sec) => sec.options.some((o) => o.id === optionId && o.status === 'booked'))
+  }
+
+  const askDelete = () => {
+    setRemoveExpense(false)
+    setRemoveEvent(false)
+    setDeleteStep(true)
+  }
+
+  const handleDelete = async () => {
+    if (!booking) return
+    const alsoExpense = removeExpense && !!booking.expense_id && !isFrozen
+    const alsoEvent = removeEvent && !!booking.timeline_event_id
+    const unmark = clearsBooked()
+    setSaving(true)
+    // True once the ticked records are gone, so a failed delete after it can say what did happen.
+    let removedLinked = false
+    try {
+      if (alsoExpense && (await tripFrozenNow(tripId))) {
+        showToast({ type: 'error', message: 'Nothing was deleted', description: BOOKING_FROZEN_NOTE })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.tripDetail(tripId) })
+        return
+      }
+      // The ticked records go first, in one all-or-nothing call (the one cancelling uses). If the delete then fails, the booking is still there, marked cancelled.
+      if (alsoExpense || alsoEvent) {
+        await saveBooking({ clientId: booking.id, booking: { status: 'cancelled' }, expectedUpdatedAt: booking.updated_at, options: { remove_expense: alsoExpense, remove_event: alsoEvent } })
+        removedLinked = true
+      }
+      await deleteBooking.mutateAsync(booking.id)
+      logActivity({ verb: 'booking_deleted', entity: { type: 'booking', id: booking.id, label: booking.title } })
+      setDeleteStep(false)
+      showToast({ type: 'success', message: 'Booking deleted' })
+      onClose()
+      if (unmark) {
+        try {
+          await unmarkBooked.mutateAsync({ optionId: booking.option_id!, cancelBooking: false, reopenQuestion: false })
+        } catch (err) {
+          showToast({ type: 'error', message: "The booking is deleted, but Booked couldn't be cleared", description: friendlyMessage(err) })
+        }
+      }
+      afterSaved()
+    } catch (err) {
+      refreshAfterRefusal(queryClient, tripId, err)
+      afterSaved()
+      const why = describeWriteError(err)
+      showToast({ type: 'error', message: "Couldn't delete the booking", description: removedLinked ? `What you ticked was removed and the booking is now marked cancelled. ${why ?? ''}`.trim() : why })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <>
     <Modal isOpen={isOpen} onClose={handleClose} closeDisabled={isSaving} size="lg" title={isEditing ? 'Edit booking' : 'Add a booking'}>
@@ -423,6 +489,13 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         pending={isSaving}
         missing={missing}
         autoFocusSingleField={false}
+        extraActions={
+          isEditing ? (
+            <Button write variant="danger-quiet" aria-haspopup="dialog" onClick={askDelete} disabled={isSaving}>
+              Delete
+            </Button>
+          ) : undefined
+        }
       >
         <Input
           id="booking-title"
@@ -433,7 +506,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           autoFocus
         />
         <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
-          <Input id="booking-amount" label={values.status === 'paid' ? 'Amount paid' : 'Amount'} type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
+          <MoneyField id="booking-amount" label={values.status === 'paid' ? 'Amount paid' : 'Amount'} currency={amountCurrency} stored={storedAmount} ask={false} value={values.amount} onValueChange={(v) => updateField('amount', v)} />
           <Input
             label="Currency"
             value={values.currency}
@@ -441,6 +514,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             placeholder={baseCurrency}
           />
         </div>
+        <MoneyQuestion text={values.amount} currency={amountCurrency} stored={storedAmount} onPick={(text) => updateField('amount', text)} />
         <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-start gap-3">
           <Input
             id="booking-date"
@@ -470,7 +544,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
                 <span className="min-w-0 break-all text-body text-[var(--text-primary)]">{picked ? picked.name : attached!.isPdf ? 'PDF attached' : 'Photo attached'}</span>
                 {!picked && (
                   <Button variant="secondary" size="sm" onClick={() => void openFile(attached!.path)}>
-                    Open
+                    {openProblem ? 'Try opening again' : 'Open'}
                   </Button>
                 )}
                 <Button
@@ -501,6 +575,11 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               </label>
             )}
             <p className="text-meta text-[var(--text-muted)]">Everyone on the trip can open this. Don&apos;t add passports.</p>
+            {openProblem && !picked && attached && (
+              <p role="alert" className="text-meta text-[var(--text-danger)]">
+                {openProblem}
+              </p>
+            )}
             {fileProblem && (
               <p role="alert" className="text-meta text-[var(--text-danger)]">
                 {fileProblem}
@@ -653,6 +732,42 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               }}
             >
               Mark cancelled
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal isOpen={deleteStep} onClose={() => setDeleteStep(false)} closeDisabled={isSaving} size="sm" title="Delete this booking?">
+        <div className="space-y-3">
+          <p className="text-body text-[var(--text-secondary)]">
+            &quot;{booking?.title}&quot; will be deleted for everyone, with its reference and notes{booking?.document_url ? ', and the file attached to it' : ''}. This can&apos;t be undone.
+          </p>
+          {booking?.status !== 'cancelled' && (
+            <p className="text-meta text-[var(--text-muted)]">If it was booked and then called off, set Status to Cancelled instead, so it stays on the list.</p>
+          )}
+          {booking?.expense_id && isFrozen && (
+            <p className="text-meta text-[var(--text-muted)]" role="status">
+              The linked expense stays: {BOOKING_FROZEN_NOTE}
+            </p>
+          )}
+          {booking?.expense_id && !isFrozen && (
+            <CheckRow
+              type="checkbox"
+              checked={removeExpense}
+              onChange={setRemoveExpense}
+              title="Remove the linked expense"
+              hint="Unticked, it stays in everybody's money."
+            />
+          )}
+          {booking?.timeline_event_id && (
+            <CheckRow type="checkbox" checked={removeEvent} onChange={setRemoveEvent} title="Remove the linked entry from the plan" hint="Unticked, it stays on the plan." />
+          )}
+          <div className="flex flex-wrap justify-end gap-3 inset-line pt-3">
+            <Button variant="secondary" onClick={() => setDeleteStep(false)} disabled={isSaving}>
+              Keep it
+            </Button>
+            <Button write variant="danger" isLoading={isSaving} onClick={() => void guard.run(handleDelete)}>
+              Delete booking
             </Button>
           </div>
         </div>

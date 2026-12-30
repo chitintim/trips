@@ -263,6 +263,55 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   await own(`delete from auth.users where id=$1`, [who])
 }
 
+// ---------------------------------------------------------------------------------------------------------------- deleting a booking: an organiser or a site admin (20261230100000)
+{
+  const t = await trip(60, [1, 4, 3]) // P(1) made it
+  const bk = n => `b0000000-0000-0000-0000-${String(n).padStart(12, '0')}`
+  for (const n of [1, 2, 3, 4]) await own(`insert into bookings(id,trip_id,title,booked_by) values ($1,$2,'x',$3)`, [bk(n), t, P(1)])
+  // the maker stops organising; P(3) organises
+  await good('... another organiser', P(1), `update trip_participants set role = 'organizer' where trip_id=$1 and user_id=$2`, [t, P(3)])
+  await good('... and the maker steps down', P(3), `update trip_participants set role = 'participant' where trip_id=$1 and user_id=$2`, [t, P(1)])
+  const del = (uid, n) => as(uid, `delete from bookings where id=$1 returning id`, [bk(n)])
+  eq('a participant deletes no booking', (await del(P(4), 1)).n, 0)
+  eq('nor does somebody off the trip', (await del(P(9), 1)).n, 0)
+  eq('nor the trip\'s maker, not an organiser', (await del(P(1), 1)).n, 0)
+  eq('an organiser does', (await del(P(3), 2)).n, 1)
+  eq('a site admin off the trip does', (await del(ADMIN, 3)).n, 1)
+  await good('archive', P(3), `select set_trip_archived($1, true)`, [t])
+  await refused('archived: not even the organiser', P(3), 'archived', `delete from bookings where id=$1`, [bk(4)])
+}
+
+// ---------------------------------------------------------------------------------------------------------------- more decimals than can be kept: refused, not rounded (20261230100300)
+{
+  const t = await trip(63, [1])
+  const id = 'b3000000-0000-0000-0000-000000000001'
+  const save = (body, expected = null) => as(P(1), `select save_booking($1::jsonb, null, null, $2::uuid, $3::timestamptz, null)`, [JSON.stringify(body), id, expected])
+  const stamp = async () => (await one(`select updated_at::text as at from bookings where id=$1`, [id])).at
+  const stored = async () => (await one(`select amount::text as a from bookings where id=$1`, [id])).a
+  const r = await save({ trip_id: t, title: 'x', amount: 12.505, currency: 'GBP' })
+  eq('form: a third decimal is refused with the hint', [r.e?.hint, r.e?.code], ['bad_amount', '22023'])
+  eq('... in words', r.e?.message, 'GBP amounts can be saved with at most 2 decimal places, so that amount cannot be saved as it is.')
+  eq('... an ordinary amount saves', (await save({ trip_id: t, title: 'x', amount: 12.5, currency: 'GBP' })).e, undefined)
+  eq('... stored with two decimals, as before', await stored(), '12.50')
+  eq('yen: a fraction is refused', (await save({ currency: 'JPY' }, await stamp())).e?.message, 'JPY amounts have no decimal places, so that amount cannot be saved as it is.')
+  eq('dinars: a third decimal is refused', (await save({ amount: 1.234, currency: 'KWD' }, await stamp())).e?.hint, 'bad_amount')
+  eq('100,000,000 is said in words, not a raw overflow', (await save({ amount: 100000000 }, await stamp())).e?.hint, 'bad_amount')
+  const opt = 'b3000000-0000-0000-0000-000000000002', sec = 'b3000000-0000-0000-0000-000000000003'
+  await own(`insert into planning_sections(id,trip_id,section_type,title) values ($1,$2,'activities','Where')`, [sec, t])
+  await own(`insert into options(id,section_id,title) values ($1,$2,'There')`, [opt, sec])
+  await refused('mark_booked: the same', P(1), 'bad_amount', `select mark_booked($1, '{"title":"m","amount":"9.999","currency":"GBP","status":"paid"}'::jsonb)`, [opt])
+  await refused('a direct booking write: the same', P(1), 'bad_amount', `update bookings set amount = 1.005 where id=$1`, [id])
+  await refused('an option price: the same', P(1), 'bad_amount', `update options set price = 1.005 where id=$1`, [opt])
+  await refused('the rough cost: the same', P(1), 'bad_amount', `update trips set estimated_accommodation_cost = 1.005 where id=$1`, [t])
+  await refused('... and through the new-trip call', P(1), 'bad_amount', `select create_trip_v2($1::jsonb, null, 'b3000000-0000-0000-0000-000000000004')`,
+    [JSON.stringify({ name: 'n', location: 'l', start_date: '2027-05-01', end_date: '2027-05-02', estimated_accommodation_cost: 1.005 })])
+  // an amount stored before the rule is left alone until it changes
+  await own(`alter table bookings disable trigger guard_booking_amount`)
+  await own(`update bookings set amount = 12.5, currency = 'JPY' where id=$1`, [id])
+  await own(`alter table bookings enable trigger guard_booking_amount`)
+  eq('a stored yen fraction does not block the rest of the booking', (await save({ title: 'renamed', amount: 12.5, currency: 'JPY' }, await stamp())).e, undefined)
+}
+
 // ---------------------------------------------------------------------------------------------------------------- roll back newest first, then apply everything again
 {
   const roll = [...release].reverse()

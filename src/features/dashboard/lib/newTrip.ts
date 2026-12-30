@@ -1,5 +1,6 @@
 /** What the new-trip wizard sends to `create_trip_v2`: the trip and, for "let the group choose", the dates question's ranges. */
 import type { TripFields, DatePollInput } from '../../../lib/queries/atomicSaves'
+import { readMoneyBox } from '../../../lib/money/moneyBox'
 
 export interface NewTripForm {
   name: string
@@ -19,7 +20,7 @@ export function buildNewTrip(f: NewTripForm, rangeTitle: (start: string, end: st
   // Trip dates: fixed, or the EARLIEST candidate range as placeholder.
   const sorted = [...f.candidates].sort((a, b) => a.start.localeCompare(b.start))
   const fixed = f.datesMode === 'fixed'
-  const cost = parseFloat(f.estimatedCost)
+  const cost = readMoneyBox(f.estimatedCost, f.costCurrency).value
   return {
     trip: {
       name: f.name.trim(),
@@ -29,7 +30,7 @@ export function buildNewTrip(f: NewTripForm, rangeTitle: (start: string, end: st
       status: 'gathering_interest',
       is_public: f.isPublic,
       time_zone: f.timeZone || null,
-      ...(!Number.isNaN(cost) && cost > 0 ? { estimated_accommodation_cost: cost, accommodation_cost_currency: f.costCurrency } : {}),
+      ...(cost != null && cost > 0 ? { estimated_accommodation_cost: cost, accommodation_cost_currency: f.costCurrency } : {}),
     },
     datePoll: f.datesMode === 'vote' ? { ranges: sorted.map((r) => ({ start: r.start, end: r.end, title: rangeTitle(r.start, r.end) })) } : null,
   }

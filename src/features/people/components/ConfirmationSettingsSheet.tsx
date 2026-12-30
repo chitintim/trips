@@ -7,6 +7,9 @@ import { useResetConfirmations, useMoveWaitlistToPending } from '../../../lib/qu
 import { confirmationSettingsPatch, waitlistOnTrackingOffQuestion } from '../lib/settingsPatch'
 import { ResetConfirmationsSheet } from './ResetConfirmationsSheet'
 import { looksLikeWebAddress } from '../lib/linkField'
+import { readMoneyBox } from '../../../lib/money/moneyBox'
+import { MoneyField } from '../../expenses/components/MoneyField'
+import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
 import { ROUGH_COST_LABEL, ROUGH_COST_HELP } from '../lib/roughCost'
 import { countResettableConfirmations, describeResetCount } from '../lib/resetConfirmations'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
@@ -175,9 +178,12 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
   if (!isOrganizer) return null
 
   const capacity = values.capacityLimit.trim()
+  // A saved rough cost nobody has touched is kept as it is.
+  const storedCost = formOfTrip ? { text: formOfTrip.estimatedCost, currency: formOfTrip.currency } : undefined
+  const rough = readMoneyBox(values.estimatedCost, values.currency, storedCost)
   const missing =
-    values.estimatedCost.trim() !== '' && !(Number(values.estimatedCost) >= 0)
-      ? { text: 'The rough cost can’t be negative.', field: 'reply-tracking-cost' }
+    rough.problem
+      ? { text: rough.problem, field: 'reply-tracking-cost' }
       : values.confirmationEnabled && capacity !== '' && !(Number.isInteger(Number(capacity)) && Number(capacity) > 0)
         ? { text: 'Places: a whole number, 1 or more.', field: 'reply-tracking-capacity' }
         : null
@@ -197,7 +203,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         return
       }
     }
-    const roughCost = values.estimatedCost.trim() === '' ? 0 : parseFloat(values.estimatedCost)
+    const roughCost = rough.value ?? 0
     saving.current = true
     try {
       // Re-opening with "start fresh": wipe the old round first, so a failed
@@ -340,15 +346,14 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
             <div className="space-y-4 px-4 pb-2">
             <div className="space-y-2">
               <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 [&>*]:min-w-0">
-                <Input
+                <MoneyField
                   id="reply-tracking-cost"
                   label={ROUGH_COST_LABEL}
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="any"
+                  currency={values.currency}
+                  stored={storedCost}
+                  ask={false}
                   value={values.estimatedCost}
-                  onChange={(e) => updateField('estimatedCost', e.target.value)}
+                  onValueChange={(v) => updateField('estimatedCost', v)}
                   placeholder="e.g. 500"
                 />
                 <Select
@@ -358,6 +363,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
                   options={CURRENCY_OPTIONS}
                 />
               </div>
+              <MoneyQuestion text={values.estimatedCost} currency={values.currency} stored={storedCost} onPick={(v) => updateField('estimatedCost', v)} />
               <p className="text-meta text-[var(--text-muted)]">{ROUGH_COST_HELP}</p>
             </div>
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { readableTitle } from '../../../lib/readableTitle'
 import { Button, Disclosure, Input, Modal, SheetForm, useToast, CheckRow } from '../../../components/ui'
 import { AmountCurrencyInput } from '../../expenses/components/AmountCurrencyInput'
-import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
+import { readMoneyBox } from '../../../lib/money/moneyBox'
 import { useBookings, useMarkBooked, useUnmarkBooked } from '../../../lib/queries/useBookings'
 import { formatMoney } from '../../../lib/money'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
@@ -61,12 +61,12 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
 
   const handleMark = async () => {
     // Read what was typed the way the money field shows it ("12,50" is 12.50), and refuse text that is not an amount.
-    const typed = parseMoneyInput(amount, currency)
-    if (!typed.ok && !typed.empty) {
-      showToast({ type: 'error', message: 'Check the cost', description: typed.reason })
+    const typed = readMoneyBox(amount, currency)
+    if (typed.problem) {
+      showToast({ type: 'error', message: 'Check the cost', description: typed.problem })
       return
     }
-    const form = { optionTitle: option.title, reference, amount: typed.ok ? String(typed.value) : '', currency }
+    const form = { optionTitle: option.title, reference, amount: typed.value == null ? '' : String(typed.value), currency }
     try {
       const result = await markBooked.mutateAsync({ optionId: option.id, booking: buildMarkBookedBooking(form) })
       showToast({ type: 'success', message: 'Marked booked' })
@@ -94,8 +94,8 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
 
   // Step 2 of Mark booked with an amount: offer to log the expense.
   if (mode === 'mark' && offerBookingId) {
-    const paidParse = parseMoneyInput(amount, currency)
-    const paid = paidParse.ok ? parsePaidAmount(String(paidParse.value)) : null
+    const paidValue = readMoneyBox(amount, currency).value
+    const paid = paidValue == null ? null : parsePaidAmount(String(paidValue))
     const booking = (bookings ?? []).find((b) => b.id === offerBookingId) ?? null
     return (
       <>

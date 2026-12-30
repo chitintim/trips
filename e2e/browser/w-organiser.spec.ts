@@ -353,3 +353,96 @@ test('add a booking: one verb, "Amount" until it is paid, and who paid can be pi
   await expect(form).toHaveCount(0)
   expect(mock.writesTo('rpc/save_booking')[0].body.p_expense.expense.paid_by).toBe(ID.pat)
 })
+
+test('an amount that could be two is asked about on a booking, and a plan cost, before anything is saved', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=console`)
+  const tools = named(page, 'Organiser tools')
+  await tools.getByRole('radio', { name: 'Bookings' }).or(tools.getByRole('tab', { name: 'Bookings' })).or(tools.getByRole('button', { name: 'Bookings' })).first().click()
+  await tools.getByRole('button', { name: 'Add a booking' }).click()
+  const form = named(page, 'Add a booking')
+  await form.getByLabel(/^What did you book/).fill('Minibus')
+  const amount = form.getByLabel(/^Amount$/)
+  await expect(amount).toHaveAttribute('inputmode', 'decimal')
+  await amount.fill('1,250')
+  await form.getByRole('button', { name: 'Add booking' }).click()
+  const ask = form.getByRole('group', { name: 'Which amount did you mean?' })
+  await expect(ask).toBeVisible()
+  expect(mock.writesTo('rpc/save_booking')).toHaveLength(0)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await tidy(form)
+  }
+  await ask.getByRole('button', { name: /^£1,250/ }).click()
+  await expect(amount).toHaveValue('1250.00')
+  await form.getByRole('button', { name: 'Add booking' }).click()
+  await expect(form).toHaveCount(0)
+  expect(mock.writesTo('rpc/save_booking')[0].body.p_booking.amount).toBe(1250)
+})
+
+test('a booking added by mistake can be deleted: it asks first, the ticked plan entry goes with it, and it is off the list', async ({ page, mock }) => {
+  const stamp = new Date().toISOString()
+  const base = { trip_id: ID.tripPlan, status: 'reserved', vendor: null, confirmation_ref: null, amount: null, currency: 'GBP', booking_date: day(61), end_date: null, notes: null, option_id: null, expense_id: null, timeline_event_id: null, place_id: null, document_url: null, refundable: false, cancellation_deadline: null, created_at: stamp, updated_at: stamp }
+  mock.db.bookings.push({ ...base, id: uid(810), title: 'Minibus typed twice' }, { ...base, id: uid(811), title: 'Minibus', timeline_event_id: ID.event })
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=console`)
+  const tools = named(page, 'Organiser tools')
+  await tools.getByRole('radio', { name: 'Bookings' }).or(tools.getByRole('tab', { name: 'Bookings' })).or(tools.getByRole('button', { name: 'Bookings' })).first().click()
+  await tools.getByRole('button', { name: 'Edit Minibus typed twice' }).click()
+  const form = named(page, 'Edit booking')
+  await form.getByRole('button', { name: 'Delete', exact: true }).click()
+  const ask = named(page, 'Delete this booking?')
+  await expect(ask.getByText(/"Minibus typed twice" will be deleted for everyone/)).toBeVisible()
+  await expect(ask.getByRole('checkbox')).toHaveCount(0)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await tidy(ask)
+  }
+  await ask.getByRole('button', { name: 'Keep it' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(mock.writesTo('rest/bookings')).toHaveLength(0)
+  await form.getByRole('button', { name: 'Delete', exact: true }).click()
+  await ask.getByRole('button', { name: 'Delete booking' }).click()
+  await expect(page.getByText('Booking deleted')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Edit booking' })).toHaveCount(0)
+  await expect(tools.getByText('Minibus typed twice')).toHaveCount(0)
+  expect(mock.writesTo('rest/bookings').map((w) => w.method)).toEqual(['DELETE'])
+  expect(mock.writesTo('rpc/save_booking')).toHaveLength(0)
+
+  // The one with a plan entry: ticked, it is removed by the same call cancelling uses, then the booking is deleted.
+  await tools.getByRole('button', { name: 'Edit Minibus', exact: true }).click()
+  await form.getByRole('button', { name: 'Delete', exact: true }).click()
+  await ask.getByRole('checkbox', { name: /Remove the linked entry from the plan/ }).check()
+  await ask.getByRole('button', { name: 'Delete booking' }).click()
+  await expect(page.getByRole('dialog', { name: 'Edit booking' })).toHaveCount(0)
+  await expect(tools.getByText('No bookings yet.')).toBeVisible()
+  expect(mock.writesTo('rpc/save_booking')[0].body.p_options).toEqual({ remove_expense: false, remove_event: true })
+  expect(mock.writesTo('rest/bookings')).toHaveLength(2)
+  // Still on the trip's page: closing two sheets at once pulled no history entry back.
+  expect(new URL(page.url()).pathname).toBe(T)
+})
+
+test('a booking file that cannot be fetched is never opened by its signed link: the form says so and it can be tried again', async ({ page, mock, context }) => {
+  const stamp = new Date().toISOString()
+  mock.override({ match: (t) => t === 'rpc/get_trip_essentials', body: [] })
+  mock.db.bookings.push({ id: uid(820), trip_id: ID.tripPlan, title: 'Ferry', status: 'reserved', vendor: null, confirmation_ref: null, amount: null, currency: 'GBP', booking_date: day(61), end_date: null, notes: null, option_id: null, expense_id: null, timeline_event_id: null, place_id: null, document_url: `${ID.olive}/bookings/ticket.pdf`, refundable: false, cancellation_deadline: null, created_at: stamp, updated_at: stamp })
+  await signIn(page, mock)
+  // The signing succeeds; the download of the signed link does not.
+  const asked: string[] = []
+  await context.route(/object\/sign\/.*token=/, (route) => {
+    asked.push(route.request().resourceType())
+    return route.abort()
+  })
+  await page.goto(`${T}?tab=console`)
+  const tools = named(page, 'Organiser tools')
+  await tools.getByRole('radio', { name: 'Bookings' }).or(tools.getByRole('tab', { name: 'Bookings' })).or(tools.getByRole('button', { name: 'Bookings' })).first().click()
+  await tools.getByRole('button', { name: 'Edit Ferry' }).click()
+  const form = named(page, 'Edit booking')
+  await form.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(form.getByRole('alert')).toHaveText("Couldn't open the file. Check your connection and try again.")
+  await form.getByRole('button', { name: 'Try opening again' }).click()
+  await expect.poll(() => asked.length).toBe(2)
+  await expect.poll(() => context.pages().length).toBe(1)
+  // Only the app's own download asked for the link: no tab was ever sent to it.
+  expect(asked).not.toContain('document')
+})

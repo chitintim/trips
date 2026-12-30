@@ -1343,11 +1343,10 @@ export function ExpenseEditorWizard({
     )
   }
 
-  const money = (value: number, currency: string) => formatMoney(value, currency).replace(/\.00$/, '')
   const alreadyAdded = already && (
     <AlreadyAdded
-      was={money(Number(already.stored.expense.amount), already.stored.expense.currency)}
-      now={money(already.sent.expense.amount, already.sent.expense.currency)}
+      was={formatMoney(Number(already.stored.expense.amount), already.stored.expense.currency)}
+      now={formatMoney(already.sent.expense.amount, already.sent.expense.currency)}
       differs={replayDifference(already.stored.expense, already.sent)}
       blocked={already.items && ((already.stored.expense.claims ?? []).length > 0 || already.stored.expense.line_items.length === 0) ? 'People have already picked what they had, or it is split another way now. Change it from the expense itself.' : undefined}
       isSaving={changingStored}

@@ -107,7 +107,7 @@ describe('limits the browser used to hold', () => {
   it.each([
     [/^places/i, '0', 'Places: a whole number, 1 or more.'],
     [/^places/i, '2.5', 'Places: a whole number, 1 or more.'],
-    [/rough cost/i, '-1', 'The rough cost can’t be negative.'],
+    [/rough cost/i, '-1', 'Enter the amount without a minus sign.'],
   ])('reply tracking %s = "%s"', (label, value, text) => {
     open(<ConfirmationSettingsSheet isOpen onClose={vi.fn()} tripId="trip-1" isOrganizer />)
     if (String(label).includes('rough')) press(/^more$/i)
@@ -121,9 +121,11 @@ describe('limits the browser used to hold', () => {
     refused(save, 'Say what you booked.')
     type(/what did you book/i, 'Chalet')
     type(/^amount$/i, '-5')
-    refused(save, 'The amount can’t be negative.')
+    refused(save, 'Enter the amount without a minus sign.')
     type(/^amount$/i, '1.234')
-    refused(save, 'Use at most 2 decimal places.')
+    refused(save, 'Did you mean £1,234.00 or £1.23?')
+    type(/^amount$/i, '1.2345')
+    refused(save, 'GBP has 2 decimal places.')
     type(/^amount$/i, '1.20')
     type(/^end date/i, '2027-01-11')
     refused(save, 'Add a start date before the end date.')
@@ -135,7 +137,9 @@ describe('limits the browser used to hold', () => {
     const onSave = vi.fn()
     open(<ProposalActionEditSheet isOpen onClose={vi.fn()} tripId="trip-1" onSave={onSave} action={{ type: 'create_expense_draft', amount: 10 }} />)
     type('Amount', '10.005')
-    refused(/save changes/i, 'Use at most 2 decimal places.')
+    refused(/save changes/i, 'Did you mean £10,005.00 or £10.01?')
+    type('Amount', '10.0055')
+    refused(/save changes/i, 'GBP has 2 decimal places.')
     expect(onSave).not.toHaveBeenCalled()
   })
 
@@ -148,7 +152,7 @@ describe('limits the browser used to hold', () => {
     type(/end date/i, '2027-01-17')
     press(/^next$/i)
     type(/rough cost/i, '-1')
-    refused(/create trip/i, 'The rough cost can’t be negative.')
+    refused(/create trip/i, 'Enter the amount without a minus sign.')
   })
 
   it('an option needs a title, whole nights of 1 or more, and complete group sizes', () => {
@@ -246,7 +250,7 @@ describe('limits in the Add to plan checks', () => {
     const h = emptyHappening('2027-01-10', 'GBP')
     expect(validateHappening(h)).toBe('What is happening? Add a title.')
     expect(validateHappening({ ...h, title: 'Dinner', day: '' })).toBe('Pick a day.')
-    expect(validateHappening({ ...h, title: 'Dinner', costAmount: '-1' })).toBe('The cost can’t be negative.')
+    expect(validateHappening({ ...h, title: 'Dinner', costAmount: '-1' })).toBe('Enter the amount without a minus sign.')
     expect(validateHappening({ ...h, title: 'Dinner', costAmount: '12.50' })).toBeNull()
     expect(buildEventInsert({ ...h, title: 'Dinner' }, 't', 'u').event_date).toBe('2027-01-10')
   })
@@ -254,7 +258,7 @@ describe('limits in the Add to plan checks', () => {
   it('option prices cannot be negative, for a group choice or an own choice', () => {
     for (const shape of ['vote', 'personal'] as const) {
       const v = { ...question, shape, prices: { b: '-1' } }
-      expect(validateQuestion(v)).toBe('A price can’t be negative.')
+      expect(validateQuestion(v)).toBe('B: Enter the amount without a minus sign.')
       expect(questionProblemField(v)).toBe('add-price-1')
     }
   })

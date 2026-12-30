@@ -6,7 +6,7 @@ import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { formatMoney } from '../lib/formatMoney'
 import { canonicalText, readHeld } from './heldMoney'
-import { thirdDecimalMessage } from './thirdDecimal'
+import { thirdDecimalMessage } from '../../../lib/money/thirdDecimal'
 import type { ExpenseWizardDraft } from './wizardState'
 
 export const ALL_BACK = 'Delete the expense instead. You can undo that.'
@@ -18,7 +18,7 @@ export type MoneyBack = { amount: string; sum: string } | { refusal: string | nu
 /** `from`: the saved amount. `text`: what came back, in the expense's own currency. */
 export function moneyBack(from: number, text: string, currency: string): MoneyBack {
   const read = parseMoneyInput(text, currency)
-  if (!read.ok) return { refusal: read.empty ? null : read.ambiguous ? 'Type it without a thousands separator.' : read.reason }
+  if (!read.ok) return { refusal: read.empty ? null : read.reason }
   const third = thirdDecimalMessage(read.minor, currency)
   if (third) return { refusal: third }
   const was = toMinorUnits(from, currency)

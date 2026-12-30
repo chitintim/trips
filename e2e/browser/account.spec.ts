@@ -237,7 +237,7 @@ for (const [width, scheme] of [
   [320, 'light'],
   [320, 'dark'],
 ] as const) {
-  test(`delete my account at ${width}px ${scheme}: Cancel beside the red button, and it sends nothing`, async ({ page, mock }) => {
+  test(`delete my account at ${width}px ${scheme}: Keep it beside the red button, and it sends nothing`, async ({ page, mock }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.emulateMedia({ colorScheme: scheme })
     await signIn(page, mock, 'participant')
@@ -246,7 +246,7 @@ for (const [width, scheme] of [
     await page.getByRole('button', { name: 'Delete my account' }).click()
     const sheet = page.getByRole('dialog', { name: 'Delete my account' })
     await sheet.getByRole('textbox').fill('delete my account')
-    const cancel = sheet.getByRole('button', { name: 'Cancel', exact: true })
+    const cancel = sheet.getByRole('button', { name: 'Keep it', exact: true })
     const red = sheet.getByRole('button', { name: 'Delete my account' })
     await page.waitForTimeout(500) // the sheet has slid in
     const [a, b] = [(await cancel.boundingBox())!, (await red.boundingBox())!]

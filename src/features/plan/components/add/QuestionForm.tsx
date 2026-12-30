@@ -4,6 +4,7 @@ import { FREQUENT_CURRENCIES } from '../../../../lib/money'
 import { PRICING_CHOICES } from '../../../decisions/lib/optionPricingForm'
 import { PRICE_BASIS_HELP } from '../../../../lib/cost/priceBasis'
 import { QUESTION_TEMPLATES, parseOptionLines, type QuestionValues } from '../../lib/addFlow'
+import { MoneyField } from '../../../expenses/components/MoneyField'
 import { MoreOptions } from './MoreOptions'
 import { TitleField } from './TitleField'
 
@@ -121,15 +122,14 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
               <p className="text-meta text-[var(--text-muted)]">Set the price for each group size later, from the option’s own editor.</p>
             ) : (
               options.map((o, i) => (
-                <Input
+                <MoneyField
                   key={o.toLowerCase()}
                   id={`add-price-${i}`}
                   label={o}
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
+                  currency={values.currency}
+                  askHeading={`Which price did you mean for ${o}?`}
                   value={values.prices[o.toLowerCase()] ?? ''}
-                  onChange={(e) => setPrice(o, e.target.value)}
+                  onValueChange={(price) => setPrice(o, price)}
                   placeholder={isGroup ? basis.priceLabel : 'Price'}
                 />
               ))

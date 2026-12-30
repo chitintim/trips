@@ -1012,6 +1012,12 @@
   "sent.where[]:string",
   "sent:object"
  ],
+ "src/lib/queries/useBookings.ts#useDeleteBooking.mutationFn table bookings.delete": [
+  "sent.values:array",
+  "sent.where:array",
+  "sent.where[]:string",
+  "sent:object"
+ ],
  "src/lib/queries/useBookings.ts#useMarkBooked.mutationFn rpc mark_booked": [
   "sent.p_booking.amount:number",
   "sent.p_booking.booking_date:string",

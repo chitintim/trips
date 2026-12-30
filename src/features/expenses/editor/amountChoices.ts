@@ -56,7 +56,8 @@ export function amountChoices(input: {
   const out: AmountChoice[] = [{ key: 'thousands', title: money(wholeThere, to), note: `If the ${mark} separates thousands.`, minor: wholeThere, currency: to, read: thousands.text }]
 
   const number = fromMinorUnits(part, from).toFixed(getCurrencyExponent(from))
-  const rounds = !/0\s*$/.test(text)
+  // Rounded only where a digit the currency cannot hold is not a nought: the digits after the one mark, past its decimals.
+  const rounds = !/^0*$/.test((text.split(/[.,]/)[1] ?? '').replace(/\D/g, '').slice(getCurrencyExponent(from)))
   const held = convertExact(part, from, to)
   if (held !== null) {
     out.push({ key: 'decimal', title: money(held, to), note: `If the ${mark} is a decimal point.${rounds ? ` Rounded to ${number}.` : ''}`, minor: held, currency: to, read: decimal.text })

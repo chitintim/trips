@@ -82,11 +82,10 @@ Deno.test('who may request: paid = payer or manager; confirmed = receiver only',
   assertFalse(mayRequestConfirmedNotice({ callerId: 'p', receiverId: 'r' }))
 })
 
-Deno.test('canManageTripFacts: admin, ACTIVE organiser or creator', () => {
-  assert(canManageTripFacts({ isSiteAdmin: true, isActiveOrganizer: false, isTripCreator: false }))
-  assert(canManageTripFacts({ isSiteAdmin: false, isActiveOrganizer: true, isTripCreator: false }))
-  assert(canManageTripFacts({ isSiteAdmin: false, isActiveOrganizer: false, isTripCreator: true }))
-  assertFalse(canManageTripFacts({ isSiteAdmin: false, isActiveOrganizer: false, isTripCreator: false }))
+Deno.test('canManageTripFacts: admin or ACTIVE organiser', () => {
+  assert(canManageTripFacts({ isSiteAdmin: true, isActiveOrganizer: false }))
+  assert(canManageTripFacts({ isSiteAdmin: false, isActiveOrganizer: true }))
+  assertFalse(canManageTripFacts({ isSiteAdmin: false, isActiveOrganizer: false }))
 })
 
 Deno.test('isPayerSquare needs a frozen trip, no other unfinished payment and no carryover; unknown is not square', () => {

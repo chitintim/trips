@@ -289,11 +289,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     [settlements, trip.base_currency, people, expenses, carryovers, isFrozen]
   )
   const onBehalfRecords = useMemo(() => onBehalfRecordsBySettlement(activityEntries), [activityEntries])
-  // Who may legitimately have asked for a receipt: active organizers and the trip creator (the payer is checked per payment).
-  const managerIds = useMemo(
-    () => new Set<string>([...participants.filter((p) => p.role === 'organizer' && p.active).map((p) => p.user_id), ...(trip.created_by ? [trip.created_by] : [])]),
-    [participants, trip.created_by]
-  )
+  // Who may legitimately have asked for a receipt: active organizers (the payer is checked per payment).
+  const managerIds = useMemo(() => new Set<string>(participants.filter((p) => p.role === 'organizer' && p.active).map((p) => p.user_id)), [participants])
   const noticeInfo = useMemo(() => paymentNoticeBySettlement(activityEntries, settlements, managerIds), [activityEntries, settlements, managerIds])
   const disputeOn = disputeSupported(settlements)
   const everythingSettled = isEverythingSettled(currentSettlements) && (isFrozen || suggested.length === 0)

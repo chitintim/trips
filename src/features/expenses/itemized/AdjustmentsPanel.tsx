@@ -6,7 +6,7 @@ import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { WhichAmount } from '../editor/WhichAmount'
 import { readHeld, canonicalText } from '../editor/heldMoney'
-import { thirdDecimalMessage } from '../editor/thirdDecimal'
+import { thirdDecimalMessage } from '../../../lib/money/thirdDecimal'
 import { computeDraftReconciliation, setPrintedTotal, answerBox, answerAdjustment, type AdjustmentField, type ItemizedDraft } from './itemizedState'
 import type { AdjustmentMode } from '../lib/adjustmentDistribution'
 

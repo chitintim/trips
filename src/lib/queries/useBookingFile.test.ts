@@ -59,6 +59,16 @@ describe('opening a booking file', () => {
     expect(kept.size).toBe(0)
   })
 
+  it('never hands out the signed link: a failed download is refused in words, and another go asks for a new link', async () => {
+    for (const fail of [() => Promise.reject(new TypeError('Failed to fetch')), () => Promise.resolve(new Response('no', { status: 500 }))]) {
+      fetched.mockImplementationOnce(fail)
+      await expect(openBookingFile('t1', 'u/bookings/a.pdf')).rejects.toThrow("Couldn't open the file. Check your connection and try again.")
+    }
+    expect(kept.size).toBe(0)
+    expect(await openBookingFile('t1', 'u/bookings/a.pdf')).toBe('blob:x')
+    expect(link).toHaveBeenCalledTimes(3)
+  })
+
   it(`keeps at most ${KEPT_FILES_MAX}, the oldest out first`, async () => {
     for (let i = 0; i <= KEPT_FILES_MAX; i++) await openBookingFile('t1', `u/bookings/${i}.pdf`)
     expect(kept.size).toBe(KEPT_FILES_MAX)

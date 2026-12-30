@@ -199,7 +199,6 @@ function buildCtx(snapshot: TripSnapshot, now: Date): Ctx {
     s.participants.map((p) => p.user_id)
   )
   const organiserIds = new Set(s.participants.filter((p) => p.role === 'organizer').map((p) => p.user_id))
-  if (s.trip.created_by) organiserIds.add(s.trip.created_by)
   return {
     s,
     now,

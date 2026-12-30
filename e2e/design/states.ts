@@ -801,7 +801,7 @@ const STEPS: Record<string, Step> = {
       await press(c, /add a booking/i)
       await sheet(c)
       await dialog(c.page).getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Paid' })
-      await dialog(c.page).getByRole('spinbutton').first().fill('120')
+      await dialog(c.page).getByRole('textbox', { name: /^Amount/ }).fill('120')
       await into(c, 'Paid by')
     },
   },

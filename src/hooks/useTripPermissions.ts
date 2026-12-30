@@ -17,10 +17,11 @@ export interface TripPermissions {
   isSiteAdmin: boolean
   /** Active participant with role 'organizer'. */
   isTripOrganizer: boolean
+  /** Made the trip. Grants nothing by itself: only deleting a trip asks for it, together with organiser. */
   isTripCreator: boolean
   /**
-   * THE definition of "can run this trip": active organiser, trip creator or
-   * site admin. Use this for every organiser-gated control instead of
+   * THE definition of "can run this trip": active organiser or site admin (the
+   * database's rule: having made a trip grants nothing, 20261230100200). Use this for every organiser-gated control instead of
    * re-deriving it from participant.role (which excludes admins/creators).
    */
   canManageTrip: boolean
@@ -31,7 +32,7 @@ export function computeTripPermissions(input: TripPermissionInput): TripPermissi
   const isSiteAdmin = input.isSiteAdmin
   const isTripOrganizer = input.participantRole === 'organizer'
   const isTripCreator = !!input.userId && !!input.tripCreatedBy && input.userId === input.tripCreatedBy
-  return { isSiteAdmin, isTripOrganizer, isTripCreator, canManageTrip: !input.archived && (isSiteAdmin || isTripOrganizer || isTripCreator) }
+  return { isSiteAdmin, isTripOrganizer, isTripCreator, canManageTrip: !input.archived && (isSiteAdmin || isTripOrganizer) }
 }
 
 /**
@@ -41,7 +42,7 @@ export function computeTripPermissions(input: TripPermissionInput): TripPermissi
  *
  * Server note: this mirrors what the UI offers; individual writes are still
  * enforced by RLS/RPCs. reset_trip_confirmations and the settlements DELETE
- * policy accept all three roles; policies that call is_trip_organizer()
+ * policy accept organisers and site admins; policies that call is_trip_organizer()
  * (settlements UPDATE, settlement_carryovers INSERT, participant role changes
  * unless also OR-ing is_admin) may reject a site admin who is not on the
  * roster -- the live function body is not in the repo.

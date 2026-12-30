@@ -4,6 +4,7 @@ import { Tables, TablesUpdate } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
 import { fetchAll } from './fetchAll'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
+import { deleteChecked } from './insertIdempotent'
 import { useAuth } from '../../hooks/useAuth'
 import { buildReopenedMetadata } from '../../features/decisions/lib/resolveDecision'
 import { invalidateDecisionKeys, isRpcMissingError, toRpcError } from './useDecide'
@@ -20,6 +21,19 @@ export function useBookings(tripId: string | undefined) {
       )
     },
     enabled: !!tripId,
+  })
+}
+
+/**
+ * Delete a booking (organisers, by row-level security). The database does the rest: the linked expense stays and loses its link, and the attached file goes on
+ * the clean-up queue, which the server empties (the browser never removes stored files). Nothing is re-read here: the sheet closes first, then refreshes, or it
+ * would turn into "Add a booking" while it is still open.
+ */
+export function useDeleteBooking() {
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await deleteChecked('bookings', id, "You don't have permission to delete this booking, or it is already gone.")
+    },
   })
 }
 

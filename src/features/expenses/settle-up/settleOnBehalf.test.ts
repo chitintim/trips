@@ -95,7 +95,7 @@ describe('buildSettleAllList', () => {
     expect(list.rows.map((r) => r.id)).toEqual(['fine'])
     expect(list.disputed.map((r) => r.id)).toEqual(['no'])
     expect([list.count, list.notAsked, list.totals]).toEqual([1, 0, [{ currency: 'GBP', amount: 4 }]])
-    expect(summariseBatch({ done: ['fine'], failed: [], skipped: [] }, list)).toEqual({ tone: 'warning', message: '1 payment marked as settled, 1 not arrived, left out' })
+    expect(summariseBatch({ done: ['fine'], failed: [], skipped: [] }, list)).toEqual({ tone: 'warning', message: '1 payment marked as settled', description: "1 payment hasn't arrived, the receiver says. Sort that out first." })
   })
   it('sums without float drift', () => {
     const list = build([row({ id: '1', amount: 0.1 }), row({ id: '2', amount: 0.2 })], name)
@@ -121,11 +121,15 @@ describe('batch gating and labels', () => {
   })
   it('summarises a batch', () => {
     expect(summariseBatch({ done: ['a', 'b'], failed: [], skipped: [] })).toEqual({ tone: 'success', message: '2 payments marked as settled' })
-    expect(summariseBatch({ done: ['a'], failed: [{ id: 'b', message: 'x' }], skipped: [] })).toEqual({ tone: 'warning', message: '1 payment marked as settled, 1 failed' })
+    expect(summariseBatch({ done: ['a'], failed: [{ id: 'b', message: 'x' }], skipped: [] })).toEqual({ tone: 'warning', message: '1 payment marked as settled', description: "1 payment couldn't be saved. Try again from the list." })
     expect(summariseBatch({ done: [], failed: [{ id: 'b', message: 'x' }], skipped: [] }).tone).toBe('error')
     const left = { row: build([row({})], (id) => id).rows[0]!, reason: SKIPPED.changed }
-    expect(summariseBatch({ done: [], failed: [], skipped: [left] })).toEqual({ tone: 'warning', message: 'Nothing was recorded, 1 left because it changed' })
-    expect(summariseBatch({ done: ['a'], failed: [], skipped: [] }, { own: 1, notAsked: 2 })).toEqual({ tone: 'warning', message: '1 payment marked as settled, 1 of your own left out, 2 not asked for yet' })
+    expect(summariseBatch({ done: [], failed: [], skipped: [left] })).toEqual({ tone: 'warning', message: 'Nothing was recorded', description: '1 payment was not recorded. The list says why.' })
+    expect(summariseBatch({ done: ['a'], failed: [], skipped: [] }, { own: 1, notAsked: 2 })).toEqual({
+      tone: 'warning',
+      message: '1 payment marked as settled',
+      description: "Your own payment was left out: the person you paid confirms it. 2 payments aren't being asked for at the moment. Settle up says why.",
+    })
   })
 })
 
@@ -174,10 +178,11 @@ describe('"Mark everything as settled" and the viewer\'s own payments (ruling 18
     expect(list.totals).toHaveLength(1)
   })
   it('says who confirms, one or several, with another organiser or none', () => {
-    expect(settleAllOwnLine(1)).toMatch(/^Your own payment is left out\./)
-    expect(settleAllOwnLine(2)).toMatch(/^Your own 2 payments are left out\./)
-    expect(ownPaymentLine('Sam', true)).toBe("You can't confirm your own payment: Sam or another organiser does.")
-    expect(ownPaymentLine('Sam', false)).toBe("You can't confirm your own payment: Sam does. If they can't, make somebody else an organiser and they can.")
+    expect(settleAllOwnLine(1, false)).toBe("Your own payment is left out: you can't confirm what you paid. The person you paid confirms it.")
+    expect(settleAllOwnLine(2, true)).toBe("Your own 2 payments are left out: you can't confirm what you paid. The people you paid confirm them, or another organiser does.")
+    expect(ownPaymentLine('Sam', 'organiser')).toBe("You can't confirm your own payment: Sam or another organiser does.")
+    expect(ownPaymentLine('Sam', 'could-be-made')).toBe("You can't confirm your own payment: Sam does. If they can't, make somebody else an organiser and they can.")
+    expect(ownPaymentLine('Sam', 'none')).toBe("You can't confirm your own payment: Sam does.")
   })
 })
 

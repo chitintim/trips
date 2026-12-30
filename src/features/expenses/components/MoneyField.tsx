@@ -56,11 +56,8 @@ export function MoneyField({ value, onValueChange, currency, stored, ask = true,
         currency={currency}
         stored={stored}
         heading={askHeading}
-        onPick={(text) => {
-          // the two readings go away: the focus stays with their box
-          document.getElementById(fieldId)?.focus({ preventScroll: true })
-          onValueChange(text)
-        }}
+        boxId={fieldId}
+        onPick={onValueChange}
       />
     </div>
   )

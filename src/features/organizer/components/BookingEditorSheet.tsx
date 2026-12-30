@@ -15,6 +15,7 @@ import { buildBookingColumns, buildBookingEvent, buildLinkedExpense, endDateProb
 import { readMoneyBox } from '../../../lib/money/moneyBox'
 import { MoneyField } from '../../expenses/components/MoneyField'
 import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
+import { keepFocus, sheetTitle } from '../../people/lib/keepFocus'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { bookingFileOf, useBookingFiles } from '../../../lib/queries/useBookingFile'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
@@ -462,6 +463,11 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       setDeleteStep(false)
       showToast({ type: 'success', message: 'Booking deleted' })
       onClose()
+      // The row or button this sheet was opened from goes with the booking: the focus goes to the heading of what is left, not back to it.
+      const heading = () => sheetTitle() ?? document.querySelector('main')
+      setTimeout(() => heading()?.focus({ preventScroll: true }), 0)
+      // Two sheets are closing, and WebKit drops the focus again as the second one goes.
+      keepFocus(heading)
       if (unmark) {
         try {
           await unmarkBooked.mutateAsync({ optionId: booking.option_id!, cancelBooking: false, reopenQuestion: false })

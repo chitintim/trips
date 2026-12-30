@@ -129,19 +129,19 @@ Release order for the functions: `email-unsubscribe` first (new reminder links s
 
 ---
 
+# `20261230090000_making_a_trip_grants_nothing`
+
+Having made a trip grants no power on it and no sight of it (review 182). It goes to live FIRST and ALONE, before the new site; it needs nothing else of this batch.
+Run the pre-flight (one query: every true/false column true; read the three counts, and give a trip with no organiser one first), the rehearsal
+(`REHEARSAL PASS (9 steps, 0 failed)`), then the migration, then the write probe. Undo: `…_rollback.sql`.
+
+---
+
 # `20261230100000_booking_delete_for_managers`
 
 The delete rule covers an active organiser and a site admin (it covered organisers only). One policy, no data.
 Run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (9 steps, 0 failed)`), then the migration. The live site works before and after it. It needs neither
 lockdown. Undo: `…_rollback.sql`.
-
----
-
-# `20261230100200_making_a_trip_grants_nothing`
-
-Having made a trip grants no power on it and no sight of it (review 182). It goes to live FIRST and ALONE, before the new site; it needs nothing else of this batch.
-Run the pre-flight (one query: every true/false column true; read the three counts, and give a trip with no organiser one first), the rehearsal
-(`REHEARSAL PASS (9 steps, 0 failed)`), then the migration, then the write probe. Undo: `…_rollback.sql`.
 
 ---
 

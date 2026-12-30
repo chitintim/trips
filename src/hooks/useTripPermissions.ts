@@ -21,7 +21,7 @@ export interface TripPermissions {
   isTripCreator: boolean
   /**
    * THE definition of "can run this trip": active organiser or site admin (the
-   * database's rule: having made a trip grants nothing, 20261230100200). Use this for every organiser-gated control instead of
+   * database's rule: having made a trip grants nothing, 20261230090000). Use this for every organiser-gated control instead of
    * re-deriving it from participant.role (which excludes admins/creators).
    */
   canManageTrip: boolean

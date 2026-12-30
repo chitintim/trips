@@ -15,7 +15,7 @@ SET LOCAL statement_timeout = '60s';
 --   The delete rule on bookings named active organisers only. A site admin edits any booking (save_booking), so could make one by mistake and not remove it.
 --
 -- WHAT CHANGES, IN PLAIN WORDS
---   An active organiser or a site admin may delete. Nobody else: having made the trip grants nothing (20261230100200). Adding and editing are as before.
+--   An active organiser or a site admin may delete. Nobody else: having made the trip grants nothing (20261230090000). Adding and editing are as before.
 --   An archived trip still refuses (guard_archived_trip), a linked expense stays (its link clears) and an attached file goes on the clean-up queue, as before.
 --
 -- OLD SCREENS: nothing changes (none of them deletes a booking). DEPENDS ON: 20261222090000 (_can_manage_trip), and on neither lockdown. RE-RUNNABLE.

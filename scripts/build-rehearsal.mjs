@@ -126,7 +126,7 @@ const WAVE1 = [
   ['20261223140000_removed_member_policies.sql', 'rehearsal_removed_member_policies.template.sql', '20261223140000_removed_member_policies_rehearsal.sql'],
   ['20261223145000_profile_email_guard.sql', 'rehearsal_profile_email_guard.template.sql', '20261223145000_profile_email_guard_rehearsal.sql'],
   ['20261230100000_booking_delete_for_managers.sql', 'rehearsal_booking_delete.template.sql', '20261230100000_booking_delete_for_managers_rehearsal.sql'],
-  ['20261230100200_making_a_trip_grants_nothing.sql', 'rehearsal_maker_grants_nothing.template.sql', '20261230100200_making_a_trip_grants_nothing_rehearsal.sql'],
+  ['20261230090000_making_a_trip_grants_nothing.sql', 'rehearsal_maker_grants_nothing.template.sql', '20261230090000_making_a_trip_grants_nothing_rehearsal.sql'],
   ['20261230100300_money_decimals_refused.sql', 'rehearsal_money_decimals.template.sql', '20261230100300_money_decimals_refused_rehearsal.sql'],
 ]
 for (const [migName, tplName, outName] of WAVE1) {

@@ -148,7 +148,7 @@
   eq('S4: they tick for themself', [said(await as(CO, `update trips set message_on_invite=true where id=$1`, [T])), await preview()], ['ok', 'Door code is 4471'])
   await own(`update trips set created_by=$2 where id=$1`, [T, P(36)]).catch(async () => { await own('alter table trips disable trigger user'); await own(`update trips set created_by=$2 where id=$1`, [T, P(36)]); await own('alter table trips enable trigger user') })
   await as(P(36), `update trips set confirmation_message='written by someone who left' where id=$1`, [T])
-  eq('S4: somebody who made the trip and left changes nothing of it (20261230100200)', [(await own(`select confirmation_message m from trips where id=$1`, [T]))[0].m, await ticked(), await preview()], ['Door code is 4471', true, 'Door code is 4471'])
+  eq('S4: somebody who made the trip and left changes nothing of it (20261230090000)', [(await own(`select confirmation_message m from trips where id=$1`, [T]))[0].m, await ticked(), await preview()], ['Door code is 4471', true, 'Door code is 4471'])
   await as(P(36), `update trips set confirmation_enabled=false where id=$1`, [T])
   eq('note 1: nor switch the replies off', (await own(`select confirmation_enabled e from trips where id=$1`, [T]))[0].e, true)
 

@@ -12,7 +12,7 @@ SET LOCAL statement_timeout = '60s';
 --      No longer the writer of the row.
 --   4. The direct update and delete rules on settlements lose their "I wrote the row" part.
 --   Kept: the payer removes their own WAITING record (delete_recorded_payment).
---   NOT here (another migration, 20261230100200): settlement_assert_can_manage (freeze, unfreeze, duplicate removal) and _settlement_can_manage.
+--   NOT here (another migration, 20261230090000): settlement_assert_can_manage (freeze, unfreeze, duplicate removal) and _settlement_can_manage.
 --
 -- THE MONEY LOCKDOWN (20261223160000): not needed. Applied first, it has dropped the two rules of point 4, which are then left dropped. Its ROLLBACK creates them again
 --   with their old text: run this file again after that, and 20261230140300 after it.

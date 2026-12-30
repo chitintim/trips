@@ -1,4 +1,4 @@
-// REVIEW 182: having made a trip grants no power on it and no sight of it (20261230100200). On the database as live has it:
+// REVIEW 182: having made a trip grants no power on it and no sight of it (20261230090000). On the database as live has it:
 //   * the migration runs ALONE: pre-flight, rehearsal, apply twice, the live site's write probe before and after, rollback, again;
 //   * who can read and write what: the maker as organiser, stepped down, removed, left and with no row, beside a plain participant and a site admin;
 //   * an organiserless trip is rescued by a site admin;
@@ -14,8 +14,8 @@ const ok = (label, cond, extra) => { if (cond) pass++; else { fail++; console.lo
 const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringify(want), { got, want })
 const read = f => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8')
 
-const NAME = '20261230100200_making_a_trip_grants_nothing'
-const LIVE_APPLIED = '20261224130000' // the newest recorded as applied on live (review 178)
+const NAME = '20261230090000_making_a_trip_grants_nothing'
+const LIVE_APPLIED = '20261224140000' // the newest recorded as applied on live (review 178); the two lockdowns are not applied
 const { db } = await buildLiveDb({})
 const reset = () => db.exec('RESET ROLE; SET search_path = public, extensions')
 const apply = async sql => { try { await db.exec(`BEGIN;\n${HOTFIX_AT}${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await db.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }

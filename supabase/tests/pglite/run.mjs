@@ -41,7 +41,7 @@ const suites = {
   userslockdown: () => path.join(here, 'users_lockdown.mjs'),   // the LAST step of the fourth batch: its pre-flight, rehearsal, probes and rollback
   contract: () => path.join(here, 'contract.mjs'),   // the app's real payload builders against the real functions (vitest; supabase/tests/contract)
   livethird: () => path.join(here, 'live_third.mjs'),   // third release on a live-shaped database: every rehearsal from 20261221 on, the write probe, rollbacks
-  creatorrule: () => path.join(here, 'creator_rule.mjs'),   // review 182: having made a trip grants nothing: 20261230100200 alone on live's state, the table, the sweep
+  creatorrule: () => path.join(here, 'creator_rule.mjs'),   // review 182: having made a trip grants nothing: 20261230090000 alone on live's state, the table, the sweep
   contacthotfix: () => path.join(here, 'contact_hotfix.mjs'),   // 20261223147000 on the database exactly as live has it: the attack before and after, rehearsal, rollback
   publichotfix: () => path.join(here, 'public_hotfix.mjs'),   // 20261223148000 on live's database: public trips and the invite code lock, before and after, rehearsal, rollback
   publichotfixlater: () => { process.env.PUBLIC_HOTFIX_LATER = '1'; return path.join(here, 'public_hotfix.mjs') },   // the same attacks after EVERY later migration; the rollback refuses there

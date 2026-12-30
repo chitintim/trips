@@ -1,11 +1,11 @@
 -- MAKER GRANTS NOTHING REHEARSAL (generated from supabase/rehearsal/rehearsal_maker_grants_nothing.template.sql by scripts/build-rehearsal.mjs; do not edit the generated file by hand).
--- ONE batch that applies 20261230100200_making_a_trip_grants_nothing.sql, makes three people and a trip inside the transaction, has the trip's maker step down and then taken off, tries reads and writes,
+-- ONE batch that applies 20261230090000_making_a_trip_grants_nothing.sql, makes three people and a trip inside the transaction, has the trip's maker step down and then taken off, tries reads and writes,
 -- then ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK. Result: "REHEARSAL PASS [...]" or "REHEARSAL FAIL [...]". No email, no HTTP call.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 CREATE TEMP TABLE _rehearsal (step text, ok boolean, detail text);
--- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261230100200_making_a_trip_grants_nothing.sql) =====
+-- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261230090000_making_a_trip_grants_nothing.sql) =====
 @@MIGRATION@@
 -- ===== END MIGRATION =====
 

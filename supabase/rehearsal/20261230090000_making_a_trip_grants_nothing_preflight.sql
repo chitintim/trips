@@ -1,4 +1,4 @@
--- Read-only, one query. Run before applying 20261230100200_making_a_trip_grants_nothing.sql. Every true/false column must be true. The last three are COUNTS to read, not to pass:
+-- Read-only, one query. Run before applying 20261230090000_making_a_trip_grants_nothing.sql. Every true/false column must be true. The last three are COUNTS to read, not to pass:
 --   makers_off_their_trip > 0: somebody can read a trip they are off; apply the same day. makers_stepped_down: they lose the organiser buttons.
 --   trips_with_no_organiser > 0: a site admin appoints an organiser on those trips BEFORE the migration, or only a site admin can run them.
 SELECT

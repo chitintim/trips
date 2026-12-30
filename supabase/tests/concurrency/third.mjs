@@ -208,6 +208,8 @@ for (let it = 0; it < ITER; it++) {
 const RECORD = `select record_payment($1, $2, $3, null, $4, $5) j`
 const STATUS = `select set_payment_status($1, $2, $3) j`
 const FREEZE = `select freeze_settlements($1, '{"transactions":[]}', $2::jsonb, '{}'::uuid[]) j`
+const REMOVE = `select delete_recorded_payment($1) j`
+const removedAs = async t => (await q(`select metadata ->> 'was_status' s from activity_feed where trip_id = $1 and verb = 'settlement_retracted'`, [t])).map(r => r.s)
 const rowsOf = t => q(`select id::text, from_user_id::text f, to_user_id::text t, amount::float a, status from settlements where trip_id = $1 order by status collate "C", amount`, [t])
 const must = (r, what) => { if (!r.ok) throw new Error('setup, ' + what + ': ' + r.msg); return r }
 // a trip where bob owes the organiser `owes`; frozen = that one payment is on the list
@@ -238,15 +240,25 @@ for (let it = 0; it < ITER; it++) {
     const rows = await rowsOf(t)
     ok('confirm x take back: exactly one of them, and a confirmed payment is never taken back', c.ok !== back.ok && rows.length === 1 && rows[0].status === (c.ok ? 'confirmed' : 'suggested'), { c, back, rows })
   }
-  { // 15. the receiver confirms while the payer removes a payment they recorded by hand. The database lets whoever recorded it remove it for 24 hours, confirmed or not, so
-    //     both may succeed: then the removal's answer and its activity line must say that what went was confirmed
+  { // 15. the receiver confirms while the payer removes a payment they recorded by hand: whichever is second is refused. A confirmed payment is never removed by the payer
     const { t } = await owing(10)
     const id = must(await tx(conns[0], bob, RECORD, [t, org, 10, await uuid(), bob]), 'record').row.j.id
-    const [c, del] = await race('confirm x remove', ['payment_changed'], [org, STATUS, [id, 'marked_paid', 'confirmed']], [bob, `select delete_recorded_payment($1) j`, [id]])
-    const rows = await rowsOf(t)
-    const was = (await q(`select metadata ->> 'was_status' s from activity_feed where trip_id = $1 and verb = 'settlement_retracted'`, [t])).map(r => r.s)
-    const want = c.ok ? 'confirmed' : 'marked_paid'
-    ok('confirm x remove: removed once, and the answer says whether what went was confirmed', del.ok && del.row.j.removed && del.row.j.was_status === want && rows.length === 0 && was.length === 1 && was[0] === want, { c, del, rows, was })
+    const [c, del] = await race('confirm x remove', ['payment_changed', 'not_allowed'], [org, STATUS, [id, 'marked_paid', 'confirmed']], [bob, REMOVE, [id]])
+    const rows = await rowsOf(t), was = await removedAs(t)
+    ok('confirm x remove: the confirmation stands and the removal is refused, or the payment is gone and the confirmation is told so; never both',
+      c.ok ? (!del.ok && del.hint === 'not_allowed' && rows.length === 1 && rows[0].status === 'confirmed' && was.length === 0)
+        : (c.hint === 'payment_changed' && del.ok && del.row.j.removed && del.row.j.was_status === 'marked_paid' && rows.length === 0 && was.join() === 'marked_paid'), { c, del, rows, was })
+  }
+  { // 15b. two people remove one payment at once: a waiting one (payer and organiser), then a confirmed one (receiver and another organiser). Removed once, one line, no error
+    for (const status of ['marked_paid', 'confirmed']) {
+      const t = await newTrip([[bob], [org2, 'organizer']])
+      await addExpense(t, org, bob, 20)
+      const id = must(await tx(conns[0], bob, RECORD, [t, org, 10, await uuid(), bob]), 'record').row.j.id
+      if (status === 'confirmed') must(await tx(conns[0], org, STATUS, [id, 'marked_paid', 'confirmed']), 'confirm')
+      const res = await race(`remove x remove (${status})`, [], [status === 'confirmed' ? org : bob, REMOVE, [id]], [org2, REMOVE, [id]])
+      const rows = await rowsOf(t), was = await removedAs(t)
+      ok(`remove x remove (${status}): one removes it, the other is told it has gone`, res.every(r => r.ok) && res.filter(r => r.row.j.removed).length === 1 && res.filter(r => r.row.j.already).length === 1 && rows.length === 0 && was.join() === status, { res, rows, was })
+    }
   }
   { // 16. part of the debt is carried away while the receiver confirms a waiting payment of the rest
     const { t: src } = await owing(5), t = await newTrip([[bob]])

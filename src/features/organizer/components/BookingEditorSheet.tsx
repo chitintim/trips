@@ -160,7 +160,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
   const [fileProblem, setFileProblem] = useState<string | null>(null)
   const [openProblem, setOpenProblem] = useState<string | null>(null)
   const uploaded = useRef<{ file: File; path: string } | null>(null)
-  const { data: allBookings } = useBookings(tripId)
+  const { data: allBookings, refetch: readBookings } = useBookings(tripId)
   const { data: sections } = useSections(tripId)
   // Options the booking can be linked to (so the plan card turns "Booked"
   // for the decided option). Closed decisions first.
@@ -224,6 +224,14 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
   // The booking was in the list and is not any more: somebody deleted it (here, or elsewhere and the list has been read again). Say so and close.
   // Not while this sheet is saving or deleting it: its own delete finishes first and closes by itself.
   const listed = useRef<string | null>(null)
+  const closeAsGone = () => {
+    listed.current = null
+    clearDraft()
+    setCancelStep(false)
+    setDeleteStep(false)
+    showToast({ type: 'info', message: 'That booking was already deleted' })
+    onClose()
+  }
   useEffect(() => {
     if (!isOpen || !booking) {
       listed.current = null
@@ -231,14 +239,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
     }
     if (!allBookings) return
     if (allBookings.some((b) => b.id === booking.id)) listed.current = booking.id
-    else if (listed.current === booking.id && !isSaving) {
-      listed.current = null
-      clearDraft()
-      setCancelStep(false)
-      setDeleteStep(false)
-      showToast({ type: 'info', message: 'That booking was already deleted' })
-      onClose()
-    }
+    else if (listed.current === booking.id && !isSaving) closeAsGone()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, booking?.id, allBookings, isSaving])
 
@@ -502,6 +503,12 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
     } catch (err) {
       refreshAfterRefusal(queryClient, tripId, err)
       afterSaved()
+      // Refused because somebody else deleted it first: say that, and only that. A list that cannot be read proves nothing.
+      const fresh = await readBookings()
+      if (fresh.isSuccess && !fresh.data.some((b) => b.id === booking.id)) {
+        closeAsGone()
+        return
+      }
       const why = describeWriteError(err)
       showToast({ type: 'error', message: "Couldn't delete the booking", description: removedLinked ? `What you ticked was removed and the booking is now marked cancelled. ${why ?? ''}`.trim() : why })
     } finally {

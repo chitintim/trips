@@ -27,7 +27,7 @@ vi.mock('../../../lib/queries/useTrip', async (orig) => ({ ...(await orig<typeof
 vi.mock('../../../lib/queries/usePlanning', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/usePlanning')>()), useSections: () => ({ data: [] }) }))
 vi.mock('../../../lib/queries/useBookings', async (orig) => ({
   ...(await orig<typeof import('../../../lib/queries/useBookings')>()),
-  useBookings: () => ({ data: useSyncExternalStore(h.store.subscribe, () => h.store.rows) }),
+  useBookings: () => ({ data: useSyncExternalStore(h.store.subscribe, () => h.store.rows), refetch: async () => ({ isSuccess: true, data: h.store.rows }) }),
   useUnmarkBooked: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 vi.mock('../../places', () => ({ PlacePicker: () => null, PlaceChip: () => null }))
@@ -107,6 +107,9 @@ describe('a booking deleted while its editor is open', () => {
     expect(await gone()).toBeTruthy()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(screen.queryByText('Add a booking')).toBeNull()
+    // one message, not the refusal as well
+    expect(screen.getAllByText(/already (deleted|gone)/i)).toHaveLength(1)
+    expect(screen.queryByText(/couldn't delete the booking/i)).toBeNull()
   })
 
   it('your own delete does not claim it was already deleted', async () => {

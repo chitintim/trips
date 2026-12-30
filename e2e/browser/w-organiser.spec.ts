@@ -451,6 +451,7 @@ for (const from of ['Bookings', 'a plan item', 'a question'] as const) {
     mock.override({ match: (target, method) => target === 'rest/bookings' && method === 'DELETE', body: [] })
     await named(page, 'Delete this booking?').getByRole('button', { name: 'Delete booking' }).click()
     await expect(page.getByText('That booking was already deleted')).toBeVisible()
+    await expect(page.getByText(/couldn't delete the booking|already gone/i)).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: 'Edit booking' })).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: 'Delete this booking?' })).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: 'Add a booking' })).toHaveCount(0)

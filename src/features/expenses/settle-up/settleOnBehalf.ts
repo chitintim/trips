@@ -155,11 +155,19 @@ export const settleAllNotAskedLine = (count: number) =>
     ? "1 payment is left out: the app is not asking for it now. See that person's balance."
     : `${count} payments are left out: the app is not asking for them now. See those people's balances.`
 
-/** Said where payments of the viewer's own are left out of "Mark everything as settled". `anotherOrganiser`: there is one who is neither side of them. */
-export const settleAllOwnLine = (own: number, anotherOrganiser: boolean) => {
+/**
+ * Said where payments of the viewer's own are left out of "Mark everything as settled". `anotherOrganiser`: there is one who is neither side of them.
+ * `receiverGone`: somebody they are to has left the trip or deleted their account, so is not said to confirm anything.
+ */
+export const settleAllOwnLine = (own: number, anotherOrganiser: boolean, receiverGone = false) => {
   const one = own === 1
+  const left = `${one ? 'Your own payment is' : `Your own ${own} payments are`} left out.`
+  if (receiverGone) {
+    if (anotherOrganiser) return `${left} Another organiser can confirm ${one ? 'it' : 'them'}.`
+    return one ? `${left} There is no other organiser to confirm it.` : `${left} You can't confirm your own payments.`
+  }
   const other = anotherOrganiser ? ', or another organiser' : ''
-  return `${one ? 'Your own payment is' : `Your own ${own} payments are`} left out. ${one ? 'The person you pay confirms it' : 'The people you pay confirm them'}${other}.`
+  return `${left} ${one ? 'The person you pay confirms it' : 'The people you pay confirm them'}${other}.`
 }
 
 /** Who besides the receiver can confirm a payment, or could be given the power to. */
@@ -171,13 +179,19 @@ export type OtherConfirmer =
   /** Nobody else is on the trip to be asked, or nobody gets the control (an archived trip). */
   | 'none'
 
-/** Under a payment of their own, to somebody who could confirm other people's. It never offers a step that cannot be taken. */
-export const ownPaymentLine = (receiverName: string, other: OtherConfirmer) =>
-  other === 'organiser'
-    ? `You can't confirm your own payment. ${receiverName} or another organiser can.`
-    : other === 'could-be-made'
-      ? `You can't confirm your own payment. ${receiverName} can. If ${receiverName} can't, make another person an organiser: that person can confirm it.`
-      : `You can't confirm your own payment. ${receiverName} can.`
+/**
+ * Under a payment of their own, to somebody who could confirm other people's. It never offers a step that cannot be taken. `receiverCanConfirm` is false
+ * for a receiver who has left the trip or deleted their account: the database refuses them, so they are not named.
+ */
+export const ownPaymentLine = (receiverName: string, other: OtherConfirmer, receiverCanConfirm = true) => {
+  const no = "You can't confirm your own payment."
+  if (!receiverCanConfirm) {
+    if (other === 'organiser') return `${no} Another organiser can.`
+    return other === 'could-be-made' ? `${no} Make another person an organiser: that person can confirm it.` : `${no} There is no other organiser to confirm it.`
+  }
+  if (other === 'organiser') return `${no} ${receiverName} or another organiser can.`
+  return other === 'could-be-made' ? `${no} ${receiverName} can. If ${receiverName} can't, make another person an organiser: that person can confirm it.` : `${no} ${receiverName} can.`
+}
 
 export const SETTLE_ALL_WARNING =
   "Only do this if these have really been paid. It records each as paid and received on their behalf, and it's logged under your name."

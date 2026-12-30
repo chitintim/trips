@@ -51,6 +51,7 @@ import { computeBalances, findFreezeBlockingReceipts, partitionCarryovers } from
 import { countedOfGroup, positions } from '../../../lib/money/position'
 import { payGate, UNKNOWN_PAY_GATE, type PayPermit } from '../../../lib/money/payGate'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
+import { isDeletedMember } from '../../../lib/deletedMember'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
 import { settleUnavailable } from '../../../lib/money/settleSupport'
 import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
@@ -831,6 +832,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     notice?.scrollIntoView({ block: 'center', behavior: scrollBehaviour() })
   }
 
+  // Somebody who has left the trip, or deleted their account, can confirm and remove nothing: no sentence says they can.
+  const canAct = (id: string) => participants.some((p) => p.user_id === id && p.active !== false && !isDeletedMember(p))
+
   const context: PaymentContext = {
     tripId: trip.id,
     baseCurrency: trip.base_currency,
@@ -839,9 +843,10 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     roles: { organiser: isTripOrganizer, siteAdmin: isSiteAdmin },
     otherConfirmer: (from, to) => {
       const aside = (id: string) => id !== from && id !== to
-      if ([...managerIds].some(aside)) return 'organiser'
-      return participants.some((p) => p.active !== false && aside(p.user_id)) ? 'could-be-made' : 'none'
+      if ([...managerIds].some((id) => aside(id) && canAct(id))) return 'organiser'
+      return participants.some((p) => aside(p.user_id) && canAct(p.user_id)) ? 'could-be-made' : 'none'
     },
+    canAct,
     archived: !!archived,
     settleOff: !!settleOff,
     moneyLocked: !!moneyLocked,
@@ -1180,7 +1185,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         isOpen={settleAllOpen}
         onClose={() => setSettleAllOpen(false)}
         list={settleAllList}
-        anotherOrganiser={settleAllList.ownTo.every((to) => [...managerIds].some((id) => id !== to && id !== user?.id))}
+        anotherOrganiser={settleAllList.ownTo.every((to) => [...managerIds].some((id) => id !== to && id !== user?.id && canAct(id)))}
+        receiverGone={!settleAllList.ownTo.every(canAct)}
         isWorking={settleAllRunning}
         outcome={settleAllOutcome}
         onConfirm={handleSettleAll}

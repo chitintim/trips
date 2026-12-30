@@ -161,7 +161,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
   const [fileProblem, setFileProblem] = useState<string | null>(null)
   const [openProblem, setOpenProblem] = useState<string | null>(null)
   const uploaded = useRef<{ file: File; path: string } | null>(null)
-  const { data: allBookings, refetch: readBookings } = useBookings(tripId)
+  const { data: allBookings } = useBookings(tripId)
   const { data: sections } = useSections(tripId)
   // Options the booking can be linked to (so the plan card turns "Booked"
   // for the decided option). Closed decisions first.
@@ -508,13 +508,9 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
       afterSaved()
     } catch (err) {
       refreshAfterRefusal(queryClient, tripId, err)
+      // Said at once: nothing here waits for a read, which is paused while there is no signal. The lists are read again in the background, and where somebody
+      // else had deleted the booking first the effect above closes the sheet and says that instead.
       afterSaved()
-      // Refused because somebody else deleted it first: say that, and only that. A list that cannot be read proves nothing.
-      const fresh = await readBookings()
-      if (fresh.isSuccess && !fresh.data.some((b) => b.id === booking.id)) {
-        closeAsGone()
-        return
-      }
       const why = describeWriteError(err)
       showToast({ type: 'error', message: "Couldn't delete the booking", description: removedLinked ? `What you ticked was removed and the booking is now marked cancelled. ${why ?? ''}`.trim() : why })
     } finally {

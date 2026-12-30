@@ -140,3 +140,30 @@ describe('while the balances carried from other trips are being read', () => {
     expect(document.body.textContent).not.toContain('£')
   })
 })
+
+describe('removing a confirmed payment recorded by hand (ruling 181/2)', () => {
+  const recorded = { ...row('h', 'ben', 'anna', 'confirmed'), recorded_adhoc: true, created_by: 'ben', created_at: new Date().toISOString() }
+  const see = (me: string, organises: boolean, frozen = false) => {
+    state.me = me
+    canManage = organises
+    show([recorded], frozen)
+    return { button: screen.queryAllByRole('button', { name: /^Remove this payment/ }).length, line: document.body.textContent!.includes('It has been confirmed. Anna Person or an organiser can remove it.') }
+  }
+
+  it('the payer, a minute after recording it: no button, and who can is said', () => {
+    expect(see('ben', false)).toEqual({ button: 0, line: true })
+  })
+  it('the receiver: the button, and words that say "you"', () => {
+    expect(see('anna', false)).toEqual({ button: 1, line: false })
+    fireEvent.click(screen.getByRole('button', { name: /^Remove this payment/ }))
+    expect(screen.getByRole('dialog', { name: 'Remove this payment?' }).textContent).toContain('you have already received it')
+  })
+  it('an organiser, the payer or not: the button', () => {
+    expect(see('ben', true)).toEqual({ button: 1, line: false })
+  })
+  it('frozen: nobody, and no line promising somebody can', () => {
+    expect(see('anna', false, true)).toEqual({ button: 0, line: false })
+    cleanup()
+    expect(see('ben', false, true)).toEqual({ button: 0, line: false })
+  })
+})

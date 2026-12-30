@@ -31,7 +31,8 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
   const [note, setNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  if (!view.statusLine && view.actions.length === 0 && !view.helpText) return null
+  // a refusal stays on screen although the refresh after it may leave nothing else to offer (the payment was confirmed meanwhile)
+  if (!view.statusLine && view.actions.length === 0 && !view.helpText && !error) return null
   const busy = dispute.isPending || askAgain.isPending || retract.isPending || removeRecorded.isPending
 
   const run = (a: DisputeAction) => {
@@ -82,7 +83,7 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
                 recordedByHand
                   ? removeRecorded.mutate(settlementId, {
                       onSuccess: () => { setConfirmRetract(false); showToast({ type: 'success', message: 'Payment removed' }) },
-                      onError: (err) => { setConfirmRetract(false); setError(removePaymentErrorMessage(err)) },
+                      onError: (err) => { setConfirmRetract(false); setError(removePaymentErrorMessage(err, receiverName)) },
                     })
                   : retract.mutate(settlementId, {
                       onSuccess: () => setConfirmRetract(false),

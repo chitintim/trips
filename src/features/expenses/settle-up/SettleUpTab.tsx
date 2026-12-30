@@ -233,7 +233,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // is_trip_organizer() only, so a site admin who is not on the roster can freeze but
   // may be rejected on those writes; we deliberately do not add UI for them.
   // Folding in is organiser-only in the database, so it follows isTripOrganizer, not canManageTrip.
-  const { canManageTrip, isTripOrganizer } = useTripPermissions(trip)
+  const { canManageTrip, isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
 
   const isFrozen = !!trip.settlement_snapshot
   // An archived trip is read-only: no paying or recording is offered (confirming a payment already marked as paid still is).
@@ -822,6 +822,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     baseCurrency: trip.base_currency,
     viewerId: user?.id,
     canManageTrip,
+    organiserOrAdmin: isTripOrganizer || isSiteAdmin,
     archived: !!archived,
     settleOff: !!settleOff,
     moneyLocked: !!moneyLocked,

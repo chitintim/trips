@@ -260,6 +260,11 @@ export function renderActivity(entry: ActivityFeedEntry, actorName: string, name
     const reason = to != null && from != null && to > from ? " because someone wasn't there" : ''
     return { icon: 'receipt', text: `${owner} of ${line}${label ? ` on ${label}` : ''} ${change}${reason}`, actorName }
   }
+  // A payment the receiver had confirmed, removed (`delete_recorded_payment` writes what it was): the other side learns of it here.
+  if (entry.verb === 'settlement_retracted' && meta?.was_status === 'confirmed') {
+    const amount = typeof meta.amount === 'number' && typeof meta.currency === 'string' && /^[A-Z]{3}$/.test(meta.currency) ? `, ${formatMoneyExact(meta.amount, meta.currency)}` : ''
+    return { icon: 'delete', text: `${actorName} removed a payment that had been confirmed${label ? ` (${label})` : ''}${amount}`, actorName }
+  }
   const template = VERB_TEMPLATES[entry.verb as ActivityVerb]
   if (!template) {
     // A verb this version does not know (written by newer code): never show the raw name.

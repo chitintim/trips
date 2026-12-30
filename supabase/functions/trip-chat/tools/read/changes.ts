@@ -3,13 +3,15 @@
  * activity_feed. Rows are written by the client and any participant can forge
  * one (actor = themselves), so every line is presented as "X did Y", member
  * text (the thing's name) goes through tripData, and metadata is never shown
- * (a vote row's metadata can name the option, which could be hidden).
+ * as it stands (a vote row's metadata can name the option, which could be hidden):
+ * a line reads only the values it names, each checked.
  */
 import type { ToolModule } from '../types.ts'
 import { isMissingSchemaError } from '../../../_shared/todos/snapshot.ts'
 import { S, dateWords, failed, personName, readTool, z } from './shared.ts'
 import { wrap } from './questions.ts'
 import { boundedResult } from './budget.ts'
+import { formatMoneyExact } from '../../../_shared/money/format.ts'
 
 const PHRASES: Record<string, (label: string | null) => string> = {
   rsvp_changed: () => 'updated their reply to Are you coming?',
@@ -108,6 +110,10 @@ export const getChangesTool: ToolModule = readTool({
         const word = REPLY_WORDS[typeof r.entity?.label === 'string' ? r.entity.label : ''] ?? null
         const name = personName(ctx, meta.for)
         did = word === 'waitlist' ? `put ${name} down for the waitlist` : word ? `put ${name} down as ${word}` : `put down a reply for ${name}`
+      } else if (r.verb === 'settlement_retracted' && meta?.was_status === 'confirmed') {
+        // Only the amount and its currency are read from metadata, each checked for its shape.
+        const amount = typeof meta.amount === 'number' && typeof meta.currency === 'string' && /^[A-Z]{3}$/.test(meta.currency) ? `, ${formatMoneyExact(meta.amount, meta.currency)}` : ''
+        did = `removed a payment that had been confirmed${label ? ` (${label})` : ''}${amount}`
       } else if (r.verb === 'participant_joined' && r.entity?.id && r.actor && r.entity.id !== r.actor) {
         did = `added ${personName(ctx, r.entity.id)} to the trip`
       } else {

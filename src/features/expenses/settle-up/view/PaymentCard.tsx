@@ -21,6 +21,7 @@ import type { Blocked } from '../../../../components/ui/blocked'
 import { OnBehalfMenu } from '../OnBehalfMenu'
 import { DisputeActions } from '../DisputeActions'
 import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
+import { confirmedRemovalLine } from '../recordPaymentLogic'
 import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
 import { StickyPayee } from './StickyPayee'
@@ -36,6 +37,8 @@ export interface PaymentContext {
   baseCurrency: string
   viewerId: string | undefined
   canManageTrip: boolean
+  /** An organiser or a site admin: not the trip's creator as such, whom the database does not let remove a confirmed payment. */
+  organiserOrAdmin: boolean
   archived: boolean
   moneyLocked: boolean
   /** The trip's currency cannot be stored exactly (see settleSupport): no paying. */
@@ -150,8 +153,11 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         recordedByHand={isRecordedByHand(s)}
         sentByViewer={fromMe}
       />}
-      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (s.created_by === c.viewerId || c.canManageTrip) && (
-        <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
+      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (toMe || c.organiserOrAdmin) && (
+        <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} toReceiver={toMe} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
+      )}
+      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && fromMe && !c.organiserOrAdmin && (
+        <p className="text-meta text-[var(--text-muted)]">{confirmedRemovalLine(toName)}</p>
       )}
       {noticeLines.map((line) => (
         <p key={line} className="text-meta text-[var(--text-muted)]">

@@ -134,11 +134,11 @@ for (const [width, scheme] of [
   [390, 'dark'],
   [320, 'light'],
 ] as const) {
-  for (const [entry, title, redName, check] of [
-    ['Delete trip', 'Delete this trip?', 'Delete for ever', 'trip_delete_check'],
-    ['Leave trip', 'Leave this trip?', 'Leave trip', 'trip_leave_check'],
+  for (const [entry, title, redName, check, keepName] of [
+    ['Delete trip', 'Delete this trip?', 'Delete for ever', 'trip_delete_check', 'Keep it'],
+    ['Leave trip', 'Leave this trip?', 'Leave trip', 'trip_leave_check', 'Not now'],
   ] as const) {
-    test(`${entry} at ${width}px ${scheme}: Cancel beside the red button, and nothing is sent`, async ({ page, mock }) => {
+    test(`${entry} at ${width}px ${scheme}: ${keepName} beside the red button, and nothing is sent`, async ({ page, mock }) => {
       await page.setViewportSize({ width, height: 800 })
       await page.emulateMedia({ colorScheme: scheme })
       await signIn(page, mock, entry === 'Leave trip' ? 'participant' : 'organiser')
@@ -146,7 +146,7 @@ for (const [width, scheme] of [
       await page.goto(T)
       await menu(page, entry)
       const sheet = page.getByRole('dialog', { name: title })
-      const cancel = sheet.getByRole('button', { name: 'Cancel', exact: true })
+      const cancel = sheet.getByRole('button', { name: keepName, exact: true })
       const red = sheet.getByRole('button', { name: redName })
       await expect(red).toBeVisible()
       await page.waitForTimeout(500) // the sheet has slid in

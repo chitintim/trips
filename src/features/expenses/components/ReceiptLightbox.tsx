@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Modal, Button, Skeleton } from '../../../components/ui'
 import { useReceiptPicture } from '../lib/useReceiptPicture'
+import { getReceiptUrl } from '../../../lib/receiptUpload'
 
 export interface ReceiptLightboxProps {
   /** Storage path (expenses.receipt_url), NOT a signed URL -- this component fetches its own via getReceiptUrl. */
@@ -21,13 +22,14 @@ export interface ReceiptLightboxProps {
  * (notably Safari) ignore the `download` attribute on cross-origin links
  * and just navigate/open the file instead of saving it. Fetching the
  * bytes and creating a same-origin `blob:` URL makes `download` reliable
- * everywhere; if the fetch itself fails (e.g. CORS misconfiguration on the
- * bucket), it falls back to opening the signed URL in a new tab so the
- * user can still get the file via the browser's own save dialog.
+ * everywhere. If the fetch fails the sheet says so and offers another go,
+ * with a new link (the old one may have run out). A signed link is never
+ * handed to a new tab or window.
  */
 export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) {
   const { url, isPdf, failed, slow, onError, retry } = useReceiptPicture(path)
   const [downloading, setDownloading] = useState(false)
+  const [downloadFailed, setDownloadFailed] = useState(false)
   // A picture that is slow is left to arrive; with no link at all after the wait there is nothing to wait for.
   const broken = failed || (slow && !url)
 
@@ -36,8 +38,10 @@ export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) 
   const handleDownload = async () => {
     if (!url) return
     setDownloading(true)
+    setDownloadFailed(false)
     try {
-      const response = await fetch(url)
+      // After a failure a new link is asked for.
+      const response = await fetch(downloadFailed ? await getReceiptUrl(path) : url)
       if (!response.ok) throw new Error(`fetch failed: ${response.status}`)
       const blob = await response.blob()
       const blobUrl = URL.createObjectURL(blob)
@@ -49,7 +53,7 @@ export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) 
       link.remove()
       URL.revokeObjectURL(blobUrl)
     } catch {
-      window.open(url, '_blank', 'noopener')
+      setDownloadFailed(true)
     } finally {
       setDownloading(false)
     }
@@ -80,8 +84,13 @@ export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) 
         ) : (
           <Skeleton variant="card" style={{ height: 'auto', aspectRatio: '1' }} />
         )}
+        {downloadFailed && (
+          <p role="alert" className="text-body text-[var(--text-secondary)]">
+            Couldn't download the receipt. Check your connection and try again.
+          </p>
+        )}
         <Button variant="secondary" size="sm" onClick={handleDownload} disabled={!url} isLoading={downloading}>
-          Download
+          {downloadFailed ? 'Try download again' : 'Download'}
         </Button>
       </div>
     </Modal>

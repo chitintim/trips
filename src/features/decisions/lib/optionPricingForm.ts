@@ -11,6 +11,7 @@
  */
 import { applyPriceBasis, deriveNights, readExplicitNights, readPriceBasis, type PriceBasis } from '../../../lib/cost/priceBasis'
 import type { Json } from '../../../types/database.types'
+import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 
 export type PriceTypeValue = 'per_person_fixed' | 'total_split' | 'per_person_tiered'
 
@@ -116,12 +117,21 @@ function parseNumber(s: string): number {
   return s.trim() === '' ? NaN : Number(s)
 }
 
+/**
+ * Why a money box cannot be saved as it stands, or null (blank included). The box hands up text it could not read as typed ("500.125" in yen, "1.000" in
+ * pounds), which `Number` would quietly take for one of its readings.
+ */
+export function moneyBoxProblem(text: string, currency: string): string | null {
+  const read = parseMoneyInput(text, currency)
+  return read.ok || read.empty ? null : read.reason
+}
+
 /** The first thing wrong with the pricing fields, or null. A missing price is never an error. */
 export function validatePricing(v: PricingFormValues): string | null {
   if (v.price.trim() !== '' && v.basis !== 'by_group_size') {
-    const p = parseNumber(v.price)
-    if (!Number.isFinite(p)) return 'Enter the price as a number.'
-    if (p < 0) return 'The price can’t be negative.'
+    if (parseNumber(v.price) < 0) return 'The price can’t be negative.'
+    const unread = moneyBoxProblem(v.price, v.currency)
+    if (unread) return unread
   }
   if (v.basis === 'per_night' && v.nights.trim() !== '') {
     const n = parseNumber(v.nights)
@@ -136,7 +146,9 @@ export function validatePricing(v: PricingFormValues): string | null {
       const max = parseNumber(row.maxPeople)
       const total = parseNumber(row.total)
       if (!Number.isInteger(max) || max < 1) return 'Group sizes must be whole numbers, 1 or more.'
-      if (!Number.isFinite(total) || total < 0) return 'Group totals can’t be negative.'
+      if (total < 0) return 'Group totals can’t be negative.'
+      const unread = moneyBoxProblem(row.total, v.currency)
+      if (unread) return unread
     }
   }
   return null

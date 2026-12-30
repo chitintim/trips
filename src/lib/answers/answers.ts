@@ -55,6 +55,8 @@ export interface AnswerOption {
 export interface AnswerSection {
   id: string
   status?: string | null
+  /** Absent or null = one choice. */
+  voting_method?: string | null
   metadata?: Json | null
   options: ReadonlyArray<AnswerOption>
 }
@@ -110,6 +112,19 @@ function emptyAnswer(userId: string): UserAnswer {
 export type AnswerIndex = Map<string, Map<string, UserAnswer>>
 
 /**
+ * A person is one answer. On a one-choice group question somebody with a vote on a live option has answered with that vote, so an old-style
+ * selection they left behind counts nowhere. These are the people whose selections are set aside; nobody on any other kind of question.
+ */
+export function outvotedPickers(
+  section: { voting_method?: string | null; metadata?: Json | null; options: ReadonlyArray<{ id: string; status?: string | null }> },
+  votes: ReadonlyArray<{ option_id: string; user_id: string }>
+): Set<string> {
+  if ((section.voting_method ?? 'single') !== 'single' || isOwnChoice({ metadata: section.metadata ?? null })) return new Set()
+  const live = new Set(section.options.filter((o) => o.status !== 'cancelled').map((o) => o.id))
+  return new Set(votes.filter((v) => live.has(v.option_id)).map((v) => v.user_id))
+}
+
+/**
  * Every answer on ONE question: the union of votes, selections and passes.
  * People with no answer are absent from the map.
  */
@@ -147,7 +162,9 @@ export function answersFor(section: AnswerSection, inputs: AnswerInputs): Map<st
     if (v.rank != null) a.ranks.set(v.option_id, v.rank)
   }
 
+  const outvoted = outvotedPickers(section, inputs.votes)
   const addSelection = (optionId: string, userId: string) => {
+    if (outvoted.has(userId)) return
     const a = get(userId)
     a.optionIds.add(optionId)
     a.sources.add('selection')

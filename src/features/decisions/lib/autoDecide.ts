@@ -36,7 +36,7 @@
 import type { Json } from '../../../types/database.types'
 import type { ResolverOption, ResolverVote } from './resolveDecision'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
-import { isAnswerer } from '../../../lib/answers/answers'
+import { isAnswerer, outvotedPickers } from '../../../lib/answers/answers'
 import { countedPeople, type HoldTrip } from '../../../lib/todos/counted'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 
@@ -89,21 +89,26 @@ export function inScopeVotes<V extends { user_id: string }>(votes: ReadonlyArray
  * approval (not on a ranked question), once per person and option. The card, the Decide sheet, the organiser's "Tie" to-do and the database
  * (question_answer_tally) agree on this, and so does every other tally (Plan, Today, Your cost, the assistant). On an Own choice question a selection
  * is that person's own pick, not a vote for the group, so it is not added. `participants` absent or empty = not loaded, so nobody is left out.
+ * On a one-choice question a person's vote wins over a selection they left behind (`outvotedPickers`).
+ *
+ * A COMPLETED question adds no selections: what it decided is the recorded winner, else what the votes say. Old selections never name a winner
+ * after the fact, so a question closed with selections only stays closed without a decision.
  */
 export function answerVotes<V extends { option_id: string; user_id: string }, S extends { user_id: string }>(
-  section: { voting_method?: string | null; metadata?: Json | null; options: ReadonlyArray<{ id: string; status?: string | null; selections?: ReadonlyArray<S> | null }> },
+  section: { status?: string | null; voting_method?: string | null; metadata?: Json | null; options: ReadonlyArray<{ id: string; status?: string | null; selections?: ReadonlyArray<S> | null }> },
   votes: ReadonlyArray<V>,
   participants?: ReadonlyArray<InScopeCandidate>
 ): Array<V | (S & { option_id: string; rank: null })> {
   const live = section.options.filter((o) => o.status !== 'cancelled')
   const ids = new Set(live.map((o) => o.id))
   const onSection = votes.filter((v) => ids.has(v.option_id))
+  const outvoted = outvotedPickers(section, onSection)
   const picks =
-    section.voting_method === 'ranked' || (isObject(section.metadata) && section.metadata.decision_shape === 'personal')
+    section.status === 'completed' || section.voting_method === 'ranked' || (isObject(section.metadata) && section.metadata.decision_shape === 'personal')
       ? []
       : live.flatMap((o) =>
           (o.selections ?? [])
-            .filter((s) => !onSection.some((v) => v.option_id === o.id && v.user_id === s.user_id))
+            .filter((s) => !outvoted.has(s.user_id) && !onSection.some((v) => v.option_id === o.id && v.user_id === s.user_id))
             .map((s) => ({ ...s, option_id: o.id, rank: null }))
         )
   const all = [...onSection, ...picks]
@@ -220,11 +225,12 @@ export function autoDecideOutcome(input: AutoDecideInput): AutoDecideOutcome {
   const votes = inScopeVotes(input.votes, input.participants)
   const liveIds = new Set(live.map((o) => o.id))
   const picks = inScopeVotes(input.selections ?? [], input.participants).filter((s) => liveIds.has(s.option_id))
-  // a ranked question orders votes only; otherwise a selection is one more approval, once per person and option
+  // a ranked question orders votes only; otherwise a selection is one more approval, once per person and option (on one choice, a vote wins over it)
+  const outvoted = outvotedPickers(section, votes)
   const approvals =
     section.voting_method === 'ranked'
       ? []
-      : picks.filter((s) => !votes.some((v) => v.option_id === s.option_id && v.user_id === s.user_id)).map((s) => ({ option_id: s.option_id, user_id: s.user_id, rank: null }))
+      : picks.filter((s) => !outvoted.has(s.user_id) && !votes.some((v) => v.option_id === s.option_id && v.user_id === s.user_id)).map((s) => ({ option_id: s.option_id, user_id: s.user_id, rank: null }))
   const { scores, nullRankVotes } = scoreVotes(
     live.map((o) => o.id),
     [...votes, ...approvals],

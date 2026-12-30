@@ -7,7 +7,7 @@ import { Badge, Button, Card, Icon, Modal, Row, useToast } from '../../../compon
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useQuestionPasses, useSections, useVotes } from '../../../lib/queries/usePlanning'
-import { isTripFinished } from '../../../lib/answers/answers'
+import { answerCounts, indexAnswers, isTripFinished } from '../../../lib/answers/answers'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { useBookings } from '../../../lib/queries/useBookings'
 import { useActions } from '../../../lib/queries/useActions'
@@ -177,13 +177,9 @@ function ManageBody({
   }
 
   const waitingPeople = (() => {
-    const waitingIds = new Set(offerable(countedPeople('question', trip, participants)).map((p) => p.user_id))
-    for (const id of [...waitingIds]) {
-      const answered = votes.some((v) => v.user_id === id && section.options.some((o) => o.id === v.option_id))
-      const selected = section.options.some((o) => o.selections.some((s) => s.user_id === id))
-      const passed = passes.some((p) => p.section_id === section.id && p.user_id === id)
-      if (answered || selected || passed) waitingIds.delete(id)
-    }
+    // The card's own "N of M answered": one definition of an answer.
+    const index = indexAnswers([section], { votes, passes })
+    const waitingIds = new Set(answerCounts(section.id, index, offerable(countedPeople('question', trip, participants))).waitingUserIds)
     return participants.filter((p) => waitingIds.has(p.user_id)).map((p) => ({ userId: p.user_id, name: participantName(p) }))
   })()
 

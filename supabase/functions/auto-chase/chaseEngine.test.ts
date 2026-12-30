@@ -6,7 +6,6 @@
  */
 import { assert, assertEquals } from 'jsr:@std/assert@1'
 import {
-  addPassesToSectionVoters,
   answerTodoId,
   claimChaseOpen,
   claimEmailLink,
@@ -24,7 +23,6 @@ import {
   travelTodoId,
 } from './chaseEngine.ts'
 import type { AnswerPass } from '../_shared/answers/answers.ts'
-import { outstandingTargets } from './outstandingTargets.ts'
 import { buildSectionVoters } from '../_shared/actionCompletion/sectionVoters.ts'
 
 const NOW = new Date('2026-11-16T10:00:00Z')
@@ -231,25 +229,6 @@ Deno.test('passes: an own-choice question with no deadline is still not a to-do 
   const own = section({ metadata: { decision_shape: 'personal' }, vote_deadline: null })
   const r = owedWithPasses([own], ['u1'])
   assertEquals(r.get('u1')!.has(answerTodoId('s1')), false)
-})
-
-Deno.test('passes: section-linked action reminders skip people who passed on the linked question', () => {
-  const voters = buildSectionVoters([{ id: 'o1', section_id: 's1' }], [{ option_id: 'o1', user_id: 'u1' }])
-  const meta = new Map([['s1', null], ['s2', { decision_shape: 'personal' }]])
-  const withPasses = addPassesToSectionVoters(
-    voters,
-    [
-      { section_id: 's1', user_id: 'u2', kind: 'no_preference' },
-      { section_id: 's1', user_id: 'u3', kind: 'none_for_me' }, // wrong kind for a group question: ignored
-      { section_id: 's2', user_id: 'u3', kind: 'none_for_me' },
-    ],
-    meta
-  )
-  assertEquals(outstandingTargets(['u1', 'u2', 'u3'], 's1', new Set(), withPasses), ['u3'])
-  assertEquals(outstandingTargets(['u1', 'u2', 'u3'], 's2', new Set(), withPasses), ['u1', 'u2'])
-  // No passes: the very same map comes back untouched.
-  assertEquals(addPassesToSectionVoters(voters, [], meta), voters)
-  assertEquals(outstandingTargets(['u1', 'u2', 'u3'], 's1', new Set(), voters), ['u2', 'u3'])
 })
 
 // ---- "Maybe" rule: chase only people who can still change something ----

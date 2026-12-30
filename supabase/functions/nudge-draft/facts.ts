@@ -12,6 +12,7 @@
 //   others      : when an id is given it must belong to this trip
 // Without an id nothing specific is claimed: the message stays general, as before.
 
+import { hasAnswered } from '../_shared/answers/answers.ts'
 import { ValidationError } from '../_shared/errors.ts'
 import { isPrivateTitle } from '../_shared/share/privateTitle.ts'
 import { fetchSnapshotData, snapshotGate } from '../_shared/todos/snapshot.ts'
@@ -24,7 +25,8 @@ export interface NudgeReader {
   expense(id: string): Promise<{ trip_id: string; participant_ids: string[] | null; description: string; amount: number | string; currency: string; status: string | null } | null>
   section(id: string): Promise<{ trip_id: string; title: string; status: string | null; vote_deadline: string | null } | null>
   /** Votes, passes and picks the person already made on this section (0 = none). */
-  answersBy(sectionId: string, userId: string): Promise<number>
+  /** Has this person answered it, by the app's one definition (_shared/answers)? */
+  hasAnswered(sectionId: string, userId: string): Promise<boolean>
   booking(id: string): Promise<{ trip_id: string } | null>
   /** The trip's booking references, only to compare with: a title holding one is not sent to the model. null when they cannot be read. */
   secrets(tripId: string): Promise<Array<string | null> | null>
@@ -106,7 +108,7 @@ export async function verifyNudge(
       if (!entityId) return { detail: '' }
       const s = await reader.section(entityId)
       if (!s || s.trip_id !== tripId || s.status === 'completed') throw new ValidationError(NOT_WAITING)
-      if ((await reader.answersBy(entityId, targetUserId)) > 0) throw new ValidationError(NOT_WAITING)
+      if (await reader.hasAnswered(entityId, targetUserId)) throw new ValidationError(NOT_WAITING)
       if (await isPrivate(s.title)) return { detail: PRIVATE }
       return { detail: `Question "${s.title}" needs their answer${s.vote_deadline ? ` before ${s.vote_deadline}` : ''}.` }
     }
@@ -147,19 +149,19 @@ export function supabaseNudgeReader(db: any): NudgeReader {
       const { data } = await db.from('planning_sections').select('trip_id, title, status, vote_deadline').eq('id', id).maybeSingle()
       return data ?? null
     },
-    async answersBy(sectionId, userId) {
-      const { data: opts } = await db.from('options').select('id').eq('section_id', sectionId).neq('status', 'cancelled')
-      const ids = ((opts ?? []) as Array<{ id: string }>).map((o) => o.id)
-      let n = 0
-      if (ids.length) {
-        const [votes, picks] = await Promise.all([
-          db.from('option_votes').select('id', { count: 'exact', head: true }).eq('user_id', userId).in('option_id', ids),
-          db.from('selections').select('id', { count: 'exact', head: true }).eq('user_id', userId).in('option_id', ids),
-        ])
-        n += (votes.count ?? 0) + (picks.count ?? 0)
-      }
-      const passes = await db.from('question_passes').select('section_id', { count: 'exact', head: true }).eq('user_id', userId).eq('section_id', sectionId)
-      return n + (passes.count ?? 0)
+    async hasAnswered(sectionId, userId) {
+      const [{ data: section }, { data: opts }] = await Promise.all([
+        db.from('planning_sections').select('metadata, voting_method').eq('id', sectionId).maybeSingle(),
+        db.from('options').select('id, status').eq('section_id', sectionId),
+      ])
+      const options = (opts ?? []) as Array<{ id: string; status: string | null }>
+      const ids = options.map((o) => o.id)
+      const [votes, picks, passes] = await Promise.all([
+        ids.length ? db.from('option_votes').select('option_id, user_id').eq('user_id', userId).in('option_id', ids) : { data: [] },
+        ids.length ? db.from('selections').select('option_id, user_id').eq('user_id', userId).in('option_id', ids) : { data: [] },
+        db.from('question_passes').select('section_id, user_id, kind').eq('user_id', userId).eq('section_id', sectionId),
+      ])
+      return hasAnswered({ id: sectionId, ...section, options }, userId, { votes: votes.data ?? [], selections: picks.data ?? [], passes: passes.data ?? [] })
     },
     async gate(tripId, userId) {
       const data = await fetchSnapshotData(db, tripId)

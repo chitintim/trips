@@ -5,7 +5,7 @@ SET LOCAL statement_timeout = '120s';
 -- rollbacks first, newest first. Judged by the database itself, not by the record of applied files.
 DO $guard$
 BEGIN
-  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')) = '6bc3e4615b0b81f83cf5661923472bf3' THEN
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')) = '4d287974cb1dff9b11143e28725f2b05' THEN
     RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230140200_payment_powers is still applied on top of this one (public.guard_settlement_party_update). Run 20261230140200_payment_powers_rollback.sql first.';
   END IF;
   IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')) = 'f762dc87445e5c324ddc16ad00e00881' THEN

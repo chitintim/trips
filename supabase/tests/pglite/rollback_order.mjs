@@ -276,17 +276,23 @@ const BLOCKED_BY = {
       return (await own(`select auto_decide_question($1) j`, [s])).rows[0].j.decided === true
     } finally { await d.db.exec('ROLLBACK') }
   }
+  await d.db.exec(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims', '', true)`)
+  try {
+    eq(`${file}: a role that row security filters is told so`, Number((await d.db.query(read(file))).rows[0].questions_this_role_can_see), 0)
+  } finally { await d.db.exec('ROLLBACK') }
   const answers = async () => { const out = []; for (const s of jobs) out.push(await decides(s)); return out }
   const old = await answers()
   eq('... the migration applies', await d.apply(full('20261230130000')), null)
   const now = await answers()
   const later = jobs.length - 1
-  eq(`${file}: matches what auto_decide_question does`, counted, {
+  const { questions_this_role_can_see: seen, ...verdicts } = counted
+  eq(`${file}: says how many questions it could see`, seen, Number((await own('select count(*) n from planning_sections')).rows[0].n))
+  eq(`${file}: matches what auto_decide_question does`, verdicts, {
     would_decide_new_rule: now.filter(Boolean).length,
     of_those_only_because_of_it: now.filter((x, i) => x && !old[i]).length,
     of_those_within_7_days: now.filter((x, i) => x && i !== later).length,
   })
-  eq('... the seeded cases', counted, { would_decide_new_rule: 8, of_those_only_because_of_it: 3, of_those_within_7_days: 7 })
+  eq('... the seeded cases', verdicts, { would_decide_new_rule: 8, of_those_only_because_of_it: 3, of_those_within_7_days: 7 })
   await d.db.close?.()
 }
 

@@ -88,7 +88,7 @@ export const ACTION_LABELS: Record<DisputeAction, string> = {
 export function disputeView(
   row: Row,
   viewer: DisputeViewer,
-  opts: { supported: boolean; reAsksUsed: number; payerName: string; receiverName: string; /** `paymentPowers(...).takeBack`; the screens always pass it. */ mayTakeBack?: boolean }
+  opts: { supported: boolean; reAsksUsed: number; payerName: string; receiverName: string; /** `paymentPowers(...).takeBack`: whether taking it back is offered is decided there and nowhere else. */ mayTakeBack: boolean }
 ): DisputeView {
   if (!opts.supported || row.status !== 'marked_paid' || !viewer.viewerId) return NONE
   const isReceiver = viewer.viewerId === row.to_user_id
@@ -98,16 +98,17 @@ export function disputeView(
     if (isReceiver) return { statusLine: null, actions: ['not_arrived'], helpText: null }
     // The payer may take back a payment they marked paid wherever the database allows it (`mayTakeBack`), flagged or not:
     // "I marked it paid by mistake". Quiet: no status line.
-    return isPayer && opts.mayTakeBack !== false ? { statusLine: null, actions: ['retract'], helpText: null } : NONE
+    return isPayer && opts.mayTakeBack ? { statusLine: null, actions: ['retract'], helpText: null } : NONE
   }
   const statusLine = isReceiver ? `You said this hasn't arrived. ${opts.payerName} has been told.` : `${opts.receiverName} says this hasn't arrived`
-  const mayAct = isPayer || viewer.canManageTrip
-  if (!mayAct) return { statusLine, actions: [], helpText: null }
   const actions: DisputeAction[] = []
   let helpText: string | null = null
-  if (reAsksLeft(opts.reAsksUsed) > 0) actions.push('ask_again')
-  else if (isPayer && !viewer.canManageTrip) helpText = ASK_ORGANIZER_TEXT
-  if (opts.mayTakeBack !== false) actions.push('retract')
+  // Asking again sends an email (not a change to the payment), for the payer or somebody running the trip.
+  if (isPayer || viewer.canManageTrip) {
+    if (reAsksLeft(opts.reAsksUsed) > 0) actions.push('ask_again')
+    else if (isPayer && !viewer.canManageTrip) helpText = ASK_ORGANIZER_TEXT
+  }
+  if (opts.mayTakeBack) actions.push('retract')
   return { statusLine, actions, helpText }
 }
 

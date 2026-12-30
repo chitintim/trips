@@ -419,3 +419,31 @@ describe('an archived trip still takes a confirmation on the receiver’s behalf
     expect(screen.queryByText(offer)).toBeNull()
   })
 })
+
+describe('take back on an archived trip, on a payment said not to have arrived (review 191 note 2)', () => {
+  const cat = { user_id: 'cat', role: 'participant', active: true, confirmation_status: 'confirmed', user: { id: 'cat', full_name: 'Cat Person', deleted_at: null as string | null } }
+  const see = (me: string, organiser: boolean, admin = false) => {
+    state.me = me
+    canManage = organiser
+    siteAdmin = admin
+    people.push(cat)
+    show([{ ...row('w', 'cat', 'anna', 'marked_paid'), receipt_disputed_at: '2027-03-11T00:00:00Z' }], false, '2027-04-01T00:00:00Z')
+    return !!screen.queryByRole('button', { name: "Take it back, I haven't sent it" })
+  }
+  afterEach(() => {
+    people.length = 2
+  })
+
+  it('an organiser and a site admin are offered it, as the payer is; a plain member is not', () => {
+    expect(see('ben', true)).toBe(true)
+    cleanup()
+    people.length = 2
+    expect(see('ben', false, true)).toBe(true)
+    cleanup()
+    people.length = 2
+    expect(see('cat', false)).toBe(true)
+    cleanup()
+    people.length = 2
+    expect(see('ben', false)).toBe(false)
+  })
+})

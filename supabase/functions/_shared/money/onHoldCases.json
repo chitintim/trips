@@ -1,0 +1,23 @@
+{
+  "about": "Cases for the on-hold rule, two or more open questions at once (review 181 ruling 4). Read by the app (src/lib/money/onHold.test.ts) and the server (onHold.test.ts beside this file). expenses: [who paid, who owes it, amount]. payments: [from, to, amount, how many were written down, how many of them are confirmed]. listed: a frozen list's rows. expect, per person: \"pay to:amount ...\" or \"hold\" or \"nothing\".",
+  "people": ["a", "b", "c", "d", "e"],
+  "cases": [
+    { "name": "two pairs together change the amount and payee, neither alone", "expenses": [["e", "c", 70], ["a", "d", 90], ["e", "b", 70]], "payments": [["b", "a", 20, 2], ["c", "a", 70, 2]], "expect": { "d": "hold" } },
+    { "name": "only the first of those pairs: asked to pay", "expenses": [["e", "c", 70], ["a", "d", 90], ["e", "b", 70]], "payments": [["b", "a", 20, 2], ["c", "a", 70, 1]], "expect": { "d": "pay e:9000" } },
+    { "name": "only the second of those pairs: asked to pay", "expenses": [["e", "c", 70], ["a", "d", 90], ["e", "b", 70]], "payments": [["b", "a", 20, 1], ["c", "a", 70, 2]], "expect": { "d": "pay e:9000" } },
+    { "name": "the first pair answered two: held by the second", "expenses": [["e", "c", 70], ["a", "d", 90], ["e", "b", 70]], "payments": [["b", "a", 20, 2, 2], ["c", "a", 70, 2]], "expect": { "d": "hold" } },
+    { "name": "the second pair answered two: held by the first", "expenses": [["e", "c", 70], ["a", "d", 90], ["e", "b", 70]], "payments": [["b", "a", 20, 2], ["c", "a", 70, 2, 2]], "expect": { "d": "hold" } },
+    { "name": "both answered two: asked for the new rows", "expenses": [["e", "c", 70], ["a", "d", 90], ["e", "b", 70]], "payments": [["b", "a", 20, 2, 2], ["c", "a", 70, 2, 2]], "expect": { "d": "pay c:4000 e:5000" } },
+    { "name": "payee only: the same amount to somebody else, if both pairs were real", "expenses": [["b", "d", 80], ["a", "c", 10], ["e", "b", 90]], "payments": [["d", "e", 80, 2], ["b", "e", 10, 2]], "expect": { "c": "hold" } },
+    { "name": "payee only, the first pair alone", "expenses": [["b", "d", 80], ["a", "c", 10], ["e", "b", 90]], "payments": [["d", "e", 80, 2], ["b", "e", 10, 1]], "expect": { "c": "pay a:1000" } },
+    { "name": "payee only, the second pair alone", "expenses": [["b", "d", 80], ["a", "c", 10], ["e", "b", 90]], "payments": [["d", "e", 80, 1], ["b", "e", 10, 2]], "expect": { "c": "pay a:1000" } },
+    { "name": "three pairs, and no one of them alone changes the rows", "expenses": [["b", "c", 40], ["a", "b", 10], ["a", "d", 50]], "payments": [["b", "e", 50, 2], ["c", "a", 80, 2], ["c", "b", 40, 2]], "expect": { "d": "hold" } },
+    { "name": "a set of three and a pair, which only together change the rows", "expenses": [["b", "a", 50], ["d", "b", 70], ["e", "c", 20]], "payments": [["a", "d", 90, 3], ["e", "a", 50, 2]], "expect": { "b": "hold" } },
+    { "name": "two open pairs that cannot change your rows: still asked", "expenses": [["b", "a", 100], ["d", "c", 10], ["d", "e", 5]], "payments": [["c", "d", 10, 2], ["e", "d", 5, 2]], "expect": { "a": "pay b:10000" } },
+    { "name": "frozen, the list names your row: another person's questions do not hold it", "frozen": true, "listed": [["d", "e", 90]], "expenses": [["e", "c", 70], ["a", "d", 90], ["e", "b", 70]], "payments": [["b", "a", 20, 2], ["c", "a", 70, 2]], "expect": { "d": "pay e:9000" } },
+    { "name": "frozen, nothing listed for you and still owing: the combinations count", "frozen": true, "expenses": [["e", "c", 70], ["a", "d", 90], ["e", "b", 70]], "payments": [["b", "a", 20, 2], ["c", "a", 70, 2]], "expect": { "d": "hold" } },
+    { "name": "frozen, nothing listed, somebody else's one question", "frozen": true, "expenses": [["b", "a", 60], ["b", "c", 40]], "payments": [["c", "b", 40, 2]], "expect": { "a": "hold", "c": "nothing" } },
+    { "name": "eight open pairs that cannot change your rows: still asked", "expenses": [["b", "a", 100]], "payments": [["c", "d", 1, 2], ["c", "d", 2, 2], ["c", "d", 3, 2], ["c", "d", 4, 2], ["d", "e", 1, 2], ["d", "e", 2, 2], ["d", "e", 3, 2], ["d", "e", 4, 2]], "expect": { "a": "pay b:10000" } },
+    { "name": "nine open pairs: past the limit, everybody with something to pay is on hold", "expenses": [["b", "a", 100]], "payments": [["c", "d", 1, 2], ["c", "d", 2, 2], ["c", "d", 3, 2], ["c", "d", 4, 2], ["d", "e", 1, 2], ["d", "e", 2, 2], ["d", "e", 3, 2], ["d", "e", 4, 2], ["e", "c", 1, 2]], "expect": { "a": "hold", "b": "nothing" } }
+  ]
+}

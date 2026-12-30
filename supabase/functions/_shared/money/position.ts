@@ -102,13 +102,19 @@ export interface PositionInput {
   frozen?: boolean
 }
 
-/** Each person's position in minor units: below zero = they owe, above = they are owed. Sums to zero. */
-export function positions({ expenses, settlements, participantIds, baseCurrency, carryovers = [], frozen = false }: PositionInput): Map<string, number> {
+/** The sums behind `positions`, with the last step (a frozen trip's old rounding) kept apart, so `holds` can put it on top of other answers. */
+function standing({ expenses, settlements, participantIds, baseCurrency, carryovers = [], frozen = false }: PositionInput) {
   const counted = countWaiting(settlements, baseCurrency)
   const ids = withMoneyParticipants(participantIds, expenses, counted, baseCurrency, carryovers)
   const raw = computeBalances(expenses, counted, ids, baseCurrency, carryovers).balances
-  const balances = frozen ? settleFrozenDrift(raw, expenses, counted, baseCurrency) : raw
-  return new Map(balances.map((b) => [b.userId, b.netBalanceMinor]))
+  const last = (balances: typeof raw) => new Map((frozen ? settleFrozenDrift(balances, expenses, counted, baseCurrency) : balances).map((b) => [b.userId, b.netBalanceMinor]))
+  return { raw, last }
+}
+
+/** Each person's position in minor units: below zero = they owe, above = they are owed. Sums to zero. */
+export function positions(input: PositionInput): Map<string, number> {
+  const { raw, last } = standing(input)
+  return last(raw)
 }
 
 /** Each person's pay rows in the fewest-payments list made from these positions: "to whom: how much", as one comparable string. */
@@ -120,41 +126,78 @@ function payRows(stands: Map<string, number>): Map<string, string> {
 }
 
 /**
- * For everybody whose pay-ask is on hold, the open question that holds it: the one with the most payments, then the one they answer, then their own.
+ * The most ways of answering the open questions together that are tried one by one: eight pairs (2 to the 8th), or five sets of three. Past it,
+ * everybody with something to pay is on hold, the safe answer: the work doubles with every further question, on a phone, at every change of the
+ * money, and nine unanswered questions on one trip is not a state to work out exactly.
+ */
+export const MOST_ANSWERS = 256
+
+/**
+ * For everybody whose pay-ask is on hold, the open question that holds it.
  *
- * On hold means: the answer to an unanswered look-alike question could change what THAT person is asked to pay, the amount or to whom. So each open
- * group is tried every way it can be answered (more of it arrived than is counted now, up to all of it), one group at a time with the others as they
- * are counted now, and whoever's rows come out different is held. That includes somebody who made none of them (the person they pay may turn out to be
- * owed less), and leaves out everybody whose rows cannot move.
+ * On hold means: the answers to the unanswered look-alike questions could change what THAT person is asked to pay, the amount or to whom. So every
+ * combination of answers is tried (of each group, as many arrived as are counted now, up to all of it), and whoever's rows come out different in any
+ * of them is held: two questions can together move rows that neither moves alone. That includes somebody who made none of the payments (the person
+ * they pay may turn out to be owed less), and leaves out everybody whose rows no answer can move.
  *
- * After a freeze the listed payments stand as listed, so only a payer's own look-alikes hold theirs.
+ * The question named is one that holds them by itself; if only several together do, one of the fewest that do. Among those, the one with the most
+ * payments, then the one they answer, then their own.
+ *
+ * After a freeze the listed payments stand as listed, so only a payer's own look-alikes hold theirs. Somebody who owes and has no listed payment is
+ * asked from the fewest payments instead (./payGate), and so is judged by the combinations, as before the freeze.
  */
 function holds(input: PositionInput): Map<string, DuplicatePaymentGroup> {
   const { settlements, baseCurrency } = input
   const held = new Map<string, DuplicatePaymentGroup>()
-  const rank = (id: string, g: DuplicatePaymentGroup) => g.rows.length * 4 + (g.to === id ? 2 : g.from === id ? 1 : 0)
-  const hold = (id: string, g: DuplicatePaymentGroup) => {
-    const was = held.get(id)
-    if (!was || rank(id, g) > rank(id, was)) held.set(id, g)
-  }
   const open = findDuplicatePayments(settlements, baseCurrency).filter((g) => g.rows.some((r) => r.status === 'marked_paid'))
   if (open.length === 0) return held
+  const rank = (id: string, g: DuplicatePaymentGroup) => g.rows.length * 4 + (g.to === id ? 2 : g.from === id ? 1 : 0)
+  const hold = (id: string, among: Set<DuplicatePaymentGroup>) => held.set(id, open.filter((g) => among.has(g)).reduce((a, g) => (rank(id, g) > rank(id, a) ? g : a)))
+  const { raw, last } = standing(input)
+  const now = payRows(last(raw))
+  // whose rows the answers can move: everybody, but after a freeze only those the list names nothing for
+  let byAnswers = (_id: string) => true
   if (input.frozen) {
-    for (const g of open) hold(g.from, g)
+    const listed = new Set(settlements.filter((s) => s.status === 'suggested').map((s) => s.from_user_id))
+    const fromList = (id: string) => listed.has(id) || !now.has(id)
+    for (const id of new Set(open.map((g) => g.from).filter(fromList))) hold(id, new Set(open.filter((g) => g.from === id)))
+    byAnswers = (id) => !fromList(id)
+    if (![...now.keys()].some(byAnswers)) return held
+  }
+  // only payments in the trip's currency are counted, so no other question can move anybody
+  const moving = open.filter((g) => g.currency === baseCurrency)
+  const more = moving.map((g) => g.rows.length - countedOfGroup(g))
+  const ways = more.reduce((n, m) => n * (m + 1), 1)
+  if (ways > MOST_ANSWERS) {
+    for (const id of [...now.keys()].filter(byAnswers)) hold(id, new Set(moving))
     return held
   }
-  const now = payRows(positions(input))
-  for (const g of open) {
-    const waiting = g.rows.filter((r) => r.status === 'marked_paid').map((r) => r.id)
-    const confirmed = g.rows.length - waiting.length
-    for (let count = countedOfGroup(g) + 1; count <= g.rows.length; count++) {
-      const arrived = new Set(waiting.slice(0, count - confirmed))
-      // "this many arrived": those are received, and the rest of the group were never payments
-      const answered = settlements.flatMap((s) => (!waiting.includes(s.id) ? [s] : arrived.has(s.id) ? [{ ...s, status: 'confirmed' }] : []))
-      const then = payRows(positions({ ...input, settlements: answered }))
-      for (const id of new Set([...now.keys(), ...then.keys()])) if (now.get(id) !== then.get(id)) hold(id, g)
+  /** For each person moved so far: the fewest questions that do it, and which those are. */
+  const moved = new Map<string, { size: number; groups: Set<DuplicatePaymentGroup> }>()
+  // way 0 is what is counted now; each other one says, group by group, how many more of its payments arrived
+  for (let way = 1; way < ways; way++) {
+    const groups: DuplicatePaymentGroup[] = []
+    const add = new Map<string, number>()
+    let rest = way
+    moving.forEach((g, i) => {
+      const extra = rest % (more[i]! + 1)
+      rest = Math.floor(rest / (more[i]! + 1))
+      if (extra === 0) return
+      groups.push(g)
+      // one more payment from X to Y raises X's position by it and lowers Y's: no need to add the whole trip up again
+      const minor = extra * toMinorUnits(g.amount, baseCurrency)
+      add.set(g.from, (add.get(g.from) ?? 0) + minor)
+      add.set(g.to, (add.get(g.to) ?? 0) - minor)
+    })
+    const then = payRows(last(raw.map((b) => ({ ...b, netBalanceMinor: b.netBalanceMinor + (add.get(b.userId) ?? 0) }))))
+    for (const id of new Set([...now.keys(), ...then.keys()])) {
+      if (now.get(id) === then.get(id) || !byAnswers(id)) continue
+      const was = moved.get(id)
+      if (!was || groups.length < was.size) moved.set(id, { size: groups.length, groups: new Set(groups) })
+      else if (groups.length === was.size) for (const g of groups) was.groups.add(g)
     }
   }
+  for (const [id, { groups }] of moved) hold(id, groups)
   return held
 }
 

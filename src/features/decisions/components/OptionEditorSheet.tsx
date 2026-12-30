@@ -28,6 +28,7 @@ import {
   pricingFromOption,
   previewOption,
   validatePricing,
+  moneyBoxProblem,
   type PricingFormValues,
   type TierRow,
 } from '../lib/optionPricingForm'
@@ -216,6 +217,13 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
     let columns: { price: number | null; currency: string | null; price_type: Option['price_type']; metadata: Json }
     if (decisionShape === 'personal') {
       // Catalog pricing lives entirely in metadata.pricing (no `price` on the row), but still needs a currency.
+      const unread = [values.pricingPerDay, values.pricingFlat, ...values.variants.filter((v) => v.label.trim()).flatMap((v) => [v.perDay, v.flat])]
+        .map((text) => moneyBoxProblem(text, values.currency))
+        .find(Boolean)
+      if (unread) {
+        showToast({ type: 'error', message: unread })
+        return
+      }
       const metadata = buildPersonalMetadata()
       columns = {
         price: option?.price ?? null,

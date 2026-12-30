@@ -8,9 +8,11 @@
  *   - both "," and "." present: the LAST one is the decimal point and the other is the thousands mark ("1.234,50", "1,234.50");
  *     the thousands mark must really group by three ("1,23.4" is refused);
  *   - one kind of mark, once, with 1-2 digits after it (or exactly as many as the currency has): a decimal point ("12,50", "12.5", "5,500" in a 3-decimal currency);
- *   - one kind of mark, once, with exactly 3 digits after it (and 1-3 digits before it): in a 3-decimal currency it is a decimal point ("1.234" KWD);
- *     in a currency with no decimals it is a thousands mark ("1,234" JPY); in any other currency it could be either, so it is AMBIGUOUS: the result is
- *     { ok: false, ambiguous: true, choices } with the two readings ("12.505" is 12,505.00 or 12.51) and the person taps one;
+ *   - one kind of mark, once, with exactly 3 digits after it (and 1-3 digits before it) is read without asking only where it means one thing in the way the
+ *     app itself writes money (a comma between thousands, a dot before decimals): a comma in a currency with no decimals is thousands ("1,234" JPY), and
+ *     a dot in a 3-decimal currency is the decimal point ("1.234" KWD). Every other case could be either, so it is AMBIGUOUS: the result is
+ *     { ok: false, ambiguous: true, choices } with the two readings and the person taps one ("12.505" GBP is 12,505.00 or 12.51; "500.125" JPY is
+ *     500,125 or 500; "1,000" KWD is 1,000.000 or 1.000);
  *   - one kind of mark repeated ("1,234,567"): thousands, and it must group by three;
  *   - more decimals than the currency has: refused with a plain message ("GBP has 2 decimal places");
  *   - at 1,000,000,000 or more: refused (the database refuses it too).
@@ -93,10 +95,10 @@ function split(raw: string, exponent: number, label: string, mode: 'money' | 'de
       const at = text.indexOf(mark)
       const before = text.slice(0, at)
       const after = text.slice(at + 1)
-      const looksLikeThousands = mode === 'money' && after.length === 3 && exponent !== 3 && before.length >= 1 && before.length <= 3 && !/^0/.test(before)
-      if (looksLikeThousands && exponent === 0) {
-        intPart = before + after // a currency with no decimals can only mean thousands
-      } else if (looksLikeThousands) {
+      const threeAfter = mode === 'money' && after.length === 3 && before.length >= 1 && before.length <= 3 && !/^0/.test(before)
+      if (threeAfter && exponent === 0 && mark === ',') {
+        intPart = before + after // the app's own thousands mark, in a currency with no decimals
+      } else if (threeAfter && !(exponent === 3 && mark === '.')) {
         if (!/^[0-9]+$/.test(before) || !/^[0-9]+$/.test(after)) return { error: BAD }
         return { ambiguous: { thousands: before + after, before, after } }
       } else {

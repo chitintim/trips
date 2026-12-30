@@ -69,8 +69,9 @@ for (const moneyFirst of [false, true]) {
 
   eq(`${tag}: BEFORE, a removed person and an address are readable (the exposure this closes)`, [await named(GO, GONE), said(await as(GO, `select email from users where id=$1`, [ORG]))], [1, 'ok'])
   const before = await catalogue()
-  // the old site's payment writes keep the outcome their own probe expects, lockdown or not
-  const payments = async label => { const w = await rehearse(d, 'payment_write_probe.sql'); ok(`${tag}: payment write probe ${label}: PROBE PASS`, !!w && w.startsWith('PROBE PASS'), w?.slice(0, 1500)) }
+  // the old site's payment writes, and what round 4 touches, keep the outcome their own probes expect, lockdown or not
+  const payments = async label => { for (const file of ['payment_write_probe.sql', 'round4_write_probe.sql']) {
+    const w = await rehearse(d, file); ok(`${tag}: ${file} ${label}: PROBE PASS`, !!w && w.startsWith('PROBE PASS'), w?.slice(0, 1500)) } }
   const failures = async () => { const w = await rehearse(d, 'third_release_write_probe.sql'); ok(`${tag}: the old write probe ran`, !!w && /^PROBE (PASS|FAIL)/.test(w), w?.slice(0, 900))
     return w.startsWith('PROBE PASS') ? [] : w.slice(w.indexOf(') ') + 2).split(' | ').map(x => x.split(': ')[0]).sort() }
   const failedBefore = await failures()

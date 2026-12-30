@@ -60,6 +60,8 @@ export function useClaimLink(code: string | undefined) {
       }
     },
     enabled: !!code,
+    // A receipt link that has run out or is cut short: the screen says so, and it is not a browser error (queryClient.ts).
+    meta: { mayBeGone: true },
   })
 }
 

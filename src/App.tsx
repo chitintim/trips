@@ -10,6 +10,7 @@ import { authRoutes } from './features/auth/routes'
 import { AnnouncementGate } from './features/announcements'
 import { SavedCopyGate } from './lib/offline/SavedCopyGate'
 import { lazyWithRetry } from './lib/lazyWithRetry'
+import { TripRoute } from './pages/TripRoute'
 
 // Each screen is its own chunk, fetched when its route is first opened. The trip page (plan, money, people, organiser
 // console, assistant) is by far the biggest piece, and the sign-in, claim and payment pages never need it.
@@ -118,9 +119,11 @@ function App() {
               path="/:tripId/:space?"
               element={
                 <ProtectedRoute>
-                  <SavedCopyGate page="trip">
-                    <TripDetail />
-                  </SavedCopyGate>
+                  <TripRoute>
+                    <SavedCopyGate page="trip">
+                      <TripDetail />
+                    </SavedCopyGate>
+                  </TripRoute>
                 </ProtectedRoute>
               }
             />

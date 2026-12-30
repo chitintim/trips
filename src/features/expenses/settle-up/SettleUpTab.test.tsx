@@ -49,9 +49,9 @@ afterEach(() => {
 const row = (id: string, from: string, to: string, status: string) => ({ id, trip_id: 't', from_user_id: from, to_user_id: to, amount: 40, currency: 'GBP', status, created_at: '2027-03-10T00:00:00Z', settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null })
 /** Ben says nothing is owed by him; Anna owes only because of the £40 he says he sent her: she is held. */
 const sent = row('w', 'ben', 'anna', 'marked_paid')
-const show = (settlements: unknown[], frozen: boolean) => {
+const show = (settlements: unknown[], frozen: boolean, archivedAt: string | null = null) => {
   state.settlements = settlements
-  const trip = { id: 't', name: 'Trip', base_currency: 'GBP', start_date: '2027-03-01', end_date: '2027-03-07', status: 'booking_details', settlement_snapshot: frozen ? { created_at: '2027-03-10T00:00:00Z', transactions: [], balances: [] } : null }
+  const trip = { id: 't', name: 'Trip', base_currency: 'GBP', start_date: '2027-03-01', end_date: '2027-03-07', status: 'booking_details', archived_at: archivedAt, settlement_snapshot: frozen ? { created_at: '2027-03-10T00:00:00Z', transactions: [], balances: [] } : null }
   renderWithProviders(<ToastProvider><SettleUpTab trip={trip as unknown as Trip} /></ToastProvider>)
 }
 const WAITS = 'Waits for Anna to confirm your payment.'
@@ -180,8 +180,16 @@ describe('a payment you paid yourself (ruling 182)', () => {
     show([row('w', 'ben', 'anna', 'marked_paid')], false)
     expect(screen.queryByRole('button', { name: /ben person to anna person/i })).toBeNull()
     expect(screen.queryByText(/Confirm received/)).toBeNull()
-    expect(document.body.textContent).toContain("You can't confirm your own payment: Anna Person does. If they can't, make somebody else an organiser")
+    // two people on the trip: nobody else could be made an organiser, so that is not offered
+    expect(document.body.textContent).toContain("You can't confirm your own payment: Anna Person does.")
+    expect(document.body.textContent).not.toContain('make somebody else an organiser')
     expect(document.body.textContent).not.toContain(twoOrganisers)
+  })
+  it('on an archived trip only the receiver can confirm, and nothing else is offered', () => {
+    state.me = 'ben'
+    show([row('w', 'ben', 'anna', 'marked_paid'), row('s', 'ben', 'anna', 'suggested')], false, '2027-04-01T00:00:00Z')
+    // said once: not under the payment that can no longer be marked paid
+    expect(screen.getAllByText("You can't confirm your own payment: Anna Person does.")).toHaveLength(1)
   })
   it('frozen: "Mark everything as settled" leaves your own out and says so', () => {
     state.me = 'ben'
@@ -189,7 +197,7 @@ describe('a payment you paid yourself (ruling 182)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
     const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' })
     expect(dialog.textContent).toContain('1 payment, £40.00 in total')
-    expect(dialog.textContent).toContain('Your own payment is left out.')
+    expect(dialog.textContent).toContain('Your own payment is left out:')
   })
 })
 
@@ -213,7 +221,7 @@ describe('"Mark everything as settled" does no more than its list showed', () =>
   it('records the listed row only: not the held person’s, not one that appeared after the list', async () => {
     const dialog = open()
     expect(dialog.textContent).toContain('1 payment, £40.00 in total')
-    expect(dialog.textContent).toContain("1 payment is left out: it isn't being asked for yet.")
+    expect(dialog.textContent).toContain("1 payment is left out: it isn't being asked for at the moment.")
     state.settlements = [sent, held, row('later', 'ben', 'anna', 'suggested')]
     await press()
     expect(recorded()).toEqual(['w'])
@@ -226,7 +234,8 @@ describe('"Mark everything as settled" does no more than its list showed', () =>
     await press()
     expect(recorded()).toEqual([])
     expect(dialog.textContent).toContain('Not recorded: Ben Person pays Anna Person £40.00. It changed after you saw the list.')
-    expect(screen.getByText('Nothing was recorded, 1 left because it changed, 1 not asked for yet')).toBeTruthy()
+    expect(screen.getByText('Nothing was recorded')).toBeTruthy()
+    expect(screen.getByText("1 payment was not recorded. The list says why. 1 payment isn't being asked for at the moment. Settle up says why.")).toBeTruthy()
   })
 
   it('a payment already said not to have arrived is listed apart and never recorded', async () => {
@@ -244,27 +253,25 @@ describe('"Mark everything as settled" does no more than its list showed', () =>
   })
 })
 
-describe('what a site admin who does not organise the trip is offered (review 184, N3)', () => {
+describe('what a site admin who does not organise the trip is offered', () => {
   const asAdmin = (me: string) => {
     state.me = me
     canManage = false
     siteAdmin = true
   }
   const mine = () => screen.queryByRole('button', { name: /more actions for ben person to anna person/i })
-  it('as the receiver of a payment still to be made: nothing on their behalf, and "Mark everything as settled" leaves it out', () => {
+  it('as the receiver of a payment still to be made: the actions an organiser has, and "Mark everything as settled" lists it', () => {
     asAdmin('anna')
-    show([row('l', 'ben', 'anna', 'suggested'), { ...row('o', 'cat', 'ben', 'marked_paid'), amount: 15 }], true)
-    expect(mine()).toBeNull()
+    show([row('l', 'ben', 'anna', 'suggested')], true)
+    expect(mine()).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
-    const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' })
-    expect(dialog.textContent).toContain('1 payment, £15.00 in total')
-    expect(dialog.textContent).not.toContain('Ben Person pays Anna Person')
+    expect(screen.getByRole('dialog', { name: 'Mark everything as settled' }).textContent).toContain('1 payment, £40.00 in total')
   })
-  it('as the receiver of one said not to have arrived: not offered to take it back', () => {
+  it('as the receiver of one said not to have arrived: may take it back, as an organiser may', () => {
     asAdmin('anna')
     show([{ ...row('w', 'ben', 'anna', 'marked_paid'), receipt_disputed_at: '2027-03-11T00:00:00Z' }], false)
     expect(screen.getByText(/You said this hasn't arrived/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: "Take it back, I haven't sent it" })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Take it back, I haven't sent it" })).toBeTruthy()
   })
   it('not on the trip: no "Record a payment", which the database refuses from them', () => {
     asAdmin('zed')

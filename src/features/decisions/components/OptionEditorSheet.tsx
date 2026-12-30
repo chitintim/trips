@@ -509,6 +509,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                   <Input value={row.label} onChange={(e) => updateVariantRow(i, 'label', e.target.value)} placeholder="Label" fullWidth />
                   <MoneyField
                     currency={values.currency}
+                    id={`variant-perDay-${i}`}
                     aria-label="Price per day"
                     value={row.perDay}
                     onValueChange={(v) => updateVariantRow(i, 'perDay', v)}
@@ -518,6 +519,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                   />
                   <MoneyField
                     currency={values.currency}
+                    id={`variant-flat-${i}`}
                     aria-label="Flat price"
                     value={row.flat}
                     onValueChange={(v) => updateVariantRow(i, 'flat', v)}
@@ -527,8 +529,8 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                   />
                   <IconButton icon="close" label="Remove this variant" onClick={() => removeVariantRow(i)} />
                 </div>
-                <MoneyQuestion text={row.perDay} currency={values.currency} heading={`Which price per day did you mean for ${row.label || 'this variant'}?`} onPick={(text) => updateVariantRow(i, 'perDay', text)} />
-                <MoneyQuestion text={row.flat} currency={values.currency} heading={`Which flat price did you mean for ${row.label || 'this variant'}?`} onPick={(text) => updateVariantRow(i, 'flat', text)} />
+                <MoneyQuestion boxId={`variant-perDay-${i}`} text={row.perDay} currency={values.currency} heading={`Which price per day did you mean for ${row.label || 'this variant'}?`} onPick={(text) => updateVariantRow(i, 'perDay', text)} />
+                <MoneyQuestion boxId={`variant-flat-${i}`} text={row.flat} currency={values.currency} heading={`Which flat price did you mean for ${row.label || 'this variant'}?`} onPick={(text) => updateVariantRow(i, 'flat', text)} />
                 </div>
               ))}
               <Button type="button" variant="quiet" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={addVariantRow}>

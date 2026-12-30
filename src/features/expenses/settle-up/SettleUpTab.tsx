@@ -286,7 +286,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { current: currentSettlements, fromLastFreeze } = useMemo(() => partitionStaleSuggested(settlements, isFrozen), [settlements, isFrozen])
 
   const settleAllList = useMemo(
-    () => buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, gateOf, user?.id, { organiser: isTripOrganizer, siteAdmin: isSiteAdmin }),
+    () => buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, gateOf, user?.id),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [settlements, trip.base_currency, people, expenses, carryovers, isFrozen, user?.id, isTripOrganizer, isSiteAdmin]
   )
@@ -361,7 +361,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     setSettleAllRunning(false)
     setSettleAllOutcome(outcome)
     const summary = summariseBatch(outcome, settleAllList)
-    showToast({ type: summary.tone, message: summary.message })
+    showToast({ type: summary.tone, message: summary.message, description: summary.description })
     if (outcome.failed.length === 0 && outcome.skipped.length === 0) setSettleAllOpen(false)
   }
 
@@ -836,7 +836,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     viewerId: user?.id,
     canManageTrip,
     roles: { organiser: isTripOrganizer, siteAdmin: isSiteAdmin },
-    anotherOrganiser: (from, to) => [...managerIds].some((id) => id !== from && id !== to),
+    otherConfirmer: (from, to) => {
+      const aside = (id: string) => id !== from && id !== to
+      if ([...managerIds].some(aside)) return 'organiser'
+      return participants.some((p) => p.active !== false && aside(p.user_id)) ? 'could-be-made' : 'none'
+    },
     archived: !!archived,
     settleOff: !!settleOff,
     moneyLocked: !!moneyLocked,
@@ -1175,6 +1179,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         isOpen={settleAllOpen}
         onClose={() => setSettleAllOpen(false)}
         list={settleAllList}
+        anotherOrganiser={settleAllList.ownTo.every((to) => [...managerIds].some((id) => id !== to && id !== user?.id))}
         isWorking={settleAllRunning}
         outcome={settleAllOutcome}
         onConfirm={handleSettleAll}

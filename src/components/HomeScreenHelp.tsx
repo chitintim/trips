@@ -3,7 +3,7 @@ import { Modal } from './ui/Modal'
 import { Icon } from './ui/Icon'
 import { Row } from './ui/Row'
 import { useKeptExpenseCount } from '../features/expenses/lib/keptExpenses'
-import { isInstalled } from '../lib/offline/phone'
+import { isInstalled, isIos } from '../lib/offline/phone'
 
 /** A row in Profile that opens how-to steps when asked. Never opens on its own; hidden once the app is installed. */
 export function HomeScreenHelp() {
@@ -23,7 +23,7 @@ export function HomeScreenHelp() {
             square with an arrow pointing up), then Add to Home Screen, then Add. Sign in there and open your trip once with signal. Trips saved in Safari
             don&apos;t move across.
           </p>
-          {kept > 0 && (
+          {kept > 0 && isIos() && (
             <p className="font-semibold text-[var(--text-primary)]">
               {kept === 1
                 ? "Add the expense on this phone first. It doesn't move across either."

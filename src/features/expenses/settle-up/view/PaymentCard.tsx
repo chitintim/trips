@@ -14,7 +14,7 @@ import type { Settlement } from '../../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../../lib/queries/useTrip'
 import type { ActivityFeedEntry } from '../../../../lib/queries/useActivityFeed'
 import { formatMoney } from '../../lib/formatMoney'
-import { onBehalfActions, onBehalfLabel, ownPaymentLine, type OnBehalfAction, type OnBehalfRecord, type ViewerRoles } from '../settleOnBehalf'
+import { onBehalfActions, onBehalfLabel, ownPaymentLine, type OnBehalfAction, type OnBehalfRecord, type OtherConfirmer, type ViewerRoles } from '../settleOnBehalf'
 import { paymentPowers } from '../paymentPowers'
 import { paymentNoticeLines, type PaymentNoticeInfo } from '../paymentNoticeStatus'
 import { archivedDisputeView, disputeView, reAsksUsed } from '../paymentDispute'
@@ -40,8 +40,8 @@ export interface PaymentContext {
   canManageTrip: boolean
   /** The viewer's own roles, for what is offered on a payment (paymentPowers). */
   roles: ViewerRoles
-  /** There is an organiser who is neither the payer nor the receiver. */
-  anotherOrganiser: (from: string, to: string) => boolean
+  /** Who besides the receiver can confirm a payment between these two. */
+  otherConfirmer: (from: string, to: string) => OtherConfirmer
   archived: boolean
   moneyLocked: boolean
   /** The trip's currency cannot be stored exactly (see settleSupport): no paying. */
@@ -74,6 +74,12 @@ export interface PaymentContext {
   remindBlocked?: Blocked | null
   /** `permit`: the pay buttons; null for the saved details alone. */
   payPanel: (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, permit: PayPermit | null) => ReactNode
+}
+
+/** Who the line under the viewer's own payment names besides the receiver. On an archived trip nobody is told to make another organiser. */
+function ownLineWho(c: PaymentContext, from: string, to: string): OtherConfirmer {
+  const who = c.otherConfirmer(from, to)
+  return c.archived && who === 'could-be-made' ? 'none' : who
 }
 
 export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Settlement; context: PaymentContext; variant?: 'row' | 'confirm'; filled: boolean }) {
@@ -142,8 +148,9 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       )}
       {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
-      {!saving && fromMe && organiserOrAdmin && s.status !== 'confirmed' && (
-        <p className="text-meta text-[var(--text-muted)]">{ownPaymentLine(toName, c.anotherOrganiser(s.from_user_id, s.to_user_id))}</p>
+      {/* On an archived trip nothing can be marked paid any more: there is only a sent payment to confirm, by its receiver or an organiser. No new one can be offered there. */}
+      {!saving && fromMe && organiserOrAdmin && s.status !== 'confirmed' && !(c.archived && s.status === 'suggested') && (
+        <p className="text-meta text-[var(--text-muted)]">{ownPaymentLine(toName, ownLineWho(c, s.from_user_id, s.to_user_id))}</p>
       )}
       <ConfirmBody words={receiver} />
       {variant === 'confirm' && toMe && s.status === 'marked_paid' && (

@@ -90,18 +90,26 @@ describe('who is told that Safari may clear it', () => {
   it.each([
     ['Safari on an iPhone', AGENTS.iphone, 5, undefined, true],
     ['an iPad that calls itself a Mac', AGENTS.ipadAsMac, 5, undefined, true],
-    ['a Mac', AGENTS.ipadAsMac, 0, undefined, false],
+    ['Safari on a Mac', AGENTS.ipadAsMac, 0, undefined, true],
+    ['a Mac site added to the Dock', AGENTS.ipadAsMac, 0, true, false],
+    ['Chrome on a Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', 0, undefined, false],
     ['the Home Screen app', AGENTS.iphone, 5, true, false],
     ['Chrome on an iPhone', AGENTS.chromeOnIphone, 5, undefined, false],
     ['an Android phone', AGENTS.android, 5, undefined, false],
   ])('%s', async (_name, agent, touches, standalone, told) => {
     as(agent, touches)
     set('standalone', standalone)
-    const { isSafariTabOnIos } = await load()
-    expect(isSafariTabOnIos()).toBe(told)
+    const { isSafariTab } = await load()
+    expect(isSafariTab()).toBe(told)
   })
 
-  it('the Home Screen help says what does not move across, and names what is waiting', async () => {
+  it.each([
+    ['an iPhone', AGENTS.iphone, 5, true],
+    ['an Android phone', AGENTS.android, 5, false],
+    ['a Mac', AGENTS.ipadAsMac, 0, false],
+  ])('the Home Screen help says what does not move across, and names what is waiting only where that is so: %s', async (_name, agent, touches, said) => {
+    as(agent, touches)
+    set('standalone', undefined)
     const { authStore } = await import('../auth/authStore')
     vi.spyOn(authStore, 'start').mockImplementation(() => {})
     const state = { ...authStore.getSnapshot(), user: { id: 'u' } } as ReturnType<typeof authStore.getSnapshot>
@@ -112,7 +120,7 @@ describe('who is told that Safari may clear it', () => {
     render(<HomeScreenHelp />)
     screen.getByRole('button', { name: 'Add Trips to your Home Screen' }).click()
     expect(await screen.findByText(/Trips saved in Safari don.t move across/)).toBeTruthy()
-    expect(screen.getByText("Add the expense on this phone first. It doesn't move across either.")).toBeTruthy()
+    expect(screen.queryByText("Add the expense on this phone first. It doesn't move across either.") !== null).toBe(said)
   })
 })
 

@@ -30,7 +30,7 @@ test('without signal the Add sheet says the expense is kept on this phone, and t
   await formFetched(page)
   await page.context().setOffline(true)
   const sheet = await addSheet(page)
-  await expect(sheet.getByRole('button', { name: /^Expense/ })).toContainText('On this phone only. Add it when you have signal.')
+  await expect(sheet.getByRole('button', { name: /^Expense/ })).toContainText('Write it down now. Add it to the trip when you have signal.')
   await sheet.getByRole('button', { name: /^Expense/ }).click()
   const scan = page.getByRole('button', { name: /^Scan or attach a receipt/ })
   await expect(scan).toContainText('Needs signal')

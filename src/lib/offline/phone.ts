@@ -8,15 +8,22 @@ export function isInstalled(): boolean {
   )
 }
 
-/**
- * Safari on an iPhone or iPad, not from the Home Screen: it deletes what a site stored after seven days of Safari use without a visit
- * (webkit.org/tracking-prevention). An iPad asking for the desktop site calls itself a Mac, and only its touch screen says otherwise.
- * Other iPhone browsers are left out: they are not Safari, and the sentence names Safari.
- */
-export function isSafariTabOnIos(): boolean {
+/** An iPhone or iPad. An iPad asking for the desktop site calls itself a Mac, and only its touch screen says otherwise. */
+export function isIos(): boolean {
   const ua = navigator.userAgent
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
-  return ios && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua) && !isInstalled()
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+}
+
+/**
+ * Safari in a tab, on an iPhone, iPad or Mac: it deletes what a site stored after seven days of Safari use without a visit
+ * (webkit.org/tracking-prevention). Not a site added to the Home Screen or Dock. Other browsers are left out: the sentence names Safari. On a Mac
+ * they say "Chrome" and the like beside "Safari/", or leave out "Version/".
+ */
+export function isSafariTab(): boolean {
+  const ua = navigator.userAgent
+  if (!/Safari\//.test(ua) || isInstalled()) return false
+  if (isIos()) return !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua)
+  return /Macintosh/.test(ua) && /Version\//.test(ua) && !/Chrome|Chromium|Edg|OPR/.test(ua)
 }
 
 /** Firefox puts the request to the person as a question. Safari and Chromium answer it themselves (MDN, storage quotas and eviction). */

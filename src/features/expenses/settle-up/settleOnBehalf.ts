@@ -37,8 +37,6 @@ export interface OnBehalfContext extends ViewerRoles {
  * Which on-behalf actions the "..." menu offers on one payment row (who may: paymentPowers).
  * - nothing at all for the payer: they have their own Mark paid button, and may
  *   not confirm their own payment.
- * - nothing on a suggested row for its receiver unless they organise the trip: the
- *   database treats a site admin who receives it as the receiver and nothing more.
  * - suggested: "Record as paid" and "Record as paid and received".
  * - marked_paid: "Confirm received on <receiver>'s behalf" (skipped for the
  *   receiver, who has their own Confirm received button).
@@ -73,8 +71,8 @@ export interface SettleAllList {
   count: number
   /** The viewer's own unfinished payments, left out: somebody else has to confirm those. */
   own: number
-  /** Still to be paid to the viewer, who may not record it: the receiver, and not an organiser (a site admin). */
-  toViewer: number
+  /** Who each of those is to. */
+  ownTo: string[]
   /** Others' payments the receiver says haven't arrived: listed apart and never recorded from here. */
   disputed: SettleAllRow[]
   /** Unfinished payments left out because the pay gate does not ask their payer for them now (held, on hold, or not asked for). */
@@ -96,17 +94,12 @@ export function settleAllMayRecord(s: Pick<Settlement, 'id' | 'status' | 'from_u
 
 /**
  * Every unfinished payment (suggested or marked paid) that may be recorded (`settleAllMayRecord`), oldest first, with the count and total per currency.
- * Not the viewer's own (`viewerId` is their payer), and
- * not one the database would refuse from them (`paymentPowers`). What is left out is counted. The action records these rows and no others.
+ * Not the viewer's own (`viewerId` is their payer): what is left out is counted. The action records these rows and no others. Only somebody who manages the
+ * trip is offered the list, and the database takes each of these from them (`paymentPowers`: a site admin as an organiser, also where the payment is to them).
  */
-export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, gateOf: (userId: string) => PayGate, viewerId?: string, roles: ViewerRoles = { organiser: true, siteAdmin: false }): SettleAllList {
+export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, gateOf: (userId: string) => PayGate, viewerId?: string): SettleAllList {
   const open = settlements.filter((s) => s.status === 'suggested' || s.status === 'marked_paid')
   const others = open.filter((s) => s.from_user_id !== viewerId)
-  const may = (s: Settlement) => {
-    const p = paymentPowers({ payer: false, receiver: s.to_user_id === viewerId, ...roles }, s)
-    return p.recordForPayer || p.confirmForReceiver || p.confirmReceived
-  }
-  const theirs = others.filter(may)
   const rowOf = (s: Settlement): SettleAllRow => ({
     id: s.id,
     fromUserId: s.from_user_id,
@@ -119,11 +112,11 @@ export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: s
     disputed: !!s.receipt_disputed_at,
   })
   const oldestFirst = (list: Settlement[]) => [...list].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id)).map(rowOf)
-  const rows = oldestFirst(theirs.filter((s) => settleAllMayRecord(s, gateOf)))
+  const rows = oldestFirst(others.filter((s) => settleAllMayRecord(s, gateOf)))
   const disputed = oldestFirst(others.filter((s) => !!s.receipt_disputed_at))
   const byCurrency = new Map<string, number>()
   for (const r of rows) byCurrency.set(r.currency, Math.round(((byCurrency.get(r.currency) ?? 0) + r.amount) * 100) / 100)
-  return { rows, count: rows.length, own: open.length - others.length, toViewer: others.length - theirs.length, disputed, notAsked: others.length - rows.length - disputed.length - (others.length - theirs.length), totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
+  return { rows, count: rows.length, own: open.length - others.length, ownTo: open.filter((s) => s.from_user_id === viewerId).map((s) => s.to_user_id), disputed, notAsked: others.length - rows.length - disputed.length, totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
 }
 
 export const SKIPPED = {
@@ -156,17 +149,30 @@ export const settleAllDisputedLine = (count: number) =>
 
 /** Said where listed payments are left out because their payer is not asked for them now. */
 export const settleAllNotAskedLine = (count: number) =>
-  `${count === 1 ? '1 payment is left out: it isn\'t' : `${count} payments are left out: they aren't`} being asked for yet. Settle up says why.`
+  `${count === 1 ? '1 payment is left out: it isn\'t' : `${count} payments are left out: they aren't`} being asked for at the moment. Settle up says why.`
 
-/** Said where payments of the viewer's own are left out of "Mark everything as settled". */
-export const settleAllOwnLine = (own: number) =>
-  `${own === 1 ? 'Your own payment is' : `Your own ${own} payments are`} left out. You can't confirm what you paid: whoever receives it, or another organiser, does.`
+/** Said where payments of the viewer's own are left out of "Mark everything as settled". `anotherOrganiser`: there is one who is neither side of them. */
+export const settleAllOwnLine = (own: number, anotherOrganiser: boolean) => {
+  const who = own === 1 ? 'The person you paid confirms it' : 'The people you paid confirm them'
+  return `${own === 1 ? 'Your own payment is' : `Your own ${own} payments are`} left out: you can't confirm what you paid. ${who}${anotherOrganiser ? ', or another organiser does' : ''}.`
+}
 
-/** Under a payment of their own, to somebody who could confirm other people's. `anotherOrganiser`: there is one who is neither side of it. */
-export const ownPaymentLine = (receiverName: string, anotherOrganiser: boolean) =>
-  anotherOrganiser
+/** Who besides the receiver can confirm a payment, or could be given the power to. */
+export type OtherConfirmer =
+  /** An organiser who is neither side of it. */
+  | 'organiser'
+  /** Somebody on the trip, neither side, who could be made an organiser. */
+  | 'could-be-made'
+  /** Nobody else is on the trip to be asked, or nobody gets the control (an archived trip). */
+  | 'none'
+
+/** Under a payment of their own, to somebody who could confirm other people's. It never offers a step that cannot be taken. */
+export const ownPaymentLine = (receiverName: string, other: OtherConfirmer) =>
+  other === 'organiser'
     ? `You can't confirm your own payment: ${receiverName} or another organiser does.`
-    : `You can't confirm your own payment: ${receiverName} does. If they can't, make somebody else an organiser and they can.`
+    : other === 'could-be-made'
+      ? `You can't confirm your own payment: ${receiverName} does. If they can't, make somebody else an organiser and they can.`
+      : `You can't confirm your own payment: ${receiverName} does.`
 
 export const SETTLE_ALL_WARNING =
   "Only do this if these have really been paid. It records each as paid and received on their behalf, and it's logged under your name."
@@ -242,18 +248,25 @@ export interface BatchOutcome {
 
 const payments = (n: number) => `${n} ${n === 1 ? 'payment' : 'payments'}`
 
-/** The result line. `leftOut`: what the list never offered (the viewer's own, and what is not being asked for). */
-export function summariseBatch(outcome: BatchOutcome, leftOut: { own: number; notAsked: number; disputed?: ReadonlyArray<unknown> } = { own: 0, notAsked: 0 }): { tone: 'success' | 'warning' | 'error'; message: string } {
+/** The result: what was done, then a sentence for each thing that was not, with what to do about it. `leftOut`: what the list never offered. */
+export function summariseBatch(
+  outcome: BatchOutcome,
+  leftOut: { own: number; notAsked: number; disputed?: ReadonlyArray<unknown> } = { own: 0, notAsked: 0 }
+): { tone: 'success' | 'warning' | 'error'; message: string; description?: string } {
   const d = outcome.done.length
   const f = outcome.failed.length
   const k = outcome.skipped.length
+  const { own, notAsked } = leftOut
   const flagged = leftOut.disputed?.length ?? 0
-  const not = leftOut.own + leftOut.notAsked + flagged
-  const parts = [d > 0 ? `${payments(d)} marked as settled` : 'Nothing was recorded']
-  if (f > 0) parts.push(`${f} failed`)
-  if (k > 0) parts.push(`${k} left because ${k === 1 ? 'it' : 'they'} changed`)
-  if (leftOut.own > 0) parts.push(`${leftOut.own} of your own left out`)
-  if (leftOut.notAsked > 0) parts.push(`${leftOut.notAsked} not asked for yet`)
-  if (flagged > 0) parts.push(`${flagged} not arrived, left out`)
-  return { tone: f > 0 && d === 0 ? 'error' : f + k + not > 0 ? 'warning' : 'success', message: parts.join(', ') }
+  const rest: string[] = []
+  if (f > 0) rest.push(`${payments(f)} couldn't be saved. Try again from the list.`)
+  if (k > 0) rest.push(`${payments(k)} ${k === 1 ? 'was' : 'were'} not recorded. The list says why.`)
+  if (own > 0) rest.push(own === 1 ? 'Your own payment was left out: the person you paid confirms it.' : `Your own ${own} payments were left out: the people you paid confirm them.`)
+  if (notAsked > 0) rest.push(`${payments(notAsked)} ${notAsked === 1 ? "isn't" : "aren't"} being asked for at the moment. Settle up says why.`)
+  if (flagged > 0) rest.push(flagged === 1 ? "1 payment hasn't arrived, the receiver says. Sort that out first." : `${flagged} payments haven't arrived, the receivers say. Sort those out first.`)
+  return {
+    tone: f > 0 && d === 0 ? 'error' : rest.length > 0 ? 'warning' : 'success',
+    message: d > 0 ? `${payments(d)} marked as settled` : 'Nothing was recorded',
+    ...(rest.length > 0 ? { description: rest.join(' ') } : {}),
+  }
 }

@@ -138,7 +138,7 @@ test('a trip never opened on this phone says so, with a way back', async ({ page
   await sayOffline(page)
   await page.goto(`/${ID.tripDone}`)
   await expect(page.getByText("This trip isn't saved on this phone.")).toBeVisible({ timeout: 9_000 })
-  await expect(page.getByText('Open it with signal to see it.')).toBeVisible()
+  await expect(page.getByText('It loads by itself when your phone has signal.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Your trips', exact: true })).toBeVisible()
 })
 
@@ -268,7 +268,7 @@ test('the phone cleared the saved copy but not the sign-in: the trip says it is 
   await sayOffline(page)
   await page.goto(`/${ID.tripPlan}`)
   await expect(page.getByText("This trip isn't saved on this phone.")).toBeVisible({ timeout: 9_000 })
-  await expect(page.getByText('Open it with signal to see it.')).toBeVisible()
+  await expect(page.getByText('It loads by itself when your phone has signal.')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   // Your trips, with its copy gone too: said, not "No trips yet".

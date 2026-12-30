@@ -1,5 +1,6 @@
 -- ALREADY RUN ON LIVE: NEVER AGAIN. The guard below refuses where the cut-over has happened. It looks only at what the cut-over itself leaves in the database (the rates
 -- job's secret, step 8a; the default for new trips, step 5) and never at a job. It stops a paste of the whole file; a step run on its own does not pass through it.
+begin;
 do $already_done$
 declare done boolean := false;
 begin

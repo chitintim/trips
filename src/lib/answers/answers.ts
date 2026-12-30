@@ -1,7 +1,7 @@
 /**
  * The ONE definition of "has this person answered this question?".
  *
- * A person has answered a question when they have ANY of:
+ * A person has answered a question when they have ANY of (on options that are not cancelled):
  *   - an `option_votes` row on one of its options (Group choice), or
  *   - a `selections` row on one of its options (Own choice, plus v1 / Grid
  *     leftovers on vote-shaped questions), or
@@ -46,7 +46,7 @@ export type PassKind = 'no_preference' | 'none_for_me'
 
 export interface AnswerOption {
   id: string
-  /** 'cancelled' options do not make a question answerable but old answers on them still count. */
+  /** A 'cancelled' option is gone: it does not make a question answerable, and a vote or pick left on it is not an answer. */
   status?: string | null
   /** Selections nested on the option (the shape `useSections` returns). */
   selections?: ReadonlyArray<{ user_id: string }> | null
@@ -114,7 +114,9 @@ export type AnswerIndex = Map<string, Map<string, UserAnswer>>
  * People with no answer are absent from the map.
  */
 export function answersFor(section: AnswerSection, inputs: AnswerInputs): Map<string, UserAnswer> {
-  const optionIds = new Set(section.options.map((o) => o.id))
+  // Only options still on the question: the database's daily job counts the same way (auto_decide_question).
+  const liveOptions = section.options.filter((o) => o.status !== 'cancelled')
+  const optionIds = new Set(liveOptions.map((o) => o.id))
   const result = new Map<string, UserAnswer>()
   const get = (userId: string) => {
     let a = result.get(userId)
@@ -150,7 +152,7 @@ export function answersFor(section: AnswerSection, inputs: AnswerInputs): Map<st
     a.optionIds.add(optionId)
     a.sources.add('selection')
   }
-  for (const o of section.options) {
+  for (const o of liveOptions) {
     for (const s of o.selections ?? []) addSelection(o.id, s.user_id)
   }
   for (const s of inputs.selections ?? []) {

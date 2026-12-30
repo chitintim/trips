@@ -104,6 +104,28 @@ describe('QuestionCard model: four states', () => {
       const m = card({ section: { ...rankedStay, vote_deadline: future }, trip: on })
       expect(m.autoDecideNote).toMatch(/^Decides automatically on Sat 21 Nov, 12:00 if there's a clear leader and at least 2 people have answered\.$/)
     })
+    it('is measured against the same people as "N of M answered": somebody still to reply to the invitation is in neither', () => {
+      const invited = [...people, ...['ivy', 'jo', 'kit', 'lee', 'mo', 'nat'].map((id) => ({ user_id: id, active: true, confirmation_status: 'pending' }))]
+      const votes = ['sam', 'tim', 'amy', 'bo'].map((u, i) => vote(`v${i}`, 'o-granvia', u, 1))
+      const m = card({ section: { ...rankedStay, vote_deadline: future }, participants: invited, votes, trip: { ...on, confirmation_enabled: true } })
+      expect(m.counts.label).toBe('4 of 4 answered')
+      expect(m.autoDecideNote).toContain('at least 2 people have answered')
+      // replies off: all ten are asked, so half of ten
+      expect(card({ section: { ...rankedStay, vote_deadline: future }, participants: invited, votes, trip: on }).autoDecideNote).toContain('at least 5 people have answered')
+    })
+    it('two asked need two answers; one asked needs one', () => {
+      expect(card({ section: { ...rankedStay, vote_deadline: future }, participants: people.slice(0, 2), trip: on }).autoDecideNote).toContain('at least 2 people have answered')
+      expect(card({ section: { ...rankedStay, vote_deadline: future }, participants: people.slice(0, 1), trip: on }).autoDecideNote).toContain('at least 1 person has answered')
+    })
+    it('says so when it needs more answers than there are people being asked', () => {
+      expect(card({ section: { ...rankedStay, vote_deadline: future, quorum: 6 }, trip: on }).autoDecideNote).toBe(
+        "Won't decide automatically as things stand: it needs 6 answers and only 4 people are being asked."
+      )
+      const nobody = people.map((p) => ({ ...p, confirmation_status: 'pending' }))
+      expect(card({ section: { ...rankedStay, vote_deadline: future }, participants: nobody, trip: { ...on, confirmation_enabled: true } }).autoDecideNote).toBe(
+        "Won't decide automatically as things stand: it needs 1 answer and nobody is being asked."
+      )
+    })
     it('uses the question\'s own quorum', () => {
       const m = card({ section: { ...rankedStay, vote_deadline: future, quorum: 3 }, trip: on })
       expect(m.autoDecideNote).toContain('at least 3 people have answered')

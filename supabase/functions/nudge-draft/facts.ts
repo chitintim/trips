@@ -148,7 +148,7 @@ export function supabaseNudgeReader(db: any): NudgeReader {
       return data ?? null
     },
     async answersBy(sectionId, userId) {
-      const { data: opts } = await db.from('options').select('id').eq('section_id', sectionId)
+      const { data: opts } = await db.from('options').select('id').eq('section_id', sectionId).neq('status', 'cancelled')
       const ids = ((opts ?? []) as Array<{ id: string }>).map((o) => o.id)
       let n = 0
       if (ids.length) {

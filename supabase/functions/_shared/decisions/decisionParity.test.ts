@@ -53,6 +53,9 @@ for (const c of corpus.cases as Any[]) {
       tripStatus: 'booking_details',
       chaseSettings: null,
       votes,
+      passes: (c.passes ?? []).map((p: Any) => ({ user_id: p.user, kind: p.kind })),
+      selections: (c.selections ?? []).map((s: Any) => ({ option_id: s.option, user_id: s.user })),
+      trip: { confirmation_enabled: c.replies === true, start_date: c.started ? '2026-11-01' : '2026-12-20', end_date: '2026-12-27' },
       now: NOW,
     }
     const got = autoDecideOutcome(input)
@@ -60,6 +63,7 @@ for (const c of corpus.cases as Any[]) {
     if (want.decided) assertEquals(got, { decided: true, optionId: want.decided })
     else if (want.tied) assertEquals('tiedOptionIds' in got ? [...got.tiedOptionIds].sort() : got, want.tied)
     else assertEquals('skipped' in got ? got.skipped : got, want.skipped)
-    assertEquals(answersNeeded(c.quorum, c.expect.inScope), c.expect.needed)
+    assertEquals(answersNeeded(c.quorum, c.expect.asked ?? c.expect.inScope), c.expect.needed)
+    if ('skipped' in got && got.skipped === 'not_enough_answers') assertEquals([got.answered, got.needed], [c.expect.answered, c.expect.needed])
   })
 }

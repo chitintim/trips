@@ -45,7 +45,7 @@ import { inScopePeople } from '../../features/people/lib/inScopePeople'
 import { withClosedSections } from '../../features/actions/lib/actionStatus'
 import { isMainTravelLeg, travelEventDirection } from '../../features/people/lib/travelDetails'
 import { resolveWinner } from '../../features/decisions/lib/resolveDecision'
-import { inScopeVotes } from '../../features/decisions/lib/autoDecide'
+import { answerVotes, inScopeVotes } from '../../features/decisions/lib/autoDecide'
 import {
   DEEP_LINKS,
   TODO_ACTION_LABEL,
@@ -967,7 +967,7 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
       // tally and tie rule as the Decide sheet and the auto-decide job. It
       // replaces org_decide for the question, never both.
       const winner = deadlinePassed
-        ? resolveWinner({ status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) }, inScopeVotes(ctx.s.votes, ctx.s.participants))
+        ? resolveWinner({ status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) }, answerVotes(section, ctx.s.votes, ctx.s.participants))
         : null
       if (winner?.tied) {
         const titles = winner.tiedOptionIds.map((id) => section.options.find((o) => o.id === id)?.title).filter((t): t is string => !!t)

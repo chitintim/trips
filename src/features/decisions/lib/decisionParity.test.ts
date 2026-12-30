@@ -5,6 +5,7 @@ import { answersNeeded, autoDecideOutcome, inScopeUserIds, inScopeVotes, scoreVo
 import { tallyVotes, type VotingMethod } from './voting'
 import { resolveWinner, type ResolverVote } from './resolveDecision'
 import { buildAnswerControlModel } from './answerModel'
+import { countedPeople } from '../../../lib/todos/counted'
 import { section as fixtureSection, option as fixtureOption, vote as fixtureVote } from './answerFixtures'
 
 /**
@@ -23,6 +24,11 @@ function build(c: Any) {
   const options = c.options.map((o: Any, i: number) => ({ id: o.id, status: o.status, order_index: i, created_at: '2026-11-01T00:00:00Z' }))
   const votes = c.votes.map((v: Any) => ({ option_id: v.option, user_id: v.user, rank: v.rank }))
   return { participants, options, votes }
+}
+
+/** The corpus' "replies" / "started" as the trip the app reads. */
+function replyTrip(c: Any) {
+  return { confirmation_enabled: c.replies === true, start_date: c.started ? '2026-11-01' : '2026-12-20', end_date: '2026-12-27' }
 }
 
 describe('decision parity corpus (client)', () => {
@@ -53,6 +59,9 @@ describe('decision parity corpus (client)', () => {
       tripStatus: 'booking_details',
       chaseSettings: null,
       votes,
+      passes: (c.passes ?? []).map((p: Any) => ({ user_id: p.user, kind: p.kind })),
+      selections: (c.selections ?? []).map((s: Any) => ({ option_id: s.option, user_id: s.user })),
+      trip: replyTrip(c),
       now: NOW,
     }
     const got = autoDecideOutcome(input)
@@ -60,7 +69,10 @@ describe('decision parity corpus (client)', () => {
     if (want.decided) expect(got).toEqual({ decided: true, optionId: want.decided })
     else if (want.tied) expect('tiedOptionIds' in got ? [...got.tiedOptionIds].sort() : got).toEqual(want.tied)
     else expect('skipped' in got ? got.skipped : got).toEqual(want.skipped)
-    expect(answersNeeded(c.quorum, c.expect.inScope)).toBe(c.expect.needed)
+    const asked = countedPeople('question', { ...replyTrip(c), status: 'booking_details' }, participants, NOW)
+    expect(asked.length).toBe(c.expect.asked ?? c.expect.inScope)
+    expect(answersNeeded(c.quorum, asked.length)).toBe(c.expect.needed)
+    if ('skipped' in got && got.skipped === 'not_enough_answers') expect([got.answered, got.needed]).toEqual([c.expect.answered, c.expect.needed])
   })
 
   it('the card (answer control) counts the same people as the corpus, with and without the roster', () => {

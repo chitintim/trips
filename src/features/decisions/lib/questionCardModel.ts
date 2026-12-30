@@ -16,7 +16,6 @@
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import {
   answerCounts,
-  isAnswerer,
   indexAnswers,
   isAnswerTodoCandidate,
   isOwnChoice,
@@ -94,7 +93,8 @@ export interface QuestionCardModel {
   deadline: { iso: string; label: string; passed: boolean } | null
   /**
    * "Decides automatically on Fri 12 Dec, 17:00 if there's a clear leader and at least 4 people have answered." Only on an open
-   * group choice whose answer-by time is still ahead, on a trip where the daily job is on; null otherwise.
+   * group choice whose answer-by time is still ahead, on a trip where the daily job is on; null otherwise. When it needs more answers than there are
+   * people being asked, it says that instead.
    */
   autoDecideNote: string | null
   /** Lifecycle strip; null when it would be noise (open own choice? no: shown for all non-closed). */
@@ -126,8 +126,8 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
   const index = indexAnswers([section as AnswerSection], { votes, passes })
   const viewerState = questionAnswerState(section as AnswerSection, userId ?? '', { index, tripFinished: finished, viewerOut })
   const counts = answerCounts(section.id, index, countedPeople('question', trip, participants, now))
-  // The daily job's own number (the database counts everybody still in the trip), so the note says what it will really wait for.
-  const inTrip = participants.filter(isAnswerer).length
+  // What the daily job waits for, out of the SAME people as "N of M answered" (the database's question_person_asked).
+  const needed = answersNeeded(section.quorum, counts.total)
 
   // ---- winner / booked (group choices) ----------------------------------
   const live = liveOptions(section)
@@ -184,7 +184,9 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
   })()
   const autoDecideNote =
     stage === 'open' && !own && !isIdeasBucket(section) && !isDateQuestion(section) && section.vote_deadline && !deadlinePassed && autoOn
-      ? `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${answersNeeded(section.quorum, inTrip)} ${answersNeeded(section.quorum, inTrip) === 1 ? 'person has' : 'people have'} answered.`
+      ? needed > counts.total
+        ? `Won't decide automatically as things stand: it needs ${needed} ${needed === 1 ? 'answer' : 'answers'} and ${counts.total === 0 ? 'nobody is' : counts.total === 1 ? 'only 1 person is' : `only ${counts.total} people are`} being asked.`
+        : `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${needed} ${needed === 1 ? 'person has' : 'people have'} answered.`
       : null
 
   const subtitleParts: string[] = [SHAPE_LABEL[shape]]

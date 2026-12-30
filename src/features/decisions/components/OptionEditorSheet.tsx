@@ -1,7 +1,8 @@
 import { MetaText } from '../../../components/ui/MetaText'
 import { useEffect, useState } from 'react'
 import { Modal, Button, Disclosure, Icon, IconButton, Input, TextArea, Select, SheetForm, useToast, CheckRow, CheckGroup } from '../../../components/ui'
-import { MoneyField } from '../../../components/ui/Input/MoneyField'
+import { MoneyField } from '../../expenses/components/MoneyField'
+import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
 import { useCreateOption, useUpdateOption, useDeleteOption, useUpdateSection, useSections, useVotes } from '../../../lib/queries/usePlanning'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { computeOptionPrice } from '../../../lib/cost/optionPrice'
@@ -29,6 +30,7 @@ import {
   previewOption,
   validatePricing,
   moneyBoxProblem,
+  moneyBoxValue,
   type PricingFormValues,
   type TierRow,
 } from '../lib/optionPricingForm'
@@ -154,7 +156,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
 
   const activeChoice = PRICING_CHOICES.find((c) => c.basis === values.basis) ?? PRICING_CHOICES[0]
   const derivedNights = deriveNights(option?.metadata, trip).nights
-  const problem = decisionShape === 'vote' ? validatePricing(values) : null
+  const problem = decisionShape === 'vote' ? validatePricing(values, seed) : null
   const headcount = inScopeHeadcount(participants ?? [], !!trip?.confirmation_enabled)
   const preview =
     decisionShape === 'vote' && !problem
@@ -186,14 +188,15 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
   /** Personal-order (catalog) metadata: merged into the stored keys, never replacing them. */
   function buildPersonalMetadata(): Json {
     const metadata: Record<string, unknown> = { ...(option?.metadata && typeof option.metadata === 'object' && !Array.isArray(option.metadata) ? (option.metadata as Record<string, unknown>) : {}) }
-    const perDay = values.pricingPerDay ? parseFloat(values.pricingPerDay) : undefined
-    const flat = values.pricingFlat ? parseFloat(values.pricingFlat) : undefined
+    const read = (text: string) => moneyBoxValue(text, values.currency)
+    const perDay = values.pricingPerDay ? read(values.pricingPerDay) : undefined
+    const flat = values.pricingFlat ? read(values.pricingFlat) : undefined
     const variants = values.variants
       .filter((v) => v.label.trim())
       .map((v) => ({
         label: v.label.trim(),
-        ...(v.perDay ? { per_day: parseFloat(v.perDay) } : {}),
-        ...(v.flat ? { flat: parseFloat(v.flat) } : {}),
+        ...(v.perDay ? { per_day: read(v.perDay) } : {}),
+        ...(v.flat ? { flat: read(v.flat) } : {}),
       }))
     if (perDay != null || flat != null || variants.length > 0) {
       metadata.pricing = {
@@ -217,9 +220,9 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
     let columns: { price: number | null; currency: string | null; price_type: Option['price_type']; metadata: Json }
     if (decisionShape === 'personal') {
       // Catalog pricing lives entirely in metadata.pricing (no `price` on the row), but still needs a currency.
-      const unread = [values.pricingPerDay, values.pricingFlat, ...values.variants.filter((v) => v.label.trim()).flatMap((v) => [v.perDay, v.flat])]
-        .map((text) => moneyBoxProblem(text, values.currency))
-        .find(Boolean)
+      const boxes = [values.pricingPerDay, values.pricingFlat, ...values.variants.filter((v) => v.label.trim()).flatMap((v) => [v.perDay, v.flat])]
+      const kept = [seed.pricingPerDay, seed.pricingFlat, ...seed.variants.flatMap((v) => [v.perDay, v.flat])]
+      const unread = boxes.map((text) => moneyBoxProblem(text, values.currency, kept.includes(text) ? { text, currency: seed.currency } : undefined)).find(Boolean)
       if (unread) {
         showToast({ type: 'error', message: unread })
         return
@@ -233,7 +236,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
         metadata,
       }
     } else {
-      const problem = validatePricing(values)
+      const problem = validatePricing(values, seed)
       if (problem) {
         showToast({ type: 'error', message: problem })
         return
@@ -363,6 +366,8 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                   label={`${activeChoice.priceLabel} (optional)`}
                   currency={values.currency}
                   value={values.price}
+                  stored={{ text: seed.price, currency: seed.currency }}
+                  ask={false}
                   onValueChange={(v) => updateField('price', v)}
                   placeholder={activeChoice.placeholder}
                 />
@@ -388,6 +393,10 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
               />
             </div>
 
+            {values.basis !== 'by_group_size' && (
+              <MoneyQuestion text={values.price} currency={values.currency} stored={{ text: seed.price, currency: seed.currency }} onPick={(text) => updateField('price', text)} />
+            )}
+
             {values.basis === 'by_group_size' && (
               <div className="space-y-2 p-3 bg-[var(--surface-sunken)] rounded-control">
                 <p className="text-body font-medium text-[var(--text-primary)]">Total price by group size</p>
@@ -395,7 +404,8 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                   For a venue that charges a different total depending on group size — e.g. "up to 6 people: £300", "up to 12: £450".
                 </p>
                 {values.tiers.map((row, i) => (
-                  <div key={i} className="flex items-center gap-2">
+                  <div key={i} className="space-y-2">
+                  <div className="flex items-center gap-2">
                     <Input
                       type="number"
                       inputMode="numeric"
@@ -411,10 +421,14 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                       aria-label="Total price"
                       value={row.total}
                       onValueChange={(v) => updateTierRow(i, 'total', v)}
+                      stored={seed.tiers.some((t) => t.total === row.total) ? { text: row.total, currency: seed.currency } : undefined}
+                      ask={false}
                       placeholder="Total price"
                       fullWidth
                     />
                     <IconButton icon="close" label="Remove this row" onClick={() => removeTierRow(i)} />
+                  </div>
+                  <MoneyQuestion text={row.total} currency={values.currency} heading={`Which total did you mean for up to ${row.maxPeople || 'that many'} people?`} onPick={(text) => updateTierRow(i, 'total', text)} />
                   </div>
                 ))}
                 <Button type="button" variant="quiet" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={addTierRow}>
@@ -464,6 +478,8 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                 label="Price per day (optional)"
                 currency={values.currency}
                 value={values.pricingPerDay}
+                stored={{ text: seed.pricingPerDay, currency: seed.currency }}
+                askHeading="Which price per day did you mean?"
                 onValueChange={(v) => updateField('pricingPerDay', v)}
                 placeholder="0.00"
               />
@@ -471,6 +487,8 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                 label="Flat price (optional)"
                 currency={values.currency}
                 value={values.pricingFlat}
+                stored={{ text: seed.pricingFlat, currency: seed.currency }}
+                askHeading="Which flat price did you mean?"
                 onValueChange={(v) => updateField('pricingFlat', v)}
                 placeholder="0.00"
                 helperText="Flat overrides per-day when both are set"
@@ -486,7 +504,8 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
             <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
               <p className="text-meta font-medium text-[var(--text-secondary)]">Variants (optional — e.g. Adult vs Kids)</p>
               {values.variants.map((row, i) => (
-                <div key={i} className="flex items-center gap-2">
+                <div key={i} className="space-y-2">
+                <div className="flex items-center gap-2">
                   <Input value={row.label} onChange={(e) => updateVariantRow(i, 'label', e.target.value)} placeholder="Label" fullWidth />
                   <MoneyField
                     currency={values.currency}
@@ -494,6 +513,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                     value={row.perDay}
                     onValueChange={(v) => updateVariantRow(i, 'perDay', v)}
                     placeholder="Per day"
+                    ask={false}
                     className="w-24"
                   />
                   <MoneyField
@@ -502,9 +522,13 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                     value={row.flat}
                     onValueChange={(v) => updateVariantRow(i, 'flat', v)}
                     placeholder="Flat"
+                    ask={false}
                     className="w-24"
                   />
                   <IconButton icon="close" label="Remove this variant" onClick={() => removeVariantRow(i)} />
+                </div>
+                <MoneyQuestion text={row.perDay} currency={values.currency} heading={`Which price per day did you mean for ${row.label || 'this variant'}?`} onPick={(text) => updateVariantRow(i, 'perDay', text)} />
+                <MoneyQuestion text={row.flat} currency={values.currency} heading={`Which flat price did you mean for ${row.label || 'this variant'}?`} onPick={(text) => updateVariantRow(i, 'flat', text)} />
                 </div>
               ))}
               <Button type="button" variant="quiet" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={addVariantRow}>

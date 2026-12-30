@@ -25,6 +25,9 @@ import { basicsBlockedReason, changedTripColumns, datesBlockedReason, movesBackw
 import type { TripUpdate } from '../../../types'
 import type { Trip, TripStatus } from '../../../types'
 import { buildNewTrip } from '../lib/newTrip'
+import { readMoneyBox } from '../../../lib/money/moneyBox'
+import { MoneyField } from '../../expenses/components/MoneyField'
+import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
 import { canBeMainCurrency, isMainCurrencyRefusal, mainCurrencyRefusal } from '../lib/mainCurrency'
 import { useStepFocus } from '../../people/lib/keepFocus'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
@@ -356,7 +359,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
     setMoving(false)
   }
 
-  const costMissing: MissingField | null = Number(estimatedCost) < 0 ? { text: 'The rough cost can’t be negative.', field: 'trip-cost' } : null
+  const roughCost = readMoneyBox(estimatedCost, costCurrency)
+  const costMissing: MissingField | null = roughCost.problem ? { text: roughCost.problem, field: 'trip-cost' } : null
   const firstDay = datesMode === 'vote' ? (completeCandidates.map((c) => c.start).sort()[0] ?? '') : startDate
   const offer = offeredReplyBy(todayLocal(), firstDay)
   const mainMissing: MissingField | null = mainCurrency ? null : { text: 'Pick the main currency.', field: 'trip-main-currency' }
@@ -381,7 +385,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
               fullCostLink: '',
               capacityLimit: places,
               confirmationDeadlineIso: replyBy ? replyByInstant(replyBy, tripZone({ time_zone: timeZone })) : undefined,
-              roughCost: Number(estimatedCost) || 0,
+              roughCost: roughCost.value ?? 0,
               currency: costCurrency,
             })
           : {}),
@@ -617,9 +621,10 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
             )}
             {/* wide enough for "GBP — British Pound": on a phone the two stand one under the other */}
             <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
-              <Input id="trip-cost" label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="e.g. 450" />
+              <MoneyField id="trip-cost" label={ROUGH_COST_LABEL} currency={costCurrency} ask={false} value={estimatedCost} onValueChange={setEstimatedCost} placeholder="e.g. 450" />
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>
+            <MoneyQuestion text={estimatedCost} currency={costCurrency} onPick={setEstimatedCost} />
             {fromTrip && bringable.length > 0 && (
               <CheckGroup legend={`Bring people from ${fromTrip.name}`}>
                 {bringable.map((p) => (

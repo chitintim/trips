@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { offerable } from '../../../lib/deletedMember'
 import { Banner, Button, Chip, Icon, Input, Row, SheetFooter, UserAvatar, type IconName, type MissingField } from '../../../components/ui'
 import { AmountCurrencyInput } from '../components/AmountCurrencyInput'
+import { MoneyQuestion } from '../components/MoneyQuestion'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { SplitStep } from './SplitStep'
@@ -246,9 +247,11 @@ export function OneScreenForm(props: OneScreenFormProps) {
               autoFocus
               value={props.moneyBack.text}
               onChange={(e) => props.moneyBack!.onChange(e.target.value)}
-              error={refused ?? undefined}
+              // two readings: the question under the box, not an error
+              error={refused?.startsWith('Did you mean') ? undefined : (refused ?? undefined)}
               leftAddon={draft.currency}
             />
+            <MoneyQuestion text={props.moneyBack.text} currency={draft.currency} onPick={(text) => props.moneyBack!.onChange(text)} />
             {'sum' in props.moneyBack.result && (
               <p role="status" className="text-body tabular-nums text-[var(--text-primary)]">
                 {props.moneyBack.result.sum}

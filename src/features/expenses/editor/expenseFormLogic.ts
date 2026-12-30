@@ -7,7 +7,7 @@ import { toMinorUnits, fromMinorUnits, largestRemainderDistribute } from '../../
 import { formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { minorIn, heldOf, askedOf, isAmbiguous } from './heldMoney'
-import { thirdDecimalMessage } from './thirdDecimal'
+import { thirdDecimalMessage } from '../../../lib/money/thirdDecimal'
 import { validateSplitSum, hasUnreadableEntry } from './computeSplits'
 import type { ExpenseWizardDraft } from './wizardState'
 import { headerTextProblems, itemsAsk } from '../itemized/itemizedState'

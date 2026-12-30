@@ -98,6 +98,30 @@ describe('RecordPaymentSheet', () => {
     expect(typeof args.p_client_id).toBe('string')
   })
 
+  it('an amount that could be two asks which, and records the tapped one', async () => {
+    ui()
+    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '1,250' } })
+    expect(screen.queryByRole('button', { name: /^Record that I paid/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^£1,250\.00/ }))
+    expect(screen.getByRole('button', { name: 'Record that I paid Sam £1,250.00' })).toBeTruthy()
+  })
+
+  it('a foreign amount that cannot be read takes back the figure worked out from it before', async () => {
+    h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
+    ui()
+    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Paid in another currency?' }))
+    const foreign = () => screen.getByLabelText(/^I paid/)
+    const amount = () => (screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value
+    fireEvent.change(foreign(), { target: { value: '2000' } })
+    expect(amount()).not.toBe('')
+    fireEvent.change(foreign(), { target: { value: '2.000' } })
+    expect(amount()).toBe('')
+    expect(screen.getByRole('group', { name: 'Which amount did you mean?' })).toBeTruthy()
+    h.expenses = { expenses: [] }
+  })
+
   it('"They paid me" records the other person as the payer', async () => {
     supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's2', status: 'confirmed', amount: 5, from_user_id: 'sam', to_user_id: 'me', replayed: false, owes_minor: 500 }, error: null })
     ui()

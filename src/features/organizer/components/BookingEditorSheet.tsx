@@ -12,7 +12,9 @@ import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
 import { resolveExpenseFxFields, FX_LOOKUP_MESSAGE } from '../../../lib/fx/resolveExpenseFxFields'
 import { toZonedInput, tripZone, todayLocal, zoneTimeLabel } from '../../../lib/time'
 import { buildBookingColumns, buildBookingEvent, buildLinkedExpense, endDateProblem } from '../lib/bookingSave'
-import { moreThanTwoDecimals } from '../../../lib/money/decimalPlaces'
+import { readMoneyBox } from '../../../lib/money/moneyBox'
+import { MoneyField } from '../../expenses/components/MoneyField'
+import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { bookingFileOf, useBookingFiles } from '../../../lib/queries/useBookingFile'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
@@ -220,8 +222,12 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     const v = booking ? seed : values
     return { reference: !!(v.vendor || v.confirmationRef), cancellation: !!(v.cancellationDeadline || v.refundable), links: !!(v.placeId || v.optionId || initialOptionId), notes: !!v.notes }
   })
-  const amountNumber = values.amount ? parseFloat(values.amount) : null
-  const canCreateExpense = amountNumber != null && !Number.isNaN(amountNumber) && amountNumber > 0
+  // The amount is read in the booking's own currency, the way the expense editor reads one. A saved amount nobody touched is kept as it is.
+  const amountCurrency = values.currency || baseCurrency
+  const storedAmount = booking ? { text: seed.amount, currency: seed.currency || baseCurrency } : undefined
+  const amount = readMoneyBox(values.amount, amountCurrency, storedAmount)
+  const amountNumber = amount.value
+  const canCreateExpense = amountNumber != null && amountNumber > 0
   const canCreateEvent = !!values.bookingDate
   const canLogExpenseOnEdit = isEditing && !booking!.expense_id && canCreateExpense && !isFrozen && values.status !== 'cancelled'
   const cancelling = isEditing && values.status === 'cancelled' && booking!.status !== 'cancelled'
@@ -292,14 +298,11 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const dateProblem = endDateProblem(values.bookingDate, values.endDate ?? '')
   const missing = !values.title.trim()
     ? { text: 'Say what you booked.', field: 'booking-title' }
-    : values.amount && !(Number(values.amount) >= 0)
-      ? { text: 'The amount can’t be negative.', field: 'booking-amount' }
-      : // Only for an amount typed now: a stored one must not stop the rest of the booking being saved.
-        values.amount !== seed.amount && moreThanTwoDecimals(values.amount)
-        ? { text: 'Use at most 2 decimal places.', field: 'booking-amount' }
-        : dateProblem
-          ? { text: dateProblem, field: values.bookingDate ? 'booking-end-date' : 'booking-date' }
-          : null
+    : amount.problem
+      ? { text: amount.problem, field: 'booking-amount' }
+      : dateProblem
+        ? { text: dateProblem, field: values.bookingDate ? 'booking-end-date' : 'booking-date' }
+        : null
 
   const handleSave = async (followUps?: { removeExpense: boolean; removeEvent: boolean }) => {
     if (!user || missing) return
@@ -318,7 +321,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       setSaving(false)
     }
 
-    const bookingFields = buildBookingColumns({ ...values, documentPath }, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate, seedDocumentPath: seed.documentPath })
+    const bookingFields = buildBookingColumns({ ...values, amount: amountNumber == null ? '' : String(amountNumber), documentPath }, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate, seedDocumentPath: seed.documentPath })
     const title = values.title.trim()
     const vendor = values.vendor.trim() || null
     const currency = values.currency || baseCurrency
@@ -509,7 +512,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           autoFocus
         />
         <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
-          <Input id="booking-amount" label={values.status === 'paid' ? 'Amount paid' : 'Amount'} type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
+          <MoneyField id="booking-amount" label={values.status === 'paid' ? 'Amount paid' : 'Amount'} currency={amountCurrency} stored={storedAmount} ask={false} value={values.amount} onValueChange={(v) => updateField('amount', v)} />
           <Input
             label="Currency"
             value={values.currency}
@@ -517,6 +520,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             placeholder={baseCurrency}
           />
         </div>
+        <MoneyQuestion text={values.amount} currency={amountCurrency} stored={storedAmount} onPick={(text) => updateField('amount', text)} />
         <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-start gap-3">
           <Input
             id="booking-date"

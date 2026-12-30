@@ -139,6 +139,47 @@ describe('BookingEditorSheet', () => {
   })
 })
 
+describe('BookingEditorSheet: the amount box reads money as the expense editor does', () => {
+  it('asks which of two amounts was meant, saves the tapped one, and never reads it unasked', async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: RESULT, error: null })
+    renderSheet()
+    fill(/what did you book/i, 'Chalet')
+    fill(/^amount$/i, '1,250')
+    fireEvent.click(screen.getByRole('button', { name: /add booking/i }))
+    expect(saveCalls()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: /^£1,250\.00/ }))
+    expect((screen.getByLabelText(/^amount$/i) as HTMLInputElement).value).toBe('1250.00')
+    fireEvent.click(screen.getByRole('button', { name: /add booking/i }))
+    await waitFor(() => expect(saveCalls()).toHaveLength(1))
+    expect(saveCalls()[0][1].p_booking.amount).toBe(1250)
+  })
+
+  it('a comma decimal is saved as typed', async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: RESULT, error: null })
+    renderSheet()
+    fill(/what did you book/i, 'Chalet')
+    fill(/^amount$/i, '12,50')
+    fireEvent.click(screen.getByRole('button', { name: /add booking/i }))
+    await waitFor(() => expect(saveCalls()).toHaveLength(1))
+    expect(saveCalls()[0][1].p_booking.amount).toBe(12.5)
+  })
+
+  it("the trip's maker who is not an organiser cancels without being asked about linked records they could not remove", async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: { ...RESULT, created: false }, error: null })
+    h.role = 'participant'
+    const booking = {
+      id: 'b1', trip_id: 'trip-1', title: 'Chalet', vendor: null, confirmation_ref: null, booked_by: 'u1', amount: 300, currency: 'GBP', booking_date: '2027-01-10', status: 'reserved',
+      cancellation_deadline: null, refundable: false, notes: null, option_id: null, place_id: null, expense_id: 'e1', timeline_event_id: 'v1', document_url: null, created_at: 'c', updated_at: 'u',
+    } as Booking
+    renderSheet({ booking, trip: { ...trip, created_by: 'u1' } as unknown as Trip })
+    fill(/^status/i, 'cancelled')
+    fireEvent.click(screen.getByRole('button', { name: /save booking/i }))
+    await waitFor(() => expect(saveCalls()).toHaveLength(1))
+    expect(saveCalls()[0][1].p_options).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /remove the linked/i })).toBeNull()
+  })
+})
+
 describe('BookingEditorSheet: deleting a booking added by mistake', () => {
   const booking = (extra: Partial<Booking> = {}) =>
     ({

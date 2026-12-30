@@ -2,7 +2,10 @@ import { useMemo, useRef, useState } from 'react'
 import { Modal, SheetForm, Input, TextArea, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
-import { moreThanTwoDecimals } from '../../../lib/money/decimalPlaces'
+import { useTrip } from '../../../lib/queries/useTrip'
+import { readMoneyBox } from '../../../lib/money/moneyBox'
+import { MoneyField } from '../../expenses/components/MoneyField'
+import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
 import { ProposedActionSchema, type ProposedAction } from '../../../shared/contracts/aiProposal'
 
 export interface ProposalActionEditSheetProps {
@@ -25,6 +28,7 @@ export interface ProposalActionEditSheetProps {
 export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSave }: ProposalActionEditSheetProps) {
   const { showToast } = useToast()
   const { data: sections } = useSections(tripId)
+  const { data: trip } = useTrip(tripId)
   const type = (action as { type?: string }).type ?? ''
 
   const buildInitialValues = () => {
@@ -51,13 +55,15 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
     [sections]
   )
 
-  // A third decimal typed here is refused; one the suggestion came with, and left alone, is not touched.
+  // The amount is read in the suggestion's own currency (the trip's where it names none). One the suggestion came with, and left alone, is not refused.
   const moneyKey = type === 'create_option' ? 'price' : 'amount'
   const hasMoney = ['create_option', 'create_booking_draft', 'create_expense_draft'].includes(type)
-  const missing =
-    hasMoney && values[moneyKey] !== initialValues.current[moneyKey] && moreThanTwoDecimals(values[moneyKey] ?? '')
-      ? { text: 'Use at most 2 decimal places.', field: 'proposal-money' }
-      : null
+  const currencyOf = (v: Record<string, string>) => (v.currency?.length === 3 ? v.currency : trip?.base_currency || 'GBP')
+  const moneyText = values[moneyKey] ?? ''
+  const stored = { text: initialValues.current[moneyKey] ?? '', currency: currencyOf(initialValues.current) }
+  const money = readMoneyBox(moneyText, currencyOf(values), stored)
+  const setMoney = (text: string) => setValues((prev) => ({ ...prev, [moneyKey]: text }))
+  const missing = hasMoney && money.problem ? { text: money.problem, field: 'proposal-money' } : null
 
   const handleSave = () => {
     if (missing) return
@@ -67,7 +73,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
         merged[key] = null
         continue
       }
-      merged[key] = ['amount', 'price'].includes(key) ? Number(val) : val
+      merged[key] = !['amount', 'price'].includes(key) ? val : key === moneyKey && hasMoney ? money.value : Number(val)
     }
     // Strings for nullable-optional time fields; drop nulls the schema
     // doesn't accept as null.
@@ -124,13 +130,14 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
 
         {['create_option', 'create_booking_draft', 'create_expense_draft'].includes(type) && (
           <div className="grid grid-cols-2 gap-3">
-            <Input
+            <MoneyField
               id="proposal-money"
               label={type === 'create_option' ? 'Price' : 'Amount'}
-              type="number"
-              step="0.01"
-              value={values[type === 'create_option' ? 'price' : 'amount'] ?? ''}
-              onChange={set(type === 'create_option' ? 'price' : 'amount')}
+              currency={currencyOf(values)}
+              stored={stored}
+              ask={false}
+              value={moneyText}
+              onValueChange={setMoney}
             />
             <Input
               label="Currency"
@@ -140,6 +147,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
             />
           </div>
         )}
+        {hasMoney && <MoneyQuestion text={moneyText} currency={currencyOf(values)} stored={stored} onPick={setMoney} />}
 
         {type === 'create_booking_draft' && (
           <div className="grid grid-cols-2 gap-3">

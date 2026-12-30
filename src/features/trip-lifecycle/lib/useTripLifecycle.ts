@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { callRpc } from '../../../lib/callRpc'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import type { DeleteCheck, LeaveCheck } from './lifecycle'
+import { tripKeys } from './tripGone'
 
 /** Throws the database's refusal as it came (message + hint), so friendlyError words it. */
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -47,12 +48,17 @@ export function useDeleteCheck(tripId: string) {
   })
 }
 
-/** After leaving or deleting, the trip's cached data goes and the list is read again. */
+/**
+ * After leaving or deleting: reads of the trip that are on their way are dropped, it is taken off the list and the list is read again (not waited for).
+ * The trip's cached data goes only once its screen is down (`useTripGone`): removed or invalidated under a screen that is still up, it is asked for again,
+ * and the database's "no such row" is recorded as a browser error.
+ */
 function useForgetTrip(tripId: string) {
   const qc = useQueryClient()
-  return () => {
-    qc.removeQueries({ queryKey: queryKeys.trip(tripId) })
-    return qc.invalidateQueries({ queryKey: queryKeys.trips() })
+  return async () => {
+    await Promise.all(tripKeys(tripId).map((queryKey) => qc.cancelQueries({ queryKey })))
+    qc.setQueryData<Array<{ id: string }>>(queryKeys.trips(), (rows) => rows?.filter((t) => t.id !== tripId))
+    void qc.invalidateQueries({ queryKey: queryKeys.trips() })
   }
 }
 

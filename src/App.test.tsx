@@ -29,7 +29,7 @@ describe('no install prompt', () => {
   blockInstallBanner()
 
   for (const [device, agent] of Object.entries(AGENTS)) {
-    for (const [path, shown] of [['/', 'Dashboard screen'], ['/t1', 'Trip screen']]) {
+    for (const [path, shown] of [['/', 'Dashboard screen'], ['/00000000-0000-4000-8000-000000000001', 'Trip screen']]) {
       it(`${device}, ${path}: nothing asks to install, even after beforeinstallprompt`, async () => {
         vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(agent)
         window.history.replaceState(null, '', path)

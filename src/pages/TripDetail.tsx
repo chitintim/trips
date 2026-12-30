@@ -77,6 +77,7 @@ import { retroConfig } from '../features/retrospective'
 import { LazyChatSheet } from '../features/chat'
 import { useChatAvailability } from '../features/chat/lib/useChatSettings'
 import { TripLifecycleSheets, lifecycleMenu, tripWriteState, ARCHIVED_BANNER, ARCHIVED_REFUSAL, FROZEN_REFUSAL, isHiddenByMe, useSetTripHidden, type LifecycleSheet } from '../features/trip-lifecycle'
+import { useTripGone } from '../features/trip-lifecycle/lib/tripGone'
 
 /**
  * Four spaces only (Today, Plan, Money, People) and one Add slot that means the same everywhere (features/add).
@@ -146,6 +147,7 @@ function TripDetailScreen() {
   const [searchParams] = useSearchParams()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const tripGone = useTripGone()
 
   const { data: trip = null, isLoading: tripLoading, error: tripError, refetch: refetchTrip } = useTrip(tripId)
   const { data: currentUserRow } = useCurrentUserRow(user?.id)
@@ -863,7 +865,7 @@ function TripDetailScreen() {
         userId={user?.id}
         participants={participants}
         frozen={!!trip.settlement_snapshot}
-        onGone={() => navigate('/', { replace: true })}
+        onGone={tripGone}
       />
 
       <SheetKeyScope sheetKey="menu">

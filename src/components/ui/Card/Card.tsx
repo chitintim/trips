@@ -29,11 +29,11 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   variant?: 'default' | 'flat' | 'sunken'
 }
 
-export interface CardHeaderProps extends HTMLAttributes<HTMLDivElement> {}
-export interface CardTitleProps extends HTMLAttributes<HTMLHeadingElement> {}
-export interface CardDescriptionProps extends HTMLAttributes<HTMLParagraphElement> {}
-export interface CardContentProps extends HTMLAttributes<HTMLDivElement> {}
-export interface CardFooterProps extends HTMLAttributes<HTMLDivElement> {}
+export type CardHeaderProps = HTMLAttributes<HTMLDivElement>
+export type CardTitleProps = HTMLAttributes<HTMLHeadingElement>
+export type CardDescriptionProps = HTMLAttributes<HTMLParagraphElement>
+export type CardContentProps = HTMLAttributes<HTMLDivElement>
+export type CardFooterProps = HTMLAttributes<HTMLDivElement>
 
 // ============================================================================
 // MAIN COMPONENT

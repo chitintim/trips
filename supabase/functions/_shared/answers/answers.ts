@@ -349,7 +349,6 @@ export function answerCounts(
   index: AnswerIndex,
   participants: ReadonlyArray<InScopeCandidate>,
   // Kept for call-site compatibility: the scope no longer depends on it.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _confirmationEnabled?: boolean
 ): AnswerCounts {
   const people = participants.filter(isAnswerer)

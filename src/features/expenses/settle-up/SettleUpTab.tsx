@@ -70,6 +70,7 @@ import {
 import { paymentNoticeBySettlement } from './paymentNoticeStatus'
 import { DISPUTED_PAYMENT_PAUSE, disputedPayments, disputeSupported } from './paymentDispute'
 import { SettleAllDialog } from './SettleAllDialog'
+import { mayRecordByHand } from './paymentPowers'
 import { UnclaimedReceiptsNotice } from './UnclaimedReceiptsNotice'
 import { FreezeUnclaimedDialog, type ReceiptCandidate } from './FreezeUnclaimedDialog'
 import { describeWriteError } from '../../../lib/writeRefusals'
@@ -239,6 +240,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { canManageTrip, isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
 
   const isFrozen = !!trip.settlement_snapshot
+  const mayRecordPayment = mayRecordByHand(user?.id, participants, { moneyLocked: !!tripWriteState(trip).moneyLocked })
   // An archived trip is read-only: no paying or recording is offered (confirming a payment already marked as paid still is).
   const { archived, moneyLocked } = tripWriteState(trip)
   // A currency the database cannot hold exactly: everything here can be read, nothing paid, frozen or carried over.
@@ -284,9 +286,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { current: currentSettlements, fromLastFreeze } = useMemo(() => partitionStaleSuggested(settlements, isFrozen), [settlements, isFrozen])
 
   const settleAllList = useMemo(
-    () => buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, gateOf, user?.id),
+    () => buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, gateOf, user?.id, { organiser: isTripOrganizer, siteAdmin: isSiteAdmin }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen, user?.id]
+    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen, user?.id, isTripOrganizer, isSiteAdmin]
   )
   const onBehalfRecords = useMemo(() => onBehalfRecordsBySettlement(activityEntries), [activityEntries])
   // Who may legitimately have asked for a receipt: active organizers (the payer is checked per payment).
@@ -833,7 +835,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     baseCurrency: trip.base_currency,
     viewerId: user?.id,
     canManageTrip,
-    organiserOrAdmin: isTripOrganizer || isSiteAdmin,
+    roles: { organiser: isTripOrganizer, siteAdmin: isSiteAdmin },
     anotherOrganiser: (from, to) => [...managerIds].some((id) => id !== from && id !== to),
     archived: !!archived,
     settleOff: !!settleOff,
@@ -935,7 +937,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       {settleOff && <Banner tone="warn">{settleOff}</Banner>}
 
       {/* Directly under what you owe, before the suggested payments, so it is on the first screen. */}
-      {primary === 'record' && (
+      {primary === 'record' && mayRecordPayment && (
         <Button write fullWidth isLoading={saving} onClick={() => setRecordOpen(true)}>
           Record a payment
           {saving && <span className="sr-only"> {SAVING_PAYMENT}</span>}
@@ -1125,7 +1127,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       <Card noPadding>
         {askable().length > 0 && <Row title="Copy who pays whom" onClick={copyWhoPaysWhom} aria-haspopup="dialog" />}
-        {!moneyLocked && !settleOff && primary !== 'record' && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
+        {mayRecordPayment && !settleOff && primary !== 'record' && <Row write title="Record a payment" blocked={saving ? { text: SAVING_PAYMENT } : null} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
         {user && <Row title="My statement" onClick={() => setStatementOpen(true)} aria-haspopup="dialog" />}
         <Row
           title="My payment details"

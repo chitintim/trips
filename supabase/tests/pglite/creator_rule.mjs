@@ -124,9 +124,11 @@ const table = async () => {
 
 // ---------------------------------------------------------------------------------------------------------------- the migration, alone
 const probe = async label => {
-  const msg = await rehearse(db, 'third_release_write_probe.sql')
-  ok(`write probe ${label}: PROBE PASS`, !!msg && msg.startsWith('PROBE PASS'), msg?.slice(0, 900))
-  console.log(`write probe ${label}: ${msg?.slice(0, msg.indexOf(')') + 1)}`)
+  for (const file of ['third_release_write_probe.sql', 'payment_write_probe.sql']) {
+    const msg = await rehearse(db, file)
+    ok(`${file} ${label}: PROBE PASS`, !!msg && msg.startsWith('PROBE PASS'), msg?.slice(0, 1500))
+    console.log(`${file} ${label}: ${msg?.slice(0, msg.indexOf(')') + 1)}`)
+  }
 }
 const rows = async file => (await own(read('rehearsal/' + file).replace(/^--.*\n/gm, '')))[0]
 await probe('on the live state, before')

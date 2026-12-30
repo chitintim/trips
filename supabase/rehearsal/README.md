@@ -184,4 +184,4 @@ again: the file prints this at its end. `supabase/tests/pglite/rollback_order.mj
 `20261221090000` api surface, `20261222180000` money ux, `20261223090000` known gaps, `20261223140000` removed member policies, `20261223150000` money rpcs and
 `20261224090000` needs you. The public trips hotfix (`20261223148000`) already refused.
 
-`20261230130000_question_quorum_asked_count_before.sql` (read only): run before applying `130000`; it counts the open questions that would decide themselves under the new rule.
+`20261230130000_question_quorum_asked_count_before.sql` (read only): run before applying `130000`; it counts the open questions that would decide themselves under the new rule. Its first figure is how many questions the role running it can see: 0 there means it cannot see the table, so do not trust the other counts.

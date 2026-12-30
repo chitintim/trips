@@ -1,6 +1,8 @@
 -- Read-only, one query, counts only. Run BEFORE applying 20261230130000_question_quorum_asked.sql: how many open questions would decide themselves under the new rule.
 -- Nothing is decided by applying the migration itself (a question whose answer-by time has already passed keeps the old rule), so what matters is the questions whose time
 -- is still to come. Each is counted as if its time came now, on the answers it has today; later answers, and "not started yet" turning into "started", can change that.
+--   questions_this_role_can_see    every question (open or not) the role running this can read, with its trip. 0 here means "cannot see the table: do not trust the counts":
+--                                  row security hides the rows from this role, and the three zeros beside it say nothing. Run it as a role that reads every row.
 --   would_decide_new_rule          open questions that would decide, on today's answers, under the new rule
 --   of_those_only_because_of_it    of those, the ones the rule on live today would leave open. Above 0: tell the owner how many before applying.
 --   of_those_within_7_days         would_decide_new_rule whose answer-by time is in the next 7 days
@@ -94,7 +96,8 @@ verdict AS (
     LEFT JOIN leader n ON n.id = c.id AND n.new_rule
     LEFT JOIN leader o ON o.id = c.id AND NOT o.new_rule
 )
-SELECT count(*) FILTER (WHERE new_decides) AS would_decide_new_rule,
+SELECT (SELECT count(*) FROM public.planning_sections s JOIN public.trips t ON t.id = s.trip_id) AS questions_this_role_can_see,
+       count(*) FILTER (WHERE new_decides) AS would_decide_new_rule,
        count(*) FILTER (WHERE new_decides AND NOT old_decides) AS of_those_only_because_of_it,
        count(*) FILTER (WHERE new_decides AND vote_deadline <= now() + interval '7 days') AS of_those_within_7_days
   FROM verdict;

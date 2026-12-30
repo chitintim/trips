@@ -162,7 +162,7 @@ export function CodeEditor({ trip, essentials, editing, onClose }: { trip: Codes
             <p className="break-words text-body text-[var(--text-secondary)]">“{seen.label}” goes for everyone on the trip. This can't be undone.</p>
             <div className="flex flex-wrap gap-3">
               <Button className="min-w-[min(7rem,100%)] flex-1" variant="secondary" onClick={() => !pending && setAsking(false)}>
-                Cancel
+                Keep it
               </Button>
               <Button write className="min-w-[min(7rem,100%)] flex-1" variant="danger" isLoading={pending} onClick={remove}>
                 Remove code

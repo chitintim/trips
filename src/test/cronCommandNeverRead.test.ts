@@ -13,9 +13,10 @@ import { describe, expect, it } from 'vitest'
 const ROOT = resolve(__dirname, '../..')
 const CHECKED = ['scripts', 'tools', 'supabase', 'docs', '.github']
 const SKIPPED = ['supabase/tests', 'node_modules']
-// ONE FILE, ALREADY RUN ON LIVE, is kept word for word as it was run, although its steps 8e and 8g read the command into a variable. The exception is that exact
-// text and nothing else: change one byte of it and the file is checked like any other. Do not run those two steps again (an error there can quote the command).
-const AS_RUN: Record<string, string> = { 'supabase/rehearsal/20261222150000_reminders_cron_cutover.sql': '6a9f56ea789fb3f9477934996418c23bb2ddaad2d7b672b835c550d4e3c4b815' }
+// ONE FILE, ALREADY RUN ON LIVE, is kept word for word as it was run (with one guard added at its top, which refuses a second run), although its steps 8e and 8g
+// read the command into a variable. The exception is that exact text and nothing else: change one byte of it and the file is checked like any other. Do not run
+// those two steps again (an error there can quote the command).
+const AS_RUN: Record<string, string> = { 'supabase/rehearsal/20261222150000_reminders_cron_cutover.sql': 'c8808ccf30488b7ade78d80c993867380b9e72abcfdd65102210842354fc23c2' }
 const asRun = (file: string, text: string) => AS_RUN[file] === createHash('sha256').update(text).digest('hex')
 
 /** Takes out every `name(...)`, brackets and quoted text included. */
@@ -89,6 +90,38 @@ describe("a scheduled job's command is never read out of the database", () => {
       expect(asRun(file, `${text}\n`), file).toBe(false)
     }
   })
+
+  it('refuses the whole cut-over file where the cut-over has happened, and changes nothing', async () => {
+    const [file] = Object.keys(AS_RUN)
+    const text = readFileSync(join(ROOT, file), 'utf8')
+    const guard = /^do \$already_done\$[\s\S]*?^\$already_done\$;$/m.exec(text)?.[0] ?? ''
+    expect(guard).not.toMatch(/\bcron\./i)
+    expect(text.slice(0, text.indexOf(guard)).replace(/^--.*$/gm, '').trim()).toBe('')
+    const SECRET = "INSERT INTO public.app_secrets VALUES ('refresh_fx_rates_cron_secret', 'made-up')"
+    const DEFAULT = `ALTER TABLE public.trips ALTER COLUMN chase_settings SET DEFAULT '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb`
+    for (const [left, done] of [[[SECRET], true], [[DEFAULT], true], [[], false]] as const) {
+      const db = new PGlite()
+      // A made-up job whose command is one harmless word: nothing here reads it back.
+      await db.exec(`CREATE SCHEMA cron; CREATE TABLE cron.job (jobid int, jobname text, schedule text, active boolean, command text);
+        INSERT INTO cron.job VALUES (1, 'auto-chase-daily', '0 9 * * *', true, 'made-up');
+        CREATE TABLE public.app_secrets (name text PRIMARY KEY, value text NOT NULL);
+        CREATE TABLE public.trips (id int, chase_settings jsonb);
+        CREATE TABLE public.reminder_engine_config (mode text, updated_at timestamptz);
+        INSERT INTO public.reminder_engine_config VALUES ('live', 'epoch')`)
+      for (const sql of left) await db.exec(sql)
+      const state = async () => (await db.query(`SELECT md5(j::text) AS job, (SELECT row_to_json(c) FROM public.reminder_engine_config c) AS engine,
+        (SELECT count(*)::int FROM public.app_secrets) AS secrets, (SELECT column_default FROM information_schema.columns WHERE table_name = 'trips' AND column_name = 'chase_settings') AS new_trips
+        FROM cron.job j`)).rows
+      const before = await state()
+      if (done) {
+        await expect(db.exec(text)).rejects.toThrow('NOT RUN, nothing was changed: the reminders cut-over has already been done on this database.')
+        expect(await state()).toEqual(before)
+      } else {
+        await db.exec(guard)
+      }
+      await db.close()
+    }
+  }, 60_000)
 
   it('knows the ways of reading it', () => {
     for (const bad of [

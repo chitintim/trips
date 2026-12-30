@@ -246,7 +246,7 @@ Previous front end (a tab left open): keeps working; it is offered the new versi
 
 #### (6) Cron cut-over, LAST
 
-File `supabase/rehearsal/20261222150000_reminders_cron_cutover.sql`; run its statements one at a time, never the whole file. Not within a few minutes of 09:00 UTC. In one sitting:
+File `supabase/rehearsal/20261222150000_reminders_cron_cutover.sql`; run its statements one at a time, never the whole file. It has been run on live and must never be run there again (the guard at its top refuses a paste of the whole file). Not within a few minutes of 09:00 UTC. In one sitting:
 
 1. Deploy `auto-chase`. Unauthenticated call: 401. At once run statement 1b (`mode = 'digest_preview'`), then statements 1 and 2 (hourly).
    *Users:* waitlist offers, receipt notices and "We have an answer" are sent as usual; the rest of the daily email pauses and is only logged. *Rollback:* statement 7, in its order.

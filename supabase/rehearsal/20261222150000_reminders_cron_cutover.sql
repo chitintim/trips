@@ -1,3 +1,18 @@
+-- ALREADY RUN ON LIVE: NEVER AGAIN. The guard below refuses where the cut-over has happened. It looks only at what the cut-over itself leaves in the database (the rates
+-- job's secret, step 8a; the default for new trips, step 5) and never at a job. It stops a paste of the whole file; a step run on its own does not pass through it.
+do $already_done$
+declare done boolean := false;
+begin
+  if to_regclass('public.app_secrets') is not null then
+    execute $q$ select exists (select 1 from public.app_secrets where name = 'refresh_fx_rates_cron_secret') $q$ into done;
+  end if;
+  if done or exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'trips' and c.column_name = 'chase_settings'
+                       and c.column_default like '%"enabled": true%') then
+    raise exception 'NOT RUN, nothing was changed: the reminders cut-over has already been done on this database. Do not run this file or any of its steps again.';
+  end if;
+end
+$already_done$;
+
 -- CUTOVER STATEMENTS for the reminder engine (W4-B). NOT a migration and never run by a test runner. The coordinator runs these BY HAND, one at a time, LAST, in the order shown,
 -- after the migration 20261222150000_reminders.sql is applied and the new functions (email-unsubscribe, auto-chase, payment-notice, receipt-notice) are deployed.
 -- Do not paste the whole file: every step is run on its own, and steps 6 and 7 are for trouble only.

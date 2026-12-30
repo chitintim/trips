@@ -4,7 +4,8 @@
 --
 -- WHAT EACH STEP EXPECTS follows the database it runs on, read from the functions themselves (not from a list of migrations):
 --   090000 the creator column grants nothing; 140000 the payer no longer removes a confirmed payment; 140100 and 140200 who may set one back, and nobody confirms their
---   own payment. A call still allowed must succeed and leave the payment as asked. A refused call must be refused with the exact sentence given here, and change nothing.
+--   own payment, a site admin has an organiser's powers over it (on the trip or not), and nothing confirmed is set back while balances are frozen. A call still allowed must
+--   succeed and leave the payment as asked. A refused call must be refused with the exact sentence given here, and change nothing.
 -- WHAT THE OLD PAGE SHOWS for a refusal: the database's sentence, except (a) removing a payment: hint not_allowed, the page says "You can't remove this payment. Ask an
 --   organiser."; (b) removing a duplicate: code 42501 with no hint, the page says "You don't have permission to do that. Ask an organiser if you think you should."
 -- Steps named rule.* are calls no screen of that site makes; they pin the rule itself.
@@ -84,6 +85,8 @@ DECLARE
   v_remove boolean := position('v_row.status = ''confirmed'' AND v_row.to_user_id = v_uid' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.delete_recorded_payment(uuid)'::regprocedure)) > 0;  -- 140000
   v_reopen boolean := position('can set it back' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.guard_settlement_party_update()'::regprocedure)) > 0;          -- 140100
   v_own boolean := position('somebody else has to confirm it' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.guard_settlement_party_update()'::regprocedure)) > 0;  -- 140200
+  v_frozen boolean := position('a confirmed payment cannot be set back' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.guard_settlement_party_update()'::regprocedure)) > 0;  -- 140200
+  c_frozen constant text := 'Balances are frozen, so a confirmed payment cannot be set back. To change it, an organiser first unfreezes balances in Settle up.';
   c_own constant text := 'You made this payment, so somebody else has to confirm it: the person who received it, or another organiser.';
   c_cannot constant text := 'You cannot change this payment. Ask an organiser.';
   c_payee constant text := 'Payee may only confirm a settlement already marked paid';
@@ -150,6 +153,11 @@ BEGIN
   PERFORM pg_temp.st('old.settle_all.to_pay', 'org', 's1', 'suggested', 'confirmed');
   PERFORM pg_temp.st('old.settle_all.waiting', 'org', 's2', 'marked_paid', 'confirmed');
   PERFORM pg_temp.st('old.settle_all.own', 'org', 'f', 'marked_paid', 'confirmed', CASE WHEN v_own THEN c_own END);
+  -- while frozen, a confirmed payment is not set back, whoever asks
+  PERFORM pg_temp.row('fz1', 'pay', 'rec', 'confirmed', 25, 'org');
+  PERFORM pg_temp.st('rule.organiser.set_back_frozen', 'org', 'fz1', 'confirmed', 'marked_paid', CASE WHEN v_frozen THEN c_frozen END);
+  PERFORM pg_temp.row('fz2', 'pay', 'rec', 'confirmed', 26, 'org');
+  PERFORM pg_temp.st('rule.receiver.set_back_frozen', 'rec', 'fz2', 'confirmed', 'marked_paid', CASE WHEN v_frozen THEN c_frozen WHEN NOT v_reopen THEN c_payee END);
   UPDATE public.trips SET settlement_snapshot = NULL, settlement_snapshot_at = NULL, settlement_snapshot_by = NULL WHERE id = t;
 
   -- ===== a site admin who is on the trip and does not organise it =====
@@ -158,8 +166,10 @@ BEGIN
   PERFORM pg_temp.row('h', 'adm', 'rec', 'marked_paid', 20, 'adm');
   PERFORM pg_temp.st('old.admin_payer.confirm_own', 'adm', 'h', 'marked_paid', 'confirmed', CASE WHEN v_own THEN c_own END);
   PERFORM pg_temp.row('i', 'pay', 'adm', 'suggested', 21, 'org');
-  PERFORM pg_temp.st('old.admin_receiver.record_paid', 'adm', 'i', 'suggested', 'marked_paid', c_payee);
-  PERFORM pg_temp.st('old.admin_receiver.paid_and_received', 'adm', 'i', 'suggested', 'confirmed', c_payee);
+  -- once a site admin has an organiser's powers, these two are allowed to one who is the receiver (each on a row of its own: the first moves it)
+  PERFORM pg_temp.st('old.admin_receiver.record_paid', 'adm', 'i', 'suggested', 'marked_paid', CASE WHEN NOT v_own THEN c_payee END);
+  PERFORM pg_temp.row('i2', 'pay', 'adm', 'suggested', 27, 'org');
+  PERFORM pg_temp.st('old.admin_receiver.paid_and_received', 'adm', 'i2', 'suggested', 'confirmed', CASE WHEN NOT v_own THEN c_payee END);
   PERFORM pg_temp.row('j', 'pay', 'adm', 'marked_paid', 22, 'pay');
   PERFORM pg_temp.st('old.admin_receiver.confirm', 'adm', 'j', 'marked_paid', 'confirmed');
 
@@ -219,6 +229,11 @@ BEGIN
   PERFORM pg_temp.p('old.email.issue_link_organiser_payer', 'svc', format('select public.issue_payment_confirm_token(%L::uuid, %L)', pg_temp.id('w'), h3));
   PERFORM pg_temp.p('old.email.confirm_organiser_payer', 'svc', format('select public.confirm_payment_by_token(%L)', h3));
   PERFORM pg_temp.left_as('old.email.confirm_organiser_payer', 'w', 'confirmed');
+
+  -- ===== a site admin who is not on the trip (last: the admin comes off it here) =====
+  UPDATE public.trip_participants SET active = false WHERE trip_id = t AND user_id = pg_temp.id('adm');
+  PERFORM pg_temp.row('x', 'pay', 'rec', 'confirmed', 28, 'org');
+  PERFORM pg_temp.st('rule.admin_off_trip.set_back', 'adm', 'x', 'confirmed', 'marked_paid', CASE WHEN NOT v_own THEN c_cannot END);
 END
 $$;
 
@@ -227,7 +242,7 @@ DECLARE v_n int; v_bad int; v_text text;
 BEGIN
   SELECT count(*), count(*) FILTER (WHERE ok IS NOT TRUE) INTO v_n, v_bad FROM _probe;
   SELECT string_agg(step || ': ' || detail, ' | ' ORDER BY n) INTO v_text FROM (SELECT n, step, detail FROM _probe WHERE NOT ok ORDER BY n LIMIT 25) f;
-  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 75 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
+  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 81 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
 END
 $$;
 ROLLBACK;

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Settle up itself: what it gives the freeze preview and the frozen list (review 166 S2), and who is told they can pay now (triage F1). */
-import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 let canManage = true
@@ -8,7 +8,7 @@ let siteAdmin = false
 const manage = () => canManage
 const admin = () => siteAdmin
 const state = vi.hoisted(() => ({ me: 'ben', expenses: [] as unknown[], settlements: [] as unknown[], carriedPending: false }))
-const people = vi.hoisted(() => ['anna', 'ben'].map((id) => ({ user_id: id, role: id === 'ben' ? 'organizer' : 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person` } })))
+const people = vi.hoisted(() => ['anna', 'ben'].map((id) => ({ user_id: id, role: id === 'ben' ? 'organizer' : 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person`, deleted_at: null as string | null } })))
 /** Every "record on their behalf" the screen makes. */
 const behalf = vi.hoisted(() => ({ calls: [] as Array<{ settlement: { id: string; status: string }; to: string }> }))
 const { read, write } = vi.hoisted(() => ({
@@ -17,8 +17,8 @@ const { read, write } = vi.hoisted(() => ({
 }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: state.me } }) }))
-vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: manage() || admin(), isTripOrganizer: manage(), isSiteAdmin: admin() }) }))
-vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read({}), useTrips: () => read([]), useParticipants: () => read(people), useAllParticipants: () => read(people) }))
+vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: (trip: { archived_at?: string | null }) => ({ canManageTrip: !trip.archived_at && (manage() || admin()), isTripOrganizer: manage(), isSiteAdmin: admin() }) }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read({}), useTrips: () => read([]), useParticipants: () => read(people.filter((p) => p.active)), useAllParticipants: () => read(people) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useShareLeftovers: write, useLeftoversPreview: () => read(undefined), useExpenses: () => read({ expenses: state.expenses, settlements: state.settlements }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
   useSettlements: () => read(state.settlements), useSettlementCarryovers: () => (state.carriedPending ? { data: undefined, isLoading: true, isError: false, refetch: async () => ({}) } : read([])), fetchSettlements: async () => state.settlements,
@@ -299,5 +299,151 @@ describe('a frozen trip offers no removal of a waiting payment recorded by hand'
     show([{ ...recorded, from_user_id: 'cat', receipt_disputed_at: '2027-03-11T00:00:00Z' }], true)
     expect(screen.getByText(/says this hasn't arrived/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Remove this payment' })).toBeNull()
+  })
+})
+
+describe('nobody is named who has left the trip or deleted their account (review 191 S2)', () => {
+  const sent = row('w', 'ben', 'anna', 'marked_paid')
+  const recorded = { ...row('h', 'ben', 'anna', 'confirmed'), recorded_adhoc: true, created_by: 'ben', created_at: new Date().toISOString() }
+  const cat = { user_id: 'cat', role: 'participant', active: true, confirmation_status: 'confirmed', user: { id: 'cat', full_name: 'Cat Person', deleted_at: null as string | null } }
+  const anna = people[0]!
+  const ben = people[1]!
+  afterEach(() => {
+    anna.active = true
+    anna.user.deleted_at = null
+    ben.role = 'organizer'
+    people.length = 2
+    cat.role = 'participant'
+  })
+  const gone = {
+    'left the trip': () => (anna.active = false),
+    'deleted their account': () => (anna.user.deleted_at = '2027-03-12T00:00:00Z'),
+  }
+  const said = () => document.body.textContent!
+
+  describe.each(Object.entries(gone))('the receiver %s', (_, leave) => {
+    it('no other organiser and nobody to make one', () => {
+      leave()
+      show([sent], false)
+      expect(said()).toContain("You can't confirm your own payment. There is no other organiser to confirm it.")
+      expect(said()).not.toMatch(/Anna Person( \(left the trip\))? can/)
+    })
+
+    it('somebody who could be made an organiser', () => {
+      leave()
+      people.push(cat)
+      show([sent], false)
+      expect(said()).toContain("You can't confirm your own payment. Make another person an organiser: that person can confirm it.")
+    })
+
+    it('archived: nobody is told to make one', () => {
+      leave()
+      people.push(cat)
+      show([sent], false, '2027-04-01T00:00:00Z')
+      expect(said()).toContain("You can't confirm your own payment. There is no other organiser to confirm it.")
+    })
+
+    it('another organiser', () => {
+      leave()
+      cat.role = 'organizer'
+      people.push(cat)
+      show([sent, row('o', 'anna', 'ben', 'marked_paid')], true)
+      expect(said()).toContain("You can't confirm your own payment. Another organiser can.")
+      fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
+      expect(screen.getByRole('dialog', { name: 'Mark everything as settled' }).textContent).toContain('Your own payment is left out. Another organiser can confirm it.')
+    })
+
+    it('frozen with no other organiser: "Mark everything as settled" does not say they confirm it', () => {
+      leave()
+      show([sent, row('o', 'anna', 'ben', 'marked_paid')], true)
+      fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
+      const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' }).textContent!
+      expect(dialog).toContain('Your own payment is left out. There is no other organiser to confirm it.')
+      expect(dialog).not.toContain('The person you pay confirms it')
+    })
+
+    it('the line about removing a confirmed payment names only an organiser', () => {
+      leave()
+      ben.role = 'participant'
+      canManage = false
+      cat.role = 'organizer'
+      people.push(cat)
+      show([recorded], false)
+      expect(said()).toContain('has received it. An organiser can remove it.')
+      expect(said()).not.toContain('or an organiser can remove it.')
+    })
+
+    it('and says so when there is no organiser', () => {
+      leave()
+      ben.role = 'participant'
+      canManage = false
+      show([recorded], false)
+      expect(said()).toContain('has received it. There is no organiser to remove it.')
+    })
+  })
+})
+
+describe('an archived trip still takes a confirmation on the receiver’s behalf (review 191 note 1)', () => {
+  const cat = { user_id: 'cat', role: 'participant', active: true, confirmation_status: 'confirmed', user: { id: 'cat', full_name: 'Cat Person', deleted_at: null as string | null } }
+  const offer = "Confirm received on Anna Person's behalf"
+  const see = (viewer: { me: string; organiser?: boolean; siteAdmin?: boolean }, from = 'cat') => {
+    state.me = viewer.me
+    canManage = !!viewer.organiser
+    siteAdmin = !!viewer.siteAdmin
+    people.push(cat)
+    show([row('w', from, 'anna', 'marked_paid')], false, '2027-04-01T00:00:00Z')
+    const menu = screen.queryByRole('button', { name: new RegExp(`more actions for ${from} person to anna person`, 'i') })
+    if (menu) fireEvent.click(menu)
+    return menu
+  }
+  afterEach(() => {
+    people.length = 2
+  })
+
+  it.each([
+    ['an organiser', { me: 'ben', organiser: true }],
+    ['a site admin who does not organise it', { me: 'ben', siteAdmin: true }],
+  ])('to %s: offered, and nothing else', (_, viewer) => {
+    expect(see(viewer)).toBeTruthy()
+    const names = within(screen.getByRole('dialog', { name: 'Cat Person to Anna Person' })).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    expect(names.filter((n) => n !== 'Close')).toEqual([offer])
+  })
+
+  it('not to a plain member', () => {
+    expect(see({ me: 'ben' })).toBeNull()
+    expect(screen.queryByText(offer)).toBeNull()
+  })
+
+  it('not to the payer, organiser and site admin though they are', () => {
+    expect(see({ me: 'ben', organiser: true, siteAdmin: true }, 'ben')).toBeNull()
+    expect(screen.queryByText(offer)).toBeNull()
+  })
+})
+
+describe('take back on an archived trip, on a payment said not to have arrived (review 191 note 2)', () => {
+  const cat = { user_id: 'cat', role: 'participant', active: true, confirmation_status: 'confirmed', user: { id: 'cat', full_name: 'Cat Person', deleted_at: null as string | null } }
+  const see = (me: string, organiser: boolean, admin = false) => {
+    state.me = me
+    canManage = organiser
+    siteAdmin = admin
+    people.push(cat)
+    show([{ ...row('w', 'cat', 'anna', 'marked_paid'), receipt_disputed_at: '2027-03-11T00:00:00Z' }], false, '2027-04-01T00:00:00Z')
+    return !!screen.queryByRole('button', { name: "Take it back, I haven't sent it" })
+  }
+  afterEach(() => {
+    people.length = 2
+  })
+
+  it('an organiser and a site admin are offered it, as the payer is; a plain member is not', () => {
+    expect(see('ben', true)).toBe(true)
+    cleanup()
+    people.length = 2
+    expect(see('ben', false, true)).toBe(true)
+    cleanup()
+    people.length = 2
+    expect(see('cat', false)).toBe(true)
+    cleanup()
+    people.length = 2
+    expect(see('ben', false)).toBe(false)
   })
 })

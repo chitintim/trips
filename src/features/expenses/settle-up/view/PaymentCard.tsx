@@ -42,6 +42,8 @@ export interface PaymentContext {
   roles: ViewerRoles
   /** Who besides the receiver can confirm a payment between these two. */
   otherConfirmer: (from: string, to: string) => OtherConfirmer
+  /** On the trip and with an account: the database takes nothing from anybody else. */
+  canAct: (userId: string) => boolean
   archived: boolean
   moneyLocked: boolean
   /** The trip's currency cannot be stored exactly (see settleSupport): no paying. */
@@ -150,7 +152,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
       {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
       {/* Only under a sent payment: there is nothing to confirm before that. */}
       {!saving && fromMe && organiserOrAdmin && s.status === 'marked_paid' && (
-        <p className="text-meta text-[var(--text-muted)]">{ownPaymentLine(toName, ownLineWho(c, s.from_user_id, s.to_user_id))}</p>
+        <p className="text-meta text-[var(--text-muted)]">{ownPaymentLine(toName, ownLineWho(c, s.from_user_id, s.to_user_id), c.canAct(s.to_user_id))}</p>
       )}
       <ConfirmBody words={receiver} />
       {variant === 'confirm' && toMe && s.status === 'marked_paid' && (
@@ -172,7 +174,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} toReceiver={toMe} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
       )}
       {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && fromMe && !organiserOrAdmin && (
-        <p className="text-meta text-[var(--text-muted)]">{confirmedRemovalLine(toName)}</p>
+        <p className="text-meta text-[var(--text-muted)]">{confirmedRemovalLine(toName, c.canAct(s.to_user_id), c.otherConfirmer(s.from_user_id, s.to_user_id) === 'organiser')}</p>
       )}
       {noticeLines.map((line) => (
         <p key={line} className="text-meta text-[var(--text-muted)]">

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { ACTION_LABELS, DISPUTED_PAYMENT_PAUSE, disputedPayments, disputeSupported, disputeView, reAsksUsed, reAsksLeft, retractConfirmBody, MAX_RE_ASKS } from './paymentDispute'
+import { paymentPowers, type PaymentTripState } from './paymentPowers'
+import { ACTION_LABELS, DISPUTED_PAYMENT_PAUSE, archivedDisputeView, disputedPayments, disputeSupported, disputeView, reAsksUsed, reAsksLeft, retractConfirmBody, MAX_RE_ASKS } from './paymentDispute'
 import { computeTripPermissions } from '../../../hooks/useTripPermissions'
 import { paymentNoticeLines } from './paymentNoticeStatus'
 import type { ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
@@ -7,8 +8,11 @@ import type { ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
 const base = { id: 's1', from_user_id: 'payer', to_user_id: 'rcv' }
 const names = { payerName: 'Sam', receiverName: 'Tim' }
 const row = (status: string, disputed: string | null | undefined) => ({ ...base, status, ...(disputed === undefined ? {} : { receipt_disputed_at: disputed }) })
+/** As the card does it: the take back comes from `paymentPowers`. */
+const takeBack = (status: string, viewerId: string, organiser: boolean, trip: PaymentTripState = {}, byHand = false) =>
+  paymentPowers({ payer: viewerId === 'payer', receiver: viewerId === 'rcv', organiser, siteAdmin: false }, { status, byHand }, trip).takeBack
 const view = (r: ReturnType<typeof row>, viewerId: string, canManageTrip = false, used = 0, supported = true) =>
-  disputeView(r, { viewerId, canManageTrip }, { supported, reAsksUsed: used, ...names })
+  disputeView(r, { viewerId, canManageTrip }, { supported, reAsksUsed: used, ...names, mayTakeBack: takeBack(r.status, viewerId, canManageTrip) })
 
 describe('disputeSupported', () => {
   it('needs the key on some row', () => {
@@ -67,7 +71,7 @@ describe('disputeView', () => {
     expect(view(row('marked_paid', 't'), 'payer', false, 0, false).actions).toEqual([])
     expect(view(row('confirmed', null), 'rcv').actions).toEqual([])
     expect(view(row('suggested', null), 'payer').actions).toEqual([])
-    expect(disputeView(row('marked_paid', 't'), { viewerId: undefined, canManageTrip: false }, { supported: true, reAsksUsed: 0, ...names }).actions).toEqual([])
+    expect(disputeView(row('marked_paid', 't'), { viewerId: undefined, canManageTrip: false }, { supported: true, reAsksUsed: 0, ...names, mayTakeBack: false }).actions).toEqual([])
   })
 })
 
@@ -101,4 +105,23 @@ describe('D6: disputed payments pause Freeze / Unfreeze', () => {
     expect(disputedPayments([])).toEqual([])
   })
   it('has the agreed wording', () => expect(DISPUTED_PAYMENT_PAUSE).toBe("One payment hasn't arrived yet. Sort that out first."))
+})
+
+describe('take back on a payment said not to have arrived is offered as paymentPowers says (review 191 note 2)', () => {
+  const trips: Array<[string, PaymentTripState]> = [['open', {}], ['frozen', { moneyLocked: true }], ['archived', { archived: true, moneyLocked: true }]]
+  const viewers: Array<[string, string, boolean, boolean]> = [
+    ['the payer', 'payer', false, false], ['the receiver', 'rcv', false, false], ['an organiser', 'org', true, false], ['a site admin', 'adm', false, true], ['a plain member', 'x', false, false],
+    ['an organiser receiver', 'rcv', true, false], ['a site admin receiver', 'rcv', false, true],
+  ]
+  it.each(trips)('%s trip, listed or recorded by hand', (_, trip) => {
+    for (const byHand of [false, true])
+      for (const [who, viewerId, organiser, siteAdmin] of viewers) {
+        const may = paymentPowers({ payer: viewerId === 'payer', receiver: viewerId === 'rcv', organiser, siteAdmin }, { status: 'marked_paid', byHand }, trip).takeBack
+        // canManageTrip as the hook answers it: false for everybody on an archived trip
+        const canManageTrip = !trip.archived && (organiser || siteAdmin)
+        const full = disputeView(row('marked_paid', 't'), { viewerId, canManageTrip }, { supported: true, reAsksUsed: 0, ...names, mayTakeBack: may })
+        const shown = trip.archived ? archivedDisputeView(full, byHand) : full
+        expect(shown.actions.includes('retract'), `${who}, by hand ${byHand}`).toBe(may)
+      }
+  })
 })

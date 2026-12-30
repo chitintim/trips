@@ -177,9 +177,17 @@ describe('"Mark everything as settled" and the viewer\'s own payments (ruling 18
     expect(settleAllOwnLine(1, false)).toBe('Your own payment is left out. The person you pay confirms it.')
     expect(settleAllOwnLine(2, false)).toBe('Your own 2 payments are left out. The people you pay confirm them.')
     expect(settleAllOwnLine(2, true)).toBe('Your own 2 payments are left out. The people you pay confirm them, or another organiser.')
+    // a receiver who has left the trip or deleted their account is not said to confirm
+    expect(settleAllOwnLine(1, true, true)).toBe('Your own payment is left out. Another organiser can confirm it.')
+    expect(settleAllOwnLine(2, true, true)).toBe('Your own 2 payments are left out. Another organiser can confirm them.')
+    expect(settleAllOwnLine(1, false, true)).toBe('Your own payment is left out. There is no other organiser to confirm it.')
+    expect(settleAllOwnLine(2, false, true)).toBe("Your own 2 payments are left out. You can't confirm your own payments.")
     expect(ownPaymentLine('Sam', 'organiser')).toBe("You can't confirm your own payment. Sam or another organiser can.")
     expect(ownPaymentLine('Sam', 'could-be-made')).toBe("You can't confirm your own payment. Sam can. If Sam can't, make another person an organiser: that person can confirm it.")
     expect(ownPaymentLine('Sam', 'none')).toBe("You can't confirm your own payment. Sam can.")
+    expect(ownPaymentLine('Sam', 'organiser', false)).toBe("You can't confirm your own payment. Another organiser can.")
+    expect(ownPaymentLine('Sam', 'could-be-made', false)).toBe("You can't confirm your own payment. Make another person an organiser: that person can confirm it.")
+    expect(ownPaymentLine('Sam', 'none', false)).toBe("You can't confirm your own payment. There is no other organiser to confirm it.")
   })
 })
 

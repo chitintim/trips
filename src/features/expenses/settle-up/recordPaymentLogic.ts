@@ -122,7 +122,10 @@ export function recordPaymentErrorMessage(err: unknown): string {
 }
 
 /** Under a confirmed hand-recorded payment, for the person who paid and cannot remove it (ruling 181/2). */
-export const confirmedRemovalLine = (receiverName: string) => `${receiverName} has received it. ${receiverName} or an organiser can remove it.`
+export const confirmedRemovalLine = (receiverName: string, receiverCanAct = true, anOrganiser = true) => {
+  const who = receiverCanAct ? `${receiverName} or an organiser can remove it.` : anOrganiser ? 'An organiser can remove it.' : 'There is no organiser to remove it.'
+  return `${receiverName} has received it. ${who}`
+}
 
 /**
  * A refusal to remove a hand-recorded payment. `receiverName` is given when the viewer is not the receiver: the usual reason they are refused is that the receiver has

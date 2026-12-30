@@ -10,6 +10,8 @@ interface SettleAllDialogProps {
   list: SettleAllList
   /** There is an organiser who is neither side of any of the viewer's own payments. */
   anotherOrganiser: boolean
+  /** One of those is to somebody who has left the trip or deleted their account. */
+  receiverGone?: boolean
   isWorking: boolean
   /** After a run: the rows that failed or were left, with why. Successes drop out of `list` by themselves. */
   outcome: BatchOutcome | null
@@ -18,7 +20,7 @@ interface SettleAllDialogProps {
 }
 
 /** "Mark everything as settled…": lists every unfinished payment before anything is recorded. */
-export function SettleAllDialog({ isOpen, onClose, list, anotherOrganiser, isWorking, outcome, onConfirm }: SettleAllDialogProps) {
+export function SettleAllDialog({ isOpen, onClose, list, anotherOrganiser, receiverGone = false, isWorking, outcome, onConfirm }: SettleAllDialogProps) {
   const failedById = new Map((outcome?.failed ?? []).map((f) => [f.id, f.message]))
   const close = useRef<HTMLButtonElement>(null)
   // After a run that leaves nothing to record, the button that was used has gone.
@@ -80,7 +82,7 @@ export function SettleAllDialog({ isOpen, onClose, list, anotherOrganiser, isWor
           </div>
         )}
         {list.notAsked > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllNotAskedLine(list.notAsked)}</p>}
-        {list.own > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllOwnLine(list.own, anotherOrganiser)}</p>}
+        {list.own > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllOwnLine(list.own, anotherOrganiser, receiverGone)}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-1">
           <Button ref={close} variant="secondary" onClick={onClose} disabled={isWorking}>
             {list.count === 0 ? 'Close' : 'Not now'}

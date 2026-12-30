@@ -7,7 +7,7 @@ import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUnmarkBooked, useBookings, useDeleteBooking, type Booking } from '../../../lib/queries/useBookings'
 import { queryKeys } from '../../../lib/queries/queryKeys'
-import { saveBooking } from '../../../lib/queries/atomicSaves'
+import { BOOKING_GONE, saveBooking } from '../../../lib/queries/atomicSaves'
 import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
 import { resolveExpenseFxFields, FX_LOOKUP_MESSAGE } from '../../../lib/fx/resolveExpenseFxFields'
 import { toZonedInput, tripZone, todayLocal, zoneTimeLabel } from '../../../lib/time'
@@ -161,7 +161,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
   const [fileProblem, setFileProblem] = useState<string | null>(null)
   const [openProblem, setOpenProblem] = useState<string | null>(null)
   const uploaded = useRef<{ file: File; path: string } | null>(null)
-  const { data: allBookings, refetch: readBookings } = useBookings(tripId)
+  const { data: allBookings } = useBookings(tripId)
   const { data: sections } = useSections(tripId)
   // Options the booking can be linked to (so the plan card turns "Booked"
   // for the decided option). Closed decisions first.
@@ -225,6 +225,9 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
   // The booking was in the list and is not any more: somebody deleted it (here, or elsewhere and the list has been read again). Say so and close.
   // Not while this sheet is saving or deleting it: its own delete finishes first and closes by itself.
   const listed = useRef<string | null>(null)
+  // A save this sheet made was refused because the booking is gone. The sheet then stays, with what was typed, until the person closes it: the message tells
+  // them to add it again.
+  const keptAfterSave = useRef<string | null>(null)
   const closeAsGone = () => {
     listed.current = null
     clearDraft()
@@ -236,11 +239,12 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
   useEffect(() => {
     if (!isOpen || !booking) {
       listed.current = null
+      keptAfterSave.current = null
       return
     }
     if (!allBookings) return
     if (allBookings.some((b) => b.id === booking.id)) listed.current = booking.id
-    else if (listed.current === booking.id && !isSaving) closeAsGone()
+    else if (listed.current === booking.id && !isSaving && keptAfterSave.current !== booking.id) closeAsGone()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, booking?.id, allBookings, isSaving])
 
@@ -449,6 +453,10 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
     } catch (err) {
       refreshAfterRefusal(queryClient, tripId, err)
       if ((err as { hint?: string }).hint === 'stale') afterSaved()
+      if (isEditing && (err as Error).message === BOOKING_GONE) {
+        keptAfterSave.current = booking!.id
+        afterSaved()
+      }
       showToast({ type: 'error', message: "Couldn't save booking", description: describeWriteError(err) })
     } finally {
       setSaving(false)
@@ -474,6 +482,8 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
     const alsoExpense = removeExpense && !!booking.expense_id && !isFrozen
     const alsoEvent = removeEvent && !!booking.timeline_event_id
     const unmark = clearsBooked()
+    // Somebody deleting it wants it gone: the sheet need not be kept any longer.
+    keptAfterSave.current = null
     setSaving(true)
     // True once the ticked records are gone, so a failed delete after it can say what did happen.
     let removedLinked = false
@@ -508,13 +518,9 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking: given, init
       afterSaved()
     } catch (err) {
       refreshAfterRefusal(queryClient, tripId, err)
+      // Said at once: nothing here waits for a read, which is paused while there is no signal. The lists are read again in the background, and where somebody
+      // else had deleted the booking first the effect above closes the sheet and says that instead.
       afterSaved()
-      // Refused because somebody else deleted it first: say that, and only that. A list that cannot be read proves nothing.
-      const fresh = await readBookings()
-      if (fresh.isSuccess && !fresh.data.some((b) => b.id === booking.id)) {
-        closeAsGone()
-        return
-      }
       const why = describeWriteError(err)
       showToast({ type: 'error', message: "Couldn't delete the booking", description: removedLinked ? `What you ticked was removed and the booking is now marked cancelled. ${why ?? ''}`.trim() : why })
     } finally {

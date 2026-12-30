@@ -30,6 +30,8 @@ test('the two readings of an expense: said when they appear, and the focus goes 
   await editor(page).getByRole('group', { name: 'Which amount did you mean?' }).getByRole('button').first().press('Enter')
   await expect(amount).toBeFocused()
   await expect(editor(page).getByRole('group', { name: 'Which amount did you mean?' })).toHaveCount(0)
+  // and the spoken question is not left in the sheet for a screen reader to come across
+  await expect(said(page)).toHaveText('')
 })
 
 test('the two readings on a recorded payment: the focus goes back to its amount', async ({ page, mock }) => {

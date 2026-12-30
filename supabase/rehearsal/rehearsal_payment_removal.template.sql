@@ -36,7 +36,7 @@ $f$;
 
 DO $rh$
 DECLARE
-  v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
+  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000001';
   v_ids uuid[]; v_org uuid; v_pay uuid; v_rcv uuid; v_other uuid; v_id uuid; v_r jsonb; v_n integer; v_notif integer;
   v_record constant text := 'select public.record_payment(p_trip_id => %L, p_to_user => %L, p_amount => 1, p_note => null, p_client_id => gen_random_uuid(), p_confirm_over => true)';
   v_confirm constant text := 'select public.set_payment_status(%L, ''marked_paid'', ''confirmed'')';

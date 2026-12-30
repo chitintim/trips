@@ -44,7 +44,7 @@ SET CONSTRAINTS public.zz_log_expense_activity IMMEDIATE;
 
 DO $rh$
 DECLARE
-  v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
+  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000001';
   v_ids uuid[]; v_o uuid; v_p uuid; v_x uuid; v_e uuid := gen_random_uuid(); v_r jsonb; v_n integer; v_notif integer;
   -- everything here shares one transaction time: push what was written back a minute, as if it had been an earlier action
   v_age constant text := 'WITH h AS (UPDATE public.expense_history SET at = at - interval ''1 minute'' WHERE expense_id = %L) UPDATE public.activity_feed SET created_at = created_at - interval ''1 minute'' WHERE entity ->> ''id'' = %L';

@@ -310,6 +310,82 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   eq('... and delete', (await as(P(1), `delete from bookings where id=$1 returning id`, [id(1)])).n, 0)
 }
 
+// ---------------------------------------------------------------------------------------------------------------- the maker taken off a trip has nothing left (20261230100200)
+{
+  for (const f of ['20261230100200_removed_maker_has_no_power', '20261230100300_money_decimals_refused']) {
+    const pre = (await db.query(read(`rehearsal/${f}_preflight.sql`).replace(/^--.*\n/gm, ''))).rows[0]
+    if (f.includes('100200')) ok(`${f}: every pre-flight column is true (applied)`, Object.values(pre).every(v => v === true), pre)
+  }
+  const t = await trip(62, [1, 4, 3]) // P(1) made it
+  await good('removed maker: another organiser', P(1), `update trip_participants set role = 'organizer' where trip_id=$1 and user_id=$2`, [t, P(3)])
+  await own(`insert into bookings(id,trip_id,title,booked_by) values ('b2000000-0000-0000-0000-000000000001',$1,'x',$2)`, [t, P(3)])
+  const sec = 'b2000000-0000-0000-0000-000000000002', opt = 'b2000000-0000-0000-0000-000000000003', todo = 'b2000000-0000-0000-0000-000000000004'
+  await own(`insert into planning_sections(id,trip_id,section_type,title) values ($1,$2,'activities','Where')`, [sec, t])
+  await own(`insert into options(id,section_id,title) values ($1,$2,'There')`, [opt, sec])
+  await own(`insert into trip_actions(id,trip_id,title,created_by,assigned_to,who_mode) values ($1,$2,'Do',$3,$4,'anyone')`, [todo, t, P(3), P(4)])
+  await own(`insert into trip_notes(trip_id,user_id,content) values ($1,$2,'n')`, [t, P(3)])
+  // [table, column naming the trip]: every table a person reads through can_view_trip
+  const READS = [['trips', 'id'], ['bookings', 'trip_id'], ['trip_notes', 'trip_id'], ['trip_actions', 'trip_id'], ['activity_feed', 'trip_id'], ['places', 'trip_id'], ['reactions', 'trip_id'],
+    ['ai_proposals', 'trip_id'], ['settlement_carryovers', 'trip_id'], ['trip_checklists', 'trip_id'], ['planning_sections', 'trip_id'], ['expenses', 'trip_id'], ['settlements', 'trip_id'],
+    ['trip_timeline_events', 'trip_id'], ['trip_participants', 'trip_id'], ['trip_updates', 'trip_id'], ['trip_essentials', 'trip_id'], ['trip_chat_messages', 'trip_id'], ['expense_history', 'trip_id'], ['notifications', 'trip_id']]
+  const seen = async () => {
+    const out = {}
+    for (const [table, col] of READS) {
+      const x = await as(P(1), `select 1 from ${table} where ${col}=$1${table === 'trip_participants' ? ' and user_id <> auth.uid()' : table === 'notifications' ? ' and user_id <> auth.uid()' : ''}`, [t])
+      if (!x.e && x.rows.length > 0) out[table] = x.rows.length
+    }
+    return out
+  }
+  ok('before: the maker reads the trip', (await seen()).trips === 1, await seen())
+  await good('the maker is taken off', P(3), `update trip_participants set active = false where trip_id=$1 and user_id=$2`, [t, P(1)])
+  eq('taken off: reads nothing of it, in any table', await seen(), {})
+  eq('... not through the dashboard', (await as(P(1), `select my_dashboard()::text ~ $1 as there`, [t])).r.there, false)
+  const none = async (label, sql, p) => { const x = await as(P(1), sql, p); ok(label, !!x.e || x.rows.length === 0, x) }
+  await none('... changes no trip', `update trips set name='after' where id=$1 returning id`, [t])
+  await none('... writes no note', `insert into trip_notes(trip_id,user_id,content) values ($1,$2,'after') returning id`, [t, P(1)])
+  await refused('... marks nothing booked', P(1), 'not_organizer', `select mark_booked($1, null)`, [opt])
+  await refused('... unmarks nothing', P(1), 'not_organizer', `select unmark_booked($1)`, [opt])
+  await refused('... decides nothing', P(1), 'not_organizer', `select decide_question($1, $2)`, [sec, opt])
+  await refused('... deletes no question', P(1), '42501', `select delete_question($1)`, [sec])
+  await refused('... freezes nothing', P(1), '42501', `select freeze_settlements($1, '{}'::jsonb, '[]'::jsonb, '{}'::uuid[])`, [t])
+  await refused('... unfreezes nothing', P(1), '42501', `select unfreeze_settlements($1)`, [t])
+  await refused('... resets no reply', P(1), '42501', `select reset_trip_confirmations($1)`, [t])
+  await refused('... ticks nobody\'s to-do', P(1), '42501', `select claim_todo('action', $1, 'tick')`, [todo])
+  await good('put back', P(3), `update trip_participants set active = true where trip_id=$1 and user_id=$2`, [t, P(1)])
+  eq('... and the maker reads it again', (await seen()).trips, 1)
+}
+
+// ---------------------------------------------------------------------------------------------------------------- more decimals than can be kept: refused, not rounded (20261230100300)
+{
+  const t = await trip(63, [1])
+  const id = 'b3000000-0000-0000-0000-000000000001'
+  const save = (body, expected = null) => as(P(1), `select save_booking($1::jsonb, null, null, $2::uuid, $3::timestamptz, null)`, [JSON.stringify(body), id, expected])
+  const stamp = async () => (await one(`select updated_at::text as at from bookings where id=$1`, [id])).at
+  const stored = async () => (await one(`select amount::text as a from bookings where id=$1`, [id])).a
+  const r = await save({ trip_id: t, title: 'x', amount: 12.505, currency: 'GBP' })
+  eq('form: a third decimal is refused with the hint', [r.e?.hint, r.e?.code], ['bad_amount', '22023'])
+  eq('... in words', r.e?.message, 'GBP amounts can be saved with at most 2 decimal places, so that amount cannot be saved as it is.')
+  eq('... an ordinary amount saves', (await save({ trip_id: t, title: 'x', amount: 12.5, currency: 'GBP' })).e, undefined)
+  eq('... stored with two decimals, as before', await stored(), '12.50')
+  eq('yen: a fraction is refused', (await save({ currency: 'JPY' }, await stamp())).e?.message, 'JPY amounts have no decimal places, so that amount cannot be saved as it is.')
+  eq('dinars: a third decimal is refused', (await save({ amount: 1.234, currency: 'KWD' }, await stamp())).e?.hint, 'bad_amount')
+  eq('100,000,000 is said in words, not a raw overflow', (await save({ amount: 100000000 }, await stamp())).e?.hint, 'bad_amount')
+  const opt = 'b3000000-0000-0000-0000-000000000002', sec = 'b3000000-0000-0000-0000-000000000003'
+  await own(`insert into planning_sections(id,trip_id,section_type,title) values ($1,$2,'activities','Where')`, [sec, t])
+  await own(`insert into options(id,section_id,title) values ($1,$2,'There')`, [opt, sec])
+  await refused('mark_booked: the same', P(1), 'bad_amount', `select mark_booked($1, '{"title":"m","amount":"9.999","currency":"GBP","status":"paid"}'::jsonb)`, [opt])
+  await refused('a direct booking write: the same', P(1), 'bad_amount', `update bookings set amount = 1.005 where id=$1`, [id])
+  await refused('an option price: the same', P(1), 'bad_amount', `update options set price = 1.005 where id=$1`, [opt])
+  await refused('the rough cost: the same', P(1), 'bad_amount', `update trips set estimated_accommodation_cost = 1.005 where id=$1`, [t])
+  await refused('... and through the new-trip call', P(1), 'bad_amount', `select create_trip_v2($1::jsonb, null, 'b3000000-0000-0000-0000-000000000004')`,
+    [JSON.stringify({ name: 'n', location: 'l', start_date: '2027-05-01', end_date: '2027-05-02', estimated_accommodation_cost: 1.005 })])
+  // an amount stored before the rule is left alone until it changes
+  await own(`alter table bookings disable trigger guard_booking_amount`)
+  await own(`update bookings set amount = 12.5, currency = 'JPY' where id=$1`, [id])
+  await own(`alter table bookings enable trigger guard_booking_amount`)
+  eq('a stored yen fraction does not block the rest of the booking', (await save({ title: 'renamed', amount: 12.5, currency: 'JPY' }, await stamp())).e, undefined)
+}
+
 // ---------------------------------------------------------------------------------------------------------------- roll back newest first, then apply everything again
 {
   const roll = [...release].reverse()

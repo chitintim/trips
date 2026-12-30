@@ -4,6 +4,13 @@ import { computeTripPermissions } from './useTripPermissions'
 const base = { userId: 'u1', tripCreatedBy: 'someone', participantRole: 'participant' as const, isSiteAdmin: false }
 
 describe('computeTripPermissions', () => {
+  it('the maker can manage, but not once taken off the trip', () => {
+    const made = { ...base, tripCreatedBy: 'u1' }
+    expect(computeTripPermissions(made).canManageTrip).toBe(true)
+    const off = computeTripPermissions({ ...made, participantRole: null, takenOff: true })
+    expect([off.canManageTrip, off.isTripCreator]).toEqual([false, false])
+    expect(computeTripPermissions({ ...made, takenOff: true, isSiteAdmin: true }).canManageTrip).toBe(true)
+  })
   it('plain participant cannot manage', () => {
     expect(computeTripPermissions(base).canManageTrip).toBe(false)
   })

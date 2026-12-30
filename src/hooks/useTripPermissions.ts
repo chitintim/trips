@@ -1,5 +1,5 @@
 import { useAuth } from './useAuth'
-import { useCurrentUserRow, useParticipants } from '../lib/queries/useTrip'
+import { useAllParticipants, useCurrentUserRow, useParticipants } from '../lib/queries/useTrip'
 
 export interface TripPermissionInput {
   userId: string | undefined
@@ -7,6 +7,8 @@ export interface TripPermissionInput {
   tripCreatedBy: string | undefined | null
   /** The viewer's ACTIVE trip_participants role, if they are on the roster. */
   participantRole: 'organizer' | 'participant' | null | undefined
+  /** The viewer's own row on the trip says they were taken off it (or left): having made the trip then gives nothing. */
+  takenOff?: boolean
   /** users.role === 'admin' */
   isSiteAdmin: boolean
   /** An archived trip is read-only: nobody "manages" it (unarchiving has its own menu entry). */
@@ -17,10 +19,11 @@ export interface TripPermissions {
   isSiteAdmin: boolean
   /** Active participant with role 'organizer'. */
   isTripOrganizer: boolean
+  /** Made the trip and has not been taken off it. */
   isTripCreator: boolean
   /**
-   * THE definition of "can run this trip": active organiser, trip creator or
-   * site admin. Use this for every organiser-gated control instead of
+   * THE definition of "can run this trip": active organiser, trip creator still
+   * on it, or site admin. Use this for every organiser-gated control instead of
    * re-deriving it from participant.role (which excludes admins/creators).
    */
   canManageTrip: boolean
@@ -30,7 +33,7 @@ export interface TripPermissions {
 export function computeTripPermissions(input: TripPermissionInput): TripPermissions {
   const isSiteAdmin = input.isSiteAdmin
   const isTripOrganizer = input.participantRole === 'organizer'
-  const isTripCreator = !!input.userId && !!input.tripCreatedBy && input.userId === input.tripCreatedBy
+  const isTripCreator = !!input.userId && !!input.tripCreatedBy && input.userId === input.tripCreatedBy && !input.takenOff
   return { isSiteAdmin, isTripOrganizer, isTripCreator, canManageTrip: !input.archived && (isSiteAdmin || isTripOrganizer || isTripCreator) }
 }
 
@@ -53,15 +56,20 @@ export function useTripPermissions(
   const { data: participants, isLoading: participantsLoading } = useParticipants(trip?.id)
   const { data: currentUserRow, isLoading: userRowLoading } = useCurrentUserRow(user?.id)
   const mine = participants?.find((p) => p.user_id === user?.id)
+  // The people read above are the active ones. Only for the trip's maker is the rest read too, to see whether their own row is switched off.
+  const made = !!user?.id && trip?.created_by === user.id
+  const { data: everybody, isLoading: everybodyLoading } = useAllParticipants(made ? trip?.id : undefined)
+  const takenOff = made && !!everybody?.some((p) => p.user_id === user?.id && p.active === false)
   return {
     ...computeTripPermissions({
       userId: user?.id,
       tripCreatedBy: trip?.created_by,
       participantRole: mine?.role,
       isSiteAdmin: currentUserRow?.role === 'admin',
+      takenOff,
       archived: !!(trip as { archived_at?: string | null } | null | undefined)?.archived_at,
     }),
     /** True until the data an admin/organiser check depends on has loaded -- avoid flashing "not allowed". */
-    isLoading: participantsLoading || userRowLoading,
+    isLoading: participantsLoading || userRowLoading || everybodyLoading,
   }
 }

@@ -141,3 +141,17 @@ Who may add, change and delete a booking: an active organiser, a site admin, and
 After `20261230100000`: run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (10 steps, 0 failed)`), then the migration. The live site works before and
 after it. It needs neither lockdown. Undo: `…_rollback.sql` (before `…100000`'s, if both).
 
+---
+
+# `20261230100200_removed_maker_has_no_power`
+
+A trip's maker who was taken off the trip (or left) has no read or write power on it. Run the pre-flight (every column true), the rehearsal
+(`REHEARSAL PASS (8 steps, 0 failed)`), then the migration. After `…100100`. The live site works before and after it; neither lockdown needed. Undo: `…_rollback.sql`.
+
+---
+
+# `20261230100300_money_decimals_refused`
+
+A booking amount, option price or rough cost with more decimals than can be kept is refused in words, not rounded. Run the pre-flight, the rehearsal
+(`REHEARSAL PASS (6 steps, 0 failed)`), then the migration. The live site works before and after it. Undo: `…_rollback.sql`.
+

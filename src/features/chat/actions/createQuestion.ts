@@ -80,7 +80,7 @@ export const createQuestionModule: ActionModule = {
     const problem = validateQuestion(v)
     if (problem) throw new Error(problem)
     const { id } = await ctx.deps.createQuestionWithOptions(ctx.tripId, v)
-    ctx.logActivity({ verb: 'option_added', entity: { type: 'section', id, label: v.title }, metadata: { via: 'assistant', chat_action_id: action.id } })
+    ctx.logActivity({ verb: 'option_added', entity: { type: 'section', id, label: v.title }, metadata: { question: true, via: 'assistant', chat_action_id: action.id } })
     return { result: { section_id: id }, doneText: 'Question added to the plan.' }
   },
 

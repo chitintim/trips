@@ -44,6 +44,8 @@ export interface YourTodosCardProps {
   saysSquare?: boolean
   /** Reminder emails reach this person for this trip: only then is an email promised. */
   willEmail?: boolean
+  /** The page is still loading out of sight: no `?open=todos` anchor yet. */
+  hidden?: boolean
 }
 
 /** The engine's "nothing to do" words, with the email promised only where it is true. */
@@ -60,7 +62,7 @@ function aboveWords(above: ReadonlyArray<Todo>): string {
  * "Your to-dos": the person's own part of the engine's list (the organiser's jobs are in "Organising"), without what "Where you stand" above already
  * shows. In the card's order, up to four rows and "See all"; a task is ticked in place, everything else opens its `?open=` link.
  */
-export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], cardAbove = false, asking = false, confirmFilled = false, readOnly = false, saysSquare = false, willEmail = false }: YourTodosCardProps) {
+export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], cardAbove = false, asking = false, confirmFilled = false, readOnly = false, saysSquare = false, willEmail = false, hidden = false }: YourTodosCardProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { user } = useAuth()
@@ -70,7 +72,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
   const view = loadView({ ...state, data: state.snapshot ?? undefined })
   const { ticked, tick } = useTickTodo(tripId)
   const [expanded, setExpanded] = useState(false)
-  const anchor = cardAbove || asking ? undefined : YOUR_TODOS_ANCHOR
+  const anchor = cardAbove || asking || hidden ? undefined : YOUR_TODOS_ANCHOR
 
   if (view === 'loading') {
     return (

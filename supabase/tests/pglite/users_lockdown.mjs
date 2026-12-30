@@ -18,7 +18,8 @@ const sql = read(`migrations/${NAME}.sql`)
 const all = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST)
 const money = all.find(f => f.includes('money_lockdown'))
 
-eq('lockdown: it is the last migration of the batch', all.filter(f => f.startsWith('202612')).at(-1), `${NAME}.sql`)
+// the batch ends at 24 December; a later migration ships without it and is applied before it here, as on live
+eq('lockdown: it is the last migration of the batch', all.filter(f => f.startsWith('202612') && f < '20261225').at(-1), `${NAME}.sql`)
 
 // old.profile.full_save is the probe's own form, `set full_name = full_name, ...`: copying a column onto itself needs the right to read it. The apps send the values themselves (the old-client probe
 // shows the old front end's saves working), so it stands for no screen.

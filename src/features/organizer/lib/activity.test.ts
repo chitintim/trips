@@ -64,3 +64,34 @@ describe('a reply an organiser wrote for somebody (set_reply_for)', () => {
     expect(describeNotificationKind('group_update').label).toBe('Message from an organiser')
   })
 })
+
+describe('questions and expenses', () => {
+  const row = (verb: string, entity: object | null, metadata: object | null = null, actor: string | null = 'u1') => ({ verb, entity, metadata, actor }) as never
+  const text = (entry: never) => renderActivity(entry, 'Sam', () => 'Alex').text
+
+  it('says a new question was asked, and keeps an idea as an option', () => {
+    expect(text(row('option_added', { type: 'section', label: 'Where to eat?' }, { question: true }))).toBe('Sam asked the question "Where to eat?"')
+    expect(text(row('option_added', { type: 'section', label: 'Where to eat?' }, { via: 'assistant' }))).toBe('Sam asked the question "Where to eat?"')
+    expect(text(row('option_added', { type: 'section', label: 'Noodle bar' }))).toBe('Sam added the option "Noodle bar"')
+    expect(text(row('option_added', { type: 'option', label: 'Noodle bar' }, { via: 'assistant' }))).toBe('Sam added the option "Noodle bar"')
+  })
+
+  it('has a line for an expense edited, deleted and put back, with its name and nothing else', () => {
+    const lunch = { type: 'expense', id: 'e1', label: 'Lunch' }
+    expect(text(row('expense_edited', lunch))).toBe('Sam edited the expense "Lunch"')
+    expect(text(row('expense_deleted', lunch))).toBe('Sam deleted the expense "Lunch"')
+    expect(text(row('expense_added', lunch, { restored: true }))).toBe('Sam put back the expense "Lunch"')
+    expect(text(row('expense_added', lunch))).toBe('Sam added the expense "Lunch"')
+  })
+
+  it('words every kind of line the database writes', () => {
+    const verbs = ['expense_reitemised', 'receipt_sent_to_table', 'receipt_claims_set', 'receipt_claims_done', 'receipt_claims_not_there', 'receipt_claims_undone', 'receipt_deadline_set',
+      'receipt_deadline_extended', 'receipt_deadline_shortened', 'receipt_deadline_applied', 'receipt_leftovers_shared', 'receipt_reopened', 'froze_settlement', 'unfroze_settlement',
+      'waitlist_offered', 'role_changed', 'participant_left', 'trip_archived', 'trip_unarchived']
+    for (const verb of verbs) expect(text(row(verb, null)), verb).not.toBe('Something changed on the trip')
+    expect(text(row('waitlist_offered', { type: 'participant', id: 'u2', label: 'waitlist place' }))).toBe('Sam offered Alex a place')
+    expect(text(row('role_changed', { type: 'participant', id: 'u2', label: 'organizer' }))).toBe('Sam made Alex an organiser')
+    expect(text(row('role_changed', { type: 'participant', id: 'u2', label: 'participant' }))).toBe('Sam removed Alex as an organiser')
+    expect(text(row('receipt_deadline_applied', { type: 'expense', label: 'Lunch' }, null, null))).toBe('Item picking closed on "Lunch"')
+  })
+})

@@ -125,6 +125,7 @@ const WAVE1 = [
   ['20261223100000_calendar_links.sql', 'rehearsal_calendar_links.template.sql', '20261223100000_calendar_links_rehearsal.sql'],   // T2: calendar-subscribe links
   ['20261223140000_removed_member_policies.sql', 'rehearsal_removed_member_policies.template.sql', '20261223140000_removed_member_policies_rehearsal.sql'],
   ['20261223145000_profile_email_guard.sql', 'rehearsal_profile_email_guard.template.sql', '20261223145000_profile_email_guard_rehearsal.sql'],
+  ['20261230100000_booking_delete_for_managers.sql', 'rehearsal_booking_delete.template.sql', '20261230100000_booking_delete_for_managers_rehearsal.sql'],
 ]
 for (const [migName, tplName, outName] of WAVE1) {
   const m = fs.readFileSync(rel('supabase/migrations/' + migName), 'utf8')

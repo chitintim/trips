@@ -263,6 +263,24 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   await own(`delete from auth.users where id=$1`, [who])
 }
 
+// ---------------------------------------------------------------------------------------------------------------- deleting a booking: whoever can edit it (20261230100000)
+{
+  const t = await trip(60, [1, 4, 3]) // P(1) made it
+  const bk = n => `b0000000-0000-0000-0000-${String(n).padStart(12, '0')}`
+  for (const n of [1, 2, 3, 4]) await own(`insert into bookings(id,trip_id,title,booked_by) values ($1,$2,'x',$3)`, [bk(n), t, P(1)])
+  // the maker stops organising; P(3) organises
+  await good('... another organiser', P(1), `update trip_participants set role = 'organizer' where trip_id=$1 and user_id=$2`, [t, P(3)])
+  await good('... and the maker steps down', P(3), `update trip_participants set role = 'participant' where trip_id=$1 and user_id=$2`, [t, P(1)])
+  const del = (uid, n) => as(uid, `delete from bookings where id=$1 returning id`, [bk(n)])
+  eq('a participant deletes no booking', (await del(P(4), 1)).n, 0)
+  eq('nor does somebody off the trip', (await del(P(9), 1)).n, 0)
+  eq('the trip\'s maker, not an organiser, does', (await del(P(1), 1)).n, 1)
+  eq('an organiser does', (await del(P(3), 2)).n, 1)
+  eq('a site admin off the trip does', (await del(ADMIN, 3)).n, 1)
+  await good('archive', P(3), `select set_trip_archived($1, true)`, [t])
+  await refused('archived: not even the organiser', P(3), 'archived', `delete from bookings where id=$1`, [bk(4)])
+}
+
 // ---------------------------------------------------------------------------------------------------------------- roll back newest first, then apply everything again
 {
   const roll = [...release].reverse()

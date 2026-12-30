@@ -124,3 +124,11 @@ The live app's writes are checked before the batch and after each of its migrati
 `…130000` also replaces `join_trip_via_link`, `redeem_invitation`, `list_addable_people`, `_leave_blockers`, `_account_blockers`, `guard_participant_removal`, `shares_trip_with`
 and `_can_read_trip_private` (the rollback puts each back).
 Release order for the functions: `email-unsubscribe` first (new reminder links stop reminders only; an older function reads them as "stop everything").
+
+---
+
+# `20261230100000_booking_delete_for_managers`
+
+Whoever can edit a booking can delete it: the delete rule covers an active organiser, a site admin and the trip's maker (it covered organisers only). One policy, no data.
+Run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (8 steps, 0 failed)`), then the migration. The live site works before and after it. It needs neither
+lockdown. Undo: `…_rollback.sql`.

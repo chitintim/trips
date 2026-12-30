@@ -395,3 +395,28 @@ test('a booking added by mistake can be deleted: it asks first, the ticked plan 
   // Still on the trip's page: closing two sheets at once pulled no history entry back.
   expect(new URL(page.url()).pathname).toBe(T)
 })
+
+test('a booking file that cannot be fetched is never opened by its signed link: the form says so and it can be tried again', async ({ page, mock, context }) => {
+  const stamp = new Date().toISOString()
+  mock.override({ match: (t) => t === 'rpc/get_trip_essentials', body: [] })
+  mock.db.bookings.push({ id: uid(820), trip_id: ID.tripPlan, title: 'Ferry', status: 'reserved', vendor: null, confirmation_ref: null, amount: null, currency: 'GBP', booking_date: day(61), end_date: null, notes: null, option_id: null, expense_id: null, timeline_event_id: null, place_id: null, document_url: `${ID.olive}/bookings/ticket.pdf`, refundable: false, cancellation_deadline: null, created_at: stamp, updated_at: stamp })
+  await signIn(page, mock)
+  // The signing succeeds; the download of the signed link does not.
+  const asked: string[] = []
+  await context.route(/object\/sign\/.*token=/, (route) => {
+    asked.push(route.request().resourceType())
+    return route.abort()
+  })
+  await page.goto(`${T}?tab=console`)
+  const tools = named(page, 'Organiser tools')
+  await tools.getByRole('radio', { name: 'Bookings' }).or(tools.getByRole('tab', { name: 'Bookings' })).or(tools.getByRole('button', { name: 'Bookings' })).first().click()
+  await tools.getByRole('button', { name: 'Edit Ferry' }).click()
+  const form = named(page, 'Edit booking')
+  await form.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(form.getByRole('alert')).toHaveText("Couldn't open the file. Check your connection and try again.")
+  await form.getByRole('button', { name: 'Try opening again' }).click()
+  await expect.poll(() => asked.length).toBe(2)
+  await expect.poll(() => context.pages().length).toBe(1)
+  // Only the app's own download asked for the link: no tab was ever sent to it.
+  expect(asked).not.toContain('document')
+})

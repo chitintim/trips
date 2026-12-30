@@ -4,16 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 const upload = vi.fn()
+const open = vi.fn()
 let available = true
 vi.mock('../../../lib/queries/useBookingFile', async (orig) => ({
   ...(await orig<typeof import('../../../lib/queries/useBookingFile')>()),
-  useBookingFiles: () => ({ available, upload, open: vi.fn() }),
+  useBookingFiles: () => ({ available, upload, open }),
 }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../lib/reportError', () => ({ reportError: vi.fn() }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
-vi.mock('../../../lib/queries/useTrip', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useTrip')>()), useParticipants: () => ({ data: [] }) }))
+vi.mock('../../../lib/queries/useTrip', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useTrip')>()), useParticipants: () => ({ data: [] }), useCurrentUserRow: () => ({ data: null }) }))
 vi.mock('../../../lib/queries/usePlanning', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/usePlanning')>()), useSections: () => ({ data: [] }) }))
 vi.mock('../../../lib/queries/useBookings', async (orig) => ({ ...(await orig<typeof import('../../../lib/queries/useBookings')>()), useBookings: () => ({ data: [] }), useUnmarkBooked: () => ({ mutateAsync: vi.fn(), isPending: false }) }))
 vi.mock('../../places', () => ({ PlacePicker: () => null, PlaceChip: () => null }))
@@ -41,6 +42,22 @@ beforeEach(() => {
 })
 
 describe('a ticket or PDF on a booking', () => {
+  it('a file that cannot be fetched closes the tab it opened, says so, and offers another go', async () => {
+    const tab = { opener: {}, location: { href: '' }, close: vi.fn() }
+    const opened = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+    open.mockRejectedValueOnce(new Error("Couldn't open the file. Check your connection and try again."))
+    show({ id: 'b1', trip_id: 'trip-1', title: 'Chalet', status: 'reserved', currency: 'GBP', document_url: 'u1/bookings/a.pdf' } as Booking)
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/couldn't open the file/i)
+    expect(tab.close).toHaveBeenCalled()
+    expect(tab.location.href).toBe('')
+    open.mockResolvedValueOnce('blob:x')
+    fireEvent.click(screen.getByRole('button', { name: 'Try opening again' }))
+    await waitFor(() => expect(tab.location.href).toBe('blob:x'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    opened.mockRestore()
+  })
+
   it('draws nothing while files cannot be kept', () => {
     available = false
     show()

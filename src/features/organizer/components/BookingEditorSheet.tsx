@@ -20,6 +20,7 @@ import { BOOKING_FROZEN_NOTE, BOOKING_FROZEN_NO_EXPENSE_NOTE, bookingExpenseBloc
 import { useSections } from '../../../lib/queries/usePlanning'
 import { inScopePeople } from '../../people/lib/inScopePeople'
 import { useAuth } from '../../../hooks/useAuth'
+import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { PlacePicker, PlaceChip } from '../../places'
 import { ReopenDecisionDialog } from '../../decisions/components/ReopenDecisionDialog'
 import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
@@ -147,10 +148,14 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const logActivity = useTripActivityLog(tripId)
   const unmarkBooked = useUnmarkBooked(tripId)
   const deleteBooking = useDeleteBooking()
+  // The trip's maker may delete a booking without being an organiser, but the linked expense and plan entry are an organiser's (or site admin's) to remove.
+  const { isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
+  const mayRemoveLinked = isTripOrganizer || isSiteAdmin
   const files = useBookingFiles(tripId)
   // A file picked now is uploaded when the booking is saved; a retry reuses what was already uploaded.
   const [picked, setPicked] = useState<File | null>(null)
   const [fileProblem, setFileProblem] = useState<string | null>(null)
+  const [openProblem, setOpenProblem] = useState<string | null>(null)
   const uploaded = useRef<{ file: File; path: string } | null>(null)
   const { data: allBookings } = useBookings(tripId)
   const { data: sections } = useSections(tripId)
@@ -197,6 +202,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       setPickedPlace(null)
       setPicked(null)
       setFileProblem(null)
+      setOpenProblem(null)
       setLogExpense(initialLogExpense)
       setDeleteStep(false)
     }
@@ -240,6 +246,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     setPicked(file)
   }
   const openFile = async (path: string) => {
+    setOpenProblem(null)
     // the tab is opened inside the tap, or the browser blocks it
     const tab = window.open('', '_blank')
     try {
@@ -248,9 +255,9 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         tab.opener = null
         tab.location.href = url
       } else window.location.assign(url)
-    } catch {
+    } catch (err) {
       tab?.close()
-      showToast({ type: 'error', message: "Couldn't open the file", description: 'Check your connection and try again.' })
+      setOpenProblem(friendlyMessage(err))
     }
   }
 
@@ -434,10 +441,12 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
 
   const handleDelete = async () => {
     if (!booking) return
-    const alsoExpense = removeExpense && !!booking.expense_id && !isFrozen
-    const alsoEvent = removeEvent && !!booking.timeline_event_id
+    const alsoExpense = mayRemoveLinked && removeExpense && !!booking.expense_id && !isFrozen
+    const alsoEvent = mayRemoveLinked && removeEvent && !!booking.timeline_event_id
     const unmark = clearsBooked()
     setSaving(true)
+    // True once the ticked records are gone, so a failed delete after it can say what did happen.
+    let removedLinked = false
     try {
       if (alsoExpense && (await tripFrozenNow(tripId))) {
         showToast({ type: 'error', message: 'Nothing was deleted', description: BOOKING_FROZEN_NOTE })
@@ -447,6 +456,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       // The ticked records go first, in one all-or-nothing call (the one cancelling uses). If the delete then fails, the booking is still there, marked cancelled.
       if (alsoExpense || alsoEvent) {
         await saveBooking({ clientId: booking.id, booking: { status: 'cancelled' }, expectedUpdatedAt: booking.updated_at, options: { remove_expense: alsoExpense, remove_event: alsoEvent } })
+        removedLinked = true
       }
       await deleteBooking.mutateAsync(booking.id)
       logActivity({ verb: 'booking_deleted', entity: { type: 'booking', id: booking.id, label: booking.title } })
@@ -464,7 +474,8 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     } catch (err) {
       refreshAfterRefusal(queryClient, tripId, err)
       afterSaved()
-      showToast({ type: 'error', message: "Couldn't delete the booking", description: describeWriteError(err) })
+      const why = describeWriteError(err)
+      showToast({ type: 'error', message: "Couldn't delete the booking", description: removedLinked ? `What you ticked was removed and the booking is now marked cancelled. ${why ?? ''}`.trim() : why })
     } finally {
       setSaving(false)
     }
@@ -533,7 +544,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
                 <span className="min-w-0 break-all text-body text-[var(--text-primary)]">{picked ? picked.name : attached!.isPdf ? 'PDF attached' : 'Photo attached'}</span>
                 {!picked && (
                   <Button variant="secondary" size="sm" onClick={() => void openFile(attached!.path)}>
-                    Open
+                    {openProblem ? 'Try opening again' : 'Open'}
                   </Button>
                 )}
                 <Button
@@ -564,6 +575,11 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               </label>
             )}
             <p className="text-meta text-[var(--text-muted)]">Everyone on the trip can open this. Don&apos;t add passports.</p>
+            {openProblem && !picked && attached && (
+              <p role="alert" className="text-meta text-[var(--text-danger)]">
+                {openProblem}
+              </p>
+            )}
             {fileProblem && (
               <p role="alert" className="text-meta text-[var(--text-danger)]">
                 {fileProblem}
@@ -729,12 +745,17 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           {booking?.status !== 'cancelled' && (
             <p className="text-meta text-[var(--text-muted)]">If it was booked and then called off, set Status to Cancelled instead, so it stays on the list.</p>
           )}
-          {booking?.expense_id && isFrozen && (
+          {!mayRemoveLinked && (booking?.expense_id || booking?.timeline_event_id) && (
+            <p className="text-meta text-[var(--text-muted)]" role="status">
+              Anything linked to it (an expense or a plan entry) stays. An organiser can remove it.
+            </p>
+          )}
+          {mayRemoveLinked && booking?.expense_id && isFrozen && (
             <p className="text-meta text-[var(--text-muted)]" role="status">
               The linked expense stays: {BOOKING_FROZEN_NOTE}
             </p>
           )}
-          {booking?.expense_id && !isFrozen && (
+          {mayRemoveLinked && booking?.expense_id && !isFrozen && (
             <CheckRow
               type="checkbox"
               checked={removeExpense}
@@ -743,7 +764,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               hint="Unticked, it stays in everybody's money."
             />
           )}
-          {booking?.timeline_event_id && (
+          {mayRemoveLinked && booking?.timeline_event_id && (
             <CheckRow type="checkbox" checked={removeEvent} onChange={setRemoveEvent} title="Remove the linked entry from the plan" hint="Unticked, it stays on the plan." />
           )}
           <div className="flex flex-wrap justify-end gap-3 inset-line pt-3">

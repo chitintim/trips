@@ -22,7 +22,7 @@ import { buildEventFields } from '../../../../src/features/timeline/lib/eventFie
 import { useCreatePlace, useUpdatePlace } from '../../../../src/lib/queries/usePlaces'
 import { placeFromLink, placeFromName, placeFromSearch } from '../../../../src/features/places/lib/placeRows'
 import { buildBookingColumns, buildBookingEvent, buildLinkedExpense } from '../../../../src/features/organizer/lib/bookingSave'
-import { ANNA, BEN, ORG, iso, one, sb, seedTrip, uuid } from '../world'
+import { ADMIN, ANNA, BEN, ORG, OUTSIDER, iso, one, sb, seedTrip, uuid } from '../world'
 import { mutate } from '../harness'
 import { liveOf } from '../live'
 
@@ -288,5 +288,33 @@ describe('the plan, places and bookings', () => {
     expect(await one(`select reason, done_at from public.storage_cleanup_queue where path = $1`, [path])).toEqual({ reason: 'booking_deleted', done_at: null })
     // the database unlinking the expense is not counted as the browser writing money
     expect(await direct()).toEqual(before)
+  })
+
+  it('the same people who can edit a booking can delete it: an organiser, a site admin, the maker of the trip; nobody else', async () => {
+    const trip = await seedTrip([ANNA, BEN])
+    // ORG made the trip. They book, then stop organising; ANNA organises.
+    const made = async (title: string) => {
+      sb.signIn(ORG)
+      const id = uuid()
+      await saveBooking({ clientId: id, booking: { trip_id: trip, title } })
+      return id
+    }
+    const left = async (id: string) => (await one<{ n: number }>(`select count(*)::int as n from public.bookings where id = $1`, [id])).n
+    const [first, second, third] = [await made('One'), await made('Two'), await made('Three')]
+    // the database's role guard reads the signed-in person, so the change is made as the site admin
+    await sb.admin(`select set_config('request.jwt.claims', $1, false), set_config('request.jwt.claim.sub', $2, false)`, [JSON.stringify({ sub: ADMIN, role: 'authenticated' }), ADMIN])
+    await sb.admin(`update public.trip_participants set role = 'organizer' where trip_id = $1 and user_id = $2`, [trip, ANNA])
+    await sb.admin(`update public.trip_participants set role = 'participant' where trip_id = $1 and user_id = $2`, [trip, ORG])
+    await sb.admin(`select set_config('request.jwt.claims', '', false), set_config('request.jwt.claim.sub', '', false)`)
+    for (const who of [BEN, OUTSIDER]) {
+      sb.signIn(who)
+      await expect(mutate(() => useDeleteBooking(), first)).rejects.toThrow(/permission/i)
+    }
+    expect(await left(first)).toBe(1)
+    for (const [who, id] of [[ORG, first], [ADMIN, second], [ANNA, third]]) {
+      sb.signIn(who)
+      await mutate(() => useDeleteBooking(), id)
+      expect(await left(id)).toBe(0)
+    }
   })
 })

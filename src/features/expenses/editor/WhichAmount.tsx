@@ -45,7 +45,7 @@ export function WhichAmount({ text, held, currency, heading = 'Which amount did 
   // The question turns up while the person is still typing, under the box: said aloud, or a screen reader learns of it only when a save is refused.
   const spoken = ask ? `${heading} ${ask.choices.map((c) => c.title).join(', or ')}.` : ''
   useEffect(() => {
-    if (spoken && group.current) announceFrom(group.current, spoken)
+    if (spoken && group.current) return announceFrom(group.current, spoken)
   }, [spoken])
   if (!asked || !ask) return null
   return (

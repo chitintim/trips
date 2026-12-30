@@ -53,3 +53,25 @@ it('the question is said, in the sheet, when it appears', () => {
   expect(region.getAttribute('aria-live')).toBe('polite')
   expect(region.textContent).toContain('Which second?')
 })
+
+it('the spoken question is gone once a reading is picked, or the question goes some other way (review 191 note 6)', () => {
+  vi.useFakeTimers()
+  const view = render(<Boxes start={['1,000', '']} />)
+  const said = () => screen.getByRole('dialog').querySelector('[data-announcer]')!.textContent
+  vi.advanceTimersByTime(200)
+  expect(said()).toContain('Which first?')
+  pick('Which first?')
+  expect(said()).toBe('')
+  // typed over: the question closes
+  fireEvent.change(box('Second'), { target: { value: '1,000' } })
+  vi.advanceTimersByTime(200)
+  expect(said()).toContain('Which second?')
+  fireEvent.change(box('Second'), { target: { value: '7' } })
+  expect(said()).toBe('')
+  // closed before it was said: it is not said afterwards
+  fireEvent.change(box('Second'), { target: { value: '1,000' } })
+  fireEvent.change(box('Second'), { target: { value: '7' } })
+  vi.advanceTimersByTime(200)
+  expect(said()).toBe('')
+  view.unmount()
+})

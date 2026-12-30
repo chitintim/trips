@@ -353,3 +353,45 @@ test('add a booking: one verb, "Amount" until it is paid, and who paid can be pi
   await expect(form).toHaveCount(0)
   expect(mock.writesTo('rpc/save_booking')[0].body.p_expense.expense.paid_by).toBe(ID.pat)
 })
+
+test('a booking added by mistake can be deleted: it asks first, the ticked plan entry goes with it, and it is off the list', async ({ page, mock }) => {
+  const stamp = new Date().toISOString()
+  const base = { trip_id: ID.tripPlan, status: 'reserved', vendor: null, confirmation_ref: null, amount: null, currency: 'GBP', booking_date: day(61), end_date: null, notes: null, option_id: null, expense_id: null, timeline_event_id: null, place_id: null, document_url: null, refundable: false, cancellation_deadline: null, created_at: stamp, updated_at: stamp }
+  mock.db.bookings.push({ ...base, id: uid(810), title: 'Minibus typed twice' }, { ...base, id: uid(811), title: 'Minibus', timeline_event_id: ID.event })
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=console`)
+  const tools = named(page, 'Organiser tools')
+  await tools.getByRole('radio', { name: 'Bookings' }).or(tools.getByRole('tab', { name: 'Bookings' })).or(tools.getByRole('button', { name: 'Bookings' })).first().click()
+  await tools.getByRole('button', { name: 'Edit Minibus typed twice' }).click()
+  const form = named(page, 'Edit booking')
+  await form.getByRole('button', { name: 'Delete', exact: true }).click()
+  const ask = named(page, 'Delete this booking?')
+  await expect(ask.getByText(/"Minibus typed twice" will be deleted for everyone/)).toBeVisible()
+  await expect(ask.getByRole('checkbox')).toHaveCount(0)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await tidy(ask)
+  }
+  await ask.getByRole('button', { name: 'Keep it' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(mock.writesTo('rest/bookings')).toHaveLength(0)
+  await form.getByRole('button', { name: 'Delete', exact: true }).click()
+  await ask.getByRole('button', { name: 'Delete booking' }).click()
+  await expect(page.getByText('Booking deleted')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Edit booking' })).toHaveCount(0)
+  await expect(tools.getByText('Minibus typed twice')).toHaveCount(0)
+  expect(mock.writesTo('rest/bookings').map((w) => w.method)).toEqual(['DELETE'])
+  expect(mock.writesTo('rpc/save_booking')).toHaveLength(0)
+
+  // The one with a plan entry: ticked, it is removed by the same call cancelling uses, then the booking is deleted.
+  await tools.getByRole('button', { name: 'Edit Minibus', exact: true }).click()
+  await form.getByRole('button', { name: 'Delete', exact: true }).click()
+  await ask.getByRole('checkbox', { name: /Remove the linked entry from the plan/ }).check()
+  await ask.getByRole('button', { name: 'Delete booking' }).click()
+  await expect(page.getByRole('dialog', { name: 'Edit booking' })).toHaveCount(0)
+  await expect(tools.getByText('No bookings yet.')).toBeVisible()
+  expect(mock.writesTo('rpc/save_booking')[0].body.p_options).toEqual({ remove_expense: false, remove_event: true })
+  expect(mock.writesTo('rest/bookings')).toHaveLength(2)
+  // Still on the trip's page: closing two sheets at once pulled no history entry back.
+  expect(new URL(page.url()).pathname).toBe(T)
+})

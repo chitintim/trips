@@ -43,6 +43,7 @@ export type ActivityVerb =
   | 'settlement_retracted'
   | 'booking_added'
   | 'booking_updated'
+  | 'booking_deleted'
   | 'event_added'
   | 'event_updated'
   | 'proposal_applied'
@@ -127,6 +128,7 @@ const VERB_TEMPLATES: Record<ActivityVerb, VerbTemplate> = {
   settlement_retracted: { icon: 'undo', phrase: (e) => `took back a sent payment${e ? ` (${e})` : ''}` },
   booking_added: { icon: 'receipt', phrase: (e) => `marked${e ? ` "${e}"` : ' an item'} as booked` },
   booking_updated: { icon: 'receipt', phrase: (e) => `updated the booking details${e ? ` for "${e}"` : ''}` },
+  booking_deleted: { icon: 'delete', phrase: (e) => `deleted the booking${e ? ` "${e}"` : ''}` },
   event_added: { icon: 'plan', phrase: (e) => `added${e ? ` "${e}"` : ' something'} to the plan` },
   event_updated: { icon: 'plan', phrase: (e) => `updated${e ? ` "${e}"` : ' something'} on the plan` },
   proposal_applied: { icon: 'check', phrase: (e) => `approved suggested changes${e ? ` (${e})` : ''}` },

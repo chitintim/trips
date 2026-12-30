@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { safeHref } from './safeHref'
@@ -47,39 +47,38 @@ function flattenTables(text: string): string {
   return out.join('\n')
 }
 
+// Made once. A component written in the render is a new kind of element each time, so React would take every paragraph and link away and put new ones in,
+// on every redraw and on every piece of a reply that is still arriving: the focus left a link, and a selection or a tap could be lost.
+const PLUGINS: Options['remarkPlugins'] = [remarkGfm, remarkBreaks]
+const safeUrl = (url: string) => (safeHref(url) ? url : '')
+const COMPONENTS: Components = {
+  p: ({ children: c }) => <p className="leading-relaxed">{c}</p>,
+  a: ({ href, children: c }) => {
+    const safe = safeHref(href)
+    if (!safe) return <span>{c}</span>
+    return safe.kind === 'external' ? (
+      <a href={safe.href} target="_blank" rel="noopener noreferrer nofollow" className="text-[var(--text-action)] underline underline-offset-2 break-all">
+        {c}
+      </a>
+    ) : (
+      <a href={safe.href} className="text-[var(--text-action)] underline underline-offset-2">
+        {c}
+      </a>
+    )
+  },
+  ul: ({ children: c }) => <ul className="list-disc space-y-1 pl-6">{c}</ul>,
+  ol: ({ children: c }) => <ol className="list-decimal space-y-1 pl-6">{c}</ol>,
+  li: ({ children: c }) => <li className="leading-relaxed">{c}</li>,
+  strong: ({ children: c }) => <strong className="font-semibold">{c}</strong>,
+  code: ({ children: c }) => <code className="rounded-badge bg-[var(--surface-sunken)] px-1 font-mono text-meta">{c}</code>,
+  blockquote: ({ children: c }) => <blockquote className="border-l-2 border-[var(--border-default)] pl-3 italic text-[var(--text-muted)]">{c}</blockquote>,
+}
+
 /** Never let react-markdown turn anything into an <img>, <script> or raw HTML: only the elements above are rendered. */
 export function ChatMarkdown({ children, className = '' }: { children: string; className?: string }): ReactNode {
   return (
     <div className={`min-w-0 max-w-full break-words space-y-2 ${className}`.trim()}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks]}
-        skipHtml
-        allowedElements={ALLOWED}
-        unwrapDisallowed
-        urlTransform={(url) => (safeHref(url) ? url : '')}
-        components={{
-          p: ({ children: c }) => <p className="leading-relaxed">{c}</p>,
-          a: ({ href, children: c }) => {
-            const safe = safeHref(href)
-            if (!safe) return <span>{c}</span>
-            return safe.kind === 'external' ? (
-              <a href={safe.href} target="_blank" rel="noopener noreferrer nofollow" className="text-[var(--text-action)] underline underline-offset-2 break-all">
-                {c}
-              </a>
-            ) : (
-              <a href={safe.href} className="text-[var(--text-action)] underline underline-offset-2">
-                {c}
-              </a>
-            )
-          },
-          ul: ({ children: c }) => <ul className="list-disc space-y-1 pl-6">{c}</ul>,
-          ol: ({ children: c }) => <ol className="list-decimal space-y-1 pl-6">{c}</ol>,
-          li: ({ children: c }) => <li className="leading-relaxed">{c}</li>,
-          strong: ({ children: c }) => <strong className="font-semibold">{c}</strong>,
-          code: ({ children: c }) => <code className="rounded-badge bg-[var(--surface-sunken)] px-1 font-mono text-meta">{c}</code>,
-          blockquote: ({ children: c }) => <blockquote className="border-l-2 border-[var(--border-default)] pl-3 italic text-[var(--text-muted)]">{c}</blockquote>,
-        }}
-      >
+      <ReactMarkdown remarkPlugins={PLUGINS} skipHtml allowedElements={ALLOWED} unwrapDisallowed urlTransform={safeUrl} components={COMPONENTS}>
         {flattenTables(collapseRepeatedBlocks(children))}
       </ReactMarkdown>
     </div>

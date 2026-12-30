@@ -245,6 +245,11 @@ await probe('after every migration')
 await own(`create policy creator_rule_probe on public.bookings for select to authenticated using (exists (select 1 from public.trips q where q.id = bookings.trip_id and q.created_by = auth.uid()))`)
 eq('the sweep sees a maker rule under another alias', (await found()).tripPolicies.includes('bookings | creator_rule_probe'), true)
 await own(`drop policy creator_rule_probe on public.bookings`)
+// each lockdown's own rehearsal still passes on top of every later file, as on live, where this batch goes in first
+for (const file of ['20261223160000_money_lockdown_rehearsal.sql', '20261224190000_last_step_users_column_lockdown_rehearsal.sql']) {
+  const said = await rehearse(db, file)
+  ok(`after every migration: ${file}: REHEARSAL PASS`, !!said && said.startsWith('REHEARSAL PASS'), said?.slice(0, 900))
+}
 for (const f of pending.filter(f => f.includes('lockdown'))) eq(`then ${f}`, await apply(`SET LOCAL money_lockdown.rehearsal = 'on';\nSET LOCAL users_lockdown.owner_said_yes = 'on';\n` + read('migrations/' + f)), null)
 await sweep('with both lockdowns', Object.keys(SETTLEMENT_POLICIES))
 for (const state of ['removed', 'left', 'no row']) eq(`with both lockdowns: ${state} still reads and writes nothing`, { reads: await reads(MAKER, trips[state]), writes: await writes(MAKER, trips[state]) }, { reads: [], writes: [] })

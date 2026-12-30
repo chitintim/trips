@@ -7,7 +7,7 @@ const T = `/${ID.tripPlan}`
 const CODES = [{ id: 'c1', kind: 'door', label: 'Chalet door', value: '4471#' }, { id: 'c2', kind: 'wifi', label: 'Wi-Fi', value: 'snowsnow' }]
 const dialog = (page: Page) => page.getByRole('dialog').last()
 
-test('removing a code asks first, with Cancel, and the focus goes to what is left', async ({ page, mock }) => {
+test('removing a code asks first, with Keep it, and the focus goes to what is left', async ({ page, mock }) => {
   await duringTrip(page, mock)
   let items = CODES
   mock.override({ match: (t) => { if (t !== 'rpc/get_trip_essentials') return false; (mock.overrides.find((o) => o.body === CODES) ?? { body: null }).body = items; return true }, body: CODES })
@@ -23,7 +23,7 @@ test('removing a code asks first, with Cancel, and the focus goes to what is lef
   const ask = page.getByRole('dialog', { name: 'Remove this code?' })
   await expect(ask).toContainText('Chalet door')
   expect(mock.writesTo('rpc/delete_trip_essential')).toHaveLength(0)
-  await ask.getByRole('button', { name: 'Cancel' }).focus()
+  await ask.getByRole('button', { name: 'Keep it' }).focus()
   await page.keyboard.press('Enter')
   await expect(ask).toHaveCount(0)
   await expect(remove).toBeFocused()

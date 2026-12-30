@@ -22,11 +22,11 @@ describe('a main button while something is missing', () => {
 it('a sheet that cannot be undone has Cancel; an ordinary form does not', () => {
   const onCancel = vi.fn()
   const { unmount } = render(<SheetForm submitLabel="Delete" submitVariant="danger" onSubmit={() => {}} onCancel={onCancel}>x</SheetForm>)
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))
   expect(onCancel).toHaveBeenCalledTimes(1)
   unmount()
   render(<SheetForm submitLabel="Save" onSubmit={() => {}} onCancel={onCancel}>x</SheetForm>)
-  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Keep it' })).toBeNull()
 })
 
 it('Done sits in the pinned footer and closes', () => {

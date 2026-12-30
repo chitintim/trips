@@ -201,7 +201,7 @@ describe('the answer was lost: a repeated create is compared, never taken for th
   it('another amount is stored: the person is asked, and nothing is called added', async () => {
     server.expense = stored()
     await send('5200')
-    expect(screen.getByText('This was already added as £4,800. Change it to £5,200?')).toBeTruthy()
+    expect(screen.getByText('This was already added as £4,800.00. Change it to £5,200.00?')).toBeTruthy()
     expect(screen.queryByText('Expense added')).toBeNull()
     await click('Change it')
     expect(writes.update.mock.calls[0][0]).toMatchObject({ expense: { amount: 5200 }, expectedUpdatedAt: 'x' })
@@ -211,7 +211,7 @@ describe('the answer was lost: a repeated create is compared, never taken for th
   it('"Leave it" writes nothing', async () => {
     server.expense = stored()
     await send('5200')
-    await click('Leave it at £4,800')
+    await click('Leave it at £4,800.00')
     expect(writes.update).not.toHaveBeenCalled()
   })
 
@@ -221,7 +221,7 @@ describe('the answer was lost: a repeated create is compared, never taken for th
     writes.update.mockRejectedValueOnce(Object.assign(new Error('Someone else changed this expense.'), { hint: 'stale' }))
     server.expense = stored({ amount: 4900, splits: splitOf(4900), updated_at: 'y' })
     await click('Change it')
-    expect(screen.getByText('This was already added as £4,900. Change it to £5,200?')).toBeTruthy()
+    expect(screen.getByText('This was already added as £4,900.00. Change it to £5,200.00?')).toBeTruthy()
   })
 })
 

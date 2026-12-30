@@ -3,7 +3,7 @@
  * validation, summary lines and the outcome-stating primary button label.
  */
 import { formatDay } from '../../../lib/time/format'
-import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney as formatHeadline } from '../../../lib/money'
+import { toMinorUnits, fromMinorUnits, largestRemainderDistribute } from '../../../lib/money'
 import { formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { minorIn, heldOf, askedOf, isAmbiguous } from './heldMoney'
@@ -123,16 +123,19 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   return { errors, canSubmit: !hard.some(Boolean) && !!draft.paidBy }
 }
 
-/** "Add £60 · £10 each" for equal splits ("£6.66 or £6.67 each" where the shares differ), "Add £60" otherwise; edits say "Save changes". */
+/**
+ * "Add £60.00 · £10.00 each" for equal splits ("£6.66 or £6.67 each" where the shares differ), "Add £60.00" otherwise; edits say "Save changes".
+ * An expense's money is written in full (the ledger format) here as everywhere else in the editor and its confirm steps.
+ */
 export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): string {
   const amountMajor = draftAmountMajor(draft)
-  if (isEdit) return amountMajor > 0 ? `Save changes · ${formatHeadline(amountMajor, draft.currency)}` : 'Save changes'
+  if (isEdit) return amountMajor > 0 ? `Save changes · ${formatMoney(amountMajor, draft.currency)}` : 'Save changes'
   if (amountMajor <= 0) return 'Add expense'
-  const total = formatHeadline(amountMajor, draft.currency)
+  const total = formatMoney(amountMajor, draft.currency)
   if (draft.splitMode === 'equal' && draft.participantIds.length > 1) {
     const minor = toMinorUnits(amountMajor, draft.currency)
     const parts = largestRemainderDistribute(minor, draft.participantIds.map(() => 1))
-    const share = (part: number) => formatHeadline(fromMinorUnits(part, draft.currency), draft.currency)
+    const share = (part: number) => formatMoney(fromMinorUnits(part, draft.currency), draft.currency)
     const [low, high] = [Math.min(...parts), Math.max(...parts)]
     return `Add ${total} · ${low === high ? share(high) : `${share(low)} or ${share(high)}`} each`
   }

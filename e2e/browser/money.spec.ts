@@ -293,7 +293,7 @@ test('one tap from Money to the amount, with the cursor in it', async ({ page, m
   // With something still missing the button names no amount.
   await expect(editor(page).locator('button[type="submit"]')).toHaveText('Add expense')
   await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
-  await expect(editor(page).locator('button[type="submit"]')).toHaveText('Add £60')
+  await expect(editor(page).locator('button[type="submit"]')).toHaveText('Add £60.00')
 })
 
 test('a scan that fails keeps what was already typed, with the photo attached', async ({ page, mock }) => {

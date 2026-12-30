@@ -54,6 +54,7 @@ for (const c of corpus.cases as Any[]) {
       chaseSettings: null,
       votes,
       passes: (c.passes ?? []).map((p: Any) => ({ user_id: p.user, kind: p.kind })),
+      selections: (c.selections ?? []).map((s: Any) => ({ option_id: s.option, user_id: s.user })),
       trip: { confirmation_enabled: c.replies === true, start_date: c.started ? '2026-11-01' : '2026-12-20', end_date: '2026-12-27' },
       now: NOW,
     }

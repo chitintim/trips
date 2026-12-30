@@ -112,12 +112,14 @@
   // ---- THE PARITY CORPUS: SQL tally, leaders and the job's decision equal the client's, for every case
   // The job's quorum is 20261230130000's (the people asked), applied here on top; its own tests are in part 98zzz9_24.
   await dd.exec(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS time_zone text;
+    CREATE TABLE IF NOT EXISTS selections (id uuid primary key default gen_random_uuid(), option_id uuid not null references options(id) on delete cascade, user_id uuid not null);
     CREATE TABLE IF NOT EXISTS question_passes (section_id uuid not null references planning_sections(id) on delete cascade, user_id uuid not null, kind text not null, primary key (section_id, user_id))`)
   await dd.exec(fs.readFileSync(M + '20261230130000_question_quorum_asked.sql', 'utf8'))
   await dasRole(null, 'select 1')
   for (const [i, c] of corpus.cases.entries()) {
     const t = await mkTrip(i); const sid = await mkSection(t, c, i); await fill(t, sid, c, i)
     await dd.query(`update trips set confirmation_enabled = $2, start_date = current_date + $3::int, end_date = current_date + 40 where id = $1`, [t, c.replies === true, c.started ? -1 : 30])
+    for (const s of c.selections ?? []) await dd.query(`insert into selections(option_id, user_id) values ($1, $2)`, [remap(s.option, i), s.user])
     for (const p of c.passes ?? []) await dd.query(`insert into question_passes(section_id, user_id, kind) values ($1, $2, $3)`, [sid, p.user, p.kind])
     // answer-by time: after the rule arrived (so the current rule applies) and already passed
     await dd.query(`update planning_sections set vote_deadline = now() where id = $1`, [sid])

@@ -9,7 +9,8 @@ SET LOCAL statement_timeout = '60s';
 --
 -- THE RULE. Asked = the people in "N of M answered" (countedPeople('question', ...), src/lib/todos/counted.ts): on the roster, active, not declined or
 -- cancelled, and not still unanswered on the invitation of a trip that tracks replies and has not started. "Maybe", conditional and waitlisted people are asked.
--- Answered = an asked person with a vote on a live option or a "No preference". Needed = the question's own quorum exactly as typed, else
+-- Answered = an asked person with a vote or an old-style selection on a live option, or a "No preference"; nothing left on a cancelled option is an answer.
+-- A selection also counts for its option (not on a ranked question), as the card's tally and "Leading" already did. Needed = the question's own quorum exactly as typed, else
 -- GREATEST(1, LEAST(asked, GREATEST(2, ceil(asked / 2)))). The TALLY is unchanged: the vote of somebody not yet counted still counts for its option.
 --
 -- QUESTIONS OPEN WHEN THIS IS APPLIED. The job looks at questions whose answer-by time passed in the last 48 hours. Under the new numbers one of those could
@@ -40,6 +41,7 @@ BEGIN
   END IF;
   SELECT string_agg(x.t || '.' || x.c, ', ') INTO v_missing FROM (VALUES
       ('trips', 'confirmation_enabled'), ('trips', 'status'), ('trips', 'start_date'), ('trips', 'end_date'), ('trips', 'time_zone'),
+      ('selections', 'option_id'), ('selections', 'user_id'), ('planning_sections', 'voting_method'),
       ('question_passes', 'section_id'), ('question_passes', 'user_id'), ('question_passes', 'kind')) AS x(t, c)
     WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns k WHERE k.table_schema = 'public' AND k.table_name = x.t AND k.column_name = x.c);
   IF v_missing IS NOT NULL THEN
@@ -107,6 +109,7 @@ DECLARE
   v_in_scope    integer;
   v_needed      integer;
   v_new_rule    boolean;
+  v_method      text;
 BEGIN
   -- quorum-asked:20261230130000
   -- Belt and braces on top of the grants: only the service role (the scheduled
@@ -118,8 +121,8 @@ BEGIN
     RAISE EXCEPTION 'auto_decide_question is for the scheduled job only' USING ERRCODE = '42501';
   END IF;
 
-  SELECT ps.trip_id, ps.title, ps.status, ps.metadata, ps.vote_deadline, ps.quorum
-    INTO v_trip_id, v_title, v_status, v_meta, v_deadline, v_quorum
+  SELECT ps.trip_id, ps.title, ps.status, ps.metadata, ps.vote_deadline, ps.quorum, ps.voting_method
+    INTO v_trip_id, v_title, v_status, v_meta, v_deadline, v_quorum, v_method
     FROM public.planning_sections ps
    WHERE ps.id = p_section_id
    FOR UPDATE;
@@ -185,14 +188,27 @@ BEGIN
   -- ONE statement, so ONE snapshot: an answer arriving while the job runs cannot be counted as an answer and missed by the tally, or the other way round.
   -- The tally counts everybody still in the trip (question_voter_in_scope). "How many answered" and "how many are asked" count the people being asked
   -- (question_person_asked), the same people as the card's "N of M answered"; "No preference" is an answer, a person counts once.
-  WITH tally AS (
-    SELECT t.opt_id, t.score, t.null_rank_votes FROM public.question_vote_tally(p_section_id, true) t
+  WITH picks AS (
+    -- old-style selections still on a group choice: the card shows them as answers and counts them
+    SELECT DISTINCT x.option_id, x.user_id
+      FROM public.selections x JOIN public.options o ON o.id = x.option_id
+     WHERE v_new_rule AND o.section_id = p_section_id AND o.status <> 'cancelled'
+  ), tally AS (
+    SELECT t.opt_id,
+           t.score + CASE WHEN v_method IS DISTINCT FROM 'ranked' THEN (
+             SELECT count(*)::integer FROM picks k
+              WHERE k.option_id = t.opt_id AND public.question_voter_in_scope(v_trip_id, k.user_id)
+                AND NOT EXISTS (SELECT 1 FROM public.option_votes v WHERE v.option_id = k.option_id AND v.user_id = k.user_id)) ELSE 0 END AS score,
+           t.null_rank_votes
+      FROM public.question_vote_tally(p_section_id, true) t
   ), top AS (
     SELECT max(tally.score) AS score, max(tally.null_rank_votes) AS nulls FROM tally
   ), answered AS (
     SELECT v.user_id
       FROM public.option_votes v JOIN public.options o ON o.id = v.option_id
      WHERE o.section_id = p_section_id AND o.status <> 'cancelled'
+    UNION
+    SELECT picks.user_id FROM picks
     UNION
     SELECT qp.user_id FROM public.question_passes qp
      WHERE v_new_rule AND qp.section_id = p_section_id AND qp.kind = 'no_preference'

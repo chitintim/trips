@@ -80,6 +80,31 @@
     eq('quorum: a moved answer-by time takes the new rule', await job(s), [false, 'not_enough_answers', 1, 2])
   }
 
+  // ---- the dashboard badge (20261230130100): a vote left on a cancelled option is no answer
+  { const DASH = '20261230130100_dashboard_live_answers.sql'
+    const md = async () => (await own(`select md5(prosrc) m from pg_proc where oid = 'public.my_dashboard()'::regprocedure`))[0].m
+    const earlier = await md()
+    const s = await question([1, 2], [1], "now() + interval '1 day'")
+    const [{ trip_id: t }] = await own(`select trip_id from planning_sections where id = $1`, [s])
+    await own(`insert into options(id,section_id,title) values (gen_random_uuid(),$1,'B')`, [s])
+    await own(`update options set status = 'cancelled' where section_id = $1 and title = 'A'`, [s])
+    const badge = async () => {
+      await reset(); await claims({ sub: U(201), role: 'authenticated' }); await d.exec('SET ROLE authenticated')
+      const rows = (await d.query(`select my_dashboard() j`)).rows[0].j; await reset(); await claims(null)
+      return rows.find(r => r.trip.id === t).attention_items.find(i => i.kind === 'questions')?.n ?? 0
+    }
+    eq('dashboard: before, the cancelled vote counted as an answer', await badge(), 0)
+    const reh = await live.rehearse(d, '20261230130100_dashboard_live_answers_rehearsal.sql')
+    ok('dashboard: REHEARSAL PASS', !!reh && reh.startsWith('REHEARSAL PASS'), reh?.slice(0, 900))
+    eq('dashboard: the rehearsal left nothing', await md(), earlier)
+    { let msg = null; try { await d.exec(file('rehearsal/20261230130100_dashboard_live_answers_preflight.sql')) } catch (e) { msg = e.message } eq('dashboard: the pre-flight file runs', msg, null); await reset() }
+    eq('dashboard: applies', await apply(file('migrations/' + DASH)), null)
+    eq('dashboard: applies again', await apply(file('migrations/' + DASH)), null)
+    eq('dashboard: now it is still to answer', await badge(), 1)
+    await d.exec(file('rehearsal/20261230130100_dashboard_live_answers_rollback.sql')); await reset()
+    eq('dashboard rollback: the earlier function', await md(), earlier)
+    eq('dashboard: applies after a rollback', await apply(file('migrations/' + DASH)), null) }
+
   // ---- rollback, and on again
   { const s = await question([1, 2], [1], 'now()')
     await d.exec(file('rehearsal/20261230130000_question_quorum_asked_rollback.sql')); await reset()

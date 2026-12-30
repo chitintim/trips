@@ -30,7 +30,8 @@
  *   - Own-choice questions, the Ideas bucket, questions that already have a booked option, date
  *     polls, finished trips, questions with no deadline / a deadline in the future, and trips with
  *     chase_settings.auto_decide = false are skipped;
- *   - enough of the people ASKED must have answered (a live vote or "No preference"): the question's own `quorum` when it has one, otherwise
+ *   - an old-style `selections` row on a group choice is an answer too, and counts for its option except on a ranked question, as on the card;
+ *   - enough of the people ASKED must have answered (a live vote or selection, or "No preference"): the question's own `quorum` when it has one, otherwise
  *     half of them (rounded up), never fewer than two unless only one person is asked.
  *   - (SQL only: a question whose answer-by time passed before migration 20261230130000 keeps the older rule; this file is the current one.)
  * Whenever it DOES decide, resolveWinner (on in-scope votes) returns the same option with tied = false.
@@ -118,6 +119,8 @@ export interface AutoDecideInput {
   votes: ResolverVote[]
   /** question_passes rows of the question. */
   passes?: ReadonlyArray<{ user_id: string; kind: string }>
+  /** selections rows of the question (old-style answers on a group choice; any option, non-live ones are ignored). */
+  selections?: ReadonlyArray<{ option_id: string; user_id: string }>
   /** The trip's reply settings and dates (who is asked). Absent = the trip does not track replies. */
   trip?: Omit<HoldTrip, 'status'>
   now: Date
@@ -186,18 +189,25 @@ export function autoDecideOutcome(input: AutoDecideInput): AutoDecideOutcome {
     ).map((p) => p.user_id)
   )
   const votes = inScopeVotes(input.votes, input.participants)
+  const liveIds = new Set(live.map((o) => o.id))
+  const picks = inScopeVotes(input.selections ?? [], input.participants).filter((s) => liveIds.has(s.option_id))
+  // a ranked question orders votes only; otherwise a selection is one more approval, once per person and option
+  const approvals =
+    section.voting_method === 'ranked'
+      ? []
+      : picks.filter((s) => !votes.some((v) => v.option_id === s.option_id && v.user_id === s.user_id)).map((s) => ({ option_id: s.option_id, user_id: s.user_id, rank: null }))
   const { scores, nullRankVotes } = scoreVotes(
     live.map((o) => o.id),
-    votes,
+    [...votes, ...approvals],
     section.voting_method
   )
   if (nullRankVotes > 0) return { decided: false, skipped: 'ranked_null_rank' }
   const top = Math.max(...scores.values())
   if (!(top > 0)) return { decided: false, skipped: 'no_answers' }
 
-  const liveIds = new Set(live.map((o) => o.id))
   const answerers = [
     ...votes.filter((x) => liveIds.has(x.option_id)).map((x) => x.user_id),
+    ...picks.map((s) => s.user_id),
     ...(input.passes ?? []).filter((p) => p.kind === 'no_preference').map((p) => p.user_id),
   ]
   const answered = new Set(answerers.filter((u) => asked.has(u))).size

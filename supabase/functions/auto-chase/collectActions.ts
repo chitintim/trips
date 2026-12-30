@@ -53,7 +53,8 @@ interface ActionRow {
 /** Who has answered each question (votes, picks and passes), for the to-dos that are linked to a question. Paged; a failed read throws. */
 export async function readSectionVoters(db: Db, sectionIds: string[]): Promise<SectionVoterIds> {
   if (sectionIds.length === 0) return new Map()
-  const options = await readInWithFallback<{ id: string; section_id: string }>(db, 'options', 'id, section_id', null, 'section_id', sectionIds)
+  // an option that was cancelled is gone: a vote or pick left on it is not an answer
+  const options = (await readInWithFallback<{ id: string; section_id: string; status?: string | null }>(db, 'options', 'id, section_id, status', null, 'section_id', sectionIds)).filter((o) => o.status !== 'cancelled')
   const optionIds = options.map((o) => o.id)
   const [votes, selections] = await Promise.all([
     readInWithFallback<{ option_id: string; user_id: string }>(db, 'option_votes', 'option_id, user_id', null, 'option_id', optionIds, (q) => q, 'option_id'),

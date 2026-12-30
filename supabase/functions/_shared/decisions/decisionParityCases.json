@@ -1,5 +1,5 @@
 {
- "_comment": "The ONE corpus for \"who counts in a question\". Read by vitest (src/features/decisions/lib/decisionParity.test.ts), Deno (supabase/functions/_shared/decisions/decisionParity.test.ts) and pglite (parts/96a_decide.mjs, against question_vote_tally and auto_decide_question). Hand-written expectations: a person missing from `people` has left the trip. `scores: null` = not compared (a ranked vote without a rank). leaders = every option sharing the top score (all of them when nobody answered). asked = the people in \"N of M answered\" (absent = inScope); answered and needed are about them. replies = the trip tracks replies (absent = false); started = it has begun (absent = false); passes = question_passes rows. autoDecide = what the scheduled job does when the deadline has passed and chase is on.",
+ "_comment": "The ONE corpus for \"who counts in a question\". Read by vitest (src/features/decisions/lib/decisionParity.test.ts), Deno (supabase/functions/_shared/decisions/decisionParity.test.ts) and pglite (parts/96a_decide.mjs, against question_vote_tally and auto_decide_question). Hand-written expectations: a person missing from `people` has left the trip. `scores: null` = not compared (a ranked vote without a rank). leaders = every option sharing the top score (all of them when nobody answered). asked = the people in \"N of M answered\" (absent = inScope); answered and needed are about them. replies = the trip tracks replies (absent = false); started = it has begun (absent = false); passes = question_passes rows; selections = old-style rows on a group choice. scores and leaders are of the VOTES (question_vote_tally), autoDecide counts the selections as well. autoDecide = what the scheduled job does when the deadline has passed and chase is on.",
  "cases": [
   {
    "name": "clear leader, everyone in scope",
@@ -2806,6 +2806,287 @@
     ],
     "autoDecide": {
      "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "answers: an old-style selection is an answer and counts for its option",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "confirmed",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    }
+   ],
+   "selections": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001"
+    }
+   ],
+   "expect": {
+    "inScope": 4,
+    "asked": 4,
+    "answered": 2,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 0
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "answers: a selection can overtake the votes, so the job leaves what is then a tie",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "confirmed",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    }
+   ],
+   "selections": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002"
+    }
+   ],
+   "expect": {
+    "inScope": 4,
+    "asked": 4,
+    "answered": 2,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 0
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "tied": [
+      "cccccccc-0000-4000-8000-000000000001",
+      "cccccccc-0000-4000-8000-000000000002"
+     ]
+    }
+   }
+  },
+  {
+   "name": "answers: a vote and a selection by one person for one option count once",
+   "method": "approval",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "confirmed",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    }
+   ],
+   "selections": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001"
+    }
+   ],
+   "expect": {
+    "inScope": 4,
+    "asked": 4,
+    "answered": 3,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 2,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "answers: a vote or selection left on a cancelled option is not an answer",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "confirmed",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "confirmed",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "cancelled"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "selections": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000002"
+    }
+   ],
+   "expect": {
+    "inScope": 4,
+    "asked": 4,
+    "answered": 1,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "skipped": "not_enough_answers"
     }
    }
   }

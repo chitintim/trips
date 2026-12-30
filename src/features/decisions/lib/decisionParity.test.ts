@@ -60,6 +60,7 @@ describe('decision parity corpus (client)', () => {
       chaseSettings: null,
       votes,
       passes: (c.passes ?? []).map((p: Any) => ({ user_id: p.user, kind: p.kind })),
+      selections: (c.selections ?? []).map((s: Any) => ({ option_id: s.option, user_id: s.user })),
       trip: replyTrip(c),
       now: NOW,
     }

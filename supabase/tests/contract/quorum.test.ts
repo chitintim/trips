@@ -172,6 +172,36 @@ describe('who is asked: the app and the database agree', () => {
     expect(picked).toBeGreaterThan(20)
   }, 120_000)
 
+  // The seven cases where a vote meets an old pick, or a question is closed: the database's tally and the app's, side by side and as they should be.
+  // [who, option]: option 0 is A, 1 is B, 2 is a third one that is cancelled.
+  type Given = Array<[string, number]>
+  it.each<[string, string, string, Given, Given, number[]]>([
+    ['one choice: the vote for B counts, the old pick on A does not', 'single', 'in_progress', [[ORG, 1]], [[ORG, 0]], [0, 1]],
+    ['one choice: and somebody with "No preference" adds nothing', 'single', 'in_progress', [[ORG, 1]], [[ORG, 0]], [0, 1]],
+    ['one choice: and somebody else voting A makes it level', 'single', 'in_progress', [[ORG, 1], [ANNA, 0]], [[ORG, 0]], [1, 1]],
+    ['multiple choice: the vote and the old pick both count', 'approval', 'in_progress', [[ORG, 1]], [[ORG, 0]], [1, 1]],
+    ['one choice: a vote only on a cancelled option sets no pick aside', 'single', 'in_progress', [[ORG, 2]], [[ORG, 0]], [1, 0]],
+    ['one choice: two old picks and no vote both count', 'single', 'in_progress', [], [[ORG, 0], [ORG, 1]], [1, 1]],
+    ['a completed question counts votes only', 'approval', 'completed', [[ORG, 1]], [[ORG, 0]], [0, 1]],
+  ])('%s', async (_name, method, state, votes, picks, expected) => {
+    const trip = await seedTrip([ANNA])
+    const section = uuid()
+    const ids = [uuid(), uuid(), uuid()]
+    const status = ['available', 'available', 'cancelled']
+    await sb.admin(`insert into public.planning_sections(id, trip_id, section_type, title, voting_method) values ($1, $2, 'accommodation', 'Where to stay', $3)`, [section, trip, method])
+    for (const [k, o] of ids.entries()) await sb.admin(`insert into public.options(id, section_id, title, status, order_index) values ($1, $2, $3, $4, $5)`, [o, section, `Place ${k}`, status[k], k])
+    for (const [u, k] of votes) await sb.admin(`insert into public.option_votes(option_id, user_id) values ($1, $2)`, [ids[k], u])
+    for (const [u, k] of picks) await sb.admin(`insert into public.selections(option_id, user_id) values ($1, $2)`, [ids[k], u])
+    await sb.admin(`update public.planning_sections set status = $2 where id = $1`, [section, state])
+    const participants = await sb.admin<Person>(`select user_id, active, confirmation_status::text from public.trip_participants where trip_id = $1`, [trip])
+    const q = { status: state, voting_method: method, metadata: null, options: ids.map((id, k) => ({ id, status: status[k], selections: picks.filter(([, o]) => o === k).map(([u]) => ({ user_id: u })) })) }
+    const app = answerVotes(q, votes.map(([u, k]) => ({ option_id: ids[k], user_id: u })), participants)
+    const db = await sb.admin<{ opt_id: string; score: number }>(`select opt_id, score from public.question_answer_tally($1)`, [section])
+    const live = ids.slice(0, 2)
+    expect(live.map((id) => app.filter((v) => v.option_id === id).length), 'the app').toEqual(expected)
+    expect(live.map((id) => Number(db.find((r) => r.opt_id === id)?.score ?? 0)), 'the database').toEqual(expected)
+  })
+
   // The two cases where "an answer" used to differ: something left on a cancelled option, and an old-style selection on a group choice.
   interface Made { votes: Array<[string, number]>; picks: Array<[string, number]> }
   async function madeQuestion({ votes, picks }: Made) {

@@ -311,7 +311,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
         ...sicily,
         participants: crew,
         balances: {},
-        settlements: rows.map(([id, to]) => ({ id, from_user_id: 'tim', to_user_id: to, amount: 619.18, currency: 'GBP', status: 'marked_paid' })),
+        settlements: rows.map(([id, to]) => ({ id, from_user_id: 'tim', to_user_id: to, amount: 543.21, currency: 'GBP', status: 'marked_paid' })),
       })
     const wo = computeWaitingOn(mk([['s1', 'a'], ['s2', 'b'], ['s3', 'c']]), NOW)
     const items = wo.byItem.filter((i) => i.kind === 'confirm_payment')
@@ -324,7 +324,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
     // a single payment keeps its own descriptive row
     const single = computeWaitingOn(mk([['s1', 'a']]), NOW).byItem.filter((i) => i.kind === 'confirm_payment')
     expect(single).toHaveLength(1)
-    expect(single[0].title).toBe("Did Tim's £619.18 arrive?")
+    expect(single[0].title).toBe("Did Tim's £543.21 arrive?")
   })
 
   it('an upcoming trip with the same actions would owe them (control)', () => {

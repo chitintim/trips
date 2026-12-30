@@ -165,7 +165,7 @@
   // ---------------------------------------------------------------------------------------------------------------------------------
   const md5Live = JSON.parse(fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/api_surface_live_md5.json'), 'utf8'))
   eq('BEFORE: the 18 functions are byte for byte the live bodies (md5 of prosrc)', await owner(`select proname from pg_proc where pronamespace='public'::regnamespace and proname = any ($1::text[]) and md5(prosrc) <> ($2::jsonb ->> proname) order by 1`, [Object.keys(md5Live), JSON.stringify(md5Live)]), [])
-  const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
+  const TT = '7e577e57-0000-4000-8000-000000000002'
   // the live shape of the private test trip: the site admin is its only organiser, plus one plain participant (an earlier part may have made the trip already)
   await dq(`insert into trips(id,name,created_by,base_currency,start_date,end_date,location) values ($1,'TEST payment email - delete me',$2,'GBP','2026-01-01','2026-01-02','nowhere') on conflict (id) do update set created_by=excluded.created_by, base_currency='GBP', start_date=excluded.start_date, end_date=excluded.end_date, location=excluded.location, settlement_snapshot=null`, [TT, U(10)])
   await dq(`delete from trip_participants where trip_id=$1`, [TT])

@@ -63,7 +63,7 @@ $rh$;
 -- They are added to the trip INSIDE this transaction by cloning an existing participant row of the trip (as in the chat-settings rehearsal); everything rolls back at the end.
 DO $rh$
 DECLARE
-  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
   v_ids uuid[]; v_start date; v_end date; v_n integer; v_cnt_n integer; v_cnt_a integer;
 BEGIN
   BEGIN

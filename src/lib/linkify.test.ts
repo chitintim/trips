@@ -56,11 +56,11 @@ describe('linkifySegments', () => {
 
   it('renders app-origin URLs as internal links with a friendly label', () => {
     const segments = linkifySegments(
-      'Open People → "Your travel" → Add. https://trips.fontem.ai/46efa496-11b6-49c8-b229-c72161f59126?tab=people&open=travel-details'
+      'Open People → "Your travel" → Add. https://trips.fontem.ai/7e577e57-0000-4000-8000-000000000003?tab=people&open=travel-details'
     )
     expect(segments[1]).toEqual({
       type: 'internal-link',
-      href: '/46efa496-11b6-49c8-b229-c72161f59126?tab=people&open=travel-details',
+      href: '/7e577e57-0000-4000-8000-000000000003?tab=people&open=travel-details',
       label: 'Your travel',
     })
   })

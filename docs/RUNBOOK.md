@@ -8,7 +8,8 @@ How to ship a change, undo it, switch things off, and check that the daily job r
 - Nothing applies a migration for you. A person pastes it into the SQL editor.
 - Every migration is additive and works with the front end and functions that are **currently live**, so any order of the three layers is safe for users in the gap. (If a migration cannot be, its header says so and the order below changes.)
 - Never put a key, token, email address or real user or trip id in this repository. It is public.
-- The test trip is `be551bc4-a524-4b6a-a0c9-b74a7168ced4`. It is in the "Finished" state, which hides many flows; create a second, unfinished test trip when you need to see those.
+- The two test-trip ids written here and in `supabase/` are made up (`7e577e57-...0001` planning, `...0002` finished). Before pasting a rehearsal, probe, check or console snippet that holds one, put the real ids in: `TEST_TRIP_ID=<planning test trip> FINISHED_TRIP_ID=<finished test trip> node scripts/with-test-trips.mjs <file>` prints the file filled in (find the ids in the app's address bar; keep them out of the repository). Unfilled, a rehearsal fails saying the test trip is not found, and rolls back.
+- The finished test trip is `7e577e57-0000-4000-8000-000000000002`. It is in the "Finished" state, which hides many flows; create a second, unfinished test trip when you need to see those.
 
 ---
 
@@ -165,7 +166,7 @@ This is the single source for releasing the five wave-1 migrations (B, C, H, E, 
 
 Releases branch `rest` on top of what is live after wave 1 and the fixes of 22 December (`master` = `b0063db`, five wave-1 migrations, 136 rows in `schema_migrations`). Start only when 1.1 passes on the commit being released. Ground rules: one step at a time, quiet hour, never leave a step half done. Do not push the front end before all eight migrations are applied.
 
-Names used below: `REF=vrmhwfrpdaiovulornli`, `F=https://vrmhwfrpdaiovulornli.supabase.co/functions/v1`, "the test trip" = `17c173d4-4200-461c-bd1c-c34d995e2210` ("ZZ Test — planning", the owner only; if a step needs an unfinished trip, this is it). No email to anyone but the owner; at most 3 assistant messages.
+Names used below: `REF=vrmhwfrpdaiovulornli`, `F=https://vrmhwfrpdaiovulornli.supabase.co/functions/v1`, "the test trip" = `7e577e57-0000-4000-8000-000000000001` ("ZZ Test — planning", the owner only; if a step needs an unfinished trip, this is it). No email to anyone but the owner; at most 3 assistant messages.
 
 #### (1) Read-only pre-flights (change nothing)
 
@@ -413,16 +414,16 @@ cd - && git worktree remove --force ../trips-chat-next
 ```
 
 **Set up two trips by hand** (no email is sent to anyone but you):
-- **A**, `17c173d4-4200-461c-bd1c-c34d995e2210` (only you): not finished (move its dates forward if they have passed), "Are you coming?" tracking on, and a to-do "ZZ gate" assigned to you.
-- **B**, `be551bc4-a524-4b6a-a0c9-b74a7168ced4` (you and the test participant), balances **not** frozen (if they are frozen, use another trip that has a second, test, person):
+- **A**, `7e577e57-0000-4000-8000-000000000001` (only you): not finished (move its dates forward if they have passed), "Are you coming?" tracking on, and a to-do "ZZ gate" assigned to you.
+- **B**, `7e577e57-0000-4000-8000-000000000002` (you and the test participant), balances **not** frozen (if they are frozen, use another trip that has a second, test, person):
   an itemised receipt "ZZ gate cafe", paid by the test participant, both of you on it, lines "Coffee" and "Cake", then **Send to the table** (the payer is never emailed, so only you are);
   and a plain expense "ZZ gate taxi", £2, paid by the test participant, split equally, so that you owe them.
-- B is finished, so changes from chat may be off there: SQL editor, `insert into public.trip_chat_settings (trip_id, actions) values ('be551bc4-a524-4b6a-a0c9-b74a7168ced4', 'on') on conflict (trip_id) do update set actions = 'on';` (put it back with `'inherit'` afterwards).
+- B is finished, so changes from chat may be off there: SQL editor, `insert into public.trip_chat_settings (trip_id, actions) values ('7e577e57-0000-4000-8000-000000000002', 'on') on conflict (trip_id) do update set actions = 'on';` (put it back with `'inherit'` afterwards).
 
 **Send the requests**, one at a time, from the console on `https://trips.fontem.ai` (replace `<name>` with the test participant's first name):
 ```js
 const session = JSON.parse(localStorage.getItem('sb-vrmhwfrpdaiovulornli-auth-token'))
-const A = '17c173d4-4200-461c-bd1c-c34d995e2210', B = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
+const A = '7e577e57-0000-4000-8000-000000000001', B = '7e577e57-0000-4000-8000-000000000002'
 const ask = async (tripId, message) => {
   const r = await fetch('https://vrmhwfrpdaiovulornli.supabase.co/functions/v1/trip-chat-next', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ tripId, message, turnId: crypto.randomUUID(), tz: 'Europe/London' }) })
   const text = await r.text()
@@ -458,12 +459,12 @@ Afterwards delete the ZZ items and put B's chat setting back. Keep `trip-chat-ne
 
 #### Real-request gate: a photo or PDF through `ingest`, and `nudge-draft`
 
-Neither has been proven on live: `ingest` has only ever been checked there with links and pasted text, and `nudge-draft` has not run since July. Offline tests cannot show that the model API accepts a request, so after **every** deploy of either function run its gate. It costs a few cents and counts against your own daily limits. The test trip is `17c173d4-4200-461c-bd1c-c34d995e2210`.
+Neither has been proven on live: `ingest` has only ever been checked there with links and pasted text, and `nudge-draft` has not run since July. Offline tests cannot show that the model API accepts a request, so after **every** deploy of either function run its gate. It costs a few cents and counts against your own daily limits. The test trip is `7e577e57-0000-4000-8000-000000000001`.
 
 1. Open `https://trips.fontem.ai`, signed in as the organiser, open the browser console and paste this helper. It draws its own picture and writes its own one-page PDF, so no file is needed, and it keeps your sign-in token in the page.
 
 ```js
-const TRIP = '17c173d4-4200-461c-bd1c-c34d995e2210'
+const TRIP = '7e577e57-0000-4000-8000-000000000001'
 const session = JSON.parse(localStorage.getItem('sb-vrmhwfrpdaiovulornli-auth-token'))
 const call = async (name, body) => {
   const r = await fetch(`https://vrmhwfrpdaiovulornli.supabase.co/functions/v1/${name}`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -495,7 +496,7 @@ The app itself only sends `ingest` a photo through the Android share sheet (the 
 
 #### (6) Live checks, on the test trips (nobody but the owner is emailed; at most 3 assistant messages)
 
-Use `17c173d4-…` (the owner only) for anything that writes money, and do not mark or record a payment on `be551bc4-…`: it would email the test participant.
+Use the planning test trip (the owner only) for anything that writes money, and do not mark or record a payment on the finished test trip: it would email the test participant.
 
 1. Health tab: Money adds up green, Database doors green.
 2. Test trip: add an expense, edit it, delete it, Undo, delete it again.
@@ -580,7 +581,7 @@ select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace a
 **Test on a throwaway account** (after functions and front end are out).
 *Only the owner:* make a spare account with an address you can read (the sign-in code goes to it), and for step 5 read the second code.
 *Agent, in the owner's signed-in pages:*
-1. Add the spare account to the test trip `17c173d4-…`. As the owner, add an expense of £2 split between the two; signed in as the spare account, record paying the owner £1 and confirm it as the owner (only the owner is emailed, plus the spare address).
+1. Add the spare account to the planning test trip. As the owner, add an expense of £2 split between the two; signed in as the spare account, record paying the owner £1 and confirm it as the owner (only the owner is emailed, plus the spare address).
 2. Note the trip's balances. As the spare account: Profile, "Download my data" (a file arrives), then "Delete my account", type the phrase. Expect the sign-in screen.
 3. Run the checks above, and `select requested_by, data_removed_at is not null d, files_removed_at is not null f, finished_at is not null done, failed_step from public.account_deletions order by started_at desc limit 1;` expects `self, true, true, true, null`.
 4. `select a.deleted_at is not null soft, a.email not like '%@%' hashed, u.full_name, u.email like 'deleted-%' tombstone from auth.users a join public.users u using (id) where a.deleted_at is not null;` expects `true, true, Deleted member, true`. Balances are as noted; the expense shows "Deleted member"; adding a new expense that includes them is refused.

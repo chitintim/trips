@@ -147,7 +147,7 @@
   await dd.close?.()
 
   // ---- the rollback-only rehearsal (supabase/rehearsal/20261222110000_questions_one_scope_rule_rehearsal.sql) dry-runs here, on a fresh database in the pre-migration state with the live test trip's shape
-  { const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
+  { const TT = '7e577e57-0000-4000-8000-000000000002'
     const dr = await openDb()
     await prepare(dr)
     await dr.query(`insert into trips(id, name, created_by, base_currency, status, location) values ($1, 'TEST payment email - delete me', $2, 'GBP', 'trip_completed', 'nowhere')`, [TT, U(10)])

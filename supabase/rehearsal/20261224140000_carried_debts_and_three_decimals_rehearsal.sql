@@ -610,8 +610,8 @@ CREATE TRIGGER scrub_client_error BEFORE INSERT ON public.client_errors FOR EACH
 -- ===== the people: three EXISTING users who are on no trip and are not site admins. S owes P on the source trip; O organises both trips =====
 DO $rh$
 DECLARE
-  v_src constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
-  v_dst constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+  v_src constant uuid := '7e577e57-0000-4000-8000-000000000001';
+  v_dst constant uuid := '7e577e57-0000-4000-8000-000000000002';
   v_ids uuid[]; v_n integer; v_exp uuid := gen_random_uuid();
 BEGIN
   BEGIN

@@ -76,7 +76,7 @@ describe('identical payments are told apart (Sailing Sicily)', () => {
     id,
     from_user_id: 'tim',
     to_user_id: 'chris',
-    amount: 619.18,
+    amount: 543.21,
     currency: 'GBP',
     status: 'marked_paid',
     ...over,
@@ -84,19 +84,19 @@ describe('identical payments are told apart (Sailing Sicily)', () => {
   const titles = (s: TripSnapshot) => computeTodos(s, 'chris', NOW).filter((t) => t.kind === 'confirm_payment').map((t) => t.title)
 
   it('leaves a single payment alone', () => {
-    expect(titles(snap({ ...frozen, participants: crew, settlements: [paid('p1')] }))).toEqual(["Did tim's £619.18 arrive?"])
+    expect(titles(snap({ ...frozen, participants: crew, settlements: [paid('p1')] }))).toEqual(["Did tim's £543.21 arrive?"])
   })
 
   const on = (day: number) => new Date(Date.UTC(2026, 5, day, 12)).toISOString()
 
   it('adds the paid date when two rows read the same (days apart, so two payments)', () => {
     const t = titles(snap({ ...frozen, participants: crew, settlements: [paid('p1', { created_at: on(12), settled_at: on(12) }), paid('p2', { created_at: on(20), settled_at: on(20) })] }))
-    expect(t).toEqual(["Did tim's £619.18 arrive? (12 Jun)", "Did tim's £619.18 arrive? (20 Jun)"])
+    expect(t).toEqual(["Did tim's £543.21 arrive? (12 Jun)", "Did tim's £543.21 arrive? (20 Jun)"])
   })
 
   it('numbers them when nothing else tells them apart, and never prints the same line twice', () => {
     const t = titles(snap({ ...frozen, participants: crew, settlements: [paid('p1', { created_at: on(12), settled_at: on(20) }), paid('p2', { created_at: on(20), settled_at: on(20) })] }))
-    expect(t).toEqual(["Did tim's £619.18 arrive? (20 Jun, 1 of 2)", "Did tim's £619.18 arrive? (20 Jun, 2 of 2)"])
+    expect(t).toEqual(["Did tim's £543.21 arrive? (20 Jun, 1 of 2)", "Did tim's £543.21 arrive? (20 Jun, 2 of 2)"])
     expect(new Set(t).size).toBe(2)
   })
 

@@ -29,13 +29,13 @@ $f$;
 -- ===== 0. the test trip, the two people ==========================================================================================
 DO $rh$
 DECLARE
-  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
   v_a uuid; v_b uuid; v_name text; v_frozen boolean; v_a_in boolean; v_b_mgr boolean; v_n integer;
 BEGIN
   BEGIN
     SELECT t.created_by, t.name, t.settlement_snapshot IS NOT NULL INTO v_a, v_name, v_frozen FROM public.trips t WHERE t.id = v_trip;
     IF NOT FOUND THEN
-      PERFORM pg_temp.rh_rec('setup.trip', false, 'test trip be551bc4-... not found');
+      PERFORM pg_temp.rh_rec('setup.trip', false, 'finished test trip not found');
       RETURN;
     END IF;
     SELECT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = v_trip AND tp.user_id = v_a) INTO v_a_in;

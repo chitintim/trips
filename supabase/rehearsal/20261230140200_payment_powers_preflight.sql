@@ -12,7 +12,7 @@ FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'se
 SELECT policyname, cmd FROM pg_policies WHERE schemaname = 'public' AND tablename = 'settlements' AND cmd IN ('UPDATE', 'DELETE');
 
 -- 3. For information: payments waiting on a trip with one organiser who is
---    the payer (they will need the receiver, or a site admin). Safe if: any answer.
+--    the payer (the receiver has to confirm them, or somebody else is first made an organiser). Safe if: any answer.
 SELECT count(*) AS waiting_from_a_sole_organiser
 FROM public.settlements s
 WHERE s.status = 'marked_paid'

@@ -71,7 +71,7 @@
   eq('expense activity: a stranger reads none', await seen(X), 0)
   await own('update trip_participants set active = false where trip_id=$1 and user_id=$2', [T, A])
   eq('expense activity: the creator, no longer on the trip, reads none', await seen(A), 0)
-  eq('expense activity: and still reads the other lines', (await as(A, `select count(*)::int n from activity_feed where trip_id=$1 and verb='option_added'`, [T])).rows?.[0]?.n, 2)
+  eq('expense activity: nor any other line (having made the trip grants nothing, 20261230090000)', (await as(A, `select count(*)::int n from activity_feed where trip_id=$1 and verb='option_added'`, [T])).rows?.[0]?.n, 0)
 
   eq('expense activity: rollback', await (async () => { try { await d.exec(file('rehearsal/' + MIGA.replace('.sql', '_rollback.sql'))); await reset(); return null } catch (e) { return e.message } })(), null)
   eq('expense activity: and applies after it', await run(file('migrations/' + MIGA)), null)

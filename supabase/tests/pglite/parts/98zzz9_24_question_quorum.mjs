@@ -124,7 +124,7 @@
     }
     const removed = await made('removed'), norow = await made(null), stepped = await made('stepped')
     const seen = async u => { const rows = await dashboard(u); return [removed, norow, stepped].map(t => { const r = rows.find(x => x.trip.id === t); return r ? r.attention_items.map(i => i.kind).filter(k => k === 'offer_place') : null }) }
-    eq('creator: before, a removed creator and one with no row still have the trip (nothing asked), and a stepped-down one is asked to offer the place', await seen(9), [[], [], ['offer_place']])
+    eq('creator: before, the read rule (20261230090000) has already taken the trip from a removed creator and one with no row, but a stepped-down one is still asked to offer the place', await seen(9), [null, null, ['offer_place']])
     const organiser = await seen(1)
     const earlier = await md('public.my_dashboard()')
     { const reh = await live.rehearse(d, `${DASH}_rehearsal.sql`); ok('creator: REHEARSAL PASS', !!reh && reh.startsWith('REHEARSAL PASS'), reh?.slice(0, 900)) }

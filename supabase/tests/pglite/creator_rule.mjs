@@ -187,7 +187,6 @@ const TRIP_FUNCTIONS = {
   note_own_participation: 'KEEP (K2): records how somebody joined',
   get_invitation_preview: 'KEEP (K2): shows the maker\'s first name',
   guard_trip_invite_message: 'KEEP (K2): as the trip is made, whose words the invitation message is',
-  my_dashboard: 'OTHER BRANCH: 20261230130200 removes the maker from "offer a place"; then this line says so or goes',
   add_settlement_carryover: 'another table: writes who carried the balance',
   create_itemised_expense: 'another table: writes who made the claim link',
   create_trip_invitation: 'another table: writes who made the invite link',
@@ -205,22 +204,16 @@ const SETTLEMENT_FUNCTIONS = {
   delete_account: 'another table',
   guard_immutable_keys: 'KEEP: a payment\'s writer cannot be changed',
   guard_profile_delete: 'the trip\'s column',
-  my_dashboard: 'the trip\'s column',
-  trim_carried_proposals: 'PAYMENTS: who proposed a carried payment',
-  freeze_settlements: 'writes who froze',
+  trim_carried_proposals: 'KEEP: writes who proposed a re-split carried payment; grants nothing',
+  freeze_settlements: 'writes who froze (who may freeze is settlement_assert_can_manage: organiser or site admin)',
   record_payment: 'recognises a repeat of the same record, and writes who recorded it',
   delete_recorded_payment: 'KEEP (row 19): the payer takes back their own record',
-  set_payment_status: 'PAYMENTS: 20261230140200 removes the row-writer clause',
-  guard_settlement_party_update: 'PAYMENTS: 20261230140200 removes the row-writer clause',
+  guard_settlement_party_update: 'KEEP: refuses a change to a payment\'s writer; the column grants nothing there',
 }
 const TRIP_POLICIES = { 'trips | Authenticated users can create trips': 'KEEP (K2): you can only make a trip in your own name' }
 const SETTLEMENT_POLICIES = {
-  'settlements | Participants can create settlements': 'KEEP: you write a payment in your own name',
-  'settlements | Creator, organizer, payer or payee can update settlement': 'PAYMENTS: 20261230140200 removes the row-writer clause',
-  'settlements | Creator, organizer or admin can delete settlement': 'PAYMENTS: 20261230140200 removes the row-writer clause',
+  'settlements | Participants can create settlements': 'KEEP: you write a payment in your own name (the money lockdown drops the rule)',
 }
-// the two the money lockdown drops
-const LOCKDOWN_DROPS = Object.keys(SETTLEMENT_POLICIES)
 const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ')
 const found = async () => {
   const fns = (await own(`select proname n, prosrc s from pg_proc where pronamespace = 'public'::regnamespace and proname not like 'rh\\_%'`)).map(f => ({ n: f.n, s: strip(f.s) }))
@@ -235,6 +228,7 @@ const found = async () => {
     settlementPolicies: pols.filter(p => /\bcreated_by\b/.test(p.e) && p.t === 'settlements').map(p => `${p.t} | ${p.n}`).sort(),
   }
 }
+// `gone`: the direct-write rule the money lockdown drops
 const sweep = async (label, gone = []) => {
   const got = await found()
   if (process.env.CREATOR_TABLE) console.log(label, got)
@@ -252,8 +246,7 @@ await own(`create policy creator_rule_probe on public.bookings for select to aut
 eq('the sweep sees a maker rule under another alias', (await found()).tripPolicies.includes('bookings | creator_rule_probe'), true)
 await own(`drop policy creator_rule_probe on public.bookings`)
 for (const f of pending.filter(f => f.includes('lockdown'))) eq(`then ${f}`, await apply(`SET LOCAL money_lockdown.rehearsal = 'on';\nSET LOCAL users_lockdown.owner_said_yes = 'on';\n` + read('migrations/' + f)), null)
-// the money lockdown drops the two payment rules
-await sweep('with both lockdowns', LOCKDOWN_DROPS)
+await sweep('with both lockdowns', Object.keys(SETTLEMENT_POLICIES))
 for (const state of ['removed', 'left', 'no row']) eq(`with both lockdowns: ${state} still reads and writes nothing`, { reads: await reads(MAKER, trips[state]), writes: await writes(MAKER, trips[state]) }, { reads: [], writes: [] })
 
 console.log(`\n${pass} passed, ${fail} failed`)

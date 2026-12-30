@@ -37,10 +37,11 @@
   const set = async (who, id, to) => [(await as(who, `select set_payment_status($1,'confirmed',$2)`, [id, to])).e ?? 'ok', await status(id)]
   const direct = async (who, id, to, extra = '') => { const r = await as(who, `update settlements set status=$2${extra} where id=$1`, [id, to]); return [r.e ?? 'no error', await status(id)] }
 
-  // ---- what was open before the migration
+  // ---- before the migration: the creator rule (20261230090000, earlier in the order) has already stopped the maker who pays acting as an organiser
+  const PAYER_ONLY = 'Payer may only mark a suggested settlement as paid, clear a not-received flag, or take a payment back'
   const was = await confirmed()
-  eq('confirmed reopen: BEFORE: the payer who made the trip sets their confirmed payment back', await set(C, was, 'marked_paid'), ['ok', 'marked_paid'])
-  eq('confirmed reopen: BEFORE: and then removes it', (await as(C, 'select delete_recorded_payment($1) j', [was])).rows?.[0]?.j.removed, true)
+  eq('confirmed reopen: BEFORE: the payer who made the trip cannot set their confirmed payment back', await set(C, was, 'marked_paid'), [PAYER_ONLY, 'confirmed'])
+  eq('confirmed reopen: BEFORE: nor remove it', [(await as(C, 'select delete_recorded_payment($1) j', [was])).rows?.[0]?.j.removed, await status(was)], [undefined, 'confirmed'])
 
   eq('confirmed reopen: applies', await run(file('migrations/' + MIGO)), null)
   eq('confirmed reopen: applies again', await run(file('migrations/' + MIGO)), null)
@@ -85,7 +86,7 @@
   await table('confirmed reopen, locked down', false)
 
   eq('confirmed reopen: rollback', await (async () => { try { await d.exec(file('rehearsal/' + MIGO.replace('.sql', '_rollback.sql'))); await reset(); return null } catch (x) { return x.message } })(), null)
-  eq('confirmed reopen: rolled back, the way round is open again', await set(C, await confirmed(), 'marked_paid'), ['ok', 'marked_paid'])
+  eq('confirmed reopen: rolled back, the creator rule still stops the payer', await set(C, await confirmed(), 'marked_paid'), [PAYER_ONLY, 'confirmed'])
   eq('confirmed reopen: and applies after it', await run(file('migrations/' + MIGO)), null)
   await d.close?.()
 }

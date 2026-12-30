@@ -287,8 +287,10 @@ const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
  * Cached per path for ~55 minutes so the same receipt shown in two places
  * at once (e.g. a card thumbnail + its lightbox, or a thumbnail re-rendered
  * across list re-renders) doesn't fire a duplicate signed-URL request.
+ * `fresh` drops the kept link first: for a second go after one that did not work.
  */
-export async function getReceiptUrl(path: string): Promise<string> {
+export async function getReceiptUrl(path: string, { fresh = false }: { fresh?: boolean } = {}): Promise<string> {
+  if (fresh) signedUrlCache.delete(path)
   const cached = signedUrlCache.get(path)
   if (cached && cached.expiresAt > Date.now()) {
     return cached.url

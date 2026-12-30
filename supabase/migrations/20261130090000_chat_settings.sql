@@ -99,6 +99,8 @@ DROP TRIGGER IF EXISTS trg_guard_chat_site_settings_delete ON public.chat_site_s
 CREATE TRIGGER trg_guard_chat_site_settings_delete BEFORE DELETE ON public.chat_site_settings FOR EACH ROW EXECUTE FUNCTION public.guard_chat_site_settings_delete();
 
 -- seed: nothing changes at apply time; a re-run never overwrites an admin's choice
+-- The trip id in the second statement is MADE UP (the real one is not written in this public repository), so away from the test fixtures it matches no trip and writes nothing.
+-- On live the row was written when this file was applied; there is nothing to run again.
 INSERT INTO public.chat_site_settings (id, mode, actions_scope) VALUES (true, 'actions', 'upcoming') ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.trip_chat_settings (trip_id, chat, actions)
   SELECT t.id, 'inherit', 'on' FROM public.trips t WHERE t.id = '7e577e57-0000-4000-8000-000000000002' ON CONFLICT (trip_id) DO NOTHING;

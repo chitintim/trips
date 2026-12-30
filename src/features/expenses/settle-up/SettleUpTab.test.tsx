@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Settle up itself: what it gives the freeze preview and the frozen list (review 166 S2), and who is told they can pay now (triage F1). */
-import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 let canManage = true
@@ -17,7 +17,7 @@ const { read, write } = vi.hoisted(() => ({
 }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: state.me } }) }))
-vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: manage() || admin(), isTripOrganizer: manage(), isSiteAdmin: admin() }) }))
+vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: (trip: { archived_at?: string | null }) => ({ canManageTrip: !trip.archived_at && (manage() || admin()), isTripOrganizer: manage(), isSiteAdmin: admin() }) }))
 vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read({}), useTrips: () => read([]), useParticipants: () => read(people.filter((p) => p.active)), useAllParticipants: () => read(people) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useShareLeftovers: write, useLeftoversPreview: () => read(undefined), useExpenses: () => read({ expenses: state.expenses, settlements: state.settlements }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
@@ -380,5 +380,42 @@ describe('nobody is named who has left the trip or deleted their account (review
       show([recorded], false)
       expect(said()).toContain('has received it. There is no organiser to remove it.')
     })
+  })
+})
+
+describe('an archived trip still takes a confirmation on the receiver’s behalf (review 191 note 1)', () => {
+  const cat = { user_id: 'cat', role: 'participant', active: true, confirmation_status: 'confirmed', user: { id: 'cat', full_name: 'Cat Person', deleted_at: null as string | null } }
+  const offer = "Confirm received on Anna Person's behalf"
+  const see = (viewer: { me: string; organiser?: boolean; siteAdmin?: boolean }, from = 'cat') => {
+    state.me = viewer.me
+    canManage = !!viewer.organiser
+    siteAdmin = !!viewer.siteAdmin
+    people.push(cat)
+    show([row('w', from, 'anna', 'marked_paid')], false, '2027-04-01T00:00:00Z')
+    const menu = screen.queryByRole('button', { name: new RegExp(`more actions for ${from} person to anna person`, 'i') })
+    if (menu) fireEvent.click(menu)
+    return menu
+  }
+  afterEach(() => {
+    people.length = 2
+  })
+
+  it.each([
+    ['an organiser', { me: 'ben', organiser: true }],
+    ['a site admin who does not organise it', { me: 'ben', siteAdmin: true }],
+  ])('to %s: offered, and nothing else', (_, viewer) => {
+    expect(see(viewer)).toBeTruthy()
+    const names = within(screen.getByRole('dialog', { name: 'Cat Person to Anna Person' })).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    expect(names.filter((n) => n !== 'Close')).toEqual([offer])
+  })
+
+  it('not to a plain member', () => {
+    expect(see({ me: 'ben' })).toBeNull()
+    expect(screen.queryByText(offer)).toBeNull()
+  })
+
+  it('not to the payer, organiser and site admin though they are', () => {
+    expect(see({ me: 'ben', organiser: true, siteAdmin: true }, 'ben')).toBeNull()
+    expect(screen.queryByText(offer)).toBeNull()
   })
 })

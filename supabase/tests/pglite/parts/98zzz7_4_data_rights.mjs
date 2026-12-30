@@ -428,8 +428,8 @@
   if (fs.existsSync(REHD)) {
     const snap = async () => JSON.stringify([await own(`select count(*) from users`), await own(`select count(*) from auth.users`), await own(`select count(*) from trips`), await own(`select count(*) from account_deletions`)])
     await ownx(`ALTER TABLE auth.users ENABLE TRIGGER on_auth_user_created;
-      INSERT INTO trips(id, name, location, created_by, start_date, end_date) VALUES ('17c173d4-4200-461c-bd1c-c34d995e2210','ZZ Test','x','${U(10)}','2999-01-11','2999-01-13') ON CONFLICT DO NOTHING;
-      INSERT INTO trip_participants(trip_id, user_id, role, active) VALUES ('17c173d4-4200-461c-bd1c-c34d995e2210','${U(10)}','organizer',true) ON CONFLICT DO NOTHING;`)
+      INSERT INTO trips(id, name, location, created_by, start_date, end_date) VALUES ('7e577e57-0000-4000-8000-000000000001','ZZ Test','x','${U(10)}','2999-01-11','2999-01-13') ON CONFLICT DO NOTHING;
+      INSERT INTO trip_participants(trip_id, user_id, role, active) VALUES ('7e577e57-0000-4000-8000-000000000001','${U(10)}','organizer',true) ON CONFLICT DO NOTHING;`)
     const b = await snap()
     let msg = null
     try { await jwt(null); await db.exec(fs.readFileSync(REHD, 'utf8')) } catch (e) { msg = e.message }

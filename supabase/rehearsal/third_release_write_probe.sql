@@ -19,8 +19,8 @@ DO $$
 DECLARE
   k text;
 BEGIN
-  INSERT INTO _ids SELECT 'trip', '17c173d4-4200-461c-bd1c-c34d995e2210';
-  INSERT INTO _ids SELECT 'src', 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+  INSERT INTO _ids SELECT 'trip', '7e577e57-0000-4000-8000-000000000001';
+  INSERT INTO _ids SELECT 'src', '7e577e57-0000-4000-8000-000000000002';
   INSERT INTO _ids SELECT 'me', id FROM public.users WHERE role::text = 'admin' ORDER BY id LIMIT 1;
   INSERT INTO _ids SELECT 'm', u.id FROM public.users u WHERE u.role::text <> 'admin'
      AND NOT EXISTS (SELECT 1 FROM public.trip_participants p WHERE p.user_id = u.id AND p.trip_id IN (pg_temp.id('trip'), pg_temp.id('src'))) ORDER BY u.id LIMIT 1;

@@ -2,7 +2,7 @@
 // TRIP CHAT SWITCHES (20261130090000): chat_site_settings + trip_chat_settings + 4 RPCs. Runs on top of the three chat migrations of 97_chat.mjs.
 // ======================================================================================================================================
 {
-  const TEST_TRIP = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
+  const TEST_TRIP = '7e577e57-0000-4000-8000-000000000002'
   const TA = '10000000-0000-0000-0000-0000000000d1'   // organiser U1, participants U2 U3
   const TB = '10000000-0000-0000-0000-0000000000d2'   // organiser U2, U1 is a plain participant
   const pre = fs.readFileSync(path.join(ROOT, 'supabase/PRE_APPLY_CHECKS.sql'), 'utf8')

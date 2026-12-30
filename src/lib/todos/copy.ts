@@ -163,7 +163,7 @@ export const confirmPaymentTitle = (fromName: string, amount: string) => `Did ${
 /** Two or more waiting payments that look like the same one: one to-do for the group. */
 export const lookAlikePaymentTitle = (fromName: string, amount: string, count = 2) => `Did you get one ${amount} from ${fromName}, or ${countWord(count)}?`
 export const LOOK_ALIKE_LABEL = 'See the payments'
-/** Tells two otherwise identical payment lines apart ("Did Tim's £619.18 arrive? (12 Jun)"). */
+/** Tells two otherwise identical payment lines apart ("Did Tim's £543.21 arrive? (12 Jun)"). */
 export const distinguishedTitle = (title: string, label: string) => `${title} (${label})`
 export const claimTitle = (description: string, amount: string) => `What did you have on ${description}? (${amount})`
 /** Claim to-do, receipts sent to the table. The payer (or a manager) put this person down for items: they still have to reply. */

@@ -59,7 +59,7 @@ $f$;
 -- ===== 0a. BEFORE: the function bodies are exactly the ones the migration was written against ===================================================================
 DO $rh$
 DECLARE
-  v_bad text; v_n integer; v_anon integer; v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+  v_bad text; v_n integer; v_anon integer; v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
 BEGIN
   BEGIN
     SELECT string_agg(x.name, ', ') INTO v_bad FROM (VALUES
@@ -1426,7 +1426,7 @@ $grants$;
 -- P1 plain member (pending), P2 member who is removed later, P3 member who declined (stays active, owes money), P4 stranger (not on the trip).
 DO $rh$
 DECLARE
-  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
   v_org uuid; v_p1 uuid := gen_random_uuid(); v_p2 uuid := gen_random_uuid(); v_p3 uuid := gen_random_uuid(); v_p4 uuid := gen_random_uuid();
   v_n integer; v_frozen boolean; v_notif integer; v_act integer;
 BEGIN

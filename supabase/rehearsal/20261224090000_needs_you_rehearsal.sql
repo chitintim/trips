@@ -505,8 +505,22 @@ BEGIN
 
   got := pg_temp.rh_call(a, 'authenticated', 'select public.my_dashboard()');
   PERFORM pg_temp.rh_owner();
-  PERFORM pg_temp.rh_rec('see.same_fields', (SELECT bool_and((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(x) k) = ARRAY['attention', 'attention_items', 'capacity', 'going', 'hidden', 'invited', 'is_member', 'my_role', 'participant_count', 'trip'])
-    FROM jsonb_array_elements(got -> 'r') x) AND jsonb_array_length(got -> 'r') >= 6, 'every element has the old fields and attention_items, no other');
+  -- Every element is EITHER a trip the person is on (the old fields and attention_items, no other) OR a public trip card from _public_trip_cards()
+  -- (20261223148000: the old fields only, no attention_items, is_member false, the card's own trip fields). A live database with a public trip that has
+  -- not started lists its card to everybody who is not on it. coalesce: bool_and would pass over a NULL.
+  PERFORM pg_temp.rh_rec('see.same_fields', (SELECT coalesce(bool_and(coalesce(
+        (EXISTS (SELECT 1 FROM public.trip_participants p WHERE p.trip_id::text = x -> 'trip' ->> 'id' AND p.user_id = a AND p.active)
+          AND x -> 'is_member' = 'true'::jsonb
+          AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(x) k) = ARRAY['attention', 'attention_items', 'capacity', 'going', 'hidden', 'invited', 'is_member', 'my_role', 'participant_count', 'trip'])
+        OR
+        (NOT EXISTS (SELECT 1 FROM public.trip_participants p WHERE p.trip_id::text = x -> 'trip' ->> 'id' AND p.user_id = a AND p.active)
+          AND EXISTS (SELECT 1 FROM public.trips t WHERE t.id::text = x -> 'trip' ->> 'id' AND t.is_public)
+          AND x -> 'is_member' = 'false'::jsonb
+          AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(x) k) = ARRAY['attention', 'capacity', 'going', 'hidden', 'invited', 'is_member', 'my_role', 'participant_count', 'trip']
+          AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(x -> 'trip') k) = ARRAY['confirmation_deadline', 'confirmation_enabled', 'end_date', 'id', 'is_public', 'location', 'name', 'start_date', 'status', 'time_zone'])
+      , false)), false)
+      AND count(*) FILTER (WHERE x -> 'trip' ->> 'id' = ANY (ARRAY[t1, t2, t3, t4, t5, t6]::text[])) = 6
+    FROM jsonb_array_elements(got -> 'r') x), 'every element: a trip of theirs (old fields and attention_items, no other) or a public trip card (card fields only)');
   got := pg_temp.rh_call(NULL, 'anon', 'select public.my_dashboard()');
   PERFORM pg_temp.rh_owner();
   PERFORM pg_temp.rh_rec('see.anon_refused', (got ->> 'ok') = 'false' AND got ->> 'code' = '42501', 'anon cannot call it');

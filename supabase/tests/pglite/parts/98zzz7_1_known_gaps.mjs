@@ -8,7 +8,7 @@
   const R = f => fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261223090000_known_gaps_' + f), 'utf8')
   const q1k = async (sql, params) => { await jwt(null); return (await db.query(sql, params)).rows[0] }
   const qak = async (sql, params) => { await jwt(null); return (await db.query(sql, params)).rows }
-  const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
+  const TT = '7e577e57-0000-4000-8000-000000000002'
   await jwt(null)
 
   // ---- the sign-in tables (live columns the purge reads) and the live cascade from a sign-in to its profile

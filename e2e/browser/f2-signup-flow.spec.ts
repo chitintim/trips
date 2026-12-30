@@ -59,7 +59,7 @@ async function sendDetails(page: Page, email: string, sent: string[]) {
   await page.getByRole('button', { name: 'Send my code' }).press('Enter')
   // The request first, so that a failure says which half was lost: the key press, or the drawing of the answer (seen in CI, cause not known).
   await expect.poll(() => sent.length).toBe(before + 1)
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await expect(title(page, 'Check your email')).toBeFocused()
 }
 
 async function typeCode(page: Page) {

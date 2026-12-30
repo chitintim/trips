@@ -21,7 +21,7 @@
   await own(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true),($1,$4,'participant',false),($5,$6,'organizer',true)`, [TRIP, P(1), P(2), P(4), OTHER, P(3)])
 
   // ---- the rehearsal, before the migration is applied: PASS, and nothing left behind
-  await own(`insert into trips(id,name,created_by,base_currency,location) values ('be551bc4-a524-4b6a-a0c9-b74a7168ced4','TEST payment email - delete me',$1,'GBP','nowhere') on conflict (id) do nothing`, [P(1)])
+  await own(`insert into trips(id,name,created_by,base_currency,location) values ('7e577e57-0000-4000-8000-000000000002','TEST payment email - delete me',$1,'GBP','nowhere') on conflict (id) do nothing`, [P(1)])
   const exists = async () => (await own(`select to_regclass('public.payment_handles') is not null t, (select count(*)::int from trip_participants) n, (select count(*)::int from users where payment_details is not null) d`))[0]
   const before = await exists()
   let msg = null

@@ -1,13 +1,15 @@
 # Receipt claims v2: migration rehearsal
 
 `20261124090000_receipt_claims_rehearsal.sql` applies `supabase/migrations/20261124090000_receipt_claims_v2.sql` and exercises it on the
-private test trip `be551bc4-a524-4b6a-a0c9-b74a7168ced4` ("TEST payment email - delete me"), then **ends in an error so that everything rolls
+private test trip `7e577e57-0000-4000-8000-000000000002` ("TEST payment email - delete me"), then **ends in an error so that everything rolls
 back**. Nothing is kept: no migration, no test expense, no claims. It does not send email, call `pg_net` or write to any other trip (other trips
 are only read by the guard helpers).
 
 ## How to run
 
-Paste the whole file into the Supabase dashboard SQL editor and run it **as ONE batch** (never in pieces, never with a `COMMIT` added). The
+The test-trip ids in these files are made up. Fill in the real ones first, from the environment: `TEST_TRIP_ID=<planning test trip> FINISHED_TRIP_ID=<finished test trip> node scripts/with-test-trips.mjs <file>` prints the file ready to paste.
+
+Paste the whole file (filled in) into the Supabase dashboard SQL editor and run it **as ONE batch** (never in pieces, never with a `COMMIT` added). The
 batch is `BEGIN; ...; <final DO block raising an exception>; ROLLBACK;`, so the result pane shows an error whose message is the report:
 
     REHEARSAL PASS (27 steps, 0 failed) [{"ok": true, "step": "...", "detail": "..."}, ...]

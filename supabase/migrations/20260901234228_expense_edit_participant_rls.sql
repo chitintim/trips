@@ -1,5 +1,5 @@
--- Bug fix (2026-09-02 incident: Leo Fang, then role='participant', trip
--- "Sailing Sicily" 46efa496-11b6-49c8-b229-c72161f59126): editing an
+-- Bug fix (2026-09-02 incident: a member, then role='participant', trip
+-- a sailing trip 7e577e57-0000-4000-8000-000000000003): editing an
 -- existing expense he didn't pay for and wasn't yet organizer of failed on
 -- the wizard's final save step with "Failed to save expense".
 --
@@ -31,14 +31,14 @@
 --      instant it reaches a split row the caller doesn't own, is not the
 --      trip organizer for, and didn't pay for.
 --
--- Reproduced (read-only) against expense ede17b7f-816f-43a1-97f5-180484c38b7d
--- ("Panarea Docking Fee", 130 EUR) with a plain-participant uid
--- (78d45125-104a-461d-8fad-cf83e6b65d50, not payer/organizer): the exact
+-- Reproduced (read-only) against expense 7e577e57-0000-4000-8000-000000000005
+-- (a docking fee) with a plain-participant uid
+-- (7e577e57-0000-4000-8000-000000000105, not payer/organizer): the exact
 -- upsert useUpdateExpense issues raised
 --   `new row violates row-level security policy (USING expression) for
 --   table "expense_splits"`
--- byte-for-byte matching the rows logged in client_errors for Leo's user id
--- (14959d22-cc69-4224-8652-af68a70c6a71) at 2026-09-01 16:28:40 and
+-- byte-for-byte matching the rows logged in client_errors for that member's user id
+-- (7e577e57-0000-4000-8000-000000000106) at 2026-09-01 16:28:40 and
 -- 16:29:29. No orphaned expenses/splits resulted (the header update was a
 -- silent no-op, not a partial write, and the splits statement is atomic --
 -- it never partially applied).

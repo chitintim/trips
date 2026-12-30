@@ -14,7 +14,7 @@ SET LOCAL lock_timeout = '5s';
 -- The env switch TRIP_CHAT_ACTIONS=off in the edge function stays a CEILING above all of this (see supabase/functions/trip-chat/chatSettings.ts and the README).
 --
 -- WRITES: both tables have RLS ON, NO policy and NO client privilege: clients read and write only through the SECURITY DEFINER RPCs below. The edge function reads both tables with the service role.
--- SEED (so nothing changes at apply time): site mode = actions, scope = upcoming; the private test trip be551bc4-... gets actions = on (only if that trip exists).
+-- SEED (so nothing changes at apply time): site mode = actions, scope = upcoming; the private finished test trip gets actions = on (only if that trip exists).
 --
 -- ADDITIVE AND RE-RUNNABLE: CREATE TABLE IF NOT EXISTS, seeds with ON CONFLICT DO NOTHING (a re-run never overwrites what an admin chose), CREATE OR REPLACE, idempotent REVOKE/GRANT.
 -- ALSO REPLACED: begin_chat_action(uuid) (body of 20261129090000 plus one check): a card proposed earlier cannot be confirmed once the effective actions value is false.
@@ -101,7 +101,7 @@ CREATE TRIGGER trg_guard_chat_site_settings_delete BEFORE DELETE ON public.chat_
 -- seed: nothing changes at apply time; a re-run never overwrites an admin's choice
 INSERT INTO public.chat_site_settings (id, mode, actions_scope) VALUES (true, 'actions', 'upcoming') ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.trip_chat_settings (trip_id, chat, actions)
-  SELECT t.id, 'inherit', 'on' FROM public.trips t WHERE t.id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4' ON CONFLICT (trip_id) DO NOTHING;
+  SELECT t.id, 'inherit', 'on' FROM public.trips t WHERE t.id = '7e577e57-0000-4000-8000-000000000002' ON CONFLICT (trip_id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Internal helpers (no client can call them; the SECURITY DEFINER RPCs below run as the owner)

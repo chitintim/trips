@@ -45,7 +45,17 @@ FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 
   pubs: `SELECT pubname, schemaname, tablename, attnames::text AS attnames, rowfilter FROM pg_publication_tables ORDER BY 1, 2, 3`,
   storage: `SELECT id, name, public, file_size_limit, allowed_mime_types, (SELECT count(*) FROM storage.objects o WHERE o.bucket_id = b.id) AS objs
 FROM storage.buckets b ORDER BY id`,
-  cron: `SELECT jobid, jobname, schedule, active, command FROM cron.job ORDER BY jobid`,
+  // A job's command holds the project service key, so it is never read out: the database hashes it itself, after blanking anything shaped like a
+  // token (the same replacements as `redact` below, so a new key alone is not a difference).
+  cron: String.raw`SELECT jobid, jobname, schedule, active,
+  md5(btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(command,
+    'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', '<SERVICE_ROLE_JWT: kept in Supabase, never stored in the repo>', 'g'),
+    'Bearer\s+\[REDACTED\]', 'Bearer <SERVICE_ROLE_JWT: kept in Supabase, never stored in the repo>', 'g'),
+    'Bearer\s+[A-Za-z0-9._~+/=-]{16,}', 'Bearer <SERVICE_ROLE_JWT: kept in Supabase, never stored in the repo>', 'g'),
+    '\ysk-[A-Za-z0-9_-]{16,}', '<API_KEY>', 'g'),
+    '\yre_[A-Za-z0-9]{16,}', '<API_KEY>', 'g'),
+    '\s+', ' ', 'g'))) AS command_md5
+FROM cron.job ORDER BY jobid`,
   extensions: `SELECT extname, extversion FROM pg_extension ORDER BY 1`,
 }
 
@@ -88,7 +98,10 @@ export function fingerprints(r) {
   fp.indexes = Object.fromEntries((r.indexes ?? []).map(i => [`${i.tablename}: ${i.indexname}`, md5(norm(i.indexdef))]))
   fp.tablegrants = Object.fromEntries((r.tablegrants ?? []).map(g => [`${g.tbl} -> ${g.grantee}`, md5(g.privs)]))
   fp.rls = Object.fromEntries((r.rls ?? []).map(t => [t.relname, md5(`${bool(t.relrowsecurity)}|${bool(t.relforcerowsecurity)}|${t.relreplident}|${t.npol}`)]))
-  fp.cron = Object.fromEntries((r.cron ?? []).map(j => [j.jobname, md5(`${j.schedule}|${bool(j.active)}|${norm(redact(j.command))}`)]))
+  fp.cron = Object.fromEntries((r.cron ?? []).map(j => {
+    if ('command' in j || !/^[0-9a-f]{32}$/.test(String(j.command_md5))) throw new Error("cron.rows.json is not from today's cron query: it must hold command_md5 and never the command itself (it has a key in it). Delete that file and take the dump again.")
+    return [j.jobname, md5(`${j.schedule}|${bool(j.active)}|${j.command_md5}`)]
+  }))
   fp.buckets = Object.fromEntries((r.storage ?? []).map(b => [b.id, md5(`${bool(b.public)}|${b.file_size_limit}|${(b.allowed_mime_types ?? []).join(',')}`)]))
   fp.tables = Object.fromEntries((r.list_tables?.tables ?? []).map(t => [t.name.replace(/^public\./, ''), md5(t.columns.map(c => `${c.name}:${c.format}:${c.options.includes('nullable')}:${c.default_value ?? ''}`).join(';'))]))
   return fp
@@ -173,14 +186,13 @@ function storageSql(r) {
 }
 
 function cronSql(r) {
-  let out = BANNER('Scheduled jobs (pg_cron) and the extensions the project needs.', 'DUMPED from cron.job, with every token replaced by a placeholder. The real command holds the project service key: never copy it here.',
-    '-- To switch a job off and on again without losing its command, use cron.alter_job (docs/RUNBOOK.md, "Switch things off").')
+  let out = BANNER('Scheduled jobs (pg_cron) and the extensions the project needs.', 'Names, schedules and on/off from cron.job, with a hash of each command. The command itself holds the project service key: it is never read.',
+    '-- What a job runs is written by the migrations in supabase/migrations/ and the cut-over file in supabase/rehearsal/.\n-- To switch a job off and on again without losing its command, use cron.alter_job (docs/RUNBOOK.md, "Switch things off").')
   out += '\n-- Extensions installed:\n'
   for (const e of r.extensions) out += `--   ${e.extname} ${e.extversion}\n`
   out += '\n-- Jobs:\n'
   for (const j of r.cron) {
-    out += `\n-- job ${j.jobid}: ${j.jobname}, schedule "${j.schedule}" (UTC), active = ${bool(j.active)}\n`
-    out += `SELECT cron.schedule(${q(j.jobname)}, ${q(j.schedule)}, $cmd$${redact(j.command)}$cmd$);\n`
+    out += `-- job ${j.jobid}: ${j.jobname}, schedule "${j.schedule}" (UTC), active = ${bool(j.active)}, command hash ${j.command_md5}\n`
   }
   return out
 }

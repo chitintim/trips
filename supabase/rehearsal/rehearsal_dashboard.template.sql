@@ -2,7 +2,7 @@
 -- ONE batch that applies 20261222130000_dashboard_rpc.sql, then checks my_dashboard() with temporary people and two temporary trips (one private, one public) and on the test trip,
 -- then ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK. Result: "REHEARSAL PASS [...]" or "REHEARSAL FAIL [...]". Impersonation is claims + SET LOCAL ROLE (authenticated / anon).
 -- The people and the two trips are created INSIDE the transaction (auth.users -> the handle_new_user trigger makes the public.users row; they vanish with the rollback).
--- The test trip be551bc4-... is only READ. No name or id is printed. The two indexes are NOT part of this file (they are built by a separate non-transactional script).
+-- The finished test trip is only READ. No name or id is printed. The two indexes are NOT part of this file (they are built by a separate non-transactional script).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
@@ -41,7 +41,7 @@ $f$;
 -- ===== 0a. BEFORE ===============================================================================================================================================
 DO $rh$
 DECLARE
-  v_trip constant uuid := 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+  v_trip constant uuid := '7e577e57-0000-4000-8000-000000000002';
   v_org uuid;
 BEGIN
   BEGIN

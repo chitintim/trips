@@ -62,24 +62,16 @@ select cron.alter_job(jobid, command := regexp_replace(command, 'body\s*:=\s*', 
 --    8d. Check. Booleans only: never select the command itself, it holds a key. Expected: both rows true, true.
 select jobname, schedule, active, command ~ 'x-cron-secret' as sends_secret, command ~ 'timeout_milliseconds := 150000' as long_timeout
   from cron.job where jobname in ('auto-chase-daily', 'refresh-fx-rates-daily') order by jobname;
---    8e. A dry run through the job's own request (writes nothing). Refuses to run anything if it cannot make it a dry run.
-do $$
-declare c text; d text;
-begin
-  select command into c from cron.job where jobname = 'refresh-fx-rates-daily';
-  d := replace(c, 'body := ''{}''::jsonb', 'body := ''{"dry_run": true}''::jsonb');
-  if d is null or d = c then raise exception 'could not turn the job command into a dry run; nothing was sent'; end if;
-  execute d;
-end $$;
---    8f. About a minute later. Expected: status_code 200 and "dryRun":true with the number it would change. 401 = the secret or the deploy is wrong.
+--    8e. A DRY RUN by the job itself (writes no rate): its body is changed inside the database, so the command is never read, and it is set to run every
+--        minute. Expected: one row. No row means nothing was changed (the job's body is not the expected one): stop here.
+select cron.alter_job(jobid, schedule := '* * * * *', command := replace(command, 'body := ''{}''::jsonb', 'body := ''{"dry_run": true}''::jsonb'))
+  from cron.job where jobname = 'refresh-fx-rates-daily' and command ~ 'body := ''\{\}''::jsonb';
+--    8f. About a minute later. Expected: status_code 200 and "dryRun":true with the number it would change. 401 = the secret or the deploy is wrong: go to 8h.
 select id, status_code, timed_out, error_msg, left(content, 600) as answer, created from net._http_response order by created desc limit 3;
---    8g. Only if 8f looked right: one real run now (do not wait for 16:30 UTC), then check that a rate was stored today (and read the answer as in 8f).
-do $$
-declare c text;
-begin
-  select command into c from cron.job where jobname = 'refresh-fx-rates-daily';
-  if c is null or c !~ 'x-cron-secret' then raise exception 'the job does not send the secret; nothing was sent'; end if;
-  execute c;
-end $$;
+--    8g. Only if 8f looked right: the real body back, so that the next minute's run is real. About a minute later read the answer (as in 8f) and the stored rate.
+select cron.alter_job(jobid, command := replace(command, 'body := ''{"dry_run": true}''::jsonb', 'body := ''{}''::jsonb')) from cron.job where jobname = 'refresh-fx-rates-daily';
 select max(fetched_at) as last_rate_stored, count(*) filter (where fetched_at > now() - interval '10 minutes') as stored_just_now from public.fx_rates;
+--    8h. ALWAYS, AT ONCE, whatever happened above: the real body and the real schedule. Expected: '30 16 * * 1-5', still_dry false.
+select cron.alter_job(jobid, schedule := '30 16 * * 1-5', command := replace(command, 'body := ''{"dry_run": true}''::jsonb', 'body := ''{}''::jsonb')) from cron.job where jobname = 'refresh-fx-rates-daily';
+select schedule, command ~ 'dry_run' as still_dry from cron.job where jobname = 'refresh-fx-rates-daily';
 --    Rollback: none needed. The old function ignores the extra header. To undo anyway, cron.alter_job with the two added pieces removed by regexp_replace.

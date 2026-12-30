@@ -31,18 +31,32 @@
   }
   const whole = fs.readFileSync(M + '../rehearsal/20261222150000_reminders_cron_cutover.sql', 'utf8')
   const section = whole.slice(whole.indexOf('-- 8. EXCHANGE RATES'))
-  await db.exec(section)
+  // Sections 8a to 8d, then 8e to 8h one at a time, the job being run by hand where pg_cron would run it.
+  const part = (from, to) => section.slice(section.indexOf(`--    ${from}.`), to ? section.indexOf(`--    ${to}.`) : undefined)
   const commands = () => qa(`select jobname, schedule, command from cron.job where jobname in ('auto-chase-daily','refresh-fx-rates-daily') order by jobname collate "C"`)
+  const rates = async () => (await commands()).find(j => j.jobname === 'refresh-fx-rates-daily')
+  const run = async () => db.exec((await rates()).command)
+  await db.exec(section.slice(0, section.indexOf('--    8e.')))
+  const before = await commands()
+  await db.exec(part('8e', '8f'))
+  eq('cron cut-over: the dry run step makes the job run every minute', (await rates()).schedule, '* * * * *')
+  await run()
+  await db.exec(part('8g', '8h'))
+  await run()
+  await db.exec(part('8h'))
   const after = await commands()
+  eq('cron cut-over: afterwards both jobs are exactly as before the dry run', after, before)
   const secret = async () => (await qa(`select value from app_secrets where name = 'refresh_fx_rates_cron_secret'`))[0]?.value
   const first = await secret()
   ok('cron cut-over: a long random secret was made inside the database', typeof first === 'string' && first.length === 64)
   ok('cron cut-over: the secret is not written into either job', after.every(j => !j.command.includes(first) && !j.command.includes('chase-secret-for-tests')))
-
   const sent = await qa(`select url, headers, body, timeout_ms from net.sent order by n`)
   eq('cron cut-over: the dry run goes first, then the real run, both with the new secret and the long wait', sent.map(s => [s.url.split('/').pop(), s.body, s.headers['x-cron-secret'] === first, s.timeout_ms]),
     [['refresh-fx-rates', { dry_run: true }, true, 150000], ['refresh-fx-rates', {}, true, 150000]])
   ok('cron cut-over: the job keeps the headers it already had', sent.every(s => s.headers['Content-Type'] === 'application/json' && /^Bearer /.test(s.headers.Authorization)))
+  await db.exec(part('8e', '8f'))
+  await db.exec(part('8h'))
+  eq('cron cut-over: giving up after the dry run step leaves no job dry', await commands(), before)
 
   await db.exec(section)
   eq('cron cut-over: running it again changes no job', await commands(), after)

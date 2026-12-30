@@ -5,7 +5,7 @@
 import { parseMoneyInput } from './parseMoneyInput'
 import { thirdDecimalMessage } from './thirdDecimal'
 
-/** bookings.amount, options.price and the rough cost are numeric(10,2): from here up the database would refuse with its own words. */
+/** bookings.amount is numeric(10,2): from here up the database would refuse with its own words. Every box has the one limit. */
 const TOO_LARGE = 100_000_000
 
 /** What a box showed when the sheet opened: the saved number as text, and the currency it was saved in. */

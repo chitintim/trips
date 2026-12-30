@@ -354,6 +354,32 @@ test('add a booking: one verb, "Amount" until it is paid, and who paid can be pi
   expect(mock.writesTo('rpc/save_booking')[0].body.p_expense.expense.paid_by).toBe(ID.pat)
 })
 
+test('an amount that could be two is asked about on a booking, and a plan cost, before anything is saved', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=console`)
+  const tools = named(page, 'Organiser tools')
+  await tools.getByRole('radio', { name: 'Bookings' }).or(tools.getByRole('tab', { name: 'Bookings' })).or(tools.getByRole('button', { name: 'Bookings' })).first().click()
+  await tools.getByRole('button', { name: 'Add a booking' }).click()
+  const form = named(page, 'Add a booking')
+  await form.getByLabel(/^What did you book/).fill('Minibus')
+  const amount = form.getByLabel(/^Amount$/)
+  await expect(amount).toHaveAttribute('inputmode', 'decimal')
+  await amount.fill('1,250')
+  await form.getByRole('button', { name: 'Add booking' }).click()
+  const ask = form.getByRole('group', { name: 'Which amount did you mean?' })
+  await expect(ask).toBeVisible()
+  expect(mock.writesTo('rpc/save_booking')).toHaveLength(0)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await tidy(form)
+  }
+  await ask.getByRole('button', { name: /^£1,250/ }).click()
+  await expect(amount).toHaveValue('1250.00')
+  await form.getByRole('button', { name: 'Add booking' }).click()
+  await expect(form).toHaveCount(0)
+  expect(mock.writesTo('rpc/save_booking')[0].body.p_booking.amount).toBe(1250)
+})
+
 test('a booking added by mistake can be deleted: it asks first, the ticked plan entry goes with it, and it is off the list', async ({ page, mock }) => {
   const stamp = new Date().toISOString()
   const base = { trip_id: ID.tripPlan, status: 'reserved', vendor: null, confirmation_ref: null, amount: null, currency: 'GBP', booking_date: day(61), end_date: null, notes: null, option_id: null, expense_id: null, timeline_event_id: null, place_id: null, document_url: null, refundable: false, cancellation_deadline: null, created_at: stamp, updated_at: stamp }

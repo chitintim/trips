@@ -207,7 +207,6 @@ const SETTLEMENT_FUNCTIONS = {
   trim_carried_proposals: 'KEEP: writes who proposed a re-split carried payment; grants nothing',
   freeze_settlements: 'writes who froze (who may freeze is settlement_assert_can_manage: organiser or site admin)',
   record_payment: 'recognises a repeat of the same record, and writes who recorded it',
-  delete_recorded_payment: 'KEEP (row 19): the payer takes back their own record',
   guard_settlement_party_update: 'KEEP: refuses a change to a payment\'s writer; the column grants nothing there',
 }
 const TRIP_POLICIES = { 'trips | Authenticated users can create trips': 'KEEP (K2): you can only make a trip in your own name' }

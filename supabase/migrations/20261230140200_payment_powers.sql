@@ -6,11 +6,15 @@ SET LOCAL statement_timeout = '60s';
 -- WHAT THIS CHANGES, IN PLAIN WORDS
 --   1. Nobody can move their OWN payment (they are the payer) to "confirmed", or write it down as confirmed: not an organiser, not a site admin. The receiver confirms
 --      it, or another organiser or a site admin does so for them. Refused with hint not_allowed and a sentence saying who can.
---   2. The organiser's rules on a payment apply to an organiser on the trip now, or a site admin who is neither side of it. No longer to "whoever wrote the row in the
---      last 24 hours and can manage the trip".
+--   2. The organiser's rules on a payment apply to an organiser on the trip now and to a site admin, who has exactly an organiser's payment powers, on the trip or not,
+--      also where they are a side of it. No longer to "whoever wrote the row in the last 24 hours and can manage the trip".
+--   2a. A CONFIRMED payment is set back by the receiver, an organiser or a site admin; never by an ordinary payer alone. An organiser or a site admin who is the payer
+--      may: undoing only makes their own debt show again (ruling 181/2). Confirming is different (point 1).
+--   2b. While balances are FROZEN nobody sets a confirmed payment back (hint frozen): an organiser unfreezes first. (Archived trips are refused by the archive guard.)
 --   3. set_payment_status lets through the two sides and the organisers on the trip, and now a site admin too (so that one can confirm for a receiver who never does).
 --      No longer the writer of the row.
---   4. The direct update and delete rules on settlements lose their "I wrote the row" part.
+--   4. The direct update and delete rules on settlements lose their "I wrote the row" part, and follow the same line for a site admin as for an organiser: the update rule
+--      lets a site admin in, and the delete rule lets an organiser or a site admin delete a suggested payment only (a site admin could delete any row before).
 --   Kept: the payer removes their own WAITING record (delete_recorded_payment).
 --   NOT here (another migration, 20261230090000): settlement_assert_can_manage (freeze, unfreeze, duplicate removal) and _settlement_can_manage.
 --
@@ -23,7 +27,7 @@ SET LOCAL statement_timeout = '60s';
 DO $$
 BEGIN
   IF to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)') IS NULL OR to_regprocedure('public.guard_settlement_party_update()') IS NULL
-     OR to_regprocedure('public.guard_settlement_insert()') IS NULL OR to_regprocedure('public.is_admin(uuid)') IS NULL THEN
+     OR to_regprocedure('public.guard_settlement_insert()') IS NULL OR to_regprocedure('public.is_admin(uuid)') IS NULL OR to_regprocedure('public._trip_frozen_raw(uuid)') IS NULL THEN
     RAISE EXCEPTION 'payment powers migration: set_payment_status(), a settlement guard or is_admin() is missing; apply 20261223150000 and 20261230140100 first';
   END IF;
 END
@@ -47,10 +51,9 @@ BEGIN
     RAISE EXCEPTION 'You made this payment, so somebody else has to confirm it: the person who received it, or another organiser.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
 
-  -- The organiser's rules: an organiser on the trip now, or a site admin who is neither side of the payment (a side acts as a side). Who wrote the row, and who made
-  -- the trip, count for nothing.
-  is_privileged := coalesce(public.is_trip_organizer(OLD.trip_id, v_uid), false)
-                    OR coalesce(public.is_admin(v_uid) AND v_uid IS DISTINCT FROM OLD.from_user_id AND v_uid IS DISTINCT FROM OLD.to_user_id, false);
+  -- The organiser's rules: an organiser on the trip now, or a site admin, who has exactly an organiser's payment powers, on the trip or not. Who wrote the row, and who
+  -- made the trip, count for nothing.
+  is_privileged := coalesce(public.is_trip_organizer(OLD.trip_id, v_uid), false) OR coalesce(public.is_admin(v_uid), false);
 
   -- Nobody sets last_retracted_at directly: whatever the client sent is discarded, then the guard itself stamps it
   -- when (and only when) the payment goes back from marked_paid to suggested.
@@ -64,16 +67,23 @@ BEGIN
     NEW.receipt_disputed_at := NULL;
   END IF;
 
-  -- A CONFIRMED PAYMENT is set back only by the person who received it, an organiser or a site admin, each on the trip now. Never by the payer alone, and never by the
-  -- creator columns (who recorded the row, or who made the trip). coalesce: anything unknown is a "no". An organiser goes on to the rules for organisers below.
-  IF OLD.status = 'confirmed' AND NEW.status IS DISTINCT FROM 'confirmed' AND NOT coalesce(public.is_trip_organizer(OLD.trip_id, v_uid), false) THEN
-    -- the receiver or a site admin: back to "waiting" and nothing else
-    IF coalesce(public.is_trip_participant(OLD.trip_id, v_uid) AND (OLD.to_user_id = v_uid OR public.is_admin(v_uid)), false)
-       AND NEW.status = 'marked_paid'
-       AND (to_jsonb(NEW) - 'status' - 'receipt_disputed_at' - 'updated_at') IS NOT DISTINCT FROM (to_jsonb(OLD) - 'status' - 'receipt_disputed_at' - 'updated_at') THEN
+  -- A CONFIRMED PAYMENT is set back only by the person who received it (on the trip now), an organiser or a site admin. Never by an ordinary payer alone, and never by
+  -- the creator columns (who recorded the row, or who made the trip). An organiser or a site admin who is also the PAYER may: ruling 181/2 allows it, because setting a
+  -- payment back only makes their own debt show again (confirming it, which would wipe the debt, is refused above to every payer). coalesce: anything unknown is a "no".
+  IF OLD.status = 'confirmed' AND NEW.status IS DISTINCT FROM 'confirmed' THEN
+    -- the receiver: back to "waiting" and nothing else. Organisers and site admins go on to the rules for organisers below.
+    IF NOT is_privileged AND NOT coalesce(public.is_trip_participant(OLD.trip_id, v_uid) AND OLD.to_user_id = v_uid
+         AND NEW.status = 'marked_paid'
+         AND (to_jsonb(NEW) - 'status' - 'receipt_disputed_at' - 'updated_at') IS NOT DISTINCT FROM (to_jsonb(OLD) - 'status' - 'receipt_disputed_at' - 'updated_at'), false) THEN
+      RAISE EXCEPTION 'Only the person who received this payment or an organiser can set it back.' USING ERRCODE = '42501', HINT = 'not_allowed';
+    END IF;
+    -- not while balances are frozen, whoever asks: the payment is part of what people are settling
+    IF public._trip_frozen_raw(OLD.trip_id) THEN
+      RAISE EXCEPTION 'Balances are frozen, so a confirmed payment cannot be set back. To change it, an organiser first unfreezes balances in Settle up.' USING ERRCODE = 'P0001', HINT = 'frozen';
+    END IF;
+    IF NOT is_privileged THEN
       RETURN NEW;
     END IF;
-    RAISE EXCEPTION 'Only the person who received this payment or an organiser can set it back.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
 
   IF is_privileged THEN
@@ -246,13 +256,13 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'settlements' AND policyname = 'Creator, organizer, payer or payee can update settlement') THEN
     ALTER POLICY "Creator, organizer, payer or payee can update settlement" ON public.settlements
-      USING (public.is_trip_organizer(trip_id, auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid())
-      WITH CHECK (public.is_trip_organizer(trip_id, auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid());
+      USING (public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid())
+      WITH CHECK (public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid());
   END IF;
   -- through is_admin(), not by reading users here, so that the users column lockdown leaves this rule alone
   IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'settlements' AND policyname = 'Creator, organizer or admin can delete settlement') THEN
     ALTER POLICY "Creator, organizer or admin can delete settlement" ON public.settlements
-      USING ((public.is_trip_organizer(trip_id, auth.uid()) AND status = 'suggested') OR public.is_admin(auth.uid()));
+      USING ((public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid())) AND status = 'suggested');
   END IF;
 END
 $$;

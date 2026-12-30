@@ -41,6 +41,7 @@ DECLARE
   v_record constant text := 'select public.record_payment(p_trip_id => %L, p_to_user => %L, p_amount => 1, p_note => null, p_client_id => gen_random_uuid(), p_confirm_over => true)';
   v_confirm constant text := 'select public.set_payment_status(%L, ''marked_paid'', ''confirmed'')';
   v_remove constant text := 'select public.delete_recorded_payment(%L)';
+  v_back constant text := 'select public.set_payment_status(%L, ''confirmed'', ''marked_paid'')';
 BEGIN
   BEGIN
     SELECT count(*) INTO v_notif FROM public.notifications;
@@ -72,6 +73,15 @@ BEGIN
     v_id := (v_r #>> '{r,id}')::uuid;
     v_r := pg_temp.rh_call(v_rcv, format(v_confirm, v_id));
     PERFORM pg_temp.rh_rec('3.receiver_may', (v_r ->> 'ok')::boolean, coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
+    -- while balances are frozen a confirmed payment is not set back, by the receiver or by an organiser; unfrozen, the receiver may
+    UPDATE public.trips SET settlement_snapshot = '{"transactions":[]}' WHERE id = v_trip;
+    v_r := pg_temp.rh_call(v_rcv, format(v_back, v_id));
+    PERFORM pg_temp.rh_rec('3a.frozen_receiver_refused', v_r ->> 'hint' = 'frozen', coalesce(v_r ->> 'hint', v_r ->> 'code', 'set back'));
+    v_r := pg_temp.rh_call(v_org, format(v_back, v_id));
+    PERFORM pg_temp.rh_rec('3b.frozen_organiser_refused', v_r ->> 'hint' = 'frozen', coalesce(v_r ->> 'hint', v_r ->> 'code', 'set back'));
+    UPDATE public.trips SET settlement_snapshot = NULL WHERE id = v_trip;
+    v_r := pg_temp.rh_call(v_rcv, format(v_back, v_id));
+    PERFORM pg_temp.rh_rec('3c.unfrozen_receiver_may', (v_r ->> 'ok')::boolean, coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
     v_r := pg_temp.rh_call(v_pay, format(v_record, v_trip, v_rcv));
     v_id := (v_r #>> '{r,id}')::uuid;
     v_r := pg_temp.rh_call(v_pay, format(v_remove, v_id));

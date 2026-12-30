@@ -105,6 +105,66 @@
     eq('dashboard rollback: the earlier function', await md(), earlier)
     eq('dashboard: applies after a rollback', await apply(file('migrations/' + DASH)), null) }
 
+  // ---- the dashboard and the creator column (20261230130200), and the organiser's "tied" flag (20261230130300)
+  { const DASH = '20261230130200_dashboard_creator_column'
+    const TIED = '20261230130300_decide_tied_counts_answers'
+    const md = async fn => (await own(`select md5(prosrc) m from pg_proc where oid = $1::regprocedure`, [fn]))[0].m
+    const dashboard = async u => { await reset(); await claims({ sub: U(200 + u), role: 'authenticated' }); await d.exec('SET ROLE authenticated')
+      const rows = (await d.query(`select my_dashboard() j`)).rows[0].j; await reset(); await claims(null); return rows }
+    // person 9 makes three trips: removed from one, has no row on another, stepped down on a third (full, with somebody waiting)
+    const made = async (mine) => {
+      const t = `10000000-0000-0000-0000-0000025${String(++seq).padStart(5, '0')}`
+      await own(`insert into trips(id,name,location,created_by,start_date,end_date,confirmation_enabled,capacity_limit) values ($1,'made','x',$2,current_date+30,current_date+33,true,5)`, [t, U(209)])
+      for (const [n, role] of [[1, 'organizer'], [2, 'participant']]) await own(`insert into trip_participants(trip_id,user_id,role) values ($1,$2,$3) on conflict (trip_id,user_id) do update set role = excluded.role`, [t, U(200 + n), role])
+      await own(`update trip_participants set confirmation_status = 'waitlist' where trip_id = $1 and user_id = $2`, [t, U(202)])
+      if (mine) { await own(`insert into trip_participants(trip_id,user_id,role) values ($1,$2,'participant') on conflict (trip_id,user_id) do update set role = 'participant'`, [t, U(209)])
+        await own(`update trip_participants set active = $3, confirmation_status = 'confirmed' where trip_id = $1 and user_id = $2`, [t, U(209), mine === 'stepped']) }
+      else await own(`delete from trip_participants where trip_id = $1 and user_id = $2`, [t, U(209)])
+      return t
+    }
+    const removed = await made('removed'), norow = await made(null), stepped = await made('stepped')
+    const seen = async u => { const rows = await dashboard(u); return [removed, norow, stepped].map(t => { const r = rows.find(x => x.trip.id === t); return r ? r.attention_items.map(i => i.kind).filter(k => k === 'offer_place') : null }) }
+    eq('creator: before, a removed creator and one with no row still have the trip (nothing asked), and a stepped-down one is asked to offer the place', await seen(9), [[], [], ['offer_place']])
+    const organiser = await seen(1)
+    const earlier = await md('public.my_dashboard()')
+    { const reh = await live.rehearse(d, `${DASH}_rehearsal.sql`); ok('creator: REHEARSAL PASS', !!reh && reh.startsWith('REHEARSAL PASS'), reh?.slice(0, 900)) }
+    eq('creator: the rehearsal left nothing', await md('public.my_dashboard()'), earlier)
+    { let msg = null; try { await d.exec(file(`rehearsal/${DASH}_preflight.sql`)) } catch (e) { msg = e.message } eq('creator: the pre-flight file runs', msg, null); await reset() }
+    eq('creator: applies', await apply(file(`migrations/${DASH}.sql`)), null)
+    eq('creator: applies again', await apply(file(`migrations/${DASH}.sql`)), null)
+    ok('creator: the earlier file now refuses to run over it', /do not run this older file/.test(await apply(file('migrations/20261230130100_dashboard_live_answers.sql')) ?? ''))
+    eq('creator: removed and no row: no trip; stepped down: the trip, without the organiser job', await seen(9), [null, null, []])
+    eq('creator: the organiser is asked as before', await seen(1), organiser)
+    await d.exec(file(`rehearsal/${DASH}_rollback.sql`)); await reset()
+    eq('creator rollback: the earlier function', await md('public.my_dashboard()'), earlier)
+    eq('creator: applies after a rollback', await apply(file(`migrations/${DASH}.sql`)), null)
+
+    const DQ = 'public.decide_question(uuid,uuid,jsonb,jsonb)'
+    const before130300 = await md(DQ)
+    const tied = async () => { // one vote for A, one old-style selection for B: level
+      const s = await question([1, 2], [1], "now() + interval '1 day'")
+      const b = crypto.randomUUID()
+      await own(`insert into options(id,section_id,title) values ($1,$2,'B')`, [b, s])
+      await own(`insert into selections(option_id,user_id) values ($1,$2)`, [b, U(202)])
+      const [{ trip_id }] = await own(`select trip_id from planning_sections where id = $1`, [s])
+      await own(`delete from trip_participants where trip_id = $1 and user_id = $2`, [trip_id, U(201)])
+      await own(`insert into trip_participants(trip_id,user_id,role,confirmation_status) values ($1,$2,'organizer','confirmed')`, [trip_id, U(201)])
+      const [{ id }] = await own(`select id from options where section_id = $1 and title = 'A'`, [s])
+      const x = await as('authenticated', `select decide_question($1, $2) j`, [s, id])
+      return x.e ? x.e.message : x.r.j.tied
+    }
+    eq('tied: before, an old-style selection is not seen', await tied(), false)
+    { const reh = await live.rehearse(d, `${TIED}_rehearsal.sql`); ok('tied: REHEARSAL PASS', !!reh && reh.startsWith('REHEARSAL PASS'), reh?.slice(0, 900)) }
+    eq('tied: the rehearsal left nothing', await md(DQ), before130300)
+    { let msg = null; try { await d.exec(file(`rehearsal/${TIED}_preflight.sql`)) } catch (e) { msg = e.message } eq('tied: the pre-flight file runs', msg, null); await reset() }
+    eq('tied: applies', await apply(file(`migrations/${TIED}.sql`)), null)
+    eq('tied: applies again', await apply(file(`migrations/${TIED}.sql`)), null)
+    eq('tied: now it is', await tied(), true)
+    ok('quorum rollback refuses while decide_question uses the helper', await (async () => { try { await d.exec(file('rehearsal/20261230130000_question_quorum_asked_rollback.sql')); return false } catch (e) { await d.exec('ROLLBACK').catch(() => {}); await reset(); return /130300/.test(e.message) } })())
+    await d.exec(file(`rehearsal/${TIED}_rollback.sql`)); await reset()
+    eq('tied rollback: the earlier function', await md(DQ), before130300)
+  }
+
   // ---- rollback, and on again
   { const s = await question([1, 2], [1], 'now()')
     await d.exec(file('rehearsal/20261230130000_question_quorum_asked_rollback.sql')); await reset()

@@ -85,6 +85,31 @@ export function inScopeVotes<V extends { user_id: string }>(votes: ReadonlyArray
 }
 
 /**
+ * What a group question's standing is read from: the votes on live options of people who count, plus each old-style selection of theirs as one
+ * approval (not on a ranked question), once per person and option. The card, the Decide sheet, the organiser's "Tie" to-do and the database
+ * (question_answer_tally) agree on this. `participants` absent or empty = not loaded, so nobody is left out.
+ */
+export function answerVotes<V extends { option_id: string; user_id: string }, S extends { user_id: string }>(
+  section: { voting_method?: string | null; options: ReadonlyArray<{ id: string; status?: string | null; selections?: ReadonlyArray<S> | null }> },
+  votes: ReadonlyArray<V>,
+  participants?: ReadonlyArray<InScopeCandidate>
+): Array<V | (S & { option_id: string; rank: null })> {
+  const live = section.options.filter((o) => o.status !== 'cancelled')
+  const ids = new Set(live.map((o) => o.id))
+  const onSection = votes.filter((v) => ids.has(v.option_id))
+  const picks =
+    section.voting_method === 'ranked'
+      ? []
+      : live.flatMap((o) =>
+          (o.selections ?? [])
+            .filter((s) => !onSection.some((v) => v.option_id === o.id && v.user_id === s.user_id))
+            .map((s) => ({ ...s, option_id: o.id, rank: null }))
+        )
+  const all = [...onSection, ...picks]
+  return participants?.length ? inScopeVotes(all, participants) : all
+}
+
+/**
  * How many answers a question needs before the job may decide it: its own quorum exactly as typed, else half the people asked (rounded up), never
  * fewer than two unless only one is asked. With nobody asked it is 1, which nobody can meet.
  */

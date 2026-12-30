@@ -12,6 +12,9 @@ vi.mock('../../../src/lib/supabase', async () => {
 import { countedPeople, type HoldTrip } from '../../../src/lib/todos/counted'
 import { buildQuestionCardModel } from '../../../src/features/decisions/lib/questionCardModel'
 import { buildAnswerControlModel } from '../../../src/features/decisions/lib/answerModel'
+import { answerVotes } from '../../../src/features/decisions/lib/autoDecide'
+import { resolveTieInfo } from '../../../src/features/decisions/lib/closeDecision'
+import { tallyVotes } from '../../../src/features/decisions/lib/voting'
 import { questionAnswerState, indexAnswers, type AnswerSection } from '../../../src/lib/answers/answers'
 import { ANNA, BEN, CAT, ORG, U, buildWorld, iso, sb, seedTrip, uuid } from './world'
 
@@ -158,6 +161,17 @@ describe('who is asked: the app and the database agree', () => {
       const badge = rows.find((r) => r.trip.id === trip)!.attention_items.find((i) => i.kind === 'questions')?.n ?? 0
       expect(badge, `badge for ${user}`).toBe(questionAnswerState(q as unknown as AnswerSection, user, { index, tripFinished: false }) === 'needs_answer' ? 1 : 0)
     }
+    // the Decide sheet's standing and its tie, against the database's tally and the "tied" flag decide_question records
+    const standing = answerVotes(q as never, cardVotes, participants)
+    const dbTally = await sb.admin<{ opt_id: string; score: number }>(`select opt_id, score from public.question_answer_tally($1)`, [section])
+    const appTally = tallyVotes(ids.slice(0, 2), standing as never, 'single')
+    expect(Object.fromEntries(dbTally.map((r) => [r.opt_id, r.score]))).toEqual(Object.fromEntries(appTally.map((t) => [t.optionId, t.score])))
+    const tie = resolveTieInfo(q as never, standing as never)
+    await sb.admin(`begin`)
+    await sb.admin(`select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true), set_config('request.jwt.claim.role', 'authenticated', true)`, [JSON.stringify({ sub: ORG, role: 'authenticated' }), ORG])
+    const decided = (await sb.admin<{ j: { tied: boolean } }>(`select public.decide_question($1, $2) j`, [section, ids[0]]))[0].j
+    await sb.admin(`rollback`)
+    expect(decided.tied).toBe(tie.tied)
     await sb.admin(`update public.planning_sections set vote_deadline = now() where id = $1`, [section])
     const job = (await sb.admin<{ j: { decided: boolean; tied?: boolean; skipped?: string; option_id?: string; answers?: number; answered?: number; needed?: number } }>(`select public.auto_decide_question($1) j`, [section]))[0].j
     return { card, control, job, ids }
@@ -174,6 +188,11 @@ describe('who is asked: the app and the database agree', () => {
     expect(card.counts.label).toBe('2 of 4 answered')
     expect(control.results.leaderLabel).toBe('Leading: Place 0 (2)')
     expect([job.decided, job.option_id, job.answers]).toEqual([true, ids[0], card.counts.answered])
+  })
+
+  it('a selection level with the votes: the sheet and decide_question both say tied, and the job leaves it', async () => {
+    const { job } = await madeQuestion({ votes: [[ORG, 0]], picks: [[ANNA, 1]] })
+    expect([job.decided, job.tied]).toEqual([false, true])
   })
 
   it('selections that overtake the votes: the card leads with them and the job does not decide for the votes', async () => {

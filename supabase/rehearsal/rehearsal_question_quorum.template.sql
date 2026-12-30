@@ -21,10 +21,10 @@ DECLARE
   v_bad text := ''; r record;
 BEGIN
   BEGIN
-    FOR r IN SELECT * FROM (VALUES ('public.question_quorum_rule_since()'), ('public.question_person_asked(uuid,uuid)'), ('public.auto_decide_question(uuid)')) AS x(f) LOOP
+    FOR r IN SELECT * FROM (VALUES ('public.question_quorum_rule_since()'), ('public.question_person_asked(uuid,uuid)'), ('public.question_answer_tally(uuid)'), ('public.auto_decide_question(uuid)')) AS x(f) LOOP
       IF has_function_privilege('anon', r.f, 'EXECUTE') OR has_function_privilege('authenticated', r.f, 'EXECUTE') OR NOT has_function_privilege('service_role', r.f, 'EXECUTE') THEN v_bad := v_bad || r.f || ' '; END IF;
     END LOOP;
-    PERFORM pg_temp.rh_rec('struct.service_role_only', v_bad = '', CASE WHEN v_bad = '' THEN 'the three functions: service role only' ELSE 'wrong: ' || v_bad END);
+    PERFORM pg_temp.rh_rec('struct.service_role_only', v_bad = '', CASE WHEN v_bad = '' THEN 'the four functions: service role only' ELSE 'wrong: ' || v_bad END);
     PERFORM pg_temp.rh_rec('struct.since_is_now', public.question_quorum_rule_since() <= now(), 'the rule starts no later than this run');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('struct', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));

@@ -13,6 +13,9 @@ DECLARE
   v_src text;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_dashboard()');
+  IF position('creator-powers:20261230130200' IN coalesce(v_src, '')) > 0 THEN
+    RAISE EXCEPTION 'dashboard live answers: 20261230130200 has since replaced my_dashboard(); do not run this older file again';
+  END IF;
   IF v_src IS NULL OR (md5(v_src) <> '3476f3ad9878965298e29975ce20b2a3' AND position('answers-live:20261230130100' IN v_src) = 0) THEN
     RAISE EXCEPTION 'dashboard live answers: my_dashboard() is not the version this was written from (20261224090000); inspect it before applying (md5 %)', md5(coalesce(v_src, ''));
   END IF;

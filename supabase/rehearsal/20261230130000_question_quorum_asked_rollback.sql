@@ -2,6 +2,15 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- roll back 20261230130300 first: its decide_question calls the helper dropped here
+DO $$
+BEGIN
+  IF position('question_answer_tally' in (SELECT p.prosrc FROM pg_proc p WHERE p.oid = 'public.decide_question(uuid,uuid,jsonb,jsonb)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION 'question quorum rollback: run 20261230130300_decide_tied_counts_answers_rollback.sql first';
+  END IF;
+END
+$$;
+
 CREATE OR REPLACE FUNCTION public.auto_decide_question(p_section_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -158,6 +167,7 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.auto_decide_question(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.auto_decide_question(uuid) TO service_role;
+DROP FUNCTION IF EXISTS public.question_answer_tally(uuid);
 DROP FUNCTION IF EXISTS public.question_person_asked(uuid, uuid);
 DROP FUNCTION IF EXISTS public.question_quorum_rule_since();
 COMMIT;

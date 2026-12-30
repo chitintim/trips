@@ -9,7 +9,7 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useVotes } from '../../../lib/queries/usePlanning'
 import { useDecideQuestion } from '../../../lib/queries/useDecide'
 import { isOwnChoice } from '../../../lib/answers/answers'
-import { inScopeVotes } from '../lib/autoDecide'
+import { answerVotes } from '../lib/autoDecide'
 import { tallyVotes, votingInstruction, type VotingMethod } from '../lib/voting'
 import { resolveTieInfo } from '../lib/closeDecision'
 import { participantName } from '../lib/everyonesAnswers'
@@ -61,11 +61,11 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
   const method = (section.voting_method as VotingMethod) || 'single'
   const activeOptions = useMemo(() => section.options.filter((o) => o.status !== 'cancelled'), [section.options])
   // Only people who still count (not declined, cancelled or gone): the same rule as the card and the daily job.
-  const sectionVotes = useMemo(() => {
-    const ids = new Set(activeOptions.map((o) => o.id))
-    const onSection = (votesData ?? []).filter((v) => ids.has(v.option_id)) as OptionVoteWithUser[]
-    return participantsData ? inScopeVotes(onSection, participantsData) : onSection
-  }, [votesData, activeOptions, participantsData])
+  // Old-style selections count too, as on the card and in the database.
+  const sectionVotes = useMemo(
+    () => answerVotes(section, (votesData ?? []) as OptionVoteWithUser[], participantsData) as OptionVoteWithUser[],
+    [section, votesData, participantsData]
+  )
 
   const tallies = useMemo(() => new Map(tallyVotes(activeOptions.map((o) => o.id), sectionVotes, method).map((t) => [t.optionId, t])), [activeOptions, sectionVotes, method])
   const votersByOption = useMemo(() => {

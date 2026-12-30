@@ -34,6 +34,7 @@ SET LOCAL statement_timeout = '60s';
 -- WHAT THIS CHANGES
 --   public.question_quorum_rule_since()          NEW  when this rule arrived (service role only).
 --   public.question_person_asked(trip, user)     NEW  "asked", written once (service role only).
+--   public.question_answer_tally(section)        NEW  the vote tally plus old-style selections (service role only); 20261230130300 makes decide_question use it.
 --   public.auto_decide_question(section)         REPLACED (same signature, same result keys)  the counts above, read in ONE statement.
 -- question_vote_tally, decide_question and question_voter_in_scope are not touched.
 --
@@ -98,6 +99,24 @@ $function$;
 COMMENT ON FUNCTION public.question_person_asked(uuid, uuid) IS 'Is this person asked a trip''s questions (counted in "N of M answered"): counts in a question and is not still unanswered on the invitation of a trip that has not started.';
 COMMENT ON FUNCTION public.question_quorum_rule_since() IS 'When the quorum began to be measured against the people asked; questions whose answer-by time passed before this keep the older rule.';
 
+-- How the options stand, as the card, the Decide sheet and the job all read it: the votes of people still in the trip (question_vote_tally), plus, except on a
+-- ranked question, each old-style selection of theirs on a live option as one approval, once per person and option.
+CREATE OR REPLACE FUNCTION public.question_answer_tally(p_section_id uuid)
+ RETURNS TABLE(opt_id uuid, score integer, first_places integer, null_rank_votes integer)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT t.opt_id,
+         t.score + CASE WHEN s.voting_method IS DISTINCT FROM 'ranked' THEN (
+           SELECT count(DISTINCT x.user_id)::integer FROM public.selections x
+            WHERE x.option_id = t.opt_id AND public.question_voter_in_scope(s.trip_id, x.user_id)
+              AND NOT EXISTS (SELECT 1 FROM public.option_votes v WHERE v.option_id = x.option_id AND v.user_id = x.user_id)) ELSE 0 END,
+         t.first_places, t.null_rank_votes
+    FROM public.planning_sections s CROSS JOIN LATERAL public.question_vote_tally(s.id, true) t
+   WHERE s.id = p_section_id;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.auto_decide_question(p_section_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -123,7 +142,6 @@ DECLARE
   v_in_scope    integer;
   v_needed      integer;
   v_new_rule    boolean;
-  v_method      text;
 BEGIN
   -- quorum-asked:20261230130000
   -- Belt and braces on top of the grants: only the service role (the scheduled
@@ -135,8 +153,8 @@ BEGIN
     RAISE EXCEPTION 'auto_decide_question is for the scheduled job only' USING ERRCODE = '42501';
   END IF;
 
-  SELECT ps.trip_id, ps.title, ps.status, ps.metadata, ps.vote_deadline, ps.quorum, ps.voting_method
-    INTO v_trip_id, v_title, v_status, v_meta, v_deadline, v_quorum, v_method
+  SELECT ps.trip_id, ps.title, ps.status, ps.metadata, ps.vote_deadline, ps.quorum
+    INTO v_trip_id, v_title, v_status, v_meta, v_deadline, v_quorum
     FROM public.planning_sections ps
    WHERE ps.id = p_section_id
    FOR UPDATE;
@@ -203,18 +221,15 @@ BEGIN
   -- The tally counts everybody still in the trip (question_voter_in_scope). "How many answered" and "how many are asked" count the people being asked
   -- (question_person_asked), the same people as the card's "N of M answered"; "No preference" is an answer, a person counts once.
   WITH picks AS (
-    -- old-style selections still on a group choice: the card shows them as answers and counts them
+    -- old-style selections still on a group choice: the card shows them as answers
     SELECT DISTINCT x.option_id, x.user_id
       FROM public.selections x JOIN public.options o ON o.id = x.option_id
      WHERE v_new_rule AND o.section_id = p_section_id AND o.status <> 'cancelled'
   ), tally AS (
-    SELECT t.opt_id,
-           t.score + CASE WHEN v_method IS DISTINCT FROM 'ranked' THEN (
-             SELECT count(*)::integer FROM picks k
-              WHERE k.option_id = t.opt_id AND public.question_voter_in_scope(v_trip_id, k.user_id)
-                AND NOT EXISTS (SELECT 1 FROM public.option_votes v WHERE v.option_id = k.option_id AND v.user_id = k.user_id)) ELSE 0 END AS score,
-           t.null_rank_votes
-      FROM public.question_vote_tally(p_section_id, true) t
+    -- the current rule counts them for their option too (question_answer_tally); the older one counts votes only
+    SELECT a.opt_id, a.score, a.null_rank_votes FROM public.question_answer_tally(p_section_id) a WHERE v_new_rule
+    UNION ALL
+    SELECT t.opt_id, t.score, t.null_rank_votes FROM public.question_vote_tally(p_section_id, true) t WHERE NOT v_new_rule
   ), top AS (
     SELECT max(tally.score) AS score, max(tally.null_rank_votes) AS nulls FROM tally
   ), answered AS (
@@ -288,6 +303,8 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.question_answer_tally(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.question_answer_tally(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.question_quorum_rule_since() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.question_quorum_rule_since() TO service_role;
 REVOKE ALL ON FUNCTION public.question_person_asked(uuid, uuid) FROM PUBLIC, anon, authenticated;
@@ -302,10 +319,10 @@ DECLARE
   v_bad text := ''; r record;
 BEGIN
   BEGIN
-    FOR r IN SELECT * FROM (VALUES ('public.question_quorum_rule_since()'), ('public.question_person_asked(uuid,uuid)'), ('public.auto_decide_question(uuid)')) AS x(f) LOOP
+    FOR r IN SELECT * FROM (VALUES ('public.question_quorum_rule_since()'), ('public.question_person_asked(uuid,uuid)'), ('public.question_answer_tally(uuid)'), ('public.auto_decide_question(uuid)')) AS x(f) LOOP
       IF has_function_privilege('anon', r.f, 'EXECUTE') OR has_function_privilege('authenticated', r.f, 'EXECUTE') OR NOT has_function_privilege('service_role', r.f, 'EXECUTE') THEN v_bad := v_bad || r.f || ' '; END IF;
     END LOOP;
-    PERFORM pg_temp.rh_rec('struct.service_role_only', v_bad = '', CASE WHEN v_bad = '' THEN 'the three functions: service role only' ELSE 'wrong: ' || v_bad END);
+    PERFORM pg_temp.rh_rec('struct.service_role_only', v_bad = '', CASE WHEN v_bad = '' THEN 'the four functions: service role only' ELSE 'wrong: ' || v_bad END);
     PERFORM pg_temp.rh_rec('struct.since_is_now', public.question_quorum_rule_since() <= now(), 'the rule starts no later than this run');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('struct', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));

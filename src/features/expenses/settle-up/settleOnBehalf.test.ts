@@ -90,6 +90,13 @@ describe('buildSettleAllList', () => {
       { currency: 'EUR', amount: 3 },
     ])
   })
+  it("never records a payment its receiver says hasn't arrived: listed apart, and not counted in the total", () => {
+    const list = build([row({ id: 'fine', amount: 4 }), row({ id: 'no', status: 'marked_paid', amount: 7, receipt_disputed_at: '2026-11-03T00:00:00Z' })], name)
+    expect(list.rows.map((r) => r.id)).toEqual(['fine'])
+    expect(list.disputed.map((r) => r.id)).toEqual(['no'])
+    expect([list.count, list.notAsked, list.totals]).toEqual([1, 0, [{ currency: 'GBP', amount: 4 }]])
+    expect(summariseBatch({ done: ['fine'], failed: [], skipped: [] }, list)).toEqual({ tone: 'warning', message: '1 payment marked as settled, 1 not arrived, left out' })
+  })
   it('sums without float drift', () => {
     const list = build([row({ id: '1', amount: 0.1 }), row({ id: '2', amount: 0.2 })], name)
     expect(list.totals[0].amount).toBe(0.3)

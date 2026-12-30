@@ -225,4 +225,18 @@ describe('"Mark everything as settled" does no more than its list showed', () =>
     expect(dialog.textContent).toContain('Not recorded: Ben Person pays Anna Person £40.00. It changed after you saw the list.')
     expect(screen.getByText('Nothing was recorded, 1 left because it changed, 1 not asked for yet')).toBeTruthy()
   })
+
+  it('a payment already said not to have arrived is listed apart and never recorded', async () => {
+    state.me = 'zed'
+    behalf.calls = []
+    const no = { ...row('n', 'ben', 'anna', 'marked_paid'), receipt_disputed_at: '2027-03-11T00:00:00Z' }
+    const other = row('o', 'anna', 'ben', 'marked_paid')
+    show([no, other], true)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' })
+    expect(dialog.textContent).toContain("Not recorded: this payment hasn't arrived, the receiver says. Sort it out first.")
+    expect(dialog.textContent).toContain('1 payment, £40.00 in total')
+    await press()
+    expect(recorded()).toEqual(['o'])
+  })
 })

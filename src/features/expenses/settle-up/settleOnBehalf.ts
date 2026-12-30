@@ -69,6 +69,8 @@ export interface SettleAllList {
   count: number
   /** The viewer's own unfinished payments, left out: somebody else has to confirm those. */
   own: number
+  /** Others' payments the receiver says haven't arrived: listed apart and never recorded from here. */
+  disputed: SettleAllRow[]
   /** Unfinished payments left out because the pay gate does not ask their payer for them now (held, on hold, or not asked for). */
   notAsked: number
   /** One entry per currency (a trip's payments are normally all in the base currency). */
@@ -76,10 +78,11 @@ export interface SettleAllList {
 }
 
 /**
- * May "Mark everything as settled" record this unfinished payment? The pay gate's answer for its payer: nothing of somebody held or on hold, and a payment
+ * May "Mark everything as settled" record this unfinished payment? Never one the receiver says hasn't arrived. Otherwise the pay gate's answer for its payer: nothing of somebody held or on hold, and a payment
  * still to be made only where it is one of the rows they are asked to pay.
  */
-export function settleAllMayRecord(s: Pick<Settlement, 'id' | 'status' | 'from_user_id'>, gateOf: (userId: string) => PayGate): boolean {
+export function settleAllMayRecord(s: Pick<Settlement, 'id' | 'status' | 'from_user_id' | 'receipt_disputed_at'>, gateOf: (userId: string) => PayGate): boolean {
+  if (s.receipt_disputed_at) return false
   const gate = gateOf(s.from_user_id)
   if (gate.kind === 'held' || gate.kind === 'onHold') return false
   return s.status === 'marked_paid' || (gate.kind === 'pay' && gate.rows.some((r) => r.listedId === s.id))
@@ -92,23 +95,23 @@ export function settleAllMayRecord(s: Pick<Settlement, 'id' | 'status' | 'from_u
 export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, gateOf: (userId: string) => PayGate, viewerId?: string): SettleAllList {
   const open = settlements.filter((s) => s.status === 'suggested' || s.status === 'marked_paid')
   const others = open.filter((s) => s.from_user_id !== viewerId)
-  const rows: SettleAllRow[] = others
-    .filter((s) => settleAllMayRecord(s, gateOf))
-    .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))
-    .map((s) => ({
-      id: s.id,
-      fromUserId: s.from_user_id,
-      toUserId: s.to_user_id,
-      fromName: nameOf(s.from_user_id),
-      toName: nameOf(s.to_user_id),
-      amount: s.amount,
-      currency: s.currency ?? baseCurrency,
-      status: s.status as 'suggested' | 'marked_paid',
-      disputed: !!s.receipt_disputed_at,
-    }))
+  const rowOf = (s: Settlement): SettleAllRow => ({
+    id: s.id,
+    fromUserId: s.from_user_id,
+    toUserId: s.to_user_id,
+    fromName: nameOf(s.from_user_id),
+    toName: nameOf(s.to_user_id),
+    amount: s.amount,
+    currency: s.currency ?? baseCurrency,
+    status: s.status as 'suggested' | 'marked_paid',
+    disputed: !!s.receipt_disputed_at,
+  })
+  const oldestFirst = (list: Settlement[]) => [...list].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id)).map(rowOf)
+  const rows = oldestFirst(others.filter((s) => settleAllMayRecord(s, gateOf)))
+  const disputed = oldestFirst(others.filter((s) => !!s.receipt_disputed_at))
   const byCurrency = new Map<string, number>()
   for (const r of rows) byCurrency.set(r.currency, Math.round(((byCurrency.get(r.currency) ?? 0) + r.amount) * 100) / 100)
-  return { rows, count: rows.length, own: open.length - others.length, notAsked: others.length - rows.length, totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
+  return { rows, count: rows.length, own: open.length - others.length, disputed, notAsked: others.length - rows.length - disputed.length, totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
 }
 
 export const SKIPPED = {
@@ -134,6 +137,10 @@ export function canOfferSettleAll(opts: { canManageTrip: boolean; isFrozen: bool
 export function settleAllConfirmLabel(count: number): string {
   return `Mark ${count} ${count === 1 ? 'payment' : 'payments'} as settled`
 }
+
+/** Above the payments left out because their receiver says they haven't arrived. */
+export const settleAllDisputedLine = (count: number) =>
+  count === 1 ? "Not recorded: this payment hasn't arrived, the receiver says. Sort it out first." : "Not recorded: these payments haven't arrived, the receivers say. Sort them out first."
 
 /** Said where listed payments are left out because their payer is not asked for them now. */
 export const settleAllNotAskedLine = (count: number) =>
@@ -224,15 +231,17 @@ export interface BatchOutcome {
 const payments = (n: number) => `${n} ${n === 1 ? 'payment' : 'payments'}`
 
 /** The result line. `leftOut`: what the list never offered (the viewer's own, and what is not being asked for). */
-export function summariseBatch(outcome: BatchOutcome, leftOut: { own: number; notAsked: number } = { own: 0, notAsked: 0 }): { tone: 'success' | 'warning' | 'error'; message: string } {
+export function summariseBatch(outcome: BatchOutcome, leftOut: { own: number; notAsked: number; disputed?: ReadonlyArray<unknown> } = { own: 0, notAsked: 0 }): { tone: 'success' | 'warning' | 'error'; message: string } {
   const d = outcome.done.length
   const f = outcome.failed.length
   const k = outcome.skipped.length
-  const not = leftOut.own + leftOut.notAsked
+  const flagged = leftOut.disputed?.length ?? 0
+  const not = leftOut.own + leftOut.notAsked + flagged
   const parts = [d > 0 ? `${payments(d)} marked as settled` : 'Nothing was recorded']
   if (f > 0) parts.push(`${f} failed`)
   if (k > 0) parts.push(`${k} left because ${k === 1 ? 'it' : 'they'} changed`)
   if (leftOut.own > 0) parts.push(`${leftOut.own} of your own left out`)
   if (leftOut.notAsked > 0) parts.push(`${leftOut.notAsked} not asked for yet`)
+  if (flagged > 0) parts.push(`${flagged} not arrived, left out`)
   return { tone: f > 0 && d === 0 ? 'error' : f + k + not > 0 ? 'warning' : 'success', message: parts.join(', ') }
 }

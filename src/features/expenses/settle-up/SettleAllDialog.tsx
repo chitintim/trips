@@ -1,6 +1,6 @@
 import { Button, Modal } from '../../../components/ui'
 import { formatMoney } from '../lib/formatMoney'
-import { SETTLE_ALL_WARNING, STATUS_PHRASE, settleAllConfirmLabel, settleAllOwnLine, settleAllNotAskedLine, type SettleAllList, type SettleAllRow, type BatchOutcome } from './settleOnBehalf'
+import { SETTLE_ALL_WARNING, STATUS_PHRASE, settleAllConfirmLabel, settleAllOwnLine, settleAllNotAskedLine, settleAllDisputedLine, type SettleAllList, type SettleAllRow, type BatchOutcome } from './settleOnBehalf'
 
 interface SettleAllDialogProps {
   isOpen: boolean
@@ -21,7 +21,7 @@ export function SettleAllDialog({ isOpen, onClose, list, isWorking, outcome, onC
     <Modal isOpen={isOpen} onClose={isWorking ? () => undefined : onClose} title="Mark everything as settled" size="md">
       <div className="space-y-3">
         {list.count === 0 ? (
-          <p className="text-body text-[var(--text-secondary)]">{list.own + list.notAsked > 0 ? 'Nothing here can be recorded now.' : 'Nothing is left to settle.'}</p>
+          <p className="text-body text-[var(--text-secondary)]">{list.own + list.notAsked + list.disputed.length > 0 ? 'Nothing here can be recorded now.' : 'Nothing is left to settle.'}</p>
         ) : (
           <>
             <p className="text-body text-[var(--text-secondary)]">
@@ -53,6 +53,21 @@ export function SettleAllDialog({ isOpen, onClose, list, isWorking, outcome, onC
             Not recorded: {k.row.fromName} pays {k.row.toName} {formatMoney(k.row.amount, k.row.currency)}. {k.reason}
           </p>
         ))}
+        {list.disputed.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-meta text-[var(--text-secondary)]">{settleAllDisputedLine(list.disputed.length)}</p>
+            <ul className="space-y-1">
+              {list.disputed.map((r) => (
+                <li key={r.id} className="flex items-baseline justify-between gap-3 text-meta text-[var(--text-secondary)]">
+                  <span>
+                    {r.fromName} pays {r.toName}
+                  </span>
+                  <span className="tabular-nums">{formatMoney(r.amount, r.currency)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {list.notAsked > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllNotAskedLine(list.notAsked)}</p>}
         {list.own > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllOwnLine(list.own)}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-1">

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
  * A person's pay-ask is on hold if and only if the answer to an unanswered look-alike question could change what THAT person is asked to pay, the
- * amount or to whom (`payOnHold`). After a freeze the listed payments stand, and only a payer's own look-alikes hold theirs. Today, the to-do line in
- * the app and on the server, and Settle up give the same answer for every person (review 171 M2).
+ * amount or to whom (`payOnHold`). With several questions open, their answers count together (review 181 ruling 4). After a freeze the listed payments
+ * stand, and only a payer's own look-alikes hold theirs; somebody who owes and has nothing listed is judged as before the freeze. Today, the to-do line
+ * in the app and on the server, and Settle up give the same answer for every person (review 171 M2).
  */
 import { cleanup, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -65,12 +66,12 @@ function make(seed: number) {
     const among = others.length ? others : [IDS[(IDS.indexOf(payer) + 1) % 5]!]
     return { id: `e${i}`, trip_id: 't', description: 'x', amount: share * among.length, currency: 'GBP', fx_rate: null, paid_by: payer, status: null, ai_parsed: false, payment_date: '2027-03-02', line_items: [], claims: [], splits: among.map((id) => ({ user_id: id, amount: share })) }
   })
-  // one or two sets of payments that look the same, between any two people, some of them answered
-  const settlements = Array.from({ length: 1 + r(2) }, (_, g) => {
+  // one to three sets of payments that look the same, between any two people, some of them answered
+  const settlements = Array.from({ length: 1 + r(3) }, (_, g) => {
     const from = IDS[r(5)]!
     const to = IDS[(IDS.indexOf(from) + 1 + r(4)) % 5]!
-    const amount = 1 + r(15)
-    return Array.from({ length: 2 + r(2) }, (_, i) => ({ id: `g${g}-${i}`, trip_id: 't', from_user_id: from, to_user_id: to, amount, currency: 'GBP', status: i === 0 && r(3) === 0 ? 'confirmed' : 'marked_paid', created_at: `2027-03-0${8 + g}T00:0${i}:00.000Z`, settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null }))
+    const amount = 5 * (1 + r(20))
+    return Array.from({ length: 2 + r(2) }, (_, i) => ({ id: `g${g}-${i}`, trip_id: 't', from_user_id: from, to_user_id: to, amount, currency: 'GBP', status: i === 0 && r(3) === 0 ? 'confirmed' : 'marked_paid', created_at: `2027-03-${String(8 + g).padStart(2, '0')}T00:0${i}:00.000Z`, settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null }))
   }).flat()
   return { expenses, settlements }
 }
@@ -87,21 +88,29 @@ function rows(expenses: unknown, settlements: unknown, me: string): string {
   return computeRemainingSuggestions(expenses as never, settlements as never, persons, 'GBP', true, []).filter((t) => t.from === me).map((t) => `${t.to}:${t.amount.toFixed(2)}`).sort().join(' ')
 }
 
-/** The rule by brute force: every other answer to every open question, one question at a time, and whether the person's rows come out different. */
-function couldChange({ expenses, settlements }: Trip_, me: string): boolean {
+/**
+ * The rule by brute force: every combination of answers to the open questions, each written out as the payments it would leave. Answers the fewest
+ * questions that together make the person's rows come out different, or 0 where no answer does.
+ */
+function couldChange({ expenses, settlements }: Trip_, me: string): number {
   const now = rows(expenses, settlements, me)
-  return findDuplicatePayments(settlements as never, 'GBP').some((g) => {
+  let answers = [{ moved: 0, settlements }]
+  for (const g of findDuplicatePayments(settlements as never, 'GBP')) {
     const open = g.rows.filter((r) => r.status === 'marked_paid').map((r) => r.id)
     const confirmed = g.rows.length - open.length
-    if (open.length === 0) return false
-    // "this many arrived": from what is counted now up to all of them
-    for (let k = Math.max(1, confirmed) + 1; k <= g.rows.length; k++) {
-      const arrived = new Set(open.slice(0, k - confirmed))
-      const after = settlements.flatMap((s) => (!open.includes(s.id) ? [s] : arrived.has(s.id) ? [{ ...s, status: 'confirmed' }] : []))
-      if (rows(expenses, after, me) !== now) return true
-    }
-    return false
-  })
+    if (open.length === 0) continue
+    answers = answers.flatMap((a) => {
+      const out = [a]
+      // "this many arrived": from what is counted now up to all of them
+      for (let k = Math.max(1, confirmed) + 1; k <= g.rows.length; k++) {
+        const arrived = new Set(open.slice(0, k - confirmed))
+        out.push({ moved: a.moved + 1, settlements: a.settlements.flatMap((s) => (!open.includes(s.id) ? [s] : arrived.has(s.id) ? [{ ...s, status: 'confirmed' }] : [])) })
+      }
+      return out
+    })
+  }
+  const changing = answers.filter((a) => a.moved > 0 && rows(expenses, a.settlements, me) !== now).map((a) => a.moved)
+  return changing.length ? Math.min(...changing) : 0
 }
 
 /** What the four surfaces say to `me` about paying now: [on hold, invited]. A surface that is saying something else first says nothing here. */
@@ -137,12 +146,12 @@ describe('on hold: whether an open question could change what you are asked to p
   const apart = { expenses: [spent('e1', 'ben', 'anna', 100), spent('e2', 'dee', 'cal', 10)], settlements: twice('cal', 'dee', 10) }
 
   it('a doubled payment to the person you pay, which would lower what they are owed: on hold everywhere', async () => {
-    expect(couldChange(payee, 'anna')).toBe(true)
+    expect(couldChange(payee, 'anna')).toBe(1)
     for (const [where, held, invited, said] of await surfaces(payee, 'anna')) expect([held, invited], `${where}: ${said}`).toEqual([true, false])
   })
 
   it('a doubled payment that cannot change your rows: not on hold anywhere, and you are asked to pay', async () => {
-    expect(couldChange(apart, 'anna')).toBe(false)
+    expect(couldChange(apart, 'anna')).toBe(0)
     const said = await surfaces(apart, 'anna')
     expect(said).toHaveLength(4)
     for (const [where, held, invited, text] of said) expect([held, invited], `${where}: ${text}`).toEqual([false, true])
@@ -151,35 +160,64 @@ describe('on hold: whether an open question could change what you are asked to p
   it('three of them: an answer in between can change your rows where "all three" would not', async () => {
     // Ben wrote £70 to Cal down three times. Eve pays Ben £70 and Anna £15 if one arrived, the same if all three did, and Ben £85 if two did.
     const world = { expenses: [spent('e1', 'cal', 'eve', 70), spent('e2', 'anna', 'eve', 15)], settlements: times(3, 'ben', 'cal', 70) }
-    expect(couldChange(world, 'eve')).toBe(true)
+    expect(couldChange(world, 'eve')).toBe(1)
     expect(payOnHold(input(world), 'eve')).toBe(3)
     for (const [where, held, invited, said] of await surfaces(world, 'eve')) expect([held, invited], `${where}: ${said}`).toEqual([true, false])
   })
 
+  it('two questions that only together change your rows: on hold everywhere', async () => {
+    // Cal owes Eve £70, Dee owes Anna £90, Ben owes Eve £70; Ben wrote £20 to Anna down twice and Cal £70. Dee pays Eve £90, unless both pairs were real.
+    const world = { expenses: [spent('e1', 'eve', 'cal', 70), spent('e2', 'anna', 'dee', 90), spent('e3', 'eve', 'ben', 70)], settlements: [...twice('ben', 'anna', 20), ...twice('cal', 'anna', 70)] }
+    expect(couldChange(world, 'dee')).toBe(2)
+    for (const [where, held, invited, said] of await surfaces(world, 'dee')) expect([held, invited], `${where}: ${said}`).toEqual([true, false])
+  })
+
   it('after a freeze the listed payments stand: only a payer’s own look-alikes hold theirs', () => {
-    expect(payOnHold(input(payee, true), 'anna')).toBe(0)
-    expect(payOnHold(input(payee, true), 'cal')).toBe(2)
+    const listed = { ...times(1, 'anna', 'ben', 60)[0]!, id: 'listed', status: 'suggested' }
+    const frozen = { ...payee, settlements: [...payee.settlements, listed] }
+    expect(payOnHold(input(frozen, true), 'anna')).toBe(0)
+    expect(payOnHold(input(frozen, true), 'cal')).toBe(2)
     expect(payOnHold(input(payee, false), 'anna')).toBe(2)
+    // nothing listed and still owing: asked from the fewest payments, so somebody else's question can move it
+    expect(payOnHold(input(payee, true), 'anna')).toBe(2)
   })
 
   it('on random trips the rule matches brute force for every person, and Today, both to-do lines and Settle up agree', async () => {
-    const seen = { held: 0, invited: 0, notTheirs: 0 }
+    const seen = { held: 0, invited: 0, notTheirs: 0, together: 0, cases: 0, mismatches: 0, two: 0, three: 0 }
     for (let seed = 1; seed <= 400; seed++) {
       const world = make(seed)
       const stands = positions(input(world))
+      const open = findDuplicatePayments(world.settlements as never, 'GBP').filter((g) => g.rows.some((r) => r.status === 'marked_paid')).length
+      if (open === 2) seen.two++
+      if (open === 3) seen.three++
       const owedNothingFor = heldPayers(input(world))
       for (const me of IDS) {
-        const want = couldChange(world, me)
+        const fewest = couldChange(world, me)
+        const want = fewest > 0
         const context = `seed ${seed}, ${me}`
+        seen.cases++
+        if ((payOnHold(input(world), me) > 0) !== want) seen.mismatches++
         expect(payOnHold(input(world), me) > 0, context).toBe(want)
-        // frozen: the listed rows stand
-        expect(payOnHold(input(world, true), me) > 0, context).toBe(world.settlements.some((s) => s.from_user_id === me && s.status === 'marked_paid'))
+        // frozen with nothing listed: whoever still owes is judged the same way, everybody else by their own payments
+        const own = world.settlements.some((s) => s.from_user_id === me && s.status === 'marked_paid')
+        const owes = (positions(input(world, true)).get(me) ?? 0) < 0
+        expect(payOnHold(input(world, true), me) > 0, context).toBe(owes ? want : own)
+        // frozen with a row listed for them: only their own payments
+        const listed = { ...times(1, me, IDS.find((id) => id !== me)!, 1)[0]!, id: 'listed', status: 'suggested' }
+        expect(payOnHold(input({ ...world, settlements: [...world.settlements, listed] }, true), me) > 0, context).toBe(own)
         if ((stands.get(me) ?? 0) >= 0 || owedNothingFor.has(me)) continue
         for (const [where, held, invited, said] of await surfaces(world, me)) expect([held, invited], `${where}: ${context}: ${said}`).toEqual([want, !want])
         seen[want ? 'held' : 'invited']++
+        if (fewest > 1) seen.together++
         if (want && !world.settlements.some((s) => s.from_user_id === me)) seen.notTheirs++
       }
     }
+    console.log(JSON.stringify(seen))
+    expect(seen.mismatches).toBe(0)
+    expect(seen.two).toBeGreaterThan(80)
+    expect(seen.three).toBeGreaterThan(80)
+    // held only by two or more answers together: without these the run would not test the combinations
+    expect(seen.together).toBeGreaterThan(5)
     expect(seen.held).toBeGreaterThan(50)
     expect(seen.invited).toBeGreaterThan(100)
     // held by somebody else's doubled payment

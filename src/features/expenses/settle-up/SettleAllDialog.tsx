@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react'
 import { Button, Modal } from '../../../components/ui'
+import { keepFocus } from '../../people/lib/keepFocus'
 import { formatMoney } from '../lib/formatMoney'
 import { SETTLE_ALL_WARNING, STATUS_PHRASE, settleAllConfirmLabel, settleAllOwnLine, settleAllNotAskedLine, settleAllDisputedLine, type SettleAllList, type SettleAllRow, type BatchOutcome } from './settleOnBehalf'
 
@@ -18,6 +20,11 @@ interface SettleAllDialogProps {
 /** "Mark everything as settled…": lists every unfinished payment before anything is recorded. */
 export function SettleAllDialog({ isOpen, onClose, list, anotherOrganiser, isWorking, outcome, onConfirm }: SettleAllDialogProps) {
   const failedById = new Map((outcome?.failed ?? []).map((f) => [f.id, f.message]))
+  const close = useRef<HTMLButtonElement>(null)
+  // After a run that leaves nothing to record, the button that was used has gone.
+  useEffect(() => {
+    if (outcome && list.count === 0) keepFocus(() => close.current)
+  }, [outcome, list.count])
   const total = list.totals.map((t) => formatMoney(t.amount, t.currency)).join(' + ')
   return (
     <Modal isOpen={isOpen} onClose={isWorking ? () => undefined : onClose} title="Mark everything as settled" size="md">
@@ -50,11 +57,13 @@ export function SettleAllDialog({ isOpen, onClose, list, anotherOrganiser, isWor
             <p className="text-body font-medium text-[var(--text-primary)]">{SETTLE_ALL_WARNING}</p>
           </>
         )}
+        <div role="status" className="space-y-3 empty:hidden">
         {(outcome?.skipped ?? []).map((k) => (
           <p key={k.row.id} className="text-meta text-[var(--text-secondary)]">
             Not recorded: {k.row.fromName} pays {k.row.toName} {formatMoney(k.row.amount, k.row.currency)}. {k.reason}
           </p>
         ))}
+        </div>
         {list.disputed.length > 0 && (
           <div className="space-y-1">
             <p className="text-meta text-[var(--text-secondary)]">{settleAllDisputedLine(list.disputed.length)}</p>
@@ -73,7 +82,7 @@ export function SettleAllDialog({ isOpen, onClose, list, anotherOrganiser, isWor
         {list.notAsked > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllNotAskedLine(list.notAsked)}</p>}
         {list.own > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllOwnLine(list.own, anotherOrganiser)}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-1">
-          <Button variant="secondary" onClick={onClose} disabled={isWorking}>
+          <Button ref={close} variant="secondary" onClick={onClose} disabled={isWorking}>
             {list.count === 0 ? 'Close' : 'Not now'}
           </Button>
           {list.count > 0 && (

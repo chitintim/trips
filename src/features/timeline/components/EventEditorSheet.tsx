@@ -15,6 +15,7 @@ import { useTripActivityLog } from '../../organizer/lib/activity'
 import { PlacePicker, PlaceChip } from '../../places'
 import { formatMoney } from '../../../lib/money'
 import { MoneyField } from '../../expenses/components/MoneyField'
+import { MoneyQuestion } from '../../expenses/components/MoneyQuestion'
 import { readMoneyBox } from '../../../lib/money/moneyBox'
 import { EVENT_COST_BASES, costFormFromEvent, validateEventCost, type EventCostFormValues } from '../lib/eventCostForm'
 import { CATEGORY_OPTIONS } from '../lib/categoryConfig'
@@ -455,6 +456,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
               label="Cost (optional)"
               currency={values.costCurrency}
               stored={storedCost}
+              ask={false}
               value={values.costAmount}
               onValueChange={(v) => updateField('costAmount', v)}
               placeholder="0.00"
@@ -466,6 +468,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
               options={currencyChoices.map((c) => ({ value: c, label: c }))}
             />
           </div>
+          {/* Under the whole row: the two readings are too wide for half of it. */}
+          <MoneyQuestion boxId="event-cost" text={values.costAmount} currency={values.costCurrency} stored={storedCost} onPick={(v) => updateField('costAmount', v)} />
           {values.costAmount.trim() !== '' && (
             <>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Who pays this cost">

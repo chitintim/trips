@@ -152,7 +152,7 @@ describe('removing a confirmed payment recorded by hand (ruling 181/2)', () => {
     state.me = me
     canManage = organises
     show([recorded], frozen)
-    return { button: screen.queryAllByRole('button', { name: /^Remove this payment/ }).length, line: document.body.textContent!.includes('It has been confirmed. Anna Person or an organiser can remove it.') }
+    return { button: screen.queryAllByRole('button', { name: /^Remove this payment/ }).length, line: document.body.textContent!.includes('Anna Person has received it. Anna Person or an organiser can remove it.') }
   }
 
   it('the payer, a minute after recording it: no button, and who can is said', () => {
@@ -181,7 +181,7 @@ describe('a payment you paid yourself (ruling 182)', () => {
     expect(screen.queryByRole('button', { name: /ben person to anna person/i })).toBeNull()
     expect(screen.queryByText(/Confirm received/)).toBeNull()
     // two people on the trip: nobody else could be made an organiser, so that is not offered
-    expect(document.body.textContent).toContain("You can't confirm your own payment: Anna Person does.")
+    expect(document.body.textContent).toContain("You can't confirm your own payment. Anna Person can.")
     expect(document.body.textContent).not.toContain('make somebody else an organiser')
     expect(document.body.textContent).not.toContain(twoOrganisers)
   })
@@ -189,7 +189,7 @@ describe('a payment you paid yourself (ruling 182)', () => {
     state.me = 'ben'
     show([row('w', 'ben', 'anna', 'marked_paid'), row('s', 'ben', 'anna', 'suggested')], false, '2027-04-01T00:00:00Z')
     // said once: not under the payment that can no longer be marked paid
-    expect(screen.getAllByText("You can't confirm your own payment: Anna Person does.")).toHaveLength(1)
+    expect(screen.getAllByText("You can't confirm your own payment. Anna Person can.")).toHaveLength(1)
   })
   it('frozen: "Mark everything as settled" leaves your own out and says so', () => {
     state.me = 'ben'
@@ -197,7 +197,7 @@ describe('a payment you paid yourself (ruling 182)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
     const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' })
     expect(dialog.textContent).toContain('1 payment, £40.00 in total')
-    expect(dialog.textContent).toContain('Your own payment is left out:')
+    expect(dialog.textContent).toContain('Your own payment is left out.')
   })
 })
 
@@ -221,7 +221,7 @@ describe('"Mark everything as settled" does no more than its list showed', () =>
   it('records the listed row only: not the held person’s, not one that appeared after the list', async () => {
     const dialog = open()
     expect(dialog.textContent).toContain('1 payment, £40.00 in total')
-    expect(dialog.textContent).toContain("1 payment is left out: it isn't being asked for at the moment.")
+    expect(dialog.textContent).toContain('1 payment is left out: the app is not asking for it now.')
     state.settlements = [sent, held, row('later', 'ben', 'anna', 'suggested')]
     await press()
     expect(recorded()).toEqual(['w'])
@@ -235,7 +235,7 @@ describe('"Mark everything as settled" does no more than its list showed', () =>
     expect(recorded()).toEqual([])
     expect(dialog.textContent).toContain('Not recorded: Ben Person pays Anna Person £40.00. It changed after you saw the list.')
     expect(screen.getByText('Nothing was recorded')).toBeTruthy()
-    expect(screen.getByText("1 payment was not recorded. The list says why. 1 payment isn't being asked for at the moment. Settle up says why.")).toBeTruthy()
+    expect(screen.getByText('2 not recorded: see the list.')).toBeTruthy()
   })
 
   it('a payment already said not to have arrived is listed apart and never recorded', async () => {
@@ -246,7 +246,7 @@ describe('"Mark everything as settled" does no more than its list showed', () =>
     show([no, other], true)
     fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
     const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' })
-    expect(dialog.textContent).toContain("Not recorded: this payment hasn't arrived, the receiver says. Sort it out first.")
+    expect(dialog.textContent).toContain('Not recorded, because it was marked as not arrived.')
     expect(dialog.textContent).toContain('1 payment, £40.00 in total')
     await press()
     expect(recorded()).toEqual(['o'])

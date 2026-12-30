@@ -39,7 +39,7 @@ export function BookingFileLink({ tripId, file, link }: { tripId: string; file: 
     <div>
       {!url && (
         <Button variant="secondary" size="sm" isLoading={busy} onClick={load}>
-          {failed ? 'Try again' : file.isPdf ? 'Get the PDF' : 'Show the file'}
+          {failed ? 'Try the file again' : file.isPdf ? 'Get the PDF' : 'Show the file'}
         </Button>
       )}
       {url && file.isPdf && (

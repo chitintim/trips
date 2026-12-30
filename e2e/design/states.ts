@@ -352,7 +352,7 @@ const LONG_MESSAGE =
 
 const STEPS: Record<string, Step> = {
   'stand-offer-live': { before: ({ mock }) => offered(mock) },
-  'today-add-expense-no-signal': { act: async (c) => { await see(c, /You owe/); await offline(c); await into(c, 'Write it down now. Add it to the trip when you have signal.') } },
+  'today-add-expense-no-signal': { act: async (c) => { await see(c, /You owe/); await offline(c); await into(c, 'A new expense is saved on this phone. Add it to the trip later.') } },
   'profile-emails-from-link': { act: sheet },
   'organise-emails-group-message': {
     before: ({ mock }) => void mock.db.notifications.push({ ...mock.db.notifications[0], id: uid(30), kind: 'group_update', dedupe_key: 'gu', sent_at: at(-0.01), channel: 'email', status: 'sent', detail: null }),

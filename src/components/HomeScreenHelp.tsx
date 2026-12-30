@@ -20,16 +20,16 @@ export function HomeScreenHelp() {
         <div className="space-y-4 text-body text-[var(--text-secondary)]">
           <p>
             <strong className="text-[var(--text-primary)]">iPhone or iPad:</strong> in Safari, tap the Share button (the
-            square with an arrow pointing up), then Add to Home Screen, then Add. Sign in there and open your trip once with signal. Trips saved in Safari
-            don&apos;t move across.
+            square with an arrow pointing up), then Add to Home Screen, then Add. Sign in there and open your trip once with signal. What Safari has saved
+            does not move across.
+            {kept > 0 && isIos() && (
+              <span className="mt-2 block font-semibold text-[var(--text-primary)]">
+                {kept === 1
+                  ? 'First, add the expense that is waiting on this phone. It does not move across.'
+                  : 'First, add the expenses that are waiting on this phone. They do not move across.'}
+              </span>
+            )}
           </p>
-          {kept > 0 && isIos() && (
-            <p className="font-semibold text-[var(--text-primary)]">
-              {kept === 1
-                ? "Add the expense on this phone first. It doesn't move across either."
-                : "Add the expenses on this phone first. They don't move across either."}
-            </p>
-          )}
           <p>
             <strong className="text-[var(--text-primary)]">Android:</strong> in Chrome, open the ⋮ menu, then tap Add to {/* design-ok: names Chrome's own button */}
             Home screen or Install app.

@@ -39,7 +39,7 @@ describe('a second go gets a new link', () => {
     render(<ReceiptLightbox path="u/download.png" onClose={() => {}} />)
     await act(async () => {})
     await press('Download')
-    await press('Try download again')
+    await press('Download again')
     expect(sign).toHaveBeenCalledTimes(2)
     expect(fetched).toHaveBeenLastCalledWith('https://files.invalid/2')
   })

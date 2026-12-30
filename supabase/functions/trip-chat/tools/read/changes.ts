@@ -137,7 +137,7 @@ export const getChangesTool: ToolModule = readTool({
         did = word === 'waitlist' ? `put ${name} down for the waitlist` : word ? `put ${name} down as ${word}` : `put down a reply for ${name}`
       } else if (r.verb === 'settlement_retracted' && meta?.was_status === 'confirmed') {
         // No amount: the feed is read by some who cannot read payments.
-        did = `removed a payment that had been confirmed${label ? ` (${label})` : ''}`
+        did = `removed a payment that had been received${label ? ` (${label})` : ''}`
       } else if (r.verb === 'option_added' && (r.entity as { type?: string } | null)?.type === 'section' && (meta?.question === true || meta?.via === 'assistant')) {
         // A new question is stored as option_added on the section: the flag (or the assistant) tells it from an idea added to one.
         did = `asked ${label ? `the question "${label}"` : 'a question'}`

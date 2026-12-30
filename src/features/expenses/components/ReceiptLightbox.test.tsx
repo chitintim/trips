@@ -59,7 +59,7 @@ describe('ReceiptLightbox download', () => {
     expect(screen.getByRole('alert').textContent).toBe("Couldn't download the receipt. Check your connection and try again.")
     expect(opened).not.toHaveBeenCalled()
     expect(saved).toEqual([])
-    await download('Try download again')
+    await download('Download again')
     expect(link).toHaveBeenLastCalledWith('u/a.png', { fresh: true })
     expect(fetched).toHaveBeenLastCalledWith('https://files.invalid/second')
     expect(saved).toEqual(['blob:made-here'])

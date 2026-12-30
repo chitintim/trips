@@ -428,7 +428,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                     />
                     <IconButton icon="close" label="Remove this row" onClick={() => removeTierRow(i)} />
                   </div>
-                  <MoneyQuestion text={row.total} currency={values.currency} heading={`Which total did you mean for up to ${row.maxPeople || 'that many'} people?`} onPick={(text) => updateTierRow(i, 'total', text)} />
+                  <MoneyQuestion text={row.total} currency={values.currency} heading={row.maxPeople ? `Which total did you mean for a group of up to ${row.maxPeople}?` : 'Which total did you mean for this group size?'} onPick={(text) => updateTierRow(i, 'total', text)} />
                   </div>
                 ))}
                 <Button type="button" variant="quiet" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={addTierRow}>

@@ -1,5 +1,5 @@
 /** Where the focus goes when the control somebody used goes away: the two readings of an amount, and a deleted booking. */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect, signIn, ID, day } from '../support/test'
 import type { MockBackend } from '../support/mock'
 import { openAddExpense } from '../support/app'
@@ -60,4 +60,48 @@ test('the two readings on a booking, then the booking is deleted: the focus is n
   // Long enough for the list to be read again and the row to have gone.
   await page.waitForTimeout(800)
   await expect(sheet.getByRole('heading', { name: 'Organiser tools' })).toBeFocused()
+})
+
+/** Types an amount that could be two into `box`, takes the first reading with the keyboard, and expects the focus back in the box. */
+async function pickReading(page: Page, box: Locator) {
+  await box.fill('1,000')
+  await editor(page).getByRole('group', { name: /^Which / }).getByRole('button').first().press('Enter')
+  await expect(box).toBeFocused()
+}
+
+test('the two readings for money back on a saved expense', async ({ page, mock }) => {
+  const expense = mock.db.expenses.find((e) => !mock.db.expense_line_items.some((l) => l.expense_id === e.id) && e.currency === 'GBP')!
+  await signIn(page, mock)
+  await page.goto(`${T}/money?expense=${expense.id}`)
+  await page.getByRole('dialog', { name: 'Expense', exact: true }).getByRole('button', { name: 'Edit' }).click()
+  await editor(page).getByRole('button', { name: 'Got some money back?' }).click()
+  await pickReading(page, editor(page).getByRole('textbox', { name: 'How much came back?' }))
+})
+
+test('the two readings for the rough cost of a new trip', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New trip' }).filter({ visible: true }).first().click()
+  await editor(page).getByLabel(/^Trip name/).fill('Japow')
+  await editor(page).getByLabel(/^Location/).fill('Niseko')
+  await editor(page).getByRole('button', { name: 'Next' }).click()
+  await editor(page).getByLabel(/^Start date/).fill(day(300))
+  await editor(page).getByLabel(/^End date/).fill(day(307))
+  await editor(page).getByRole('button', { name: 'Next' }).click()
+  await pickReading(page, editor(page).getByLabel(/^Rough cost/))
+})
+
+test('the two readings for the cost of a plan entry, under the whole row', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto(`${T}/plan?open=item:${ID.event}`)
+  await editor(page).getByRole('button', { name: /^Edit/ }).first().click()
+  await pickReading(page, editor(page).getByLabel(/^Cost \(optional\)/))
+})
+
+test('the two readings for the rough cost in the reply settings', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=people`)
+  await page.getByRole('button', { name: /^Replies and places/ }).filter({ visible: true }).first().click()
+  await editor(page).getByRole('button', { name: 'More' }).click()
+  await pickReading(page, editor(page).getByLabel(/^Rough cost/))
 })

@@ -67,7 +67,7 @@ import {
   readOrderItemMetadata,
 } from '../../features/decisions/lib/decisionShapes'
 import { resolveWinner } from '../../features/decisions/lib/resolveDecision'
-import { inScopeUserIds, inScopeVotes } from '../../features/decisions/lib/autoDecide'
+import { answerVotes, inScopeUserIds, inScopeVotes } from '../../features/decisions/lib/autoDecide'
 import type { InScopeCandidate } from '../../features/people/lib/inScopePeople'
 import { computeBalances } from '../../features/expenses/lib/balances'
 import { isTripFinished } from '../answers/answers'
@@ -732,7 +732,7 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
             metadata: o.metadata,
           })),
         },
-        countedVotes as CostVoteInput[]
+        answerVotes(section, votes, input.participants) as CostVoteInput[]
       ).optionId
       const winner = section.options.find((o) => o.id === id) ?? null
       if (!winner) return // closed without a decision: nothing to count

@@ -87,10 +87,11 @@ export function inScopeVotes<V extends { user_id: string }>(votes: ReadonlyArray
 /**
  * What a group question's standing is read from: the votes on live options of people who count, plus each old-style selection of theirs as one
  * approval (not on a ranked question), once per person and option. The card, the Decide sheet, the organiser's "Tie" to-do and the database
- * (question_answer_tally) agree on this. `participants` absent or empty = not loaded, so nobody is left out.
+ * (question_answer_tally) agree on this, and so does every other tally (Plan, Today, Your cost, the assistant). On an Own choice question a selection
+ * is that person's own pick, not a vote for the group, so it is not added. `participants` absent or empty = not loaded, so nobody is left out.
  */
 export function answerVotes<V extends { option_id: string; user_id: string }, S extends { user_id: string }>(
-  section: { voting_method?: string | null; options: ReadonlyArray<{ id: string; status?: string | null; selections?: ReadonlyArray<S> | null }> },
+  section: { voting_method?: string | null; metadata?: Json | null; options: ReadonlyArray<{ id: string; status?: string | null; selections?: ReadonlyArray<S> | null }> },
   votes: ReadonlyArray<V>,
   participants?: ReadonlyArray<InScopeCandidate>
 ): Array<V | (S & { option_id: string; rank: null })> {
@@ -98,7 +99,7 @@ export function answerVotes<V extends { option_id: string; user_id: string }, S 
   const ids = new Set(live.map((o) => o.id))
   const onSection = votes.filter((v) => ids.has(v.option_id))
   const picks =
-    section.voting_method === 'ranked'
+    section.voting_method === 'ranked' || (isObject(section.metadata) && section.metadata.decision_shape === 'personal')
       ? []
       : live.flatMap((o) =>
           (o.selections ?? [])
@@ -107,6 +108,15 @@ export function answerVotes<V extends { option_id: string; user_id: string }, S 
         )
   const all = [...onSection, ...picks]
   return participants?.length ? inScopeVotes(all, participants) : all
+}
+
+/** `answerVotes` over several questions at once, as one list: what a screen that goes through many questions counts from. */
+export function answerVotesForAll<V extends { option_id: string; user_id: string }, S extends { user_id: string }>(
+  sections: ReadonlyArray<Parameters<typeof answerVotes<V, S>>[0]>,
+  votes: ReadonlyArray<V>,
+  participants?: ReadonlyArray<InScopeCandidate>
+): Array<V | (S & { option_id: string; rank: null })> {
+  return sections.flatMap((s) => answerVotes(s, votes, participants))
 }
 
 /**

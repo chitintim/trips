@@ -31,7 +31,7 @@ import { formatDeadline, tripZone } from '../../../lib/time'
 import { parseChaseSettings } from '../../organizer/lib/chaseSettings'
 import type { Json } from '../../../types/database.types'
 import { resolveWinner } from './resolveDecision'
-import { answersNeeded, inScopeVotes } from './autoDecide'
+import { answerVotes, answersNeeded } from './autoDecide'
 import { CLOSED_NO_DECISION, SHAPE_LABEL, INSTRUCTION } from './answerCopy'
 import { answerMode, isDateQuestion, isViewerOut, liveOptions, type ModelPass, type ModelSection, type ModelVote } from './answerModel'
 
@@ -138,7 +138,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
     // A booked option wins over the tally when the question was never stamped (display rule, proposal 2.3).
     const winner = resolveWinner(
       { status: 'completed', metadata: section.metadata ?? null, voting_method: section.voting_method ?? null, options: live.map((o) => ({ id: o.id, status: o.status ?? 'available', order_index: o.order_index, created_at: o.created_at, metadata: o.metadata })) },
-      inScopeVotes(votes, participants) as never,
+      answerVotes(section, votes, participants) as never,
       { honourStampWhenOpen: true }
     )
     const stamped = winner.source === 'stamp'

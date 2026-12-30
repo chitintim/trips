@@ -4,7 +4,7 @@
  */
 import type { ToolModule } from '../types.ts'
 import { deriveMilestones, planDays, shownEventCategory } from '../../../_shared/plan/planList.ts'
-import { inScopeVotes } from '../../../_shared/decisions/autoDecide.ts'
+import { answerVotesForAll } from '../../../_shared/decisions/autoDecide.ts'
 import { S, bookingStatusWords, dateArg, dateWords, eventCategoryWords, failed, loadData, moneyExact, nameOf, readTool, timeWords, z } from './shared.ts'
 import { wrap } from './questions.ts'
 import { dateNote } from '../../../_shared/tripWindow.ts'
@@ -36,7 +36,7 @@ export const getPlanTool: ToolModule = readTool({
       events: data.timeline as never,
       sections: data.sections as never,
       votes: data.votes,
-      countedVotes: inScopeVotes(data.votes, data.participants),
+      countedVotes: answerVotesForAll(data.sections, data.votes, data.participants) as typeof data.votes,
       bookings: data.bookings as never,
       participants: data.allParticipants,
     })

@@ -54,7 +54,7 @@ import type { TimelineEvent } from '../../../types'
 import { readOptionMetadata } from '../../decisions/lib/optionMetadata'
 import { type VotingMethod } from '../../decisions/lib/voting'
 import { chooseBookings, planOptions, shownEventCategory, type PlanItemStage } from './planList'
-import { inScopeVotes } from '../../decisions/lib/autoDecide'
+import { answerVotesForAll } from '../../decisions/lib/autoDecide'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import { computeOptionPrice, type OptionPrice, type PriceTrip } from '../../../lib/cost/optionPrice'
 import { actualFromExpenses, computeEventPrice, matchOptionExpenses } from '../../../lib/cost/yourCost'
@@ -162,7 +162,7 @@ export interface ComposePlanItemsResult {
  */
 export function composePlanItems(input: ComposePlanItemsInput): ComposePlanItemsResult {
   const { events, sections, votes, bookings, confirmedCount, headcountIsEstimate = false, currentUserId, trip = null, expenses = [], participantUserIds = [], participants } = input
-  const countedVotes = participants ? inScopeVotes(votes, participants) : votes
+  const countedVotes = answerVotesForAll(sections, votes, participants) as typeof votes
   const confirmationEnabled = trip ? isConfirmationEnabled({ confirmation_enabled: trip.confirmation_enabled ?? null }) : undefined
   const baseCurrency = trip?.base_currency || 'GBP'
   const ledgerIds = [...new Set([...participantUserIds, ...(currentUserId ? [currentUserId] : [])])]

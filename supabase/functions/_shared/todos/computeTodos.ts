@@ -50,7 +50,7 @@ import { inScopePeople } from './deps/inScopePeople.ts'
 import { withClosedSections } from './deps/actionStatus.ts'
 import { isMainTravelLeg, travelEventDirection } from './deps/travelDetails.ts'
 import { resolveWinner } from './deps/resolveDecision.ts'
-import { answerVotes, inScopeVotes } from '../decisions/autoDecide.ts'
+import { answerVotes } from '../decisions/autoDecide.ts'
 import {
   DEEP_LINKS,
   TODO_ACTION_LABEL,
@@ -1014,7 +1014,7 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
       if (linked && actionIds.has(linked)) continue
       const winner = resolveWinner(
         { status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) },
-        inScopeVotes(ctx.s.votes, ctx.s.participants)
+        answerVotes(section, ctx.s.votes, ctx.s.participants)
       )
       const option = section.options.find((o) => o.id === winner.optionId)
       if (option && !hasDateRange(option.metadata) && !optionIsBooked(ctx, option.id, option.status)) {

@@ -31,7 +31,7 @@
 import { readableTitle } from '../../../lib/readableTitle'
 import { areVotesVisible } from './voting'
 import { resolveWinner } from './resolveDecision'
-import { inScopeUserIds, inScopeVotes } from './autoDecide'
+import { inScopeUserIds, answerVotes } from './autoDecide'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import {
   buildOrderItemMetadata,
@@ -428,7 +428,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
   const answers = answersFor(section as AnswerSection, { votes: secVotes, passes: sectionPasses })
   const mine: UserAnswer | undefined = userId ? answers.get(userId) : undefined
   // Everyone else's answers, tallies and the leader: only people who still count (autoDecide.ts has the one rule).
-  const scopedVotes = input.participants ? inScopeVotes(secVotes, input.participants) : secVotes
+  const scopedVotes = answerVotes(section, secVotes, input.participants) as ModelVote[]
   const scopedIds = input.participants ? inScopeUserIds(input.participants) : null
   const scopedAnswers = scopedIds ? new Map([...answers].filter(([id]) => scopedIds.has(id))) : answers
   const myPass = myPassFor(section, userId, passes)

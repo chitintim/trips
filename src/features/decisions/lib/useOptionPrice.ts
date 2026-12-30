@@ -1,3 +1,4 @@
+import { answerVotes } from './autoDecide'
 import { useCallback } from 'react'
 import { useVotes, type OptionWithSelections, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { useBookings } from '../../../lib/queries/useBookings'
@@ -27,7 +28,7 @@ export function useOptionPrice(trip: Trip, section: SectionWithOptions, headcoun
   return useCallback(
     (option: OptionWithSelections): OptionPrice | null => {
       const decidedSection = closed && section.status !== 'completed' ? { ...section, status: 'completed' as const } : section
-      const decided = isDecidedOption(decidedSection, votes ?? [], option.id)
+      const decided = isDecidedOption(decidedSection, answerVotes(section, votes ?? [], participants) as NonNullable<typeof votes>, option.id)
       const booking = (bookings ?? []).find((b) => b.option_id === option.id && b.status !== 'cancelled' && b.amount != null)
       // A real expense linked to this option replaces the listed price (same matcher as Your cost and Plan).
       const actual = actualFromExpenses(

@@ -133,6 +133,44 @@ describe('who is asked: the app and the database agree', () => {
     expect(seen.short).toBeGreaterThan(5)
   }, 120_000)
 
+  // Every tally in the app reads answerVotes (src/features/decisions/lib/everyTally.test.ts); this holds answerVotes to the database's tally on made-up questions.
+  it("answers per option: the app's one definition against question_answer_tally, over made-up questions", async () => {
+    let picked = 0
+    for (let i = 0; i < 60; i++) {
+      const trip = await seedTrip([ANNA, BEN, CAT])
+      const section = uuid()
+      const ids = [uuid(), uuid(), uuid()]
+      const status = ['available', 'available', pick(['available', 'cancelled'])]
+      await sb.admin(`insert into public.planning_sections(id, trip_id, section_type, title, voting_method) values ($1, $2, 'accommodation', 'Where to stay', 'approval')`, [section, trip])
+      for (const [k, o] of ids.entries()) await sb.admin(`insert into public.options(id, section_id, title, status, order_index) values ($1, $2, $3, $4, $5)`, [o, section, `Place ${k}`, status[k], k])
+      const votes: Array<{ id: string; option_id: string; user_id: string; rank: null }> = []
+      const picks: Array<{ option: string; user: string }> = []
+      for (const user of [ORG, ANNA, BEN, CAT]) {
+        if (rnd(5) === 0) await sb.admin(`update public.trip_participants set confirmation_status = 'declined' where trip_id = $1 and user_id = $2`, [trip, user])
+        for (const o of ids) {
+          const answer = rnd(5)
+          if (answer === 0 || answer === 2) {
+            await sb.admin(`insert into public.option_votes(option_id, user_id) values ($1, $2)`, [o, user])
+            votes.push({ id: uuid(), option_id: o, user_id: user, rank: null })
+          }
+          if (answer === 1 || answer === 2) {
+            await sb.admin(`insert into public.selections(option_id, user_id) values ($1, $2)`, [o, user])
+            picks.push({ option: o, user })
+          }
+        }
+      }
+      const participants = await sb.admin<Person>(`select user_id, active, confirmation_status::text from public.trip_participants where trip_id = $1`, [trip])
+      const q = { voting_method: 'approval', metadata: null, options: ids.map((id, k) => ({ id, status: status[k], selections: picks.filter((p) => p.option === id).map((p) => ({ user_id: p.user })) })) }
+      const app = answerVotes(q, votes, participants)
+      const db = await sb.admin<{ opt_id: string; score: number }>(`select opt_id, score from public.question_answer_tally($1)`, [section])
+      expect(Object.fromEntries(db.filter((r) => Number(r.score) > 0).map((r) => [r.opt_id, Number(r.score)]))).toEqual(
+        Object.fromEntries(ids.map((id) => [id, app.filter((v) => v.option_id === id).length] as const).filter(([, n]) => n > 0))
+      )
+      picked += app.length - app.filter((v) => votes.includes(v as never)).length
+    }
+    expect(picked).toBeGreaterThan(20)
+  }, 120_000)
+
   // The two cases where "an answer" used to differ: something left on a cancelled option, and an old-style selection on a group choice.
   interface Made { votes: Array<[string, number]>; picks: Array<[string, number]> }
   async function madeQuestion({ votes, picks }: Made) {

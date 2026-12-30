@@ -152,6 +152,14 @@ A booking amount, option price or rough cost with more decimals than can be kept
 
 ---
 
+# `20261230150000_proposal_doors_for_people_on_the_trip`
+
+Somebody who has left a trip can no longer claim, release or record on their own assistant suggestion. One function, no data; the live site works before and after it.
+Run the pre-flight (`known` true), the rehearsal (`REHEARSAL PASS (7 steps, 0 failed)`; `node scripts/build-rehearsal-proposal-doors.mjs` rebuilds it), then the migration.
+Undo: `…_rollback.sql`.
+
+---
+
 # Undoing a round 4 migration (`20261230…`)
 
 Run its `…_rollback.sql`, then delete its row from `supabase_migrations.schema_migrations` (the files do not touch that record). Undo newest first. Each file that could do

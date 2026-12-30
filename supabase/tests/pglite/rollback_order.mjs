@@ -90,6 +90,7 @@ const BLOCKED_BY = {
     '20261230130300': ['decide_question(uuid,uuid,jsonb,jsonb)'], '20261230140000': ['delete_recorded_payment(uuid)'], '20261230140100': ['guard_settlement_party_update()'],
     '20261230140200': ['set_payment_status(uuid,text,text,jsonb)', 'guard_settlement_party_update()', 'guard_settlement_insert()'],
     '20261230140300': ['set_payment_status(uuid,text,text,jsonb)'],
+    '20261230150000': ['_assert_proposal_editor(uuid)'],
   }
   for (const [stamp, functions] of Object.entries(GUARDED)) {
     // the state in which this rollback is next in turn: everything after it left out

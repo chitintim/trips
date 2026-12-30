@@ -48,6 +48,7 @@ SET LOCAL statement_timeout = '60s';
 --      No longer the writer of the row.
 --   4. The direct update and delete rules on settlements lose their "I wrote the row" part, and follow the same line for a site admin as for an organiser: the update rule
 --      lets a site admin in, and the delete rule lets an organiser or a site admin delete a suggested payment only (a site admin could delete any row before).
+--   5. Nobody changes the amount or currency of a CONFIRMED payment by a direct update. A site admin could until now; an organiser never could.
 --   Kept: the payer removes their own WAITING record (delete_recorded_payment).
 --   NOT here (another migration, 20261230090000): settlement_assert_can_manage (freeze, unfreeze, duplicate removal) and _settlement_can_manage.
 --
@@ -125,10 +126,10 @@ BEGIN
        AND (NEW.amount IS NULL OR NOT (NEW.amount > 0 AND NEW.amount < 100000000)) THEN
       RAISE EXCEPTION 'A payment must have an amount above zero' USING ERRCODE = '22023';
     END IF;
-    -- A payment the receiver has confirmed is a record: its amount and currency can no longer be changed (only a site admin can correct it).
+    -- A payment the receiver has confirmed is a record: its amount and currency can no longer be changed by anybody, a site admin included (ruling 182: a site admin has
+    -- an organiser's powers over payments, no more). Otherwise an admin who is the payer could raise what the receiver confirmed.
     IF OLD.status = 'confirmed'
-       AND (NEW.amount IS DISTINCT FROM OLD.amount OR NEW.currency IS DISTINCT FROM OLD.currency)
-       AND NOT public.is_admin(v_uid) THEN
+       AND (NEW.amount IS DISTINCT FROM OLD.amount OR NEW.currency IS DISTINCT FROM OLD.currency) THEN
       RAISE EXCEPTION 'A confirmed payment can no longer be changed' USING ERRCODE = '42501', HINT = 'confirmed';
     END IF;
     IF OLD.status = 'marked_paid' AND NEW.status = 'suggested' THEN

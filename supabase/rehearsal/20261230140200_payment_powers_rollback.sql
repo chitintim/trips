@@ -11,7 +11,7 @@ BEGIN
   IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)')), '') NOT IN ('b28136f5100f503b06bc70d0d2649965', '8c62a5fa56d178d3854fd4ef4fc03a35') THEN
     RAISE EXCEPTION 'NOT RUN, nothing was changed: public.set_payment_status is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)'));
   END IF;
-  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')), '') NOT IN ('6bc3e4615b0b81f83cf5661923472bf3', 'f762dc87445e5c324ddc16ad00e00881') THEN
+  IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()')), '') NOT IN ('4d287974cb1dff9b11143e28725f2b05', 'f762dc87445e5c324ddc16ad00e00881') THEN
     RAISE EXCEPTION 'NOT RUN, nothing was changed: public.guard_settlement_party_update is not the version this file undoes (md5 %). Something later replaced it, or it was changed by hand: look before going on.', (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()'));
   END IF;
   IF coalesce((SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_insert()')), '') NOT IN ('1ab028015135aedbc917ed1e26b8508b', '2e16c4102133355c537cbbcefc4ca971') THEN

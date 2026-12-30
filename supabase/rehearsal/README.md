@@ -123,7 +123,7 @@ nothing but names and pictures from `users` (`src/lib/queries/usersColumns.test.
 
 
 The live app's writes are checked before the batch and after each of its migrations by `third_release_write_probe.sql` (it now includes the old email switch setting both switches).
-For the round-4 migrations run `payment_write_probe.sql` (`PROBE PASS (81 steps, 0 failed)`) and `round4_write_probe.sql` (`PROBE PASS (59 steps, 0 failed)`: bookings with amounts,
+For the round-4 migrations run `payment_write_probe.sql` (`PROBE PASS (101 steps, 0 failed)`) and `round4_write_probe.sql` (`PROBE PASS (59 steps, 0 failed)`: bookings with amounts,
 prices, the rough cost, carry-over, decisions, the dashboard, booking delete) too, before the first and after each. These two make the calls of the site live before round 4; the older probe does not.
 The whole of that site's contract is the `oldsite` database suite (`supabase/tests/README.md`).
 `…130000` also replaces `join_trip_via_link`, `redeem_invitation`, `list_addable_people`, `_leave_blockers`, `_account_blockers`, `guard_participant_removal`, `shares_trip_with`

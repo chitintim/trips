@@ -8,7 +8,8 @@
 --   succeed and leave the payment as asked. A refused call must be refused with the exact sentence given here, and change nothing.
 -- WHAT THE OLD PAGE SHOWS for a refusal: the database's sentence, except (a) removing a payment: hint not_allowed, the page says "You can't remove this payment. Ask an
 --   organiser."; (b) removing a duplicate: code 42501 with no hint, the page says "You don't have permission to do that. Ask an organiser if you think you should."
--- Steps named rule.* are calls no screen of that site makes; they pin the rule itself.
+-- Steps named rule.* are calls no screen of that site makes; they pin the rule itself. rule.amount.* are direct table updates of an amount (no screen changes one): a site
+-- admin has an organiser's powers and no more, so from 140200 nobody changes a confirmed amount. After the money lockdown every direct write is refused.
 --
 -- NEEDS 20261223150000 (the money functions that site calls), which live has.
 -- It uses a trip of its own, a site admin (who is on it as an ordinary participant) and four other users. No names or ids are printed.
@@ -77,6 +78,17 @@ BEGIN
 END
 $f$;
 
+-- a direct table update of a payment's amount, as the client library sends it, and the amount left. p_left = what must be there afterwards: the new figure where the
+-- write is taken, the old one where it is refused (p_says) or where row security lets it touch no row.
+CREATE FUNCTION pg_temp.amt(p_step text, p_as text, p_k text, p_new numeric, p_left numeric, p_says text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v numeric;
+BEGIN
+  PERFORM pg_temp.p(p_step, p_as, format('update public.settlements set amount = %s where id = %L::uuid', p_new, pg_temp.id(p_k)), p_says);
+  SELECT s.amount INTO v FROM public.settlements s WHERE s.id = pg_temp.id(p_k);
+  INSERT INTO _probe (step, ok, detail) VALUES (p_step || '.left', v IS NOT DISTINCT FROM p_left, CASE WHEN v IS NOT DISTINCT FROM p_left THEN '' ELSE 'amount ' || coalesce(v::text, 'gone') || ', expected ' || p_left END);
+END
+$f$;
+
 DO $$
 DECLARE
   t uuid := gen_random_uuid();
@@ -86,6 +98,10 @@ DECLARE
   v_reopen boolean := position('can set it back' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.guard_settlement_party_update()'::regprocedure)) > 0;          -- 140100
   v_own boolean := position('somebody else has to confirm it' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.guard_settlement_party_update()'::regprocedure)) > 0;  -- 140200
   v_frozen boolean := position('a confirmed payment cannot be set back' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.guard_settlement_party_update()'::regprocedure)) > 0;  -- 140200
+  v_locked boolean := EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.settlements'::regclass AND tgname = 'a_money_lockdown');          -- 223160000
+  c_locked constant text := 'This copy of the app is out of date. Reload the page, then try again.';
+  c_confirmed constant text := 'A confirmed payment can no longer be changed';
+  c_flag constant text := 'A not-received flag can only be cleared by asking the receiver again from the app';
   c_frozen constant text := 'Balances are frozen, so a confirmed payment cannot be set back. To change it, an organiser first unfreezes balances in Settle up.';
   c_own constant text := 'You made this payment, so somebody else has to confirm it: the person who received it, or another organiser.';
   c_cannot constant text := 'You cannot change this payment. Ask an organiser.';
@@ -158,7 +174,26 @@ BEGIN
   PERFORM pg_temp.st('rule.organiser.set_back_frozen', 'org', 'fz1', 'confirmed', 'marked_paid', CASE WHEN v_frozen THEN c_frozen END);
   PERFORM pg_temp.row('fz2', 'pay', 'rec', 'confirmed', 26, 'org');
   PERFORM pg_temp.st('rule.receiver.set_back_frozen', 'rec', 'fz2', 'confirmed', 'marked_paid', CASE WHEN v_frozen THEN c_frozen WHEN NOT v_reopen THEN c_payee END);
+  -- the amount of a confirmed payment, while frozen, by the site admin who paid it
+  PERFORM pg_temp.row('am0', 'adm', 'rec', 'confirmed', 40, 'org');
+  PERFORM pg_temp.amt('rule.amount.admin_payer_confirmed_frozen', 'adm', 'am0', 400, 40, CASE WHEN v_locked THEN c_locked WHEN v_own THEN c_confirmed ELSE c_payer END);
   UPDATE public.trips SET settlement_snapshot = NULL, settlement_snapshot_at = NULL, settlement_snapshot_by = NULL WHERE id = t;
+
+  -- ===== changing an amount by a direct update =====
+  PERFORM pg_temp.row('am1', 'pay', 'rec', 'marked_paid', 41, 'pay');
+  PERFORM pg_temp.amt('rule.amount.organiser_waiting', 'org', 'am1', 42, CASE WHEN v_locked THEN 41 ELSE 42 END, CASE WHEN v_locked THEN c_locked END);
+  PERFORM pg_temp.row('am2', 'pay', 'rec', 'confirmed', 43, 'org');
+  PERFORM pg_temp.amt('rule.amount.organiser_confirmed', 'org', 'am2', 430, 43, CASE WHEN v_locked THEN c_locked ELSE c_confirmed END);
+  PERFORM pg_temp.amt('rule.amount.payer_confirmed', 'pay', 'am2', 430, 43, CASE WHEN v_locked THEN c_locked ELSE c_payer END);
+  PERFORM pg_temp.amt('rule.amount.receiver_confirmed', 'rec', 'am2', 430, 43, CASE WHEN v_locked THEN c_locked ELSE c_payee END);
+  -- before 140200 the direct-write rule does not let a site admin in, so the update touches no row
+  PERFORM pg_temp.amt('rule.amount.admin_confirmed', 'adm', 'am2', 430, 43, CASE WHEN v_locked THEN c_locked WHEN v_own THEN c_confirmed END);
+  PERFORM pg_temp.row('am3', 'org', 'rec', 'confirmed', 44, 'org');
+  PERFORM pg_temp.amt('rule.amount.organiser_payer_confirmed', 'org', 'am3', 440, 44, CASE WHEN v_locked THEN c_locked ELSE c_confirmed END);
+  PERFORM pg_temp.row('am4', 'adm', 'rec', 'confirmed', 45, 'org');
+  PERFORM pg_temp.amt('rule.amount.admin_payer_confirmed', 'adm', 'am4', 450, 45, CASE WHEN v_locked THEN c_locked WHEN v_own THEN c_confirmed ELSE c_payer END);
+  PERFORM pg_temp.row('am5', 'adm', 'rec', 'marked_paid', 46, 'org');
+  PERFORM pg_temp.amt('rule.amount.admin_payer_waiting', 'adm', 'am5', 47, CASE WHEN v_own AND NOT v_locked THEN 47 ELSE 46 END, CASE WHEN v_locked THEN c_locked WHEN NOT v_own THEN c_flag END);
 
   -- ===== a site admin who is on the trip and does not organise it =====
   PERFORM pg_temp.row('g', 'pay', 'rec', 'marked_paid', 19, 'pay');
@@ -234,6 +269,9 @@ BEGIN
   UPDATE public.trip_participants SET active = false WHERE trip_id = t AND user_id = pg_temp.id('adm');
   PERFORM pg_temp.row('x', 'pay', 'rec', 'confirmed', 28, 'org');
   PERFORM pg_temp.st('rule.admin_off_trip.set_back', 'adm', 'x', 'confirmed', 'marked_paid', CASE WHEN NOT v_own THEN c_cannot END);
+  -- off the trip they read no payment row, so a filtered update touches nothing
+  PERFORM pg_temp.row('am6', 'pay', 'rec', 'confirmed', 48, 'org');
+  PERFORM pg_temp.amt('rule.amount.admin_off_trip_confirmed', 'adm', 'am6', 480, 48, CASE WHEN v_locked THEN c_locked END);
 END
 $$;
 
@@ -242,7 +280,7 @@ DECLARE v_n int; v_bad int; v_text text;
 BEGIN
   SELECT count(*), count(*) FILTER (WHERE ok IS NOT TRUE) INTO v_n, v_bad FROM _probe;
   SELECT string_agg(step || ': ' || detail, ' | ' ORDER BY n) INTO v_text FROM (SELECT n, step, detail FROM _probe WHERE NOT ok ORDER BY n LIMIT 25) f;
-  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 81 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
+  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 101 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
 END
 $$;
 ROLLBACK;

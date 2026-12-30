@@ -5,7 +5,7 @@ SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args
 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'delete_recorded_payment';
 
 -- 2. Its body is the one the migration was written against (20261222180000), or already the new one. Safe if: known = true. Otherwise it drifted: read it before it is overwritten.
-SELECT md5(p.prosrc) AS body_md5, md5(p.prosrc) IN ('4f44cd14302b8646d7ca47261b436851', '8e25ef85e62afab84aa9338feb6bcefb') AS known
+SELECT md5(p.prosrc) AS body_md5, md5(p.prosrc) IN ('4f44cd14302b8646d7ca47261b436851', 'eca9e8c7cb7ac10dda1b4fc4fc01dc02') AS known
 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'delete_recorded_payment';
 
 -- 3. Confirmed hand-recorded payments whose payer could still remove them today and will not afterwards. Safe if: any answer; information.

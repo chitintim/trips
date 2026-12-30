@@ -2,6 +2,15 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
+-- GUARD (round 4), before anything is changed: round 4 redefines something this file puts back. It refuses while that later definition is in place; run the round-4
+-- rollbacks first, newest first. Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public._can_edit_plan(uuid,uuid)')) = '3446aa6976530f179a34b6c75460858d' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230090000_making_a_trip_grants_nothing is still applied on top of this one (public._can_edit_plan). Run 20261230090000_making_a_trip_grants_nothing_rollback.sql first.';
+  END IF;
+END
+$guard$;
 
 -- the older policies, as they were
 ALTER POLICY "Users can view planning sections for their trips" ON public.planning_sections

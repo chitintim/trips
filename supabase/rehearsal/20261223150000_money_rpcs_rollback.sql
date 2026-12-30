@@ -2,6 +2,18 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
+-- GUARD (round 4), before anything is changed: round 4 redefines something this file puts back. It refuses while that later definition is in place; run the round-4
+-- rollbacks first, newest first. Judged by the database itself, not by the record of applied files.
+DO $guard$
+BEGIN
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)')) = '871702ae361e5034f7dee5149d074b90' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230140300_payment_as_listed is still applied on top of this one (public.set_payment_status). Run 20261230140300_payment_as_listed_rollback.sql first.';
+  END IF;
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_payment_status(uuid,text,text,jsonb)')) = 'b28136f5100f503b06bc70d0d2649965' THEN
+    RAISE EXCEPTION 'NOT RUN, nothing was changed: 20261230140200_payment_powers is still applied on top of this one (public.set_payment_status). Run 20261230140200_payment_powers_rollback.sql first.';
+  END IF;
+END
+$guard$;
 
 DROP TRIGGER IF EXISTS trg_count_direct_expenses ON public.expenses;
 DROP TRIGGER IF EXISTS trg_count_direct_claim_links ON public.expense_allocation_links;

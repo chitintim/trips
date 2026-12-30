@@ -152,6 +152,14 @@ A booking amount, option price or rough cost with more decimals than can be kept
 
 ---
 
+# `20261230150000_proposal_doors_for_people_on_the_trip`
+
+Somebody who has left a trip can no longer claim, release or record on their own assistant suggestion. One function, no data; the live site works before and after it.
+Run the pre-flight (`known` true), the rehearsal (`REHEARSAL PASS (7 steps, 0 failed)`; `node scripts/build-rehearsal-proposal-doors.mjs` rebuilds it), then the migration.
+Undo: `…_rollback.sql`.
+
+---
+
 # Undoing a round 4 migration (`20261230…`)
 
 Run its `…_rollback.sql`, then delete its row from `supabase_migrations.schema_migrations` (the files do not touch that record). Undo newest first. Each file that could do
@@ -168,5 +176,9 @@ harm out of turn checks the database itself before changing anything and stops w
 
 `100000`, `100300`, `120000` and `090000` stand on nothing else of this batch. After the MONEY lockdown's rollback, where `140200` is applied, run `140200` and then `140300`
 again: the file prints this at its end. `supabase/tests/pglite/rollback_order.mjs` proves all of it.
+
+**Rollbacks from before round 4** that put back something round 4 redefines refuse the same way while the later definition is in place (run the round-4 rollbacks first):
+`20261221090000` api surface, `20261222180000` money ux, `20261223090000` known gaps, `20261223140000` removed member policies, `20261223150000` money rpcs and
+`20261224090000` needs you. The public trips hotfix (`20261223148000`) already refused.
 
 `20261230130000_question_quorum_asked_count_before.sql` (read only): run before applying `130000`; it counts the open questions that would decide themselves under the new rule.

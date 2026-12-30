@@ -1,7 +1,7 @@
 -- PRE-FLIGHT for 20261230140200_payment_powers.sql. READ-ONLY (SELECTs only). Run before applying, after 20261230140100; every query has a "Safe if" line.
 
 -- 1. The three bodies are the ones the migration was written against, or already the new ones. Safe if: three rows, each known = true.
-SELECT 'guard_settlement_party_update' AS function, md5(p.prosrc) AS body_md5, md5(p.prosrc) IN ('f762dc87445e5c324ddc16ad00e00881', 'a86731b21782b5701bfaa86007418096') AS known
+SELECT 'guard_settlement_party_update' AS function, md5(p.prosrc) AS body_md5, md5(p.prosrc) IN ('f762dc87445e5c324ddc16ad00e00881', '6bc3e4615b0b81f83cf5661923472bf3') AS known
 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'guard_settlement_party_update'
 UNION ALL SELECT 'guard_settlement_insert' AS function, md5(p.prosrc) AS body_md5, md5(p.prosrc) IN ('2e16c4102133355c537cbbcefc4ca971', '1ab028015135aedbc917ed1e26b8508b') AS known
 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'guard_settlement_insert'

@@ -3,6 +3,7 @@
 //   * run out of order (a later migration that stands on it still applied), over a function somebody else has since changed, or (the creator rule) after the contacts
 //     lockdown, it refuses in a sentence and changes nothing;
 //   * the money lockdown's rollback does not hand the writer of a payment its powers back once 20261230140200 is in, and says what to run next;
+//   * a rollback file from before round 4 refuses while round 4's later definition of what it puts back is there, and no earlier file overwrites round 4;
 //   * the pre-flight of 20261230120000, and the count read before 20261230130000 (held against what auto_decide_question then really does).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -33,7 +34,7 @@ async function open() {
   const rows = async (sql, p) => (await db.query(sql, p)).rows
   for (const f of earlier) eq(`${f} applies`, await apply(f), null)
   // every definition a rollback could touch: functions (text, settings, who may call, comment), rules, triggers, column types, table grants
-  const catalogue = async () => (await rows(`
+  const catalogue = async (on = db) => (await (async sql => (await on.query(sql)).rows)(`
     select 'function ' || p.oid::regprocedure::text || ' ' || md5(replace(pg_get_functiondef(p.oid), E'\\r', '')) || ' ' || coalesce((select string_agg(x::text, ',' order by x::text) from unnest(p.proacl) x), 'default') || ' ' || coalesce(obj_description(p.oid, 'pg_proc'), '') l
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
     union all select concat_ws(' ', 'policy', tablename, policyname, permissive, roles::text, cmd, qual, with_check) from pg_policies where schemaname = 'public'
@@ -89,6 +90,7 @@ const BLOCKED_BY = {
     '20261230130300': ['decide_question(uuid,uuid,jsonb,jsonb)'], '20261230140000': ['delete_recorded_payment(uuid)'], '20261230140100': ['guard_settlement_party_update()'],
     '20261230140200': ['set_payment_status(uuid,text,text,jsonb)', 'guard_settlement_party_update()', 'guard_settlement_insert()'],
     '20261230140300': ['set_payment_status(uuid,text,text,jsonb)'],
+    '20261230150000': ['_assert_proposal_editor(uuid)'],
   }
   for (const [stamp, functions] of Object.entries(GUARDED)) {
     // the state in which this rollback is next in turn: everything after it left out
@@ -104,6 +106,55 @@ const BLOCKED_BY = {
     }
     await fresh.db.close?.()
   }
+}
+
+// ------------------------------------------------------------------------------------------------------------- rollback files from BEFORE round 4
+// Each of these puts back something round 4 redefines, so it refuses while the later definition is there and names the round-4 rollback to run first.
+{
+  const OLDER = {   // file: the round-4 migrations standing on it, newest first
+    '20261221090000_api_surface_rollback.sql': ['20261230140200', '20261230140100', '20261230090000'],
+    '20261222180000_money_ux_rollback.sql': ['20261230140200', '20261230140000'],
+    '20261223090000_known_gaps_rollback.sql': ['20261230130300'],
+    '20261223140000_removed_member_policies_rollback.sql': ['20261230090000'],
+    '20261223150000_money_rpcs_rollback.sql': ['20261230140300', '20261230140200'],
+    '20261224090000_needs_you_rollback.sql': ['20261230130200', '20261230130100'],
+  }
+  const d = await open()
+  for (const f of round4) eq(`${f} applies`, await d.apply(f), null)
+  const applied = new Set(round4)
+  for (const next of [null, ...[...round4].reverse()]) {
+    if (next) { eq(`${rollbackOf(next)} runs`, await d.run(read(rollbackOf(next))), null); applied.delete(next) }
+    for (const [name, stamps] of Object.entries(OLDER)) {
+      const first = stamps.map(full).find(f => applied.has(f))
+      if (first) await d.refuses(`rehearsal/${name} while ${first} is in`, `rehearsal/${name}`, new RegExp(`NOT RUN, nothing was changed: ${first.replace('.sql', '')} is still applied.*Run ${first.replace('.sql', '')}_rollback\\.sql first`))
+    }
+  }
+  for (const name of Object.keys(OLDER)) {
+    const guard = /^DO \$guard\$[\s\S]*?^\$guard\$;$/m.exec(read(`rehearsal/${name}`))?.[0]
+    ok(`rehearsal/${name}: has its guard`, !!guard)
+    eq(`rehearsal/${name}: the guard lets it run once round 4 is rolled back`, await d.run(guard), null)
+  }
+  await d.db.close?.()
+
+  // and none is missing: every earlier rollback file, run over round 4 on a copy of the database, leaves each thing round 4 made or changed as it is
+  const base = await open()
+  const before = await base.catalogue()
+  for (const f of round4) eq(`${f} applies`, await base.apply(f), null)
+  const after = await base.catalogue()
+  const rounds = after.filter(l => !before.includes(l))
+  ok('round 4 changes a good number of definitions', rounds.length > 20, rounds.length)
+  const earlierFiles = fs.readdirSync(path.join(ROOT, 'supabase/rehearsal')).filter(f => /(_rollback|_OFF)\.sql$/.test(f) && f < '20261230')
+  ok('the earlier rollback files are found', earlierFiles.length > 20, earlierFiles.length)
+  for (const f of earlierFiles) {
+    const copy = await base.db.clone()
+    await copy.exec('SET search_path = public, extensions')
+    try { await copy.exec(read(`rehearsal/${f}`)) } catch { await copy.exec('ROLLBACK').catch(() => {}) }
+    await copy.exec('RESET ROLE; SET search_path = public, extensions')
+    const now = await base.catalogue(copy)
+    eq(`rehearsal/${f}: overwrites nothing of round 4`, rounds.filter(l => !now.includes(l)), [])
+    await copy.close()
+  }
+  await base.db.close?.()
 }
 
 // ------------------------------------------------------------------------------------------------------------- the creator rule and the contacts lockdown

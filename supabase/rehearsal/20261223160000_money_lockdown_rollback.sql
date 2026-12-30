@@ -172,12 +172,12 @@ CREATE POLICY "Participants can create settlements" ON public.settlements FOR IN
 -- long the two files take to be run again (the last statement of this file asks for that).
 DO $payment_powers$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()') AND md5(replace(p.prosrc, E'\r', '')) = 'a86731b21782b5701bfaa86007418096') THEN
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()') AND md5(replace(p.prosrc, E'\r', '')) = '6bc3e4615b0b81f83cf5661923472bf3') THEN
     ALTER POLICY "Creator, organizer, payer or payee can update settlement" ON public.settlements
-      USING (public.is_trip_organizer(trip_id, auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid())
-      WITH CHECK (public.is_trip_organizer(trip_id, auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid());
+      USING (public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid())
+      WITH CHECK (public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid()) OR from_user_id = auth.uid() OR to_user_id = auth.uid());
     ALTER POLICY "Creator, organizer or admin can delete settlement" ON public.settlements
-      USING ((public.is_trip_organizer(trip_id, auth.uid()) AND status = 'suggested') OR public.is_admin(auth.uid()));
+      USING ((public.is_trip_organizer(trip_id, auth.uid()) OR public.is_admin(auth.uid())) AND status = 'suggested');
     RAISE WARNING 'money lockdown rollback: 20261230140200 (payment powers) is applied, so the two settlement write rules were put back as it has them, not as they were before it.';
   END IF;
 END
@@ -187,7 +187,7 @@ DROP FUNCTION IF EXISTS public.refuse_direct_money_write();
 NOTIFY pgrst, 'reload schema';
 COMMIT;
 -- READ WHAT THIS PRINTS.
-SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()') AND md5(replace(p.prosrc, E'\r', '')) = 'a86731b21782b5701bfaa86007418096')
+SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.guard_settlement_party_update()') AND md5(replace(p.prosrc, E'\r', '')) = '6bc3e4615b0b81f83cf5661923472bf3')
   THEN 'NOT FINISHED. Now run 20261230140200_payment_powers.sql again, and then 20261230140300_payment_as_listed.sql, in that order. (The two settlement write rules have already been put back as 140200 has them.)'
   ELSE 'Done. The payment powers (20261230140200) are not applied, so there is nothing to run after this.'
 END AS read_this;

@@ -6,7 +6,7 @@ SET LOCAL statement_timeout = '60s';
 -- WHAT THIS CHANGES, IN PLAIN WORDS
 --   delete_recorded_payment (a payment recorded by hand) used to let whoever recorded it remove it for 24 hours, even after the receiver had said the money arrived.
 --   From now on:
---     waiting    the payer, whoever recorded it, an organiser, a site admin (as before)
+--     waiting    the payer, an organiser, a site admin. No longer whoever recorded it, where that is not the payer: who wrote a row grants nothing (ruling 182)
 --     confirmed  the RECEIVER, an organiser, a site admin, with no time limit. Not the payer (unless they also organise the trip).
 --     frozen or archived trip   nobody (as before)
 --   Nothing else in the function changes: the same signature, lock, answers and activity line. The refusal keeps the hint not_allowed, which pages already open word as
@@ -63,7 +63,7 @@ BEGIN
     RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
   IF NOT coalesce(v_admin OR v_org
-          OR (v_row.status = 'marked_paid' AND (v_row.from_user_id = v_uid OR v_row.created_by = v_uid))
+          OR (v_row.status = 'marked_paid' AND v_row.from_user_id = v_uid)
           OR (v_row.status = 'confirmed' AND v_row.to_user_id = v_uid), false) THEN
     RAISE EXCEPTION 'You cannot remove this payment. Ask an organiser.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;

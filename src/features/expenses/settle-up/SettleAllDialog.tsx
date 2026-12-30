@@ -21,7 +21,7 @@ export function SettleAllDialog({ isOpen, onClose, list, isWorking, outcome, onC
     <Modal isOpen={isOpen} onClose={isWorking ? () => undefined : onClose} title="Mark everything as settled" size="md">
       <div className="space-y-3">
         {list.count === 0 ? (
-          <p className="text-body text-[var(--text-secondary)]">{list.own + list.notAsked + list.disputed.length > 0 ? 'Nothing here can be recorded now.' : 'Nothing is left to settle.'}</p>
+          <p className="text-body text-[var(--text-secondary)]">{list.own + list.toViewer + list.notAsked + list.disputed.length > 0 ? 'Nothing here can be recorded now.' : 'Nothing is left to settle.'}</p>
         ) : (
           <>
             <p className="text-body text-[var(--text-secondary)]">

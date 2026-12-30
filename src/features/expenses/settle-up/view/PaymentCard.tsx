@@ -14,7 +14,8 @@ import type { Settlement } from '../../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../../lib/queries/useTrip'
 import type { ActivityFeedEntry } from '../../../../lib/queries/useActivityFeed'
 import { formatMoney } from '../../lib/formatMoney'
-import { onBehalfActions, onBehalfLabel, ownPaymentLine, type OnBehalfAction, type OnBehalfRecord } from '../settleOnBehalf'
+import { onBehalfActions, onBehalfLabel, ownPaymentLine, type OnBehalfAction, type OnBehalfRecord, type ViewerRoles } from '../settleOnBehalf'
+import { paymentPowers } from '../paymentPowers'
 import { paymentNoticeLines, type PaymentNoticeInfo } from '../paymentNoticeStatus'
 import { archivedDisputeView, disputeView, reAsksUsed } from '../paymentDispute'
 import type { Blocked } from '../../../../components/ui/blocked'
@@ -37,8 +38,8 @@ export interface PaymentContext {
   baseCurrency: string
   viewerId: string | undefined
   canManageTrip: boolean
-  /** An organiser or a site admin: not the trip's creator as such, whom the database does not let remove a confirmed payment. */
-  organiserOrAdmin: boolean
+  /** The viewer's own roles, for what is offered on a payment (paymentPowers). */
+  roles: ViewerRoles
   /** There is an organiser who is neither the payer nor the receiver. */
   anotherOrganiser: (from: string, to: string) => boolean
   archived: boolean
@@ -87,13 +88,15 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   const mismatchAmount = c.mismatches.get(s.id)
   // shown before the database has answered: there is nothing to act on yet
   const saving = isBeingSaved(s)
-  const behalfActions = saving ? [] : onBehalfActions(s, { canManageTrip: c.canManageTrip, viewerId: c.viewerId, receiverName: toName })
+  const behalfActions = saving ? [] : onBehalfActions(s, { ...c.roles, archived: c.archived, viewerId: c.viewerId, receiverName: toName })
+  const may = paymentPowers({ payer: fromMe, receiver: toMe, ...c.roles }, { status: s.status, byHand: isRecordedByHand(s) }, { archived: c.archived, moneyLocked: c.moneyLocked })
+  const organiserOrAdmin = c.roles.organiser || c.roles.siteAdmin
   const rec = c.onBehalfRecords.get(s.id)
   const behalfLabel = onBehalfLabel(s, rec, rec?.actorId ? (c.nameById[rec.actorId] ?? 'an organiser') : 'an organiser', toName, day)
   const dView = disputeView(
     s,
     { viewerId: c.viewerId, canManageTrip: c.canManageTrip },
-    { supported: c.disputeOn, reAsksUsed: reAsksUsed(c.activityEntries, s, c.managerIds), payerName: fromName, receiverName: toName }
+    { supported: c.disputeOn, reAsksUsed: reAsksUsed(c.activityEntries, s, c.managerIds), payerName: fromName, receiverName: toName, mayTakeBack: may.takeBack }
   )
   const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
 
@@ -139,7 +142,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       )}
       {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
-      {!saving && fromMe && c.organiserOrAdmin && s.status !== 'confirmed' && (
+      {!saving && fromMe && organiserOrAdmin && s.status !== 'confirmed' && (
         <p className="text-meta text-[var(--text-muted)]">{ownPaymentLine(toName, c.anotherOrganiser(s.from_user_id, s.to_user_id))}</p>
       )}
       <ConfirmBody words={receiver} />
@@ -158,10 +161,10 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         recordedByHand={isRecordedByHand(s)}
         sentByViewer={fromMe}
       />}
-      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (toMe || c.organiserOrAdmin) && (
+      {!saving && may.removeConfirmed && (
         <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} toReceiver={toMe} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
       )}
-      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && fromMe && !c.organiserOrAdmin && (
+      {!saving && isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && fromMe && !organiserOrAdmin && (
         <p className="text-meta text-[var(--text-muted)]">{confirmedRemovalLine(toName)}</p>
       )}
       {noticeLines.map((line) => (

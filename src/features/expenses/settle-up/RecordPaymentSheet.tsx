@@ -115,6 +115,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       setSuggestionUsed(false)
       setForeign(null)
       autoNote.current = ''
+      autoAmount.current = ''
       initial.current = seeded
       setForm(seeded)
       dispatch({ type: 'open', key: draftKey(seeded, baseCurrency), clientId: newExpenseClientId() })
@@ -175,6 +176,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const rates = useMemo(() => tripForeignRates(expenses, baseCurrency), [expenses, baseCurrency])
   const [foreign, setForeign] = useState<{ currency: string; text: string } | null>(null)
   const autoNote = useRef('')
+  const autoAmount = useRef('')
   const foreignRate = foreign ? rates.find((r) => r.currency === foreign.currency) : undefined
   const foreignRefusal = (f: { currency: string; text: string }) => {
     const parsed = parseMoneyInput(f.text, f.currency)
@@ -188,14 +190,16 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
     const parsed = parseMoneyInput(next.text, next.currency)
     if (!rate || !parsed.ok || parsed.minor <= 0 || thirdDecimalRefusal(parsed.value, next.currency)) {
       // what was worked out from the box before this is no longer what was paid, so it cannot be recorded
-      if (autoNote.current && form.note === autoNote.current) patch({ amountText: '' })
+      // told by the figure itself, not by the note: the person may have written their own
+      if (autoAmount.current && form.amountText === autoAmount.current) patch({ amountText: '' })
       return
     }
     const minor = inTripCurrencyMinor(parsed.value, rate, baseCurrency)
     const note = `${formatMoney(parsed.value, next.currency)} in cash`
     const keepNote = form.note !== '' && form.note !== autoNote.current
     autoNote.current = note
-    patch({ amountText: minor > 0 ? moneyText(minor, baseCurrency) : '', method: 'Cash', ...(keepNote ? {} : { note }) })
+    autoAmount.current = minor > 0 ? moneyText(minor, baseCurrency) : ''
+    patch({ amountText: autoAmount.current, method: 'Cash', ...(keepNote ? {} : { note }) })
   }
 
   // a changed payment is a new one: the question goes and a new id is chosen (before the next tap can be handled)

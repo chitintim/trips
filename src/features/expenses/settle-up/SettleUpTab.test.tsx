@@ -4,7 +4,9 @@ import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 let canManage = true
+let siteAdmin = false
 const manage = () => canManage
+const admin = () => siteAdmin
 const state = vi.hoisted(() => ({ me: 'ben', expenses: [] as unknown[], settlements: [] as unknown[], carriedPending: false }))
 const people = vi.hoisted(() => ['anna', 'ben'].map((id) => ({ user_id: id, role: id === 'ben' ? 'organizer' : 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person` } })))
 /** Every "record on their behalf" the screen makes. */
@@ -15,7 +17,7 @@ const { read, write } = vi.hoisted(() => ({
 }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: state.me } }) }))
-vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: manage(), isTripOrganizer: manage() }) }))
+vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: manage() || admin(), isTripOrganizer: manage(), isSiteAdmin: admin() }) }))
 vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read({}), useTrips: () => read([]), useParticipants: () => read(people), useAllParticipants: () => read(people) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useShareLeftovers: write, useLeftoversPreview: () => read(undefined), useExpenses: () => read({ expenses: state.expenses, settlements: state.settlements }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
@@ -41,6 +43,7 @@ afterEach(() => {
   state.expenses = []
   state.carriedPending = false
   canManage = true
+  siteAdmin = false
 })
 
 const row = (id: string, from: string, to: string, status: string) => ({ id, trip_id: 't', from_user_id: from, to_user_id: to, amount: 40, currency: 'GBP', status, created_at: '2027-03-10T00:00:00Z', settled_at: null, receipt_disputed_at: null, notes: null, payment_method: null })
@@ -238,5 +241,38 @@ describe('"Mark everything as settled" does no more than its list showed', () =>
     expect(dialog.textContent).toContain('1 payment, £40.00 in total')
     await press()
     expect(recorded()).toEqual(['o'])
+  })
+})
+
+describe('what a site admin who does not organise the trip is offered (review 184, N3)', () => {
+  const asAdmin = (me: string) => {
+    state.me = me
+    canManage = false
+    siteAdmin = true
+  }
+  const mine = () => screen.queryByRole('button', { name: /more actions for ben person to anna person/i })
+  it('as the receiver of a payment still to be made: nothing on their behalf, and "Mark everything as settled" leaves it out', () => {
+    asAdmin('anna')
+    show([row('l', 'ben', 'anna', 'suggested'), { ...row('o', 'cat', 'ben', 'marked_paid'), amount: 15 }], true)
+    expect(mine()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' })
+    expect(dialog.textContent).toContain('1 payment, £15.00 in total')
+    expect(dialog.textContent).not.toContain('Ben Person pays Anna Person')
+  })
+  it('as the receiver of one said not to have arrived: not offered to take it back', () => {
+    asAdmin('anna')
+    show([{ ...row('w', 'ben', 'anna', 'marked_paid'), receipt_disputed_at: '2027-03-11T00:00:00Z' }], false)
+    expect(screen.getByText(/You said this hasn't arrived/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: "Take it back, I haven't sent it" })).toBeNull()
+  })
+  it('not on the trip: no "Record a payment", which the database refuses from them', () => {
+    asAdmin('zed')
+    show([], false)
+    expect(screen.queryByRole('button', { name: /Record a payment/ })).toBeNull()
+    cleanup()
+    asAdmin('anna')
+    show([], false)
+    expect(screen.getByRole('button', { name: /Record a payment/ })).toBeTruthy()
   })
 })

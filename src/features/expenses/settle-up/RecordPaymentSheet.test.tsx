@@ -436,3 +436,32 @@ describe('while the balances carried from other trips are being read', () => {
     }
   })
 })
+
+describe('"Paid in another currency?" with a note of the person\'s own (review 184, S1)', () => {
+  it.each(['2.000', '1.5'])('a foreign amount that becomes "%s" still takes the converted figure back, and nothing can be saved', (bad) => {
+    h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
+    ui()
+    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Paid in another currency?' }))
+    const foreign = () => screen.getByLabelText(/^I paid/)
+    const amount = () => (screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value
+    fireEvent.change(foreign(), { target: { value: '2000' } })
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'dinner' } })
+    expect(amount()).toBe('10.00')
+    fireEvent.change(foreign(), { target: { value: bad } })
+    expect(amount()).toBe('')
+    expect(screen.queryByRole('button', { name: /^Record that I paid Sam £/ })).toBeNull()
+    h.expenses = { expenses: [] }
+  })
+
+  it('a figure the person has changed themselves stays', () => {
+    h.expenses = { expenses: [{ id: 'x1', trip_id: 't1', amount: 1000, currency: 'JPY', fx_rate: 0.005, fx_rate_date: '2026-08-01', payment_date: '2026-08-01', paid_by: 'me', splits: [], claims: [], line_items: [] }] }
+    ui()
+    fireEvent.click(screen.getByRole('button', { name: 'Paid in another currency?' }))
+    fireEvent.change(screen.getByLabelText(/^I paid/), { target: { value: '2000' } })
+    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '11' } })
+    fireEvent.change(screen.getByLabelText(/^I paid/), { target: { value: '2.000' } })
+    expect((screen.getByLabelText('Amount (GBP)') as HTMLInputElement).value).toBe('11')
+    h.expenses = { expenses: [] }
+  })
+})

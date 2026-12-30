@@ -32,11 +32,11 @@ const row = (o: Partial<Settlement>): Settlement => ({
   notes: null,
   ...o,
 })
-const ctx = (o: Partial<{ canManageTrip: boolean; viewerId: string }> = {}) => ({ canManageTrip: true, viewerId: 'o', receiverName: 'Sam', ...o })
+const ctx = (o: Partial<{ organiser: boolean; siteAdmin: boolean; viewerId: string }> = {}) => ({ organiser: true, siteAdmin: false, viewerId: 'o', receiverName: 'Sam', ...o })
 
 describe('onBehalfActions', () => {
   it('offers nothing to people who cannot manage the trip', () => {
-    expect(onBehalfActions(row({}), ctx({ canManageTrip: false }))).toEqual([])
+    expect(onBehalfActions(row({}), ctx({ organiser: false }))).toEqual([])
   })
   it('suggested row: record as paid, and as paid and received', () => {
     expect(onBehalfActions(row({}), ctx()).map((a) => [a.label, a.to])).toEqual([
@@ -65,7 +65,7 @@ const asked = (rows: Settlement[], other: Record<string, PayGate['kind']> = {}) 
   const kind = other[id] ?? 'pay'
   return (kind === 'pay' ? { kind, rows: rows.filter((r) => r.from_user_id === id && r.status === 'suggested').map((r) => ({ to: r.to_user_id, minor: 1000, currency: 'GBP', listedId: r.id })) } : { kind }) as PayGate
 }
-const build = (rows: Settlement[], name: (id: string) => string, held?: Record<string, PayGate['kind']>, viewer?: string) => buildSettleAllList(rows, name, 'GBP', asked(rows, held), viewer)
+const build = (rows: Settlement[], name: (id: string) => string, held?: Record<string, PayGate['kind']>, viewer?: string, roles = { organiser: true, siteAdmin: false }) => buildSettleAllList(rows, name, 'GBP', asked(rows, held), viewer, roles)
 
 describe('buildSettleAllList', () => {
   const name = (id: string) => id.toUpperCase()
@@ -196,5 +196,22 @@ describe('"Mark everything as settled": what is listed, and what is recorded aft
     for (const moved of [{ status: 'marked_paid' }, { amount: 11 }, { currency: 'EUR' }, { to_user_id: 'z' }, { receipt_disputed_at: '2026-11-03T00:00:00Z' }]) expect(why(moved)).toBe(SKIPPED.changed)
     expect(why({}, 'held')).toBe(SKIPPED.notAsked)
     expect(why({}, 'onHold')).toBe(SKIPPED.notAsked)
+  })
+})
+
+describe('a site admin on the trip who does not organise it (review 184, N3)', () => {
+  const admin = { organiser: false, siteAdmin: true }
+  it('is offered nothing on a payment still to be made to them, where the database treats them as the receiver', () => {
+    expect(onBehalfActions(row({}), ctx({ ...admin, viewerId: 'b' }))).toEqual([])
+    // still offered on other people's, and to an organiser who is the receiver
+    expect(onBehalfActions(row({}), ctx(admin)).map((a) => a.kind)).toEqual(['record_paid', 'record_paid_and_received'])
+    expect(onBehalfActions(row({}), ctx({ viewerId: 'b' }))).toHaveLength(2)
+  })
+  it('"Mark everything as settled" leaves that payment out of the list, and keeps the one waiting for them', () => {
+    const rows = [row({ id: 'toMe' }), row({ id: 'sent', status: 'marked_paid' }), row({ id: 'others', to_user_id: 'c' })]
+    const list = build(rows, (id) => id, {}, 'b', admin)
+    expect(list.rows.map((r) => r.id)).toEqual(['others', 'sent'])
+    expect([list.toViewer, list.notAsked, list.own]).toEqual([1, 0, 0])
+    expect(build(rows, (id) => id, {}, 'b').rows).toHaveLength(3)
   })
 })

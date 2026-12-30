@@ -88,7 +88,7 @@ export const ACTION_LABELS: Record<DisputeAction, string> = {
 export function disputeView(
   row: Row,
   viewer: DisputeViewer,
-  opts: { supported: boolean; reAsksUsed: number; payerName: string; receiverName: string }
+  opts: { supported: boolean; reAsksUsed: number; payerName: string; receiverName: string; /** `paymentPowers(...).takeBack`; the screens always pass it. */ mayTakeBack?: boolean }
 ): DisputeView {
   if (!opts.supported || row.status !== 'marked_paid' || !viewer.viewerId) return NONE
   const isReceiver = viewer.viewerId === row.to_user_id
@@ -107,7 +107,7 @@ export function disputeView(
   let helpText: string | null = null
   if (reAsksLeft(opts.reAsksUsed) > 0) actions.push('ask_again')
   else if (isPayer && !viewer.canManageTrip) helpText = ASK_ORGANIZER_TEXT
-  actions.push('retract')
+  if (opts.mayTakeBack !== false) actions.push('retract')
   return { statusLine, actions, helpText }
 }
 

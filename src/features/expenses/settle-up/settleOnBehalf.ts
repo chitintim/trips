@@ -1,4 +1,5 @@
 import type { Settlement } from '../../../lib/queries/useSettlements'
+import { paymentPowers } from './paymentPowers'
 import type { PayGate } from '../../../lib/money/payGate'
 import type { ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
 
@@ -20,35 +21,38 @@ export interface OnBehalfAction {
   label: string
 }
 
-export interface OnBehalfContext {
-  canManageTrip: boolean
+export interface ViewerRoles {
+  organiser: boolean
+  siteAdmin: boolean
+}
+
+export interface OnBehalfContext extends ViewerRoles {
+  archived?: boolean
   viewerId: string | undefined
   /** Receiver's display name, for the "Confirm received on <name>'s behalf" label. */
   receiverName: string
 }
 
 /**
- * Which on-behalf actions the "..." menu offers on one payment row.
+ * Which on-behalf actions the "..." menu offers on one payment row (who may: paymentPowers).
  * - nothing at all for the payer: they have their own Mark paid button, and may
  *   not confirm their own payment.
+ * - nothing on a suggested row for its receiver unless they organise the trip: the
+ *   database treats a site admin who receives it as the receiver and nothing more.
  * - suggested: "Record as paid" and "Record as paid and received".
  * - marked_paid: "Confirm received on <receiver>'s behalf" (skipped for the
  *   receiver, who has their own Confirm received button).
  * - confirmed or anything else: nothing.
  */
 export function onBehalfActions(s: Pick<Settlement, 'status' | 'from_user_id' | 'to_user_id'>, ctx: OnBehalfContext): OnBehalfAction[] {
-  if (!ctx.canManageTrip || s.from_user_id === ctx.viewerId) return []
-  if (s.status === 'suggested') {
+  const may = paymentPowers({ payer: s.from_user_id === ctx.viewerId, receiver: s.to_user_id === ctx.viewerId, organiser: ctx.organiser, siteAdmin: ctx.siteAdmin }, s, { archived: ctx.archived })
+  if (may.recordForPayer) {
     return [
       { kind: 'record_paid', to: 'marked_paid', label: 'Record as paid' },
       { kind: 'record_paid_and_received', to: 'confirmed', label: 'Record as paid and received' },
     ]
   }
-  if (s.status === 'marked_paid') {
-    if (s.to_user_id === ctx.viewerId) return []
-    return [{ kind: 'confirm_received', to: 'confirmed', label: `Confirm received on ${ctx.receiverName}'s behalf` }]
-  }
-  return []
+  return may.confirmForReceiver ? [{ kind: 'confirm_received', to: 'confirmed', label: `Confirm received on ${ctx.receiverName}'s behalf` }] : []
 }
 
 export interface SettleAllRow {
@@ -69,6 +73,8 @@ export interface SettleAllList {
   count: number
   /** The viewer's own unfinished payments, left out: somebody else has to confirm those. */
   own: number
+  /** Still to be paid to the viewer, who may not record it: the receiver, and not an organiser (a site admin). */
+  toViewer: number
   /** Others' payments the receiver says haven't arrived: listed apart and never recorded from here. */
   disputed: SettleAllRow[]
   /** Unfinished payments left out because the pay gate does not ask their payer for them now (held, on hold, or not asked for). */
@@ -90,11 +96,17 @@ export function settleAllMayRecord(s: Pick<Settlement, 'id' | 'status' | 'from_u
 
 /**
  * Every unfinished payment (suggested or marked paid) that may be recorded (`settleAllMayRecord`), oldest first, with the count and total per currency.
- * Not the viewer's own (`viewerId` is their payer). What is left out is counted. The action records these rows and no others.
+ * Not the viewer's own (`viewerId` is their payer), and
+ * not one the database would refuse from them (`paymentPowers`). What is left out is counted. The action records these rows and no others.
  */
-export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, gateOf: (userId: string) => PayGate, viewerId?: string): SettleAllList {
+export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: string) => string, baseCurrency: string, gateOf: (userId: string) => PayGate, viewerId?: string, roles: ViewerRoles = { organiser: true, siteAdmin: false }): SettleAllList {
   const open = settlements.filter((s) => s.status === 'suggested' || s.status === 'marked_paid')
   const others = open.filter((s) => s.from_user_id !== viewerId)
+  const may = (s: Settlement) => {
+    const p = paymentPowers({ payer: false, receiver: s.to_user_id === viewerId, ...roles }, s)
+    return p.recordForPayer || p.confirmForReceiver || p.confirmReceived
+  }
+  const theirs = others.filter(may)
   const rowOf = (s: Settlement): SettleAllRow => ({
     id: s.id,
     fromUserId: s.from_user_id,
@@ -107,11 +119,11 @@ export function buildSettleAllList(settlements: Settlement[], nameOf: (userId: s
     disputed: !!s.receipt_disputed_at,
   })
   const oldestFirst = (list: Settlement[]) => [...list].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id)).map(rowOf)
-  const rows = oldestFirst(others.filter((s) => settleAllMayRecord(s, gateOf)))
+  const rows = oldestFirst(theirs.filter((s) => settleAllMayRecord(s, gateOf)))
   const disputed = oldestFirst(others.filter((s) => !!s.receipt_disputed_at))
   const byCurrency = new Map<string, number>()
   for (const r of rows) byCurrency.set(r.currency, Math.round(((byCurrency.get(r.currency) ?? 0) + r.amount) * 100) / 100)
-  return { rows, count: rows.length, own: open.length - others.length, disputed, notAsked: others.length - rows.length - disputed.length, totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
+  return { rows, count: rows.length, own: open.length - others.length, toViewer: others.length - theirs.length, disputed, notAsked: others.length - rows.length - disputed.length - (others.length - theirs.length), totals: Array.from(byCurrency, ([currency, amount]) => ({ currency, amount })) }
 }
 
 export const SKIPPED = {

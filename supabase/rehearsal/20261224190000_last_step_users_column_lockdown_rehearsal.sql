@@ -120,8 +120,8 @@ BEGIN
     ('trip_participants', 'Update participant roles', a || ' OR public.is_trip_organizer(trip_id, auth.uid())', NULL),
     ('trip_participants', 'trip_participants_insert_policy', NULL, a || ' OR public.is_trip_organizer(trip_id, auth.uid())'),
     ('trip_participants', 'View trip participants', a || ' OR (user_id = auth.uid()) OR public.is_trip_participant(trip_id, auth.uid())', NULL),
-    ('trips', 'Organizers can update confirmation settings', '(created_by = auth.uid()) OR public.is_trip_organizer(id, auth.uid()) OR ' || a, NULL),
-    ('trips', 'Trip creators can update their trips', a || ' OR (auth.uid() = created_by)', NULL)
+    ('trips', 'Organizers can update confirmation settings', 'public.is_trip_organizer(id, auth.uid()) OR ' || a, NULL),
+    ('trips', 'Trip creators can update their trips', a, NULL)
   ) AS x(t, p, u, c)
   LOOP
     SELECT qual, with_check INTO p FROM pg_policies WHERE schemaname = 'public' AND tablename = r.t AND policyname = r.p;

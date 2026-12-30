@@ -1,76 +1,49 @@
--- REMOVED MAKER REHEARSAL (generated from supabase/rehearsal/rehearsal_removed_maker.template.sql by scripts/build-rehearsal.mjs; do not edit the generated file by hand).
--- ONE batch that applies 20261230100200_removed_maker_has_no_power.sql, makes three people and a trip inside the transaction, takes the trip's maker off it and tries what the maker column used to allow,
--- then ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK. Result: "REHEARSAL PASS [...]" or "REHEARSAL FAIL [...]". No email, no HTTP call.
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '60s';
-CREATE TEMP TABLE _rehearsal (step text, ok boolean, detail text);
--- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261230100200_removed_maker_has_no_power.sql) =====
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
--- The person who made a trip has no power on it once they have been taken off it (or have left it).
+-- Having made a trip grants no power on it and no sight of it. Power comes from being an active organiser on the trip now, or a site admin.
 --
 -- WHAT WAS WRONG
---   Several rules asked only "did this person make the trip?" (trips.created_by), never "are they still on it?". A maker taken off could still read the trip, its bookings,
---   notes, to-dos and activity, write a note, change the trip's own row, mark an option booked or not, decide or delete a question, freeze and unfreeze balances, manage
---   receipt claims, reset everybody's reply and tick other people's to-dos.
+--   Older rules also let in whoever made the trip (trips.created_by), whether or not they were still on it. A maker who left or was removed could still read the trip (frozen
+--   balances included), bookings, notes, to-dos and activity, and rename it, delete a question, mark an option booked, reset everybody's reply, unfreeze balances and tick
+--   other people's to-dos. The app tells people who leave or are removed that they can no longer see the trip.
 --
 -- WHAT CHANGES, IN PLAIN WORDS
---   "Taken off" = the person's own row on the trip says so (active = false). Such a maker is treated like anybody else who was taken off. A maker who stepped down to
---   participant, or who has no row at all, keeps what they had. Site admins are unaffected. Putting the person back gives it all back.
---   The trip row itself gets one RESTRICTIVE update rule, so that it holds whatever later rewrites the two rules that name the maker (20261224190000 does).
+--   A maker who stepped down is an ordinary participant. A maker who left or was removed reads and writes nothing, like anybody else who is off the trip. Questions and
+--   options are changed by an active organiser or a site admin. The two update rules on the trip row become one.
+--   Deleting a trip still needs the maker AND an organiser (_trip_delete_rule): there the column narrows a power, so it stays.
+--   Not here: the payment rules on a row's writer (20261230140200) and my_dashboard (20261230130200).
 --
--- OLD SCREENS: nothing to reload. A maker taken off now sees the trip as anybody taken off does.
--- DEPENDS ON: the functions below as they are on live (checked by body), and neither lockdown. RE-RUNNABLE.
--- ROLLBACK: supabase/rehearsal/20261230100200_removed_maker_has_no_power_rollback.sql.
+-- RUNS ALONE: before the new site; it needs no other file of this batch and neither lockdown. The live site keeps working for everybody who has access; a stepped-down
+--   maker is offered buttons the database now refuses, in words, until the new site is out. RE-RUNNABLE.
+-- ROLLBACK: supabase/rehearsal/20261230100200_making_a_trip_grants_nothing_rollback.sql.
 
 DO $$
 DECLARE
   v_bad text;
 BEGIN
+  IF to_regprocedure('public._can_manage_trip(uuid,uuid)') IS NULL THEN
+    RAISE EXCEPTION 'maker grants nothing: _can_manage_trip is not here, so this is not the expected database';
+  END IF;
   SELECT string_agg(x.f, ', ') INTO v_bad
     FROM (VALUES
-      ('public.can_view_trip(uuid,uuid)', 'ba6173c453c4a870f41e261ecfadae9a', '81e13c4523055a746df03f73f7b61a16'),
-      ('public._settlement_can_manage(uuid,uuid)', '146b9b421ed1e007fb12a897e0c13d18', '657463a7aeed838a2549190a3570ba0d'),
-      ('public.settlement_assert_can_manage(uuid,uuid)', '2adc1d2b8c913763a5742024e856db92', '9722fce239545cbb4c33f3a0c4bd5d51'),
-      ('public.assert_can_manage_trip(uuid,uuid)', '6d9f185c5a2b1af2534464b86799f349', '56ed11d6b77c478df578fed5d1cd2ad3'),
-      ('public.claim_todo(text,uuid,text)', 'e528b6643fcfb7cd53799afd9cb2b3c2', '4a354775bc933dce3858fe9b0d920341'),
-      ('public.delete_question(uuid)', '24f0715dfc602d814730019307e9fbc9', '49abc65378d008b541c7bf74545ae86b'),
-      ('public.reset_trip_confirmations(uuid,boolean)', 'e0059b8c1c3337177f900a22f106de4c', 'f28817a7c9eda3521dd710632e37e5dd'),
-      ('public.guard_todo_update()', '0cb1899377498b151526bc21477935ad', '8d6cb6c4958d780c7ac70e3c1a21d7fd')
+      ('public.can_view_trip(uuid,uuid)', 'ba6173c453c4a870f41e261ecfadae9a', 'a23d447c85904559fb4b0d09bc74e55b'),
+      ('public._can_edit_plan(uuid,uuid)', '78ef581455c8c71cc42111f48dac94f9', '3446aa6976530f179a34b6c75460858d'),
+      ('public._caller_related_to_trip(uuid)', '4d90e9f7c11f04bf7f2de3fec0e75ce6', 'd584d6530061ae070fc18ac603d8a426'),
+      ('public._settlement_can_manage(uuid,uuid)', '146b9b421ed1e007fb12a897e0c13d18', '9efb0024047e0245faba27bf0359e2ae'),
+      ('public.settlement_assert_can_manage(uuid,uuid)', '2adc1d2b8c913763a5742024e856db92', 'f78aa36ab6410cf566e987f9365be2e0'),
+      ('public.assert_can_manage_trip(uuid,uuid)', '6d9f185c5a2b1af2534464b86799f349', 'f63c363921fdf6e42beaad8520e0a974'),
+      ('public.claim_todo(text,uuid,text)', 'e528b6643fcfb7cd53799afd9cb2b3c2', 'f557ab04ec42f2a2e989d1d8c5452b71'),
+      ('public.delete_question(uuid)', '24f0715dfc602d814730019307e9fbc9', '7b03275f263cce74fe0738cf4ae05e71'),
+      ('public.reset_trip_confirmations(uuid,boolean)', 'e0059b8c1c3337177f900a22f106de4c', '821e3713994e67de0659f56b21ae9099'),
+      ('public.guard_todo_update()', '0cb1899377498b151526bc21477935ad', 'e928941ba2fbc3162eb3770f88f0e1de')
     ) AS x(f, was, now_)
    WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure(x.f) AND md5(replace(p.prosrc, E'\r', '')) IN (x.was, x.now_));
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'removed maker: not the version this file replaces: %. Inspect before applying.', v_bad;
+    RAISE EXCEPTION 'maker grants nothing: not the version this file replaces: %. Inspect before applying.', v_bad;
   END IF;
 END
 $$;
-
--- Was this person taken off the trip? Internal: only the functions below ask it.
-CREATE OR REPLACE FUNCTION public._taken_off(p_trip_id uuid, p_uid uuid)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  SELECT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = p_uid AND tp.active IS FALSE)
-$$;
-REVOKE ALL ON FUNCTION public._taken_off(uuid, uuid) FROM PUBLIC, anon, authenticated;
-
--- The same about the person asking, for the row rule below (nobody can ask about somebody else).
-CREATE OR REPLACE FUNCTION public._caller_taken_off(p_trip_id uuid)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  SELECT public._taken_off(p_trip_id, auth.uid())
-$$;
-REVOKE ALL ON FUNCTION public._caller_taken_off(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public._caller_taken_off(uuid) TO anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.can_view_trip(p_trip_id uuid, p_user_id uuid)
  RETURNS boolean
@@ -83,12 +56,29 @@ AS $function$
     -- User is admin
     SELECT 1 FROM public.users WHERE id = p_user_id AND role = 'admin'
   ) OR EXISTS (
-    -- User is trip creator
-    SELECT 1 FROM public.trips WHERE id = p_trip_id AND created_by = p_user_id AND NOT public._taken_off(p_trip_id, p_user_id)
-  ) OR EXISTS (
     -- User is an active trip participant
     SELECT 1 FROM public.trip_participants WHERE trip_id = p_trip_id AND user_id = p_user_id AND active
   );
+$function$;
+
+CREATE OR REPLACE FUNCTION public._can_edit_plan(p_trip_id uuid, p_uid uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public._can_manage_trip(p_trip_id, p_uid)
+$function$;
+
+CREATE OR REPLACE FUNCTION public._caller_related_to_trip(p_trip_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT auth.uid() IS NULL
+      OR EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = auth.uid())
+      OR public.is_admin(auth.uid())
 $function$;
 
 CREATE OR REPLACE FUNCTION public._settlement_can_manage(p_trip_id uuid, p_uid uuid)
@@ -104,7 +94,6 @@ AS $function$
       WHERE o.trip_id = p_trip_id AND o.user_id = p_uid
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_uid AND NOT public._taken_off(t.id, p_uid))
   )
 $function$;
 
@@ -125,9 +114,8 @@ BEGIN
       WHERE o.trip_id = p_trip_id AND o.user_id = p_uid
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_uid AND NOT public._taken_off(t.id, p_uid))
   ) THEN
-    RAISE EXCEPTION 'Only trip organizers, the trip creator and admins can manage settlements'
+    RAISE EXCEPTION 'Only trip organizers and admins can manage settlements'
       USING ERRCODE = '42501';
   END IF;
 END;
@@ -150,7 +138,6 @@ BEGIN
       WHERE o.trip_id = p_trip_id AND o.user_id = p_user_id
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_user_id AND NOT public._taken_off(t.id, p_user_id))
   ) THEN
     RAISE EXCEPTION 'Only trip organizers and admins can do this'
       USING ERRCODE = '42501', HINT = 'not_organizer';
@@ -204,7 +191,6 @@ BEGIN
   ) INTO v_active;
 
   v_privileged := public.is_admin(v_uid)
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = v_trip AND t.created_by = v_uid AND NOT public._taken_off(t.id, v_uid))
     OR EXISTS (
       SELECT 1 FROM public.trip_participants tp
       WHERE tp.trip_id = v_trip AND tp.user_id = v_uid AND tp.active AND tp.role = 'organizer'
@@ -334,7 +320,6 @@ BEGIN
       WHERE o.trip_id = v_trip_id AND o.user_id = v_uid
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = v_trip_id AND t.created_by = v_uid AND NOT public._taken_off(t.id, v_uid))
   ) THEN
     RAISE EXCEPTION 'Only trip organizers and admins can delete a question'
       USING ERRCODE = '42501';
@@ -455,7 +440,6 @@ BEGIN
       WHERE o.trip_id = p_trip_id AND o.user_id = v_uid
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = v_uid AND NOT public._taken_off(t.id, v_uid))
   ) THEN
     RAISE EXCEPTION 'Only trip organizers and admins can reset confirmations'
       USING ERRCODE = '42501';
@@ -533,7 +517,6 @@ BEGIN
      AND NEW.assigned_to <> v_uid
      AND OLD.created_by IS DISTINCT FROM v_uid
      AND NOT public.is_admin(v_uid)
-     AND NOT EXISTS (SELECT 1 FROM public.trips t WHERE t.id = OLD.trip_id AND t.created_by = v_uid AND NOT public._taken_off(t.id, v_uid))
      AND NOT EXISTS (
        SELECT 1 FROM public.trip_participants tp
        WHERE tp.trip_id = OLD.trip_id AND tp.user_id = v_uid AND tp.active AND tp.role = 'organizer'
@@ -545,75 +528,11 @@ BEGIN
 END;
 $function$;
 
-DROP POLICY IF EXISTS "Nobody taken off the trip changes it" ON public.trips;
-CREATE POLICY "Nobody taken off the trip changes it" ON public.trips AS RESTRICTIVE FOR UPDATE TO PUBLIC
-  USING (NOT public._caller_taken_off(trips.id) OR public.is_admin(auth.uid()));
+-- The trip row: one update rule. It does not read users itself, so 20261224190000 has nothing to rewrite in it.
+DROP POLICY IF EXISTS "Organizers can update confirmation settings" ON public.trips;
+DROP POLICY IF EXISTS "Trip creators can update their trips" ON public.trips;
+DROP POLICY IF EXISTS "Organisers and site admins update the trip" ON public.trips;
+CREATE POLICY "Organisers and site admins update the trip" ON public.trips FOR UPDATE TO authenticated
+  USING (public._can_manage_trip(trips.id, auth.uid()));
 
 NOTIFY pgrst, 'reload schema';
--- ===== END MIGRATION =====
-
--- runs one statement as a person, as a client does; 'ok <rows>' or 'refused <why>'
-CREATE FUNCTION pg_temp.rh_as(p_uid uuid, p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
-DECLARE v_n integer; v_out text;
-BEGIN
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
-  PERFORM set_config('request.jwt.claim.sub', p_uid::text, true);
-  BEGIN
-    SET LOCAL ROLE authenticated;
-    EXECUTE p_sql;
-    GET DIAGNOSTICS v_n = ROW_COUNT;
-    v_out := 'ok ' || v_n;
-  EXCEPTION WHEN OTHERS THEN
-    v_out := 'refused ' || SQLERRM;
-  END;
-  RESET ROLE;
-  PERFORM set_config('request.jwt.claims', '', true);
-  PERFORM set_config('request.jwt.claim.sub', '', true);
-  RETURN v_out;
-END
-$f$;
-
-DO $rh$
-DECLARE
-  o uuid := gen_random_uuid(); c uuid := gen_random_uuid();
-  v_trip uuid := gen_random_uuid(); v_sec uuid := gen_random_uuid(); v_opt uuid := gen_random_uuid();
-  p uuid; r text;
-BEGIN
-  FOREACH p IN ARRAY ARRAY[o, c] LOOP
-    INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES (p, 'rehearsal-' || p::text || '@example.invalid', '{"full_name":"Re Hearsal","first_name":"Re"}');
-  END LOOP;
-  INSERT INTO public.trips (id, name, location, created_by, start_date, end_date) VALUES (v_trip, 'Rehearsal trip', 'Nowhere', c, current_date + 30, current_date + 33);
-  INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_trip, o, 'organizer'), (v_trip, c, 'participant')
-    ON CONFLICT (trip_id, user_id) DO UPDATE SET role = excluded.role, active = true;
-  INSERT INTO public.planning_sections (id, trip_id, section_type, title) VALUES (v_sec, v_trip, 'activities', 'Where');
-  INSERT INTO public.options (id, section_id, title) VALUES (v_opt, v_sec, 'There');
-
-  r := pg_temp.rh_as(c, format('UPDATE public.trips SET name = %L WHERE id = %L', 'Stepped down', v_trip));
-  INSERT INTO _rehearsal VALUES ('maker_on_the_trip.still_changes_it', r = 'ok 1', r);
-  UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND user_id = c;
-  r := pg_temp.rh_as(c, format('SELECT 1 FROM public.trips WHERE id = %L', v_trip));
-  INSERT INTO _rehearsal VALUES ('taken_off.reads_no_trip', r = 'ok 0', r);
-  r := pg_temp.rh_as(c, format('UPDATE public.trips SET name = %L WHERE id = %L', 'After', v_trip));
-  INSERT INTO _rehearsal VALUES ('taken_off.changes_no_trip', r = 'ok 0', r);
-  r := pg_temp.rh_as(c, format('SELECT public.mark_booked(%L, NULL)', v_opt));
-  INSERT INTO _rehearsal VALUES ('taken_off.marks_nothing_booked', r LIKE 'refused Only trip organizers%', r);
-  r := pg_temp.rh_as(c, format('SELECT public.delete_question(%L)', v_sec));
-  INSERT INTO _rehearsal VALUES ('taken_off.deletes_no_question', r LIKE 'refused Only trip organizers%', r);
-  r := pg_temp.rh_as(c, format('SELECT public.unfreeze_settlements(%L)', v_trip));
-  INSERT INTO _rehearsal VALUES ('taken_off.unfreezes_nothing', r LIKE 'refused Only trip organizers%', r);
-  r := pg_temp.rh_as(c, format('SELECT public.reset_trip_confirmations(%L)', v_trip));
-  INSERT INTO _rehearsal VALUES ('taken_off.resets_no_reply', r LIKE 'refused Only trip organizers%', r);
-  r := pg_temp.rh_as(o, format('SELECT public.mark_booked(%L, NULL)', v_opt));
-  INSERT INTO _rehearsal VALUES ('organiser.still_marks_booked', r = 'ok 1', r);
-END
-$rh$;
-
-DO $rh$
-DECLARE
-  v_fail integer; v_all integer; v_json text;
-BEGIN
-  SELECT count(*) FILTER (WHERE ok IS NOT TRUE), count(*), json_agg(json_build_object('step', step, 'ok', ok, 'detail', detail)) INTO v_fail, v_all, v_json FROM _rehearsal;
-  RAISE EXCEPTION 'REHEARSAL % (% steps, % failed) %', CASE WHEN v_fail = 0 AND v_all > 0 THEN 'PASS' ELSE 'FAIL' END, v_all, v_fail, v_json;
-END
-$rh$;
-ROLLBACK;

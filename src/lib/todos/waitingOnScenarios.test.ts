@@ -151,10 +151,10 @@ describe('finished trip, balances not frozen (Meribel): one organiser, ten parti
     expect(items[0].detail).toBe("10 people have something to pay")
   })
 
-  it('an inactive organiser does not hold it; the trip creator does even without the organiser role', () => {
+  it('an inactive organiser does not hold it, and neither does whoever made the trip without the organiser role', () => {
     const inactive = snap({ ...s, participants: ids.map((id) => person(id, id === 'tim' ? { role: 'organizer', active: false } : {})) })
     expect(computeWaitingOn(inactive, NOW).byPerson).toEqual([])
     const creatorOnly = snap({ ...s, participants: ids.map((id) => person(id)) })
-    expect(computeWaitingOn(creatorOnly, NOW).byPerson.map((p) => p.userId)).toEqual(['tim'])
+    expect(computeWaitingOn(creatorOnly, NOW).byPerson).toEqual([])
   })
 })

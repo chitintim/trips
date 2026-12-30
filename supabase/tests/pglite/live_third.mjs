@@ -263,7 +263,7 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   await own(`delete from auth.users where id=$1`, [who])
 }
 
-// ---------------------------------------------------------------------------------------------------------------- deleting a booking: whoever can edit it (20261230100000)
+// ---------------------------------------------------------------------------------------------------------------- deleting a booking: an organiser or a site admin (20261230100000)
 {
   const t = await trip(60, [1, 4, 3]) // P(1) made it
   const bk = n => `b0000000-0000-0000-0000-${String(n).padStart(12, '0')}`
@@ -274,85 +274,11 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   const del = (uid, n) => as(uid, `delete from bookings where id=$1 returning id`, [bk(n)])
   eq('a participant deletes no booking', (await del(P(4), 1)).n, 0)
   eq('nor does somebody off the trip', (await del(P(9), 1)).n, 0)
-  eq('the trip\'s maker, not an organiser, does', (await del(P(1), 1)).n, 1)
+  eq('nor the trip\'s maker, not an organiser', (await del(P(1), 1)).n, 0)
   eq('an organiser does', (await del(P(3), 2)).n, 1)
   eq('a site admin off the trip does', (await del(ADMIN, 3)).n, 1)
   await good('archive', P(3), `select set_trip_archived($1, true)`, [t])
   await refused('archived: not even the organiser', P(3), 'archived', `delete from bookings where id=$1`, [bk(4)])
-}
-
-// ---------------------------------------------------------------------------------------------------------------- adding and changing a booking: the maker too, while on the trip (20261230100100)
-{
-  const pre = (await db.query(read('rehearsal/20261230100100_booking_write_for_trip_maker_preflight.sql').replace(/^--.*\n/gm, ''))).rows[0]
-  eq('booking write: every pre-flight column is true (applied)', Object.values(pre), [true, true, true, true])
-  const t = await trip(61, [1, 4, 3]) // P(1) made it
-  const id = n => `b1000000-0000-0000-0000-${String(n).padStart(12, '0')}`
-  const save = (uid, n, body, expected = null, options = null) => as(uid, `select save_booking($1::jsonb, null, null, $2::uuid, $3::timestamptz, $4::jsonb)`,
-    [JSON.stringify(body), id(n), expected, options && JSON.stringify(options)])
-  const stamp = async n => (await one(`select updated_at::text as at from bookings where id=$1`, [id(n)])).at
-  await good('booking write: another organiser', P(1), `update trip_participants set role = 'organizer' where trip_id=$1 and user_id=$2`, [t, P(3)])
-  await good('... and the maker steps down', P(3), `update trip_participants set role = 'participant' where trip_id=$1 and user_id=$2`, [t, P(1)])
-  eq('the maker, not an organiser, adds with the form', (await save(P(1), 1, { trip_id: t, title: 'x' })).e, undefined)
-  eq('... and changes it', (await save(P(1), 1, { title: 'y' }, await stamp(1))).e, undefined)
-  eq('... and the same add sent twice is a replay', (await save(P(1), 1, { trip_id: t, title: 'y' })).e, undefined)
-  eq('... but removes nothing linked to it', (await save(P(1), 1, { status: 'cancelled' }, await stamp(1), { remove_event: true })).e?.hint, 'not_organizer')
-  eq('a participant adds none', (await save(P(4), 2, { trip_id: t, title: 'x' })).e?.hint, 'not_organizer')
-  eq('... and changes none', (await save(P(4), 1, { title: 'z' }, await stamp(1))).e?.hint, 'not_organizer')
-  eq('a site admin off the trip adds one', (await save(ADMIN, 3, { trip_id: t, title: 'x' })).e, undefined)
-  const row = (uid, n) => as(uid, `insert into bookings(id,trip_id,title,booked_by) values ($1,$2,'x',$3)`, [id(n), t, uid])
-  eq('the row rules agree: the maker inserts', (await row(P(1), 4)).n, 1)
-  eq('... a participant does not', (await row(P(4), 5)).e?.code, '42501')
-  eq('... nor somebody off the trip', (await row(P(9), 6)).e?.code, '42501')
-  await good('the maker is taken off the trip', P(3), `update trip_participants set active = false where trip_id=$1 and user_id=$2`, [t, P(1)])
-  eq('taken off: the form is refused', (await save(P(1), 1, { title: 'after' }, await stamp(1))).e?.hint, 'not_organizer')
-  eq('... and so is an add', (await save(P(1), 7, { trip_id: t, title: 'x' })).e?.hint, 'not_organizer')
-  eq('... and the row rule', (await as(P(1), `update bookings set title='after' where id=$1 returning id`, [id(1)])).n, 0)
-  eq('... and delete', (await as(P(1), `delete from bookings where id=$1 returning id`, [id(1)])).n, 0)
-}
-
-// ---------------------------------------------------------------------------------------------------------------- the maker taken off a trip has nothing left (20261230100200)
-{
-  for (const f of ['20261230100200_removed_maker_has_no_power', '20261230100300_money_decimals_refused']) {
-    const pre = (await db.query(read(`rehearsal/${f}_preflight.sql`).replace(/^--.*\n/gm, ''))).rows[0]
-    if (f.includes('100200')) ok(`${f}: every pre-flight column is true (applied)`, Object.values(pre).every(v => v === true), pre)
-  }
-  const t = await trip(62, [1, 4, 3]) // P(1) made it
-  await good('removed maker: another organiser', P(1), `update trip_participants set role = 'organizer' where trip_id=$1 and user_id=$2`, [t, P(3)])
-  await own(`insert into bookings(id,trip_id,title,booked_by) values ('b2000000-0000-0000-0000-000000000001',$1,'x',$2)`, [t, P(3)])
-  const sec = 'b2000000-0000-0000-0000-000000000002', opt = 'b2000000-0000-0000-0000-000000000003', todo = 'b2000000-0000-0000-0000-000000000004'
-  await own(`insert into planning_sections(id,trip_id,section_type,title) values ($1,$2,'activities','Where')`, [sec, t])
-  await own(`insert into options(id,section_id,title) values ($1,$2,'There')`, [opt, sec])
-  await own(`insert into trip_actions(id,trip_id,title,created_by,assigned_to,who_mode) values ($1,$2,'Do',$3,$4,'anyone')`, [todo, t, P(3), P(4)])
-  await own(`insert into trip_notes(trip_id,user_id,content) values ($1,$2,'n')`, [t, P(3)])
-  // [table, column naming the trip]: every table a person reads through can_view_trip
-  const READS = [['trips', 'id'], ['bookings', 'trip_id'], ['trip_notes', 'trip_id'], ['trip_actions', 'trip_id'], ['activity_feed', 'trip_id'], ['places', 'trip_id'], ['reactions', 'trip_id'],
-    ['ai_proposals', 'trip_id'], ['settlement_carryovers', 'trip_id'], ['trip_checklists', 'trip_id'], ['planning_sections', 'trip_id'], ['expenses', 'trip_id'], ['settlements', 'trip_id'],
-    ['trip_timeline_events', 'trip_id'], ['trip_participants', 'trip_id'], ['trip_updates', 'trip_id'], ['trip_essentials', 'trip_id'], ['trip_chat_messages', 'trip_id'], ['expense_history', 'trip_id'], ['notifications', 'trip_id']]
-  const seen = async () => {
-    const out = {}
-    for (const [table, col] of READS) {
-      const x = await as(P(1), `select 1 from ${table} where ${col}=$1${table === 'trip_participants' ? ' and user_id <> auth.uid()' : table === 'notifications' ? ' and user_id <> auth.uid()' : ''}`, [t])
-      if (!x.e && x.rows.length > 0) out[table] = x.rows.length
-    }
-    return out
-  }
-  ok('before: the maker reads the trip', (await seen()).trips === 1, await seen())
-  await good('the maker is taken off', P(3), `update trip_participants set active = false where trip_id=$1 and user_id=$2`, [t, P(1)])
-  eq('taken off: reads nothing of it, in any table', await seen(), {})
-  eq('... not through the dashboard', (await as(P(1), `select my_dashboard()::text ~ $1 as there`, [t])).r.there, false)
-  const none = async (label, sql, p) => { const x = await as(P(1), sql, p); ok(label, !!x.e || x.rows.length === 0, x) }
-  await none('... changes no trip', `update trips set name='after' where id=$1 returning id`, [t])
-  await none('... writes no note', `insert into trip_notes(trip_id,user_id,content) values ($1,$2,'after') returning id`, [t, P(1)])
-  await refused('... marks nothing booked', P(1), 'not_organizer', `select mark_booked($1, null)`, [opt])
-  await refused('... unmarks nothing', P(1), 'not_organizer', `select unmark_booked($1)`, [opt])
-  await refused('... decides nothing', P(1), 'not_organizer', `select decide_question($1, $2)`, [sec, opt])
-  await refused('... deletes no question', P(1), '42501', `select delete_question($1)`, [sec])
-  await refused('... freezes nothing', P(1), '42501', `select freeze_settlements($1, '{}'::jsonb, '[]'::jsonb, '{}'::uuid[])`, [t])
-  await refused('... unfreezes nothing', P(1), '42501', `select unfreeze_settlements($1)`, [t])
-  await refused('... resets no reply', P(1), '42501', `select reset_trip_confirmations($1)`, [t])
-  await refused('... ticks nobody\'s to-do', P(1), '42501', `select claim_todo('action', $1, 'tick')`, [todo])
-  await good('put back', P(3), `update trip_participants set active = true where trip_id=$1 and user_id=$2`, [t, P(1)])
-  eq('... and the maker reads it again', (await seen()).trips, 1)
 }
 
 // ---------------------------------------------------------------------------------------------------------------- more decimals than can be kept: refused, not rounded (20261230100300)

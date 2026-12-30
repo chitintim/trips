@@ -21,15 +21,15 @@ const trip = (overrides: Partial<{ id: string; status: TripStatus; start_date: s
 })
 
 describe('isMyTrip', () => {
-  it('counts private trips and own public trips as mine', () => {
-    expect(isMyTrip(trip({ is_public: false, created_by: OTHER }), ME)).toBe(true)
-    expect(isMyTrip(trip({ is_public: true, created_by: ME }), ME)).toBe(true)
-    expect(isMyTrip(trip({ is_public: true, created_by: OTHER }), ME)).toBe(false)
+  it('counts private trips as mine; having made a public trip does not make it mine', () => {
+    expect(isMyTrip(trip({ is_public: false, created_by: OTHER }))).toBe(true)
+    expect(isMyTrip(trip({ is_public: true, created_by: ME }))).toBe(false)
+    expect(isMyTrip(trip({ is_public: true, created_by: OTHER }))).toBe(false)
   })
 
   it('counts a public trip made by someone else as mine when I am on its roster', () => {
-    expect(isMyTrip({ ...trip({ is_public: true, created_by: OTHER }), is_member: true }, ME)).toBe(true)
-    expect(isMyTrip({ ...trip({ is_public: true, created_by: OTHER }), is_member: false }, ME)).toBe(false)
+    expect(isMyTrip({ ...trip({ is_public: true, created_by: OTHER }), is_member: true })).toBe(true)
+    expect(isMyTrip({ ...trip({ is_public: true, created_by: OTHER }), is_member: false })).toBe(false)
   })
 })
 

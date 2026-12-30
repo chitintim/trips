@@ -1,69 +1,8 @@
+-- Puts the ten functions and the two update rules back as they were: whoever made a trip has the old powers again. No data changes.
+-- Not for use after 20261224190000 (the two rules read users with the caller's rights).
+BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
-
--- The person who made a trip has no power on it once they have been taken off it (or have left it).
---
--- WHAT WAS WRONG
---   Several rules asked only "did this person make the trip?" (trips.created_by), never "are they still on it?". A maker taken off could still read the trip, its bookings,
---   notes, to-dos and activity, write a note, change the trip's own row, mark an option booked or not, decide or delete a question, freeze and unfreeze balances, manage
---   receipt claims, reset everybody's reply and tick other people's to-dos.
---
--- WHAT CHANGES, IN PLAIN WORDS
---   "Taken off" = the person's own row on the trip says so (active = false). Such a maker is treated like anybody else who was taken off. A maker who stepped down to
---   participant, or who has no row at all, keeps what they had. Site admins are unaffected. Putting the person back gives it all back.
---   The trip row itself gets one RESTRICTIVE update rule, so that it holds whatever later rewrites the two rules that name the maker (20261224190000 does).
---
--- OLD SCREENS: nothing to reload. A maker taken off now sees the trip as anybody taken off does.
--- DEPENDS ON: the functions below as they are on live (checked by body), and neither lockdown. RE-RUNNABLE.
--- ROLLBACK: supabase/rehearsal/20261230100200_removed_maker_has_no_power_rollback.sql.
-
-DO $$
-DECLARE
-  v_bad text;
-BEGIN
-  SELECT string_agg(x.f, ', ') INTO v_bad
-    FROM (VALUES
-      ('public.can_view_trip(uuid,uuid)', 'ba6173c453c4a870f41e261ecfadae9a', '81e13c4523055a746df03f73f7b61a16'),
-      ('public._settlement_can_manage(uuid,uuid)', '146b9b421ed1e007fb12a897e0c13d18', '657463a7aeed838a2549190a3570ba0d'),
-      ('public.settlement_assert_can_manage(uuid,uuid)', '2adc1d2b8c913763a5742024e856db92', '9722fce239545cbb4c33f3a0c4bd5d51'),
-      ('public.assert_can_manage_trip(uuid,uuid)', '6d9f185c5a2b1af2534464b86799f349', '56ed11d6b77c478df578fed5d1cd2ad3'),
-      ('public.claim_todo(text,uuid,text)', 'e528b6643fcfb7cd53799afd9cb2b3c2', '4a354775bc933dce3858fe9b0d920341'),
-      ('public.delete_question(uuid)', '24f0715dfc602d814730019307e9fbc9', '49abc65378d008b541c7bf74545ae86b'),
-      ('public.reset_trip_confirmations(uuid,boolean)', 'e0059b8c1c3337177f900a22f106de4c', 'f28817a7c9eda3521dd710632e37e5dd'),
-      ('public.guard_todo_update()', '0cb1899377498b151526bc21477935ad', '8d6cb6c4958d780c7ac70e3c1a21d7fd')
-    ) AS x(f, was, now_)
-   WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure(x.f) AND md5(replace(p.prosrc, E'\r', '')) IN (x.was, x.now_));
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'removed maker: not the version this file replaces: %. Inspect before applying.', v_bad;
-  END IF;
-END
-$$;
-
--- Was this person taken off the trip? Internal: only the functions below ask it.
-CREATE OR REPLACE FUNCTION public._taken_off(p_trip_id uuid, p_uid uuid)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  SELECT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = p_uid AND tp.active IS FALSE)
-$$;
-REVOKE ALL ON FUNCTION public._taken_off(uuid, uuid) FROM PUBLIC, anon, authenticated;
-
--- The same about the person asking, for the row rule below (nobody can ask about somebody else).
-CREATE OR REPLACE FUNCTION public._caller_taken_off(p_trip_id uuid)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  SELECT public._taken_off(p_trip_id, auth.uid())
-$$;
-REVOKE ALL ON FUNCTION public._caller_taken_off(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public._caller_taken_off(uuid) TO anon, authenticated, service_role;
-
 CREATE OR REPLACE FUNCTION public.can_view_trip(p_trip_id uuid, p_user_id uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -76,11 +15,34 @@ AS $function$
     SELECT 1 FROM public.users WHERE id = p_user_id AND role = 'admin'
   ) OR EXISTS (
     -- User is trip creator
-    SELECT 1 FROM public.trips WHERE id = p_trip_id AND created_by = p_user_id AND NOT public._taken_off(p_trip_id, p_user_id)
+    SELECT 1 FROM public.trips WHERE id = p_trip_id AND created_by = p_user_id
   ) OR EXISTS (
     -- User is an active trip participant
     SELECT 1 FROM public.trip_participants WHERE trip_id = p_trip_id AND user_id = p_user_id AND active
   );
+$function$;
+
+CREATE OR REPLACE FUNCTION public._can_edit_plan(p_trip_id uuid, p_uid uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public.is_trip_organizer(p_trip_id, p_uid)
+      OR (EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_uid) AND NOT (EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = p_uid AND tp.active IS FALSE)
+                  AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role::text = 'admin')))
+$function$;
+
+CREATE OR REPLACE FUNCTION public._caller_related_to_trip(p_trip_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT auth.uid() IS NULL
+      OR EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = auth.uid())
+      OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = auth.uid())
+      OR public.is_admin(auth.uid())
 $function$;
 
 CREATE OR REPLACE FUNCTION public._settlement_can_manage(p_trip_id uuid, p_uid uuid)
@@ -96,7 +58,7 @@ AS $function$
       WHERE o.trip_id = p_trip_id AND o.user_id = p_uid
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_uid AND NOT public._taken_off(t.id, p_uid))
+    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_uid)
   )
 $function$;
 
@@ -117,7 +79,7 @@ BEGIN
       WHERE o.trip_id = p_trip_id AND o.user_id = p_uid
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_uid AND NOT public._taken_off(t.id, p_uid))
+    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_uid)
   ) THEN
     RAISE EXCEPTION 'Only trip organizers, the trip creator and admins can manage settlements'
       USING ERRCODE = '42501';
@@ -142,7 +104,7 @@ BEGIN
       WHERE o.trip_id = p_trip_id AND o.user_id = p_user_id
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_user_id AND NOT public._taken_off(t.id, p_user_id))
+    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_user_id)
   ) THEN
     RAISE EXCEPTION 'Only trip organizers and admins can do this'
       USING ERRCODE = '42501', HINT = 'not_organizer';
@@ -196,7 +158,7 @@ BEGIN
   ) INTO v_active;
 
   v_privileged := public.is_admin(v_uid)
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = v_trip AND t.created_by = v_uid AND NOT public._taken_off(t.id, v_uid))
+    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = v_trip AND t.created_by = v_uid)
     OR EXISTS (
       SELECT 1 FROM public.trip_participants tp
       WHERE tp.trip_id = v_trip AND tp.user_id = v_uid AND tp.active AND tp.role = 'organizer'
@@ -326,7 +288,7 @@ BEGIN
       WHERE o.trip_id = v_trip_id AND o.user_id = v_uid
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = v_trip_id AND t.created_by = v_uid AND NOT public._taken_off(t.id, v_uid))
+    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = v_trip_id AND t.created_by = v_uid)
   ) THEN
     RAISE EXCEPTION 'Only trip organizers and admins can delete a question'
       USING ERRCODE = '42501';
@@ -447,7 +409,7 @@ BEGIN
       WHERE o.trip_id = p_trip_id AND o.user_id = v_uid
         AND o.role = 'organizer'::public.participant_role AND o.active
     )
-    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = v_uid AND NOT public._taken_off(t.id, v_uid))
+    OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = v_uid)
   ) THEN
     RAISE EXCEPTION 'Only trip organizers and admins can reset confirmations'
       USING ERRCODE = '42501';
@@ -525,7 +487,7 @@ BEGIN
      AND NEW.assigned_to <> v_uid
      AND OLD.created_by IS DISTINCT FROM v_uid
      AND NOT public.is_admin(v_uid)
-     AND NOT EXISTS (SELECT 1 FROM public.trips t WHERE t.id = OLD.trip_id AND t.created_by = v_uid AND NOT public._taken_off(t.id, v_uid))
+     AND NOT EXISTS (SELECT 1 FROM public.trips t WHERE t.id = OLD.trip_id AND t.created_by = v_uid)
      AND NOT EXISTS (
        SELECT 1 FROM public.trip_participants tp
        WHERE tp.trip_id = OLD.trip_id AND tp.user_id = v_uid AND tp.active AND tp.role = 'organizer'
@@ -537,8 +499,12 @@ BEGIN
 END;
 $function$;
 
-DROP POLICY IF EXISTS "Nobody taken off the trip changes it" ON public.trips;
-CREATE POLICY "Nobody taken off the trip changes it" ON public.trips AS RESTRICTIVE FOR UPDATE TO PUBLIC
-  USING (NOT public._caller_taken_off(trips.id) OR public.is_admin(auth.uid()));
-
+DROP POLICY IF EXISTS "Organisers and site admins update the trip" ON public.trips;
+DROP POLICY IF EXISTS "Organizers can update confirmation settings" ON public.trips;
+DROP POLICY IF EXISTS "Trip creators can update their trips" ON public.trips;
+CREATE POLICY "Organizers can update confirmation settings" ON public.trips AS PERMISSIVE FOR UPDATE TO PUBLIC
+  USING (((created_by = auth.uid()) OR public.is_trip_organizer(id, auth.uid()) OR ((SELECT users.role FROM public.users WHERE users.id = auth.uid()) = 'admin'::public.user_role)));
+CREATE POLICY "Trip creators can update their trips" ON public.trips AS PERMISSIVE FOR UPDATE TO PUBLIC
+  USING (((EXISTS (SELECT 1 FROM public.users WHERE users.id = auth.uid() AND users.role = 'admin'::public.user_role)) OR (auth.uid() = created_by)));
 NOTIFY pgrst, 'reload schema';
+COMMIT;

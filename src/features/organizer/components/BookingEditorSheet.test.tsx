@@ -163,21 +163,6 @@ describe('BookingEditorSheet: the amount box reads money as the expense editor d
     await waitFor(() => expect(saveCalls()).toHaveLength(1))
     expect(saveCalls()[0][1].p_booking.amount).toBe(12.5)
   })
-
-  it("the trip's maker who is not an organiser cancels without being asked about linked records they could not remove", async () => {
-    supabaseMock.rpc.mockResolvedValue({ data: { ...RESULT, created: false }, error: null })
-    h.role = 'participant'
-    const booking = {
-      id: 'b1', trip_id: 'trip-1', title: 'Chalet', vendor: null, confirmation_ref: null, booked_by: 'u1', amount: 300, currency: 'GBP', booking_date: '2027-01-10', status: 'reserved',
-      cancellation_deadline: null, refundable: false, notes: null, option_id: null, place_id: null, expense_id: 'e1', timeline_event_id: 'v1', document_url: null, created_at: 'c', updated_at: 'u',
-    } as Booking
-    renderSheet({ booking, trip: { ...trip, created_by: 'u1' } as unknown as Trip })
-    fill(/^status/i, 'cancelled')
-    fireEvent.click(screen.getByRole('button', { name: /save booking/i }))
-    await waitFor(() => expect(saveCalls()).toHaveLength(1))
-    expect(saveCalls()[0][1].p_options).toBeNull()
-    expect(screen.queryByRole('checkbox', { name: /remove the linked/i })).toBeNull()
-  })
 })
 
 describe('BookingEditorSheet: deleting a booking added by mistake', () => {
@@ -260,19 +245,6 @@ describe('BookingEditorSheet: deleting a booking added by mistake', () => {
     expect(await screen.findByText(/you don't have permission to delete this booking, or it is already gone/i)).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
     expect(h.log).not.toHaveBeenCalled()
-  })
-
-  it("the trip's maker who is not an organiser can delete, with no ticks for what they could not remove", async () => {
-    tables()
-    h.role = 'participant'
-    const onClose = renderSheet({ booking: booking({ expense_id: 'e1', timeline_event_id: 'v1' }), trip: { ...trip, created_by: 'u1' } as unknown as Trip })
-    ask()
-    expect(screen.queryByRole('checkbox', { name: /remove the linked/i })).toBeNull()
-    expect(screen.getByText(/anything linked to it .* stays\. an organiser can remove it/i)).toBeTruthy()
-    confirm()
-    await waitFor(() => expect(onClose).toHaveBeenCalled())
-    expect(saveCalls()).toHaveLength(0)
-    expect(deletes).toEqual(['bookings:b1'])
   })
 
   it('a site admin off the trip is offered both ticks', () => {

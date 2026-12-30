@@ -53,14 +53,14 @@ export function MemberDashboard() {
 
   const { myTrips, publicTrips, archivedTrips, hiddenTrips } = useMemo(() => {
     if (!trips || !user) return { myTrips: [], publicTrips: [], archivedTrips: [], hiddenTrips: [] }
-    const mine = trips.filter((t) => isMyTrip(t, user.id))
+    const mine = trips.filter((t) => isMyTrip(t))
     return {
       // Archived and hidden trips are out of the main list, each in its own section below (hidden wins).
       myTrips: mine.filter((t) => !t.hidden && !isArchived(t)),
       archivedTrips: mine.filter((t) => !t.hidden && isArchived(t)),
       hiddenTrips: mine.filter((t) => t.hidden),
       publicTrips: trips
-        .filter((t) => !isMyTrip(t, user.id) && !isArchived(t) && t.start_date >= tripToday(t))
+        .filter((t) => !isMyTrip(t) && !isArchived(t) && t.start_date >= tripToday(t))
         .sort((a, b) => a.start_date.localeCompare(b.start_date)),
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

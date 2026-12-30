@@ -22,7 +22,6 @@ import { BOOKING_FROZEN_NOTE, BOOKING_FROZEN_NO_EXPENSE_NOTE, bookingExpenseBloc
 import { useSections } from '../../../lib/queries/usePlanning'
 import { inScopePeople } from '../../people/lib/inScopePeople'
 import { useAuth } from '../../../hooks/useAuth'
-import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { PlacePicker, PlaceChip } from '../../places'
 import { ReopenDecisionDialog } from '../../decisions/components/ReopenDecisionDialog'
 import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
@@ -150,9 +149,6 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const logActivity = useTripActivityLog(tripId)
   const unmarkBooked = useUnmarkBooked(tripId)
   const deleteBooking = useDeleteBooking()
-  // The trip's maker may add, change and delete a booking without being an organiser, but the linked expense and plan entry are an organiser's (or site admin's) to remove.
-  const { isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
-  const mayRemoveLinked = isTripOrganizer || isSiteAdmin
   const files = useBookingFiles(tripId)
   // A file picked now is uploaded when the booking is saved; a retry reuses what was already uploaded.
   const [picked, setPicked] = useState<File | null>(null)
@@ -347,8 +343,6 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       !followUps &&
       values.status === 'cancelled' &&
       booking!.status !== 'cancelled' &&
-      // nothing to tick for somebody who may not remove the linked records: they stay, and the save goes straight through
-      mayRemoveLinked &&
       cancelStepNeeded(booking!, isFrozen)
     ) {
       setRemoveExpense(false)
@@ -446,8 +440,8 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
 
   const handleDelete = async () => {
     if (!booking) return
-    const alsoExpense = mayRemoveLinked && removeExpense && !!booking.expense_id && !isFrozen
-    const alsoEvent = mayRemoveLinked && removeEvent && !!booking.timeline_event_id
+    const alsoExpense = removeExpense && !!booking.expense_id && !isFrozen
+    const alsoEvent = removeEvent && !!booking.timeline_event_id
     const unmark = clearsBooked()
     setSaving(true)
     // True once the ticked records are gone, so a failed delete after it can say what did happen.
@@ -751,17 +745,12 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           {booking?.status !== 'cancelled' && (
             <p className="text-meta text-[var(--text-muted)]">If it was booked and then called off, set Status to Cancelled instead, so it stays on the list.</p>
           )}
-          {!mayRemoveLinked && (booking?.expense_id || booking?.timeline_event_id) && (
-            <p className="text-meta text-[var(--text-muted)]" role="status">
-              Anything linked to it (an expense or a plan entry) stays. An organiser can remove it.
-            </p>
-          )}
-          {mayRemoveLinked && booking?.expense_id && isFrozen && (
+          {booking?.expense_id && isFrozen && (
             <p className="text-meta text-[var(--text-muted)]" role="status">
               The linked expense stays: {BOOKING_FROZEN_NOTE}
             </p>
           )}
-          {mayRemoveLinked && booking?.expense_id && !isFrozen && (
+          {booking?.expense_id && !isFrozen && (
             <CheckRow
               type="checkbox"
               checked={removeExpense}
@@ -770,7 +759,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               hint="Unticked, it stays in everybody's money."
             />
           )}
-          {mayRemoveLinked && booking?.timeline_event_id && (
+          {booking?.timeline_event_id && (
             <CheckRow type="checkbox" checked={removeEvent} onChange={setRemoveEvent} title="Remove the linked entry from the plan" hint="Unticked, it stays on the plan." />
           )}
           <div className="flex flex-wrap justify-end gap-3 inset-line pt-3">

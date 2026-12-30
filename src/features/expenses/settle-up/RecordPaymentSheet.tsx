@@ -89,7 +89,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const holdFocus = useHoldFocus()
   const trip = useTrip(isOpen ? tripId : undefined).data
   const tripName = trip?.name ?? 'Trip'
-  const organises = (!!trip?.created_by && trip.created_by === user?.id) || participants.some((p) => p.user_id === user?.id && p.role === 'organizer' && p.active !== false)
+  const organises = participants.some((p) => p.user_id === user?.id && p.role === 'organizer' && p.active !== false)
   const online = useOnline()
 
   const initial = useRef(blankForm(presetOtherUserId, presetAmountText))

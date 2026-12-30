@@ -753,9 +753,9 @@ describe('organiser kinds', () => {
     expect(t.every((x) => x.group === 'organiser')).toBe(true)
   })
 
-  it('creator counts as organiser even without the role', () => {
+  it('whoever made the trip is not an organiser without the role', () => {
     const s = snap({ participants: [person('tim', 'Tim')], sections: [] })
-    expect(computeTodos(s, 'tim', NOW).map((x) => x.kind)).toContain('org_setup')
+    expect(computeTodos(s, 'tim', NOW).map((x) => x.kind)).not.toContain('org_setup')
   })
 })
 

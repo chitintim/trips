@@ -290,7 +290,7 @@ describe('the plan, places and bookings', () => {
     expect(await direct()).toEqual(before)
   })
 
-  it('the same people who can edit a booking can delete it: an organiser, a site admin, the maker of the trip; nobody else', async () => {
+  it('an organiser and a site admin can delete a booking; nobody else, whoever made the trip included', async () => {
     const trip = await seedTrip([ANNA, BEN])
     // ORG made the trip. They book, then stop organising; ANNA organises.
     const made = async (title: string) => {
@@ -306,12 +306,12 @@ describe('the plan, places and bookings', () => {
     await sb.admin(`update public.trip_participants set role = 'organizer' where trip_id = $1 and user_id = $2`, [trip, ANNA])
     await sb.admin(`update public.trip_participants set role = 'participant' where trip_id = $1 and user_id = $2`, [trip, ORG])
     await sb.admin(`select set_config('request.jwt.claims', '', false), set_config('request.jwt.claim.sub', '', false)`)
-    for (const who of [BEN, OUTSIDER]) {
+    for (const who of [BEN, OUTSIDER, ORG]) {
       sb.signIn(who)
       await expect(mutate(() => useDeleteBooking(), first)).rejects.toThrow(/permission/i)
     }
     expect(await left(first)).toBe(1)
-    for (const [who, id] of [[ORG, first], [ADMIN, second], [ANNA, third]]) {
+    for (const [who, id] of [[ANNA, first], [ADMIN, second], [ANNA, third]]) {
       sb.signIn(who)
       await mutate(() => useDeleteBooking(), id)
       expect(await left(id)).toBe(0)

@@ -1,11 +1,11 @@
--- REMOVED MAKER REHEARSAL (generated from supabase/rehearsal/rehearsal_removed_maker.template.sql by scripts/build-rehearsal.mjs; do not edit the generated file by hand).
--- ONE batch that applies 20261230100200_removed_maker_has_no_power.sql, makes three people and a trip inside the transaction, takes the trip's maker off it and tries what the maker column used to allow,
+-- MAKER GRANTS NOTHING REHEARSAL (generated from supabase/rehearsal/rehearsal_maker_grants_nothing.template.sql by scripts/build-rehearsal.mjs; do not edit the generated file by hand).
+-- ONE batch that applies 20261230100200_making_a_trip_grants_nothing.sql, makes three people and a trip inside the transaction, has the trip's maker step down and then taken off, tries reads and writes,
 -- then ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK. Result: "REHEARSAL PASS [...]" or "REHEARSAL FAIL [...]". No email, no HTTP call.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 CREATE TEMP TABLE _rehearsal (step text, ok boolean, detail text);
--- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261230100200_removed_maker_has_no_power.sql) =====
+-- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261230100200_making_a_trip_grants_nothing.sql) =====
 @@MIGRATION@@
 -- ===== END MIGRATION =====
 
@@ -45,23 +45,25 @@ BEGIN
   INSERT INTO public.planning_sections (id, trip_id, section_type, title) VALUES (v_sec, v_trip, 'activities', 'Where');
   INSERT INTO public.options (id, section_id, title) VALUES (v_opt, v_sec, 'There');
 
-  r := pg_temp.rh_as(c, format('UPDATE public.trips SET name = %L WHERE id = %L', 'Stepped down', v_trip));
-  INSERT INTO _rehearsal VALUES ('maker_on_the_trip.still_changes_it', r = 'ok 1', r);
+  r := pg_temp.rh_as(c, format('SELECT 1 FROM public.trips WHERE id = %L', v_trip));
+  INSERT INTO _rehearsal VALUES ('stepped_down.still_reads', r = 'ok 1', r);
+  r := pg_temp.rh_as(c, format('UPDATE public.trips SET name = %L WHERE id = %L', 'By the maker', v_trip));
+  INSERT INTO _rehearsal VALUES ('stepped_down.changes_no_trip', r = 'ok 0', r);
+  r := pg_temp.rh_as(c, format('SELECT public.mark_booked(%L, NULL)', v_opt));
+  INSERT INTO _rehearsal VALUES ('stepped_down.marks_nothing_booked', r LIKE 'refused Only trip organizers%', r);
+  r := pg_temp.rh_as(c, format('SELECT public.delete_question(%L)', v_sec));
+  INSERT INTO _rehearsal VALUES ('stepped_down.deletes_no_question', r LIKE 'refused Only trip organizers%', r);
   UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND user_id = c;
   r := pg_temp.rh_as(c, format('SELECT 1 FROM public.trips WHERE id = %L', v_trip));
   INSERT INTO _rehearsal VALUES ('taken_off.reads_no_trip', r = 'ok 0', r);
-  r := pg_temp.rh_as(c, format('UPDATE public.trips SET name = %L WHERE id = %L', 'After', v_trip));
-  INSERT INTO _rehearsal VALUES ('taken_off.changes_no_trip', r = 'ok 0', r);
-  r := pg_temp.rh_as(c, format('SELECT public.mark_booked(%L, NULL)', v_opt));
-  INSERT INTO _rehearsal VALUES ('taken_off.marks_nothing_booked', r LIKE 'refused Only trip organizers%', r);
-  r := pg_temp.rh_as(c, format('SELECT public.delete_question(%L)', v_sec));
-  INSERT INTO _rehearsal VALUES ('taken_off.deletes_no_question', r LIKE 'refused Only trip organizers%', r);
   r := pg_temp.rh_as(c, format('SELECT public.unfreeze_settlements(%L)', v_trip));
-  INSERT INTO _rehearsal VALUES ('taken_off.unfreezes_nothing', r LIKE 'refused Only trip organizers%', r);
+  INSERT INTO _rehearsal VALUES ('taken_off.unfreezes_nothing', r LIKE 'refused Only trip organizers and admins%', r);
   r := pg_temp.rh_as(c, format('SELECT public.reset_trip_confirmations(%L)', v_trip));
   INSERT INTO _rehearsal VALUES ('taken_off.resets_no_reply', r LIKE 'refused Only trip organizers%', r);
+  r := pg_temp.rh_as(o, format('UPDATE public.trips SET name = %L WHERE id = %L', 'By the organiser', v_trip));
+  INSERT INTO _rehearsal VALUES ('organiser.changes_the_trip', r = 'ok 1', r);
   r := pg_temp.rh_as(o, format('SELECT public.mark_booked(%L, NULL)', v_opt));
-  INSERT INTO _rehearsal VALUES ('organiser.still_marks_booked', r = 'ok 1', r);
+  INSERT INTO _rehearsal VALUES ('organiser.marks_booked', r = 'ok 1', r);
 END
 $rh$;
 

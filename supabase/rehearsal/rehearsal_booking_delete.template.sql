@@ -52,9 +52,10 @@ BEGIN
   INSERT INTO _rehearsal VALUES ('signed_out.cannot_delete', pg_temp.rh_delete(NULL, 'anon', b1) <= 0, NULL);
   SELECT count(*) INTO v_n FROM public.bookings WHERE trip_id = v_trip;
   INSERT INTO _rehearsal VALUES ('refusals.removed_nothing', v_n = 3, v_n::text);
-  INSERT INTO _rehearsal VALUES ('creator_not_organiser.can_delete', pg_temp.rh_delete(c, 'authenticated', b1) = 1, NULL);
-  INSERT INTO _rehearsal VALUES ('deleted_file.is_queued', EXISTS (SELECT 1 FROM public.storage_cleanup_queue q WHERE q.path = v_file AND q.done_at IS NULL), NULL);
+  INSERT INTO _rehearsal VALUES ('creator_not_organiser.cannot_delete', pg_temp.rh_delete(c, 'authenticated', b1) = 0, NULL);
   INSERT INTO _rehearsal VALUES ('organiser.can_delete', pg_temp.rh_delete(o, 'authenticated', b2) = 1, NULL);
+  INSERT INTO _rehearsal VALUES ('organiser.deletes_the_one_with_a_file', pg_temp.rh_delete(o, 'authenticated', b1) = 1, NULL);
+  INSERT INTO _rehearsal VALUES ('deleted_file.is_queued', EXISTS (SELECT 1 FROM public.storage_cleanup_queue q WHERE q.path = v_file AND q.done_at IS NULL), NULL);
   SELECT u.id INTO a FROM public.users u WHERE u.role::text = 'admin' ORDER BY u.id LIMIT 1;
   INSERT INTO _rehearsal VALUES ('site_admin_off_the_trip.can_delete', a IS NOT NULL AND pg_temp.rh_delete(a, 'authenticated', b3) = 1, CASE WHEN a IS NULL THEN 'no site admin found' END);
 END

@@ -129,24 +129,17 @@ Release order for the functions: `email-unsubscribe` first (new reminder links s
 
 # `20261230100000_booking_delete_for_managers`
 
-Whoever can edit a booking can delete it: the delete rule covers an active organiser, a site admin and the trip's maker (it covered organisers only). One policy, no data.
-Run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (8 steps, 0 failed)`), then the migration. The live site works before and after it. It needs neither
+The delete rule covers an active organiser and a site admin (it covered organisers only). One policy, no data.
+Run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (9 steps, 0 failed)`), then the migration. The live site works before and after it. It needs neither
 lockdown. Undo: `…_rollback.sql`.
 
 ---
 
-# `20261230100100_booking_write_for_trip_maker`
+# `20261230100200_making_a_trip_grants_nothing`
 
-Who may add, change and delete a booking: an active organiser, a site admin, and the trip's maker while still on the trip (the screens already offered it; Save refused).
-After `20261230100000`: run the pre-flight (every column true), the rehearsal (`REHEARSAL PASS (10 steps, 0 failed)`), then the migration. The live site works before and
-after it. It needs neither lockdown. Undo: `…_rollback.sql` (before `…100000`'s, if both).
-
----
-
-# `20261230100200_removed_maker_has_no_power`
-
-A trip's maker who was taken off the trip (or left) has no read or write power on it. Run the pre-flight (every column true), the rehearsal
-(`REHEARSAL PASS (8 steps, 0 failed)`), then the migration. After `…100100`. The live site works before and after it; neither lockdown needed. Undo: `…_rollback.sql`.
+Having made a trip grants no power on it and no sight of it (review 182). It goes to live FIRST and ALONE, before the new site; it needs nothing else of this batch.
+Run the pre-flight (one query: every true/false column true; read the three counts, and give a trip with no organiser one first), the rehearsal
+(`REHEARSAL PASS (9 steps, 0 failed)`), then the migration, then the write probe. Undo: `…_rollback.sql`.
 
 ---
 

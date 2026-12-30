@@ -167,12 +167,12 @@ describe('limits the browser used to hold', () => {
     refused(/add option/i, 'Group sizes must be whole numbers, 1 or more.')
   })
 
-  it('a question needs a title, and its quorum is a whole number', () => {
+  it('a question needs a title, and the answers needed are a whole number', () => {
     open(<SectionEditorSheet isOpen onClose={vi.fn()} tripId="trip-1" section={null} />)
     refused(/create question/i, 'Add a title.')
     type(/^title/i, 'Where to eat?')
-    type(/quorum/i, '2.5')
-    refused(/create question/i, 'Quorum must be a whole number.')
+    type(/answers needed/i, '2.5')
+    refused(/create question/i, 'Answers needed must be a whole number.')
   })
 
   it('"I\'ll know by this date" cannot be in the past', () => {

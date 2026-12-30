@@ -13,6 +13,9 @@
  * tallies, not in the "Leading" label, not in the Decide pre-selection and not in the job.
  * Pending, interested, conditional and waitlisted people DO count: they have not said they are out.
  *
+ * WHO IS ASKED (the quorum only). "How many answered" and "out of how many" are the people in "N of M answered" (`countedPeople('question', ...)`):
+ * those above, less anybody who has never answered "Are you coming?" on a trip that tracks replies and has not started. Their votes still count in the tally.
+ *
  * Every layer implements this rule once and is checked against the SAME cases
  * (supabase/functions/_shared/decisions/decisionParityCases.json): this file (client, vitest) and
  * its edge mirror (Deno), and the SQL `question_vote_tally(.., true)` / `auto_decide_question`
@@ -27,8 +30,9 @@
  *   - Own-choice questions, the Ideas bucket, questions that already have a booked option, date
  *     polls, finished trips, questions with no deadline / a deadline in the future, and trips with
  *     chase_settings.auto_decide = false are skipped;
- *   - there must be enough in-scope answers: the question's own `quorum` when it has one, otherwise
- *     at least half of the people in scope (rounded up, never fewer than one).
+ *   - enough of the people ASKED must have answered (a live vote or "No preference"): the question's own `quorum` when it has one, otherwise
+ *     half of them (rounded up), never fewer than two unless only one person is asked.
+ *   - (SQL only: a question whose answer-by time passed before migration 20261230130000 keeps the older rule; this file is the current one.)
  * Whenever it DOES decide, resolveWinner (on in-scope votes) returns the same option with tied = false.
  *
  * RANKS ARE AN ORDER, NOT VALUES. A voter's live ranked choices are scored by their position (first
@@ -38,6 +42,7 @@ import type { Json } from '../todos/deps/json.ts'
 import type { ResolverOption, ResolverVote } from '../todos/deps/resolveDecision.ts'
 import { isIdeasBucket } from '../ideasBucket.ts'
 import { isAnswerer } from '../answers/answers.ts'
+import { countedPeople, type HoldTrip } from '../todos/counted.ts'
 import type { InScopeCandidate } from '../todos/deps/inScopePeople.ts'
 
 export type AutoDecideSkip =
@@ -84,9 +89,12 @@ export function inScopeVotes<V extends { user_id: string }>(votes: ReadonlyArray
   return votes.filter((v) => ok.has(v.user_id))
 }
 
-/** How many answers a question needs before the job may decide it: its own quorum, else half the people in scope (rounded up, at least 1). */
-export function answersNeeded(quorum: number | null | undefined, inScopeCount: number): number {
-  return quorum && quorum > 0 ? quorum : Math.max(1, Math.ceil(inScopeCount / 2))
+/**
+ * How many answers a question needs before the job may decide it: its own quorum exactly as typed, else half the people asked (rounded up), never
+ * fewer than two unless only one is asked. With nobody asked it is 1, which nobody can meet.
+ */
+export function answersNeeded(quorum: number | null | undefined, askedCount: number): number {
+  return quorum && quorum > 0 ? quorum : Math.max(1, Math.min(askedCount, Math.max(2, Math.ceil(askedCount / 2))))
 }
 
 export interface AutoDecideInput {
@@ -108,6 +116,10 @@ export interface AutoDecideInput {
   chaseSettings: Json | null
   /** option_votes rows of the question (any option; non-live ones are ignored). */
   votes: ResolverVote[]
+  /** question_passes rows of the question. */
+  passes?: ReadonlyArray<{ user_id: string; kind: string }>
+  /** The trip's reply settings and dates (who is asked). Absent = the trip does not track replies. */
+  trip?: Omit<HoldTrip, 'status'>
   now: Date
 }
 
@@ -167,7 +179,12 @@ export function autoDecideOutcome(input: AutoDecideInput): AutoDecideOutcome {
   const hasDateRange = (o: ResolverOption) => isObject(o.metadata) && isObject(o.metadata.date_range)
   if (section.title.trim().toLowerCase() === 'trip dates' || live.some(hasDateRange)) return { decided: false, skipped: 'date_poll' }
 
-  const inScope = input.participants.filter(isInScope)
+  const asked = new Set(
+    (input.trip
+      ? countedPeople('question', { ...input.trip, status: input.tripStatus as HoldTrip['status'] }, input.participants, input.now)
+      : input.participants.filter(isInScope)
+    ).map((p) => p.user_id)
+  )
   const votes = inScopeVotes(input.votes, input.participants)
   const { scores, nullRankVotes } = scoreVotes(
     live.map((o) => o.id),
@@ -179,8 +196,12 @@ export function autoDecideOutcome(input: AutoDecideInput): AutoDecideOutcome {
   if (!(top > 0)) return { decided: false, skipped: 'no_answers' }
 
   const liveIds = new Set(live.map((o) => o.id))
-  const answered = new Set(votes.filter((x) => liveIds.has(x.option_id)).map((x) => x.user_id)).size
-  const needed = answersNeeded(section.quorum, inScope.length)
+  const answerers = [
+    ...votes.filter((x) => liveIds.has(x.option_id)).map((x) => x.user_id),
+    ...(input.passes ?? []).filter((p) => p.kind === 'no_preference').map((p) => p.user_id),
+  ]
+  const answered = new Set(answerers.filter((u) => asked.has(u))).size
+  const needed = answersNeeded(section.quorum, asked.size)
   if (answered < needed) return { decided: false, skipped: 'not_enough_answers', answered, needed }
 
   const leaders = [...scores.entries()].filter(([, s]) => s === top).map(([id]) => id)

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { describeNotificationKind, renderActivity } from './activity'
 
@@ -99,5 +100,20 @@ describe('questions and expenses', () => {
     expect(text(row('role_changed', { type: 'participant', id: 'u2', label: 'organizer' }))).toBe('Sam made Alex an organiser')
     expect(text(row('role_changed', { type: 'participant', id: 'u2', label: 'participant' }))).toBe('Sam removed Alex as an organiser')
     expect(text(row('receipt_deadline_applied', { type: 'expense', label: 'Lunch' }, null, null))).toBe('Item picking closed on "Lunch"')
+  })
+})
+
+describe('the assistant words the same kinds as the feed', () => {
+  // get_changes lives with the edge functions, so its list is read as text.
+  const keysIn = (file: string, start: string) => {
+    const text = readFileSync(file, 'utf8')
+    const from = text.indexOf(start)
+    return [...text.slice(from, text.indexOf('\n}\n', from)).matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]).sort()
+  }
+  it('has words for every kind the feed has words for', () => {
+    const feed = keysIn('src/features/organizer/lib/activity.ts', 'const VERB_TEMPLATES')
+    const assistant = keysIn('supabase/functions/trip-chat/tools/read/changes.ts', 'const PHRASES')
+    expect(feed.length).toBeGreaterThan(40)
+    expect(feed.filter((v) => !assistant.includes(v))).toEqual([])
   })
 })

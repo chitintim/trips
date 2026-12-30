@@ -7,15 +7,15 @@
 // ORGANISERS are told once instead (kind unclaimed_todo). A to-do assigned to somebody who has left is not mailed to anyone; it shows on the Waiting-on board.
 import { actionDueChipLabel, actionReminderStage, type ActionReminderStage, daysUntilDue, effectiveActionDueDate } from './actionDueDate.ts'
 import { actionDescription } from './chaseCopy.ts'
-import { DEEP_LINKS, emailLink, addPassesToSectionVoters } from './chaseEngine.ts'
+import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { chaseScopes, isChaseableParticipant, isSectionClosed, joinedAfterDueDate } from './chaseScope.ts'
 import { makeItem, type CollectCtx } from './collectChase.ts'
 import { readInWithFallback, readWithFallback } from './loaders.ts'
 import { outstandingTargets } from './outstandingTargets.ts'
-import { buildSectionVoters, type SectionVoterIds } from '../_shared/actionCompletion/sectionVoters.ts'
+import type { SectionVoterIds } from '../_shared/actionCompletion/sectionVoters.ts'
 import { fetchAllIn } from '../_shared/fetchAll.ts'
 import { formatDay } from '../_shared/time/format.ts'
-import type { AnswerPass } from '../_shared/answers/answers.ts'
+import { buildAnsweredSectionVoters, type AnswerPass } from '../_shared/answers/answers.ts'
 import type { Json } from '../_shared/todos/deps/json.ts'
 import type { StatusChipTone } from '../_shared/emailTemplate.ts'
 import type { ChaseItem, Db } from './types.ts'
@@ -60,16 +60,19 @@ export async function readSectionVoters(db: Db, sectionIds: string[]): Promise<S
     readInWithFallback<{ option_id: string; user_id: string }>(db, 'option_votes', 'option_id, user_id', null, 'option_id', optionIds, (q) => q, 'option_id'),
     readInWithFallback<{ option_id: string; user_id: string }>(db, 'selections', 'option_id, user_id', null, 'option_id', optionIds, (q) => q, 'option_id'),
   ])
-  const voters = buildSectionVoters(options, [...votes, ...selections])
   let passes: AnswerPass[] = []
   try {
     passes = await fetchAllIn<AnswerPass>(sectionIds, (ids, from, to) => db.from('question_passes').select('section_id, user_id, kind').in('section_id', ids).order('section_id').range(from, to))
   } catch (e) {
     if (!/42P01|PGRST205|does not exist|schema cache/i.test(e instanceof Error ? e.message : String(e))) throw e
   }
-  if (passes.length === 0) return voters
-  const secs = await readInWithFallback<{ id: string; metadata: Json | null }>(db, 'planning_sections', 'id, metadata', null, 'id', sectionIds)
-  return addPassesToSectionVoters(voters, passes, new Map(secs.map((r) => [r.id, r.metadata])))
+  // the app's one definition of "answered" (what kind of question it is decides which votes, picks and passes count)
+  const secs = await readInWithFallback<{ id: string; metadata: Json | null; voting_method?: string | null }>(db, 'planning_sections', 'id, metadata, voting_method', 'id, metadata', 'id', sectionIds)
+  const byId = new Map(secs.map((r) => [r.id, r]))
+  return buildAnsweredSectionVoters(
+    sectionIds.map((id) => ({ ...byId.get(id), id, options: options.filter((o) => o.section_id === id) })),
+    { votes, selections, passes },
+  )
 }
 
 /** Ids among `sectionIds` whose question is closed (nothing left to vote on). */

@@ -46,6 +46,7 @@ import {
 import { formatMoney } from '../../../lib/money'
 import {
   answersFor,
+  outvotedPickers,
   isOwnChoice,
   isTripFinished,
   liveOptionCount,
@@ -924,7 +925,8 @@ export function planAnswer(input: PlanInput, action: AnswerAction): PlanResult {
       if (option.locked) return { ok: false, reason: GATE_REASON.locked }
       const myVote = myVotes.find((v) => v.option_id === option.id)
       const mySel = mySels.find((s) => s.optionId === option.id)
-      const selected = !!myVote || !!mySel
+      // On one choice my vote wins over an old pick left elsewhere: that row is not shown as chosen, so tapping it chooses it.
+      const selected = !!myVote || (!!mySel && !outvotedPickers(section, myVotes).has(userId))
 
       // Toggle off.
       if (selected) {

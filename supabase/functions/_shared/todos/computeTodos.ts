@@ -1016,7 +1016,8 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
         { status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) },
         answerVotes(section, ctx.s.votes, ctx.s.participants)
       )
-      const option = section.options.find((o) => o.id === winner.optionId)
+      // A closed question with no recorded winner and level votes: picking one would be a guess, so nobody is asked to book it.
+      const option = winner.tied ? undefined : section.options.find((o) => o.id === winner.optionId)
       if (option && !hasDateRange(option.metadata) && !optionIsBooked(ctx, option.id, option.status)) {
         bookTodos++
         out.push(

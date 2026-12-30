@@ -24,8 +24,7 @@ import { DEEP_LINKS } from '../_shared/todos/copy.ts'
 import { type RsvpStanding, rsvpStanding, tripPlaces } from '../_shared/todos/deps/rsvpStanding.ts'
 import { effectiveTripStage } from '../_shared/todos/deps/tripStage.ts'
 import type { SnapshotSection, SnapshotTravelEvent, SnapshotVote, TripSnapshot } from '../_shared/todos/types.ts'
-import { isOwnChoice, passKindFor, type AnswerPass } from '../_shared/answers/answers.ts'
-import type { SectionVoterIds } from '../_shared/actionCompletion/sectionVoters.ts'
+import { isOwnChoice, type AnswerPass } from '../_shared/answers/answers.ts'
 import type { Json } from '../_shared/todos/deps/json.ts'
 import { replyByEndsAt } from '../_shared/time/replyBy.ts'
 import { tripToday, tripZone } from '../_shared/time/tripToday.ts'
@@ -245,26 +244,3 @@ export function claimEmailLink(appBaseUrl: string, tripId: string, claimCode: st
   return claimCode ? `${appBaseUrl}/claim/${encodeURIComponent(claimCode)}` : emailLink(appBaseUrl, tripId, DEEP_LINKS.settle())
 }
 
-/**
- * Add pass-answers to a section -> answered-user-ids map (the action
- * auto-tick input), so a person who passed on a question is not chased for a
- * to-do linked to it. Only a pass of the kind the question accepts counts
- * (`passKindFor`), as in the app. Pure; can only ADD answered people, so the
- * set of recipients can only shrink. `sectionMetadata` maps section id -> its
- * `metadata`; sections missing from it are treated as Group choices.
- */
-export function addPassesToSectionVoters(
-  voters: SectionVoterIds,
-  passes: ReadonlyArray<AnswerPass>,
-  sectionMetadata: ReadonlyMap<string, Json | null>
-): SectionVoterIds {
-  if (passes.length === 0) return voters
-  const out: SectionVoterIds = new Map([...voters].map(([k, v]) => [k, new Set(v)]))
-  for (const p of passes) {
-    if (p.kind !== passKindFor({ metadata: sectionMetadata.get(p.section_id) ?? null })) continue
-    const set = out.get(p.section_id)
-    if (set) set.add(p.user_id)
-    else out.set(p.section_id, new Set([p.user_id]))
-  }
-  return out
-}

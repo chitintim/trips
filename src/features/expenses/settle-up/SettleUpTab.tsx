@@ -57,6 +57,9 @@ import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { focusOn, scrollBehaviour, useHoldFocus } from '../lib/focus'
 import {
   buildSettleAllList,
+  settleAllSkipReason,
+  SKIPPED,
+  type SettleAllRow,
   canOfferSettleAll,
   isEverythingSettled,
   onBehalfRecordsBySettlement,
@@ -233,7 +236,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // is_trip_organizer() only, so a site admin who is not on the roster can freeze but
   // may be rejected on those writes; we deliberately do not add UI for them.
   // Folding in is organiser-only in the database, so it follows isTripOrganizer, not canManageTrip.
-  const { canManageTrip, isTripOrganizer } = useTripPermissions(trip)
+  const { canManageTrip, isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
 
   const isFrozen = !!trip.settlement_snapshot
   // An archived trip is read-only: no paying or recording is offered (confirming a payment already marked as paid still is).
@@ -281,21 +284,21 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { current: currentSettlements, fromLastFreeze } = useMemo(() => partitionStaleSuggested(settlements, isFrozen), [settlements, isFrozen])
 
   const settleAllList = useMemo(
-    () => {
-      const notAsked = new Set(settlements.map((s) => s.from_user_id).filter((id) => gateOf(id).kind === 'held'))
-      return buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, notAsked)
-    },
+    () => buildSettleAllList(settlements, (id) => nameById[id] ?? 'Someone', trip.base_currency, gateOf, user?.id),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen]
+    [settlements, trip.base_currency, people, expenses, carryovers, isFrozen, user?.id]
   )
   const onBehalfRecords = useMemo(() => onBehalfRecordsBySettlement(activityEntries), [activityEntries])
   // Who may legitimately have asked for a receipt: active organizers (the payer is checked per payment).
-  const managerIds = useMemo(() => new Set<string>(participants.filter((p) => p.role === 'organizer' && p.active).map((p) => p.user_id)), [participants])
+  const managerIds = useMemo(
+    () => new Set<string>(participants.filter((p) => p.role === 'organizer' && p.active).map((p) => p.user_id)),
+    [participants]
+  )
   const noticeInfo = useMemo(() => paymentNoticeBySettlement(activityEntries, settlements, managerIds), [activityEntries, settlements, managerIds])
   const disputeOn = disputeSupported(settlements)
   const everythingSettled = isEverythingSettled(currentSettlements) && (isFrozen || suggested.length === 0)
 
-  const recordOnBehalf = async (s: Settlement, to: 'marked_paid' | 'confirmed', batch = false) => {
+  const recordOnBehalf = async (s: Settlement, to: 'marked_paid' | 'confirmed', listed?: SettleAllRow) => {
     if (!user) throw new Error('Not signed in')
     return settleOnBehalf.mutateAsync({
       settlement: s,
@@ -303,7 +306,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       actorId: user.id,
       payerName: nameById[s.from_user_id] ?? 'Someone',
       receiverName: nameById[s.to_user_id] ?? 'someone',
-      batch,
+      batch: !!listed,
+      listed: listed && { amount: listed.amount, disputed: listed.disputed },
     })
   }
 
@@ -320,21 +324,31 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     }
   }
 
-  const handleSettleAll = async () => {
+  /** Records the rows the person was shown, and no others: each only if it is still what they saw and still asked for (the database refuses one that moves meanwhile). */
+  const handleSettleAll = async (shown: SettleAllRow[]) => {
     setSettleAllRunning(true)
-    const outcome: BatchOutcome = { done: [], failed: [] }
+    const outcome: BatchOutcome = { done: [], failed: [], skipped: [] }
     try {
-      // Re-read first so the list acted on is the live one, not a stale screen.
+      // Re-read first so each row is compared with the live one, not a stale screen.
       const fresh = await fetchSettlements(trip.id)
       queryClient.setQueryData(queryKeys.settlements(trip.id), fresh)
       const twins = largestGroup(unresolvedDuplicateGroups(fresh, trip.base_currency))
       if (twins) throw new Error(freezeBlockedByLookAlikes(twins))
-      for (const s of fresh.filter((r) => r.status === 'suggested' || r.status === 'marked_paid')) {
+      const money = { expenses, settlements: fresh, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen: isFrozen }
+      for (const row of shown) {
+        const now = fresh.find((r) => r.id === row.id)
+        const reason = settleAllSkipReason(row, now, (id) => payGate(money, id), trip.base_currency)
+        if (reason || !now) {
+          outcome.skipped.push({ row, reason: reason ?? SKIPPED.gone })
+          continue
+        }
         try {
-          await recordOnBehalf(s, 'confirmed', true)
-          outcome.done.push(s.id)
+          const res = await recordOnBehalf(now, 'confirmed', row)
+          if (res.changed) outcome.done.push(row.id)
+          else outcome.skipped.push({ row, reason: SKIPPED.recorded })
         } catch (err) {
-          outcome.failed.push({ id: s.id, message: friendlyMessage(err) })
+          if ((err as { hint?: string } | null)?.hint === 'payment_changed') outcome.skipped.push({ row, reason: SKIPPED.changed })
+          else outcome.failed.push({ id: row.id, message: friendlyMessage(err) })
         }
       }
     } catch (err) {
@@ -344,9 +358,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     }
     setSettleAllRunning(false)
     setSettleAllOutcome(outcome)
-    const summary = summariseBatch(outcome)
+    const summary = summariseBatch(outcome, settleAllList)
     showToast({ type: summary.tone, message: summary.message })
-    if (outcome.failed.length === 0) setSettleAllOpen(false)
+    if (outcome.failed.length === 0 && outcome.skipped.length === 0) setSettleAllOpen(false)
   }
 
   // Same partition computeBalances/computeSuggestedPayments apply
@@ -819,6 +833,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     baseCurrency: trip.base_currency,
     viewerId: user?.id,
     canManageTrip,
+    organiserOrAdmin: isTripOrganizer || isSiteAdmin,
+    anotherOrganiser: (from, to) => [...managerIds].some((id) => id !== from && id !== to),
     archived: !!archived,
     settleOff: !!settleOff,
     moneyLocked: !!moneyLocked,

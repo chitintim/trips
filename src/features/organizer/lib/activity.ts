@@ -32,6 +32,27 @@ export type ActivityVerb =
   | 'option_added'
   | 'option_suggested'
   | 'expense_added'
+  | 'expense_edited'
+  | 'expense_deleted'
+  | 'expense_reitemised'
+  | 'receipt_sent_to_table'
+  | 'receipt_claims_set'
+  | 'receipt_claims_done'
+  | 'receipt_claims_not_there'
+  | 'receipt_claims_undone'
+  | 'receipt_deadline_set'
+  | 'receipt_deadline_extended'
+  | 'receipt_deadline_shortened'
+  | 'receipt_deadline_applied'
+  | 'receipt_leftovers_shared'
+  | 'receipt_reopened'
+  | 'froze_settlement'
+  | 'unfroze_settlement'
+  | 'waitlist_offered'
+  | 'role_changed'
+  | 'participant_left'
+  | 'trip_archived'
+  | 'trip_unarchived'
   | 'settlement_confirmed'
   | 'settlement_marked_paid'
   | 'settlement_duplicate_removed'
@@ -117,6 +138,29 @@ const VERB_TEMPLATES: Record<ActivityVerb, VerbTemplate> = {
   option_added: { icon: 'idea', phrase: (e) => `added the option${e ? ` "${e}"` : ''}` },
   option_suggested: { icon: 'idea', phrase: (e) => `suggested${e ? ` "${e}"` : ' an option'}` },
   expense_added: { icon: 'money', phrase: (e) => (e ? `added the expense "${e}"` : 'added an expense') },
+  // Never an amount or anything else about the expense: its name only, as "added" has always said it.
+  expense_edited: { icon: 'money', phrase: (e) => (e ? `edited the expense "${e}"` : 'edited an expense') },
+  expense_deleted: { icon: 'delete', phrase: (e) => (e ? `deleted the expense "${e}"` : 'deleted an expense') },
+  expense_reitemised: { icon: 'receipt', phrase: (e) => `changed the items on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_sent_to_table: { icon: 'receipt', phrase: (e) => `asked people to pick their items on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_claims_set: { icon: 'receipt', phrase: (e) => `updated who had what on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_claims_done: { icon: 'done', phrase: (e) => `finished picking items on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_claims_not_there: { icon: 'person', phrase: (e) => `said they weren't there for${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_claims_undone: { icon: 'undo', phrase: (e) => `is picking items again on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_deadline_set: { icon: 'clock', phrase: (e) => `set a new time to pick items on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_deadline_extended: { icon: 'clock', phrase: (e) => `gave more time to pick items on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_deadline_shortened: { icon: 'clock', phrase: (e) => `gave less time to pick items on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_deadline_applied: { icon: 'flag', phrase: (e) => `closed item picking on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_leftovers_shared: { icon: 'receipt', phrase: (e) => `shared out the unpicked items on${e ? ` "${e}"` : ' a receipt'}` },
+  receipt_reopened: { icon: 'undo', phrase: (e) => `reopened item picking on${e ? ` "${e}"` : ' a receipt'}` },
+  froze_settlement: { icon: 'swap', phrase: () => 'froze the balances to settle up' },
+  unfroze_settlement: { icon: 'undo', phrase: () => 'unfroze the balances' },
+  // The person these three are about is in entity.id, not in the label: renderActivity names them.
+  waitlist_offered: { icon: 'ticket', phrase: () => 'offered a place from the waitlist' },
+  role_changed: { icon: 'person', phrase: () => 'changed who organises the trip' },
+  participant_left: { icon: 'person', phrase: () => 'left the trip' },
+  trip_archived: { icon: 'flag', phrase: () => 'archived the trip' },
+  trip_unarchived: { icon: 'undo', phrase: () => 'took the trip out of the archive' },
   settlement_confirmed: { icon: 'swap', phrase: (e) => `confirmed a payment${e ? ` (${e})` : ''}` },
   settlement_marked_paid: { icon: 'swap', phrase: (e) => `recorded a payment as sent${e ? ` (${e})` : ''}` },
   settlement_duplicate_removed: { icon: 'delete', phrase: (e) => `removed a payment that looked the same as another${e ? ` (${e})` : ''}` },
@@ -184,6 +228,24 @@ export function renderActivity(entry: ActivityFeedEntry, actorName: string, name
     const added = nameOf?.(entity.id)
     return { icon: 'person-add', text: `${actorName} added ${added || 'someone'} to the trip`, actorName }
   }
+  // "Added a new question" is stored as option_added on the section, like an idea added to one: the flag (or the assistant, whose section rows are only
+  // ever new questions) tells them apart, and a page from before this still reads the verb it knows.
+  if (entry.verb === 'option_added' && entity?.type === 'section' && (meta?.question === true || meta?.via === 'assistant')) {
+    return { icon: 'question', text: `${actorName} asked ${label ? `the question "${label}"` : 'a question'}`, actorName }
+  }
+  // Undo of a deleted expense is written as expense_added, flagged restored.
+  if (entry.verb === 'expense_added' && meta?.restored === true) {
+    return { icon: 'undo', text: `${actorName} put back ${label ? `the expense "${label}"` : 'an expense'}`, actorName }
+  }
+  // The daily job closes a receipt with nobody as the actor.
+  if (entry.verb === 'receipt_deadline_applied' && !entry.actor) {
+    return { icon: 'flag', text: `Item picking closed${label ? ` on "${label}"` : ' on a receipt'}`, actorName }
+  }
+  if ((entry.verb === 'waitlist_offered' || entry.verb === 'role_changed') && entity?.id) {
+    const who = nameOf?.(entity.id) || 'someone'
+    const text = entry.verb === 'waitlist_offered' ? `${actorName} offered ${who} a place` : label === 'organizer' ? `${actorName} made ${who} an organiser` : `${actorName} removed ${who} as an organiser`
+    return { icon: entry.verb === 'waitlist_offered' ? 'ticket' : 'person', text, actorName }
+  }
   // "Tim's share of Bread on Pizza night went up from £1.00 to £2.00 because someone wasn't there". The actor is whoever caused the
   // change (or nobody for the daily job), so the sentence is about the person whose share moved, not the actor.
   if (entry.verb === 'receipt_table_share_changed') {
@@ -199,6 +261,11 @@ export function renderActivity(entry: ActivityFeedEntry, actorName: string, name
     }
     const reason = to != null && from != null && to > from ? " because someone wasn't there" : ''
     return { icon: 'receipt', text: `${owner} of ${line}${label ? ` on ${label}` : ''} ${change}${reason}`, actorName }
+  }
+  // A payment the receiver had confirmed, removed (`delete_recorded_payment` writes what it was): the other side learns of it here.
+  if (entry.verb === 'settlement_retracted' && meta?.was_status === 'confirmed') {
+    // No amount: the feed is read by people who cannot read payments (a site admin who is not on the trip).
+    return { icon: 'delete', text: `${actorName} removed a payment that had been confirmed${label ? ` (${label})` : ''}`, actorName }
   }
   const template = VERB_TEMPLATES[entry.verb as ActivityVerb]
   if (!template) {

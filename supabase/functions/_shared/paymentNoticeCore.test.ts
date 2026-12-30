@@ -82,7 +82,7 @@ Deno.test('who may request: paid = payer or manager; confirmed = receiver only',
   assertFalse(mayRequestConfirmedNotice({ callerId: 'p', receiverId: 'r' }))
 })
 
-Deno.test('canManageTripFacts: admin or ACTIVE organiser', () => {
+Deno.test('canManageTripFacts: admin or ACTIVE organiser; the maker of the trip is not asked about (ruling 182)', () => {
   assert(canManageTripFacts({ isSiteAdmin: true, isActiveOrganizer: false }))
   assert(canManageTripFacts({ isSiteAdmin: false, isActiveOrganizer: true }))
   assertFalse(canManageTripFacts({ isSiteAdmin: false, isActiveOrganizer: false }))

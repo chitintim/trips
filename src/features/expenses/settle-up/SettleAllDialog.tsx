@@ -1,15 +1,16 @@
 import { Button, Modal } from '../../../components/ui'
 import { formatMoney } from '../lib/formatMoney'
-import { SETTLE_ALL_WARNING, STATUS_PHRASE, settleAllConfirmLabel, type SettleAllList, type BatchOutcome } from './settleOnBehalf'
+import { SETTLE_ALL_WARNING, STATUS_PHRASE, settleAllConfirmLabel, settleAllOwnLine, settleAllNotAskedLine, type SettleAllList, type SettleAllRow, type BatchOutcome } from './settleOnBehalf'
 
 interface SettleAllDialogProps {
   isOpen: boolean
   onClose: () => void
   list: SettleAllList
   isWorking: boolean
-  /** After a run: the rows that failed, with why. Successes drop out of `list` by themselves. */
+  /** After a run: the rows that failed or were left, with why. Successes drop out of `list` by themselves. */
   outcome: BatchOutcome | null
-  onConfirm: () => void
+  /** With the rows that were on screen when the button was pressed: those are recorded and no others. */
+  onConfirm: (shown: SettleAllRow[]) => void
 }
 
 /** "Mark everything as settled…": lists every unfinished payment before anything is recorded. */
@@ -20,7 +21,7 @@ export function SettleAllDialog({ isOpen, onClose, list, isWorking, outcome, onC
     <Modal isOpen={isOpen} onClose={isWorking ? () => undefined : onClose} title="Mark everything as settled" size="md">
       <div className="space-y-3">
         {list.count === 0 ? (
-          <p className="text-body text-[var(--text-secondary)]">Nothing is left to settle.</p>
+          <p className="text-body text-[var(--text-secondary)]">{list.own + list.notAsked > 0 ? 'Nothing here can be recorded now.' : 'Nothing is left to settle.'}</p>
         ) : (
           <>
             <p className="text-body text-[var(--text-secondary)]">
@@ -47,12 +48,19 @@ export function SettleAllDialog({ isOpen, onClose, list, isWorking, outcome, onC
             <p className="text-body font-medium text-[var(--text-primary)]">{SETTLE_ALL_WARNING}</p>
           </>
         )}
+        {(outcome?.skipped ?? []).map((k) => (
+          <p key={k.row.id} className="text-meta text-[var(--text-secondary)]">
+            Not recorded: {k.row.fromName} pays {k.row.toName} {formatMoney(k.row.amount, k.row.currency)}. {k.reason}
+          </p>
+        ))}
+        {list.notAsked > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllNotAskedLine(list.notAsked)}</p>}
+        {list.own > 0 && <p className="text-meta text-[var(--text-secondary)]">{settleAllOwnLine(list.own)}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose} disabled={isWorking}>
             {list.count === 0 ? 'Close' : 'Not now'}
           </Button>
           {list.count > 0 && (
-            <Button variant="primary" onClick={onConfirm} isLoading={isWorking} disabled={isWorking}>
+            <Button variant="primary" onClick={() => onConfirm(list.rows)} isLoading={isWorking} disabled={isWorking}>
               {settleAllConfirmLabel(list.count)}
             </Button>
           )}

@@ -164,7 +164,7 @@ BEGIN
   v_pay := (j ->> 'id')::uuid;
   PERFORM pg_temp.good('pay.dispute', pg_temp.rh_call(p, format('select public.dispute_payment(%L::uuid)', v_pay)));
   j := pg_temp.rh_call(b, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed'));
-  PERFORM pg_temp.rh_rec('pay.payer_cannot_confirm', NOT (j ->> 'ok')::boolean AND j ->> 'code' = 'P0001' AND starts_with(j ->> 'msg', 'Payer may only mark')
+  PERFORM pg_temp.rh_rec('pay.payer_cannot_confirm', NOT (j ->> 'ok')::boolean AND (j ->> 'hint' = 'not_allowed' OR (j ->> 'code' = 'P0001' AND starts_with(j ->> 'msg', 'Payer may only mark')))   -- the words of 20261230140200, or the older ones
     AND (SELECT status::text = 'marked_paid' FROM public.settlements WHERE id = v_pay), j::text);
   PERFORM pg_temp.good('pay.confirm', pg_temp.rh_call(p, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed')));
   -- the same payment again: a screen that asks first is refused and nothing is written; a tab open on today's front end (nine named arguments) is not asked and writes, as today

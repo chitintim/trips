@@ -3,7 +3,8 @@
  * activity_feed. Rows are written by the client and any participant can forge
  * one (actor = themselves), so every line is presented as "X did Y", member
  * text (the thing's name) goes through tripData, and metadata is never shown
- * (a vote row's metadata can name the option, which could be hidden).
+ * as it stands (a vote row's metadata can name the option, which could be hidden):
+ * a line reads only the fixed words and ids it names.
  */
 import type { ToolModule } from '../types.ts'
 import { isMissingSchemaError } from '../../../_shared/todos/snapshot.ts'
@@ -109,6 +110,9 @@ export const getChangesTool: ToolModule = readTool({
         const word = REPLY_WORDS[typeof r.entity?.label === 'string' ? r.entity.label : ''] ?? null
         const name = personName(ctx, meta.for)
         did = word === 'waitlist' ? `put ${name} down for the waitlist` : word ? `put ${name} down as ${word}` : `put down a reply for ${name}`
+      } else if (r.verb === 'settlement_retracted' && meta?.was_status === 'confirmed') {
+        // No amount: the feed is read by some who cannot read payments.
+        did = `removed a payment that had been confirmed${label ? ` (${label})` : ''}`
       } else if (r.verb === 'participant_joined' && r.entity?.id && r.actor && r.entity.id !== r.actor) {
         did = `added ${personName(ctx, r.entity.id)} to the trip`
       } else {

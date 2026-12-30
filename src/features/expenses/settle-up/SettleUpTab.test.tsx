@@ -7,6 +7,8 @@ let canManage = true
 const manage = () => canManage
 const state = vi.hoisted(() => ({ me: 'ben', expenses: [] as unknown[], settlements: [] as unknown[], carriedPending: false }))
 const people = vi.hoisted(() => ['anna', 'ben'].map((id) => ({ user_id: id, role: id === 'ben' ? 'organizer' : 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person` } })))
+/** Every "record on their behalf" the screen makes. */
+const behalf = vi.hoisted(() => ({ calls: [] as Array<{ settlement: { id: string; status: string }; to: string }> }))
 const { read, write } = vi.hoisted(() => ({
   read: (data: unknown) => ({ data, isSuccess: true, isError: false, isPending: false, isLoading: false, refetch: async () => ({ data }) }),
   write: () => ({ mutate: () => undefined, mutateAsync: async () => undefined, isPending: false }),
@@ -18,7 +20,7 @@ vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => read({}), useTri
 vi.mock('../../../lib/queries/useExpenses', () => ({ useShareLeftovers: write, useLeftoversPreview: () => read(undefined), useExpenses: () => read({ expenses: state.expenses, settlements: state.settlements }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({
   useSettlements: () => read(state.settlements), useSettlementCarryovers: () => (state.carriedPending ? { data: undefined, isLoading: true, isError: false, refetch: async () => ({}) } : read([])), fetchSettlements: async () => state.settlements,
-  useUpdateSettlementStatus: write, useFreezeSettlements: write, useUnfreezeSettlements: write, useCreateSettlementCarryover: write, useSettleOnBehalf: write,
+  useUpdateSettlementStatus: write, useFreezeSettlements: write, useUnfreezeSettlements: write, useCreateSettlementCarryover: write, useSettleOnBehalf: () => ({ mutateAsync: async (v: (typeof behalf.calls)[number]) => { behalf.calls.push(v); return { row: v.settlement, logged: true, changed: true } }, isPending: false }),
   useReceiverDisputeReceipt: write, useRetractPayment: write, useAskReceiverAgain: write, useRemoveDuplicateSettlement: write, confirmReceivedPayment: async () => true,
 }))
 vi.mock('./pay/usePayees', () => ({ PAYEES_KEY: 'payees', EMPTY_PAYEE: { handles: {}, other: { rails: [] } }, usePayees: () => read({}) }))
@@ -138,5 +140,89 @@ describe('while the balances carried from other trips are being read', () => {
     show([row('l', 'ben', 'anna', 'suggested')], true)
     expect(screen.queryByRole('button')).toBeNull()
     expect(document.body.textContent).not.toContain('£')
+  })
+})
+
+describe('removing a confirmed payment recorded by hand (ruling 181/2)', () => {
+  const recorded = { ...row('h', 'ben', 'anna', 'confirmed'), recorded_adhoc: true, created_by: 'ben', created_at: new Date().toISOString() }
+  const see = (me: string, organises: boolean, frozen = false) => {
+    state.me = me
+    canManage = organises
+    show([recorded], frozen)
+    return { button: screen.queryAllByRole('button', { name: /^Remove this payment/ }).length, line: document.body.textContent!.includes('It has been confirmed. Anna Person or an organiser can remove it.') }
+  }
+
+  it('the payer, a minute after recording it: no button, and who can is said', () => {
+    expect(see('ben', false)).toEqual({ button: 0, line: true })
+  })
+  it('the receiver: the button, and words that say "you"', () => {
+    expect(see('anna', false)).toEqual({ button: 1, line: false })
+    fireEvent.click(screen.getByRole('button', { name: /^Remove this payment/ }))
+    expect(screen.getByRole('dialog', { name: 'Remove this payment?' }).textContent).toContain('you have already received it')
+  })
+  it('an organiser, the payer or not: the button', () => {
+    expect(see('ben', true)).toEqual({ button: 1, line: false })
+  })
+  it('frozen: nobody, and no line promising somebody can', () => {
+    expect(see('anna', false, true)).toEqual({ button: 0, line: false })
+    cleanup()
+    expect(see('ben', false, true)).toEqual({ button: 0, line: false })
+  })
+})
+
+describe('a payment you paid yourself (ruling 182)', () => {
+  const twoOrganisers = 'another organiser'
+  it('an organiser who is the payer is offered no confirm, and told who does', () => {
+    state.me = 'ben'
+    show([row('w', 'ben', 'anna', 'marked_paid')], false)
+    expect(screen.queryByRole('button', { name: /ben person to anna person/i })).toBeNull()
+    expect(screen.queryByText(/Confirm received/)).toBeNull()
+    expect(document.body.textContent).toContain("You can't confirm your own payment: Anna Person does. If they can't, make somebody else an organiser")
+    expect(document.body.textContent).not.toContain(twoOrganisers)
+  })
+  it('frozen: "Mark everything as settled" leaves your own out and says so', () => {
+    state.me = 'ben'
+    show([row('w', 'ben', 'anna', 'marked_paid'), row('o', 'anna', 'ben', 'marked_paid')], true)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Mark everything as settled' })
+    expect(dialog.textContent).toContain('1 payment, £40.00 in total')
+    expect(dialog.textContent).toContain('Your own payment is left out.')
+  })
+})
+
+describe('"Mark everything as settled" does no more than its list showed', () => {
+  // Frozen. Ben says he sent Anna £40; Anna's own listed £40 waits for that (she is held); the viewer is neither.
+  const sent = row('w', 'ben', 'anna', 'marked_paid')
+  const held = row('l', 'anna', 'ben', 'suggested')
+  const open = () => {
+    state.me = 'zed'
+    behalf.calls = []
+    show([sent, held], true)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark everything as settled…' }))
+    return screen.getByRole('dialog', { name: 'Mark everything as settled' })
+  }
+  const press = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Mark \d+ payments? as settled/ }))
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  const recorded = () => behalf.calls.map((c) => c.settlement.id)
+
+  it('records the listed row only: not the held person’s, not one that appeared after the list', async () => {
+    const dialog = open()
+    expect(dialog.textContent).toContain('1 payment, £40.00 in total')
+    expect(dialog.textContent).toContain("1 payment is left out: it isn't being asked for yet.")
+    state.settlements = [sent, held, row('later', 'ben', 'anna', 'suggested')]
+    await press()
+    expect(recorded()).toEqual(['w'])
+    expect(behalf.calls[0]).toMatchObject({ to: 'confirmed', listed: { amount: 40, disputed: false } })
+  })
+
+  it('leaves a row that changed after the list, and says so', async () => {
+    const dialog = open()
+    state.settlements = [{ ...sent, amount: 55 }, held]
+    await press()
+    expect(recorded()).toEqual([])
+    expect(dialog.textContent).toContain('Not recorded: Ben Person pays Anna Person £40.00. It changed after you saw the list.')
+    expect(screen.getByText('Nothing was recorded, 1 left because it changed, 1 not asked for yet')).toBeTruthy()
   })
 })

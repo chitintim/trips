@@ -121,14 +121,22 @@ export function recordPaymentErrorMessage(err: unknown): string {
   }
 }
 
-/** A refusal to remove a hand-recorded payment. */
-export function removePaymentErrorMessage(err: unknown): string {
+/** Under a confirmed hand-recorded payment, for the person who paid and cannot remove it (ruling 181/2). */
+export const confirmedRemovalLine = (receiverName: string) => `It has been confirmed. ${receiverName} or an organiser can remove it.`
+
+/**
+ * A refusal to remove a hand-recorded payment. `receiverName` is given when the viewer is not the receiver: the usual reason they are refused is that the receiver has
+ * confirmed it. The receiver is told to ask an organiser (all a database without 20261230140000 lets them do for a payment they did not record).
+ */
+export function removePaymentErrorMessage(err: unknown, receiverName?: string): string {
   const e = err as { hint?: string; message?: string } | null
   switch (e?.hint) {
     case 'frozen':
       return 'Balances are frozen, so this payment is part of what people are settling. An organiser can unfreeze them first.'
     case 'not_allowed':
-      return "You can't remove this payment. Ask an organiser."
+      return receiverName ? `It has been confirmed. Ask ${receiverName} or an organiser to remove it.` : "You can't remove this payment. Ask an organiser."
+    case 'archived':
+      return ARCHIVED_REFUSAL
     case 'not_recorded':
       return 'This one is from the list of who pays whom. Use "Take it back, I haven\'t sent it" on it instead.'
     case 'reload':
@@ -139,7 +147,7 @@ export function removePaymentErrorMessage(err: unknown): string {
 }
 
 export const REMOVE_PAYMENT_TITLE = 'Remove this payment?'
-export const removePaymentBody = (receiverName: string, confirmed: boolean) =>
+export const removePaymentBody = (receiverName: string, confirmed: boolean, toReceiver = false) =>
   confirmed
-    ? `It was recorded by hand and ${receiverName} has already received it. Removing it means it is no longer counted.`
+    ? `It was recorded by hand and ${toReceiver ? 'you have' : `${receiverName} has`} already received it. Removing it means it is no longer counted.`
     : `It was recorded by hand, so there is no suggestion to go back to. ${receiverName} is no longer asked to confirm it.`

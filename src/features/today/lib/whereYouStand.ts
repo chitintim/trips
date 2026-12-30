@@ -11,6 +11,12 @@ import { tickTarget, todoMeta, todoTitle } from './todoRows'
 export const TRAVEL_SOON_DAYS = 30
 
 export const NOTHING_NEEDS_YOU = 'Nothing needs you right now.'
+/**
+ * The card's words while to-dos are still listed under it. "Nothing needs you" would contradict the list, and these say only what is sure: a late one is
+ * the card's own step. The dashboard's count (my_dashboard) asks for a to-do only once it is late, so the two agree.
+ */
+export const NOTHING_LATE = 'Nothing is late.'
+export const todosBelowLine = (n: number): string => (n === 1 ? 'Your to-do is below.' : `Your ${n} to-dos are below.`)
 export const WILL_EMAIL = "We'll email you if that changes."
 export const JUST_JOINED = "You're in. Next: add when you arrive."
 
@@ -146,6 +152,7 @@ export function nextThing({ todos, offer, justJoined, daysToStart, organiser, wi
   if (reply) return one('reply', reply, 'Answer')
 
   if (organiser) return { kind: 'organiser', title: organiser.title, meta: organiser.meta, button: organiser.button, ids: [organiser.id] }
+  if (mine.length > 0) return { kind: 'nothing', title: NOTHING_LATE, meta: todosBelowLine(mine.length), ids: [] }
   return { kind: 'nothing', title: NOTHING_NEEDS_YOU, meta: willEmail ? WILL_EMAIL : undefined, ids: [] }
 }
 

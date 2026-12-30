@@ -112,6 +112,33 @@ describe('a booking deleted while its editor is open', () => {
     expect(screen.queryByText(/couldn't delete the booking/i)).toBeNull()
   })
 
+  it('a save refused because it was deleted keeps the sheet and what was typed, through the next reads', async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: null, error: { hint: 'bad_booking', message: 'This booking is not linked to a trip.' } })
+    show()
+    const title = () => screen.getByLabelText(/what did you book/i) as HTMLInputElement
+    fireEvent.change(title(), { target: { value: 'Chalet (renaming)' } })
+    fireEvent.click(screen.getByRole('button', { name: /^save booking$/i }))
+    expect(await screen.findByText(/Somebody has deleted this booking.*add it again/)).toBeTruthy()
+    act(() => h.store.set([]))
+    expect(title().value).toBe('Chalet (renaming)')
+    expect(screen.queryByText('That booking was already deleted')).toBeNull()
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it('after that, Delete still closes the sheet as for a booking already gone', async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: null, error: { hint: 'bad_booking', message: 'This booking is not linked to a trip.' } })
+    supabaseMock.from.mockImplementation(() => ({ delete: () => ({ eq: () => ({ select: async () => ({ data: [], error: null }) }) }) }))
+    show()
+    fireEvent.change(screen.getByLabelText(/what did you book/i), { target: { value: 'Chalet (renaming)' } })
+    fireEvent.click(screen.getByRole('button', { name: /^save booking$/i }))
+    expect(await screen.findByText(/Somebody has deleted this booking/)).toBeTruthy()
+    act(() => h.store.set([]))
+    fireEvent.click(screen.getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^delete booking$/i }))
+    expect(await gone()).toBeTruthy()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+  })
+
   it('your own delete does not claim it was already deleted', async () => {
     supabaseMock.from.mockImplementation(() => ({
       delete: () => ({ eq: () => ({ select: async () => (act(() => h.store.set([])), { data: [{ id: 'b1' }], error: null }) }) }),
